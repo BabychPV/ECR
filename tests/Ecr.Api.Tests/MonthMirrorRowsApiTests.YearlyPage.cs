@@ -17,6 +17,11 @@ using Xunit;
 
 namespace Ecr.Api.Tests;
 
+public abstract partial class MonthMirrorTestsBase
+{
+    private protected const int Jan = 202601;
+}
+
 /// <summary>
 /// R4 on the page of a yearly document (template layout <c>YearWithMonthColumns</c>). The page always stands on the first month of the
 /// year (<c>DocumentPage.tsx</c>), so it sends the table and the period of January whatever month is chosen in the strip.
@@ -27,8 +32,6 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class MonthMirrorRowsApiTests
 {
-    private const int Jan = 202601;
-
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -287,9 +290,12 @@ public sealed partial class MonthMirrorRowsApiTests
         }, cachesStay: true).ConfigureAwait(false);
         return seen!;
     }
+}
 
+public abstract partial class MonthMirrorTestsBase
+{
     /// <summary>What the page of a yearly document knows after it was opened.</summary>
-    private sealed record YearlyPage(Scenario S, long TableInstanceId)
+    private protected sealed record YearlyPage(Scenario S, long TableInstanceId)
     {
         public Task<HttpResponseMessage> PostRowAsync(HttpClient client, string rowKey)
             => client.PostAsJsonAsync(
@@ -356,7 +362,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>A yearly document with tables of January, October and November, opened as its page opens it.</summary>
-    private async Task OnYearlyPageAsync(
+    private protected async Task OnYearlyPageAsync(
         int[] approved, Func<Scenario, EcrApiFactory, HttpClient, YearlyPage, Task> act, string? requiredColumn = null, bool databaseQueue = false,
         Func<Scenario, Task>? beforeStart = null, Func<Scenario, Action<IServiceCollection>>? services = null, bool cachesStay = false)
     {
@@ -405,7 +411,7 @@ public sealed partial class MonthMirrorRowsApiTests
         }
     }
 
-    private static async Task<string> ReadAsync(HttpClient client, string path)
+    private protected static async Task<string> ReadAsync(HttpClient client, string path)
     {
         using var response = await client.GetAsync(new Uri(path, UriKind.Relative)).ConfigureAwait(false);
         var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -413,7 +419,7 @@ public sealed partial class MonthMirrorRowsApiTests
         return text;
     }
 
-    private static async Task<int> JournalAsync(Scenario s, int period, string rowKey)
+    private protected static async Task<int> JournalAsync(Scenario s, int period, string rowKey)
     {
         await using var db = s.Builder.CreateContext();
         return (await db.Database.SqlQuery<int>($"""

@@ -174,13 +174,14 @@ public sealed class RegistryAsOfEngineTests(ITestOutputHelper output)
     [InlineData("REGFIND(\"GAS\", if(1 == 1, row.S, \"H2S\"))", "GAS|NONE")]
     [InlineData("REGFIND(\"GAS\", if(mol(\"H2S\") > 0, \"NONE\", \"H2S\"))", null)]
     [InlineData("mol(\"NONE\")", null)]
+    [InlineData("Sum(G.V + REGFIND(\"GAS\", \"NONE\") where G.V > 0)", null)]
     [InlineData("REGFIND(\"GAS\", if(DOCVALUE(\"HSE400\", \"FG_Internal\", \"Density20\") > 0, \"NONE\", \"H2S\"))", null)]
     [InlineData("REGFIND(\"GAS\", \"NONE\") + DOCVALUE(\"HSE400\", \"FG_Internal\", \"Density20\")", null)]
     public async Task A_key_that_is_not_only_of_the_row_is_not_named(string expression, string? expected)
     {
         var loader = new CountingLoader(GasSource(new DateOnly(2099, 1, 15)));
         var stand = new ScriptStand(
-            $"rows from T1;\nfunction mol(k) = REGFIELD(REGFIND(\"GAS\", k), \"MOL\");\noutput X : t = {expression};\n")
+            $"rows from T1;\ntable G = T2;\nfunction mol(k) = REGFIELD(REGFIND(\"GAS\", k), \"MOL\");\noutput X : t = {expression};\n")
         {
             RegistryLoader = loader,
             SourceDocuments = new FakeSourceDocumentValues()
@@ -189,6 +190,7 @@ public sealed class RegistryAsOfEngineTests(ITestOutputHelper output)
         };
         stand.RegistryDefinitions.Add(loader.Gas);
         stand.AddTable("T1").Column("S", CellDataType.String).Row("R1", ("S", "NONE"));
+        stand.AddTable("T2").Column("V").Row("G1", ("V", 1m));
 
         var (output, _) = await stand.RunAsync("R1");
 

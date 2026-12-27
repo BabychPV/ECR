@@ -34,6 +34,9 @@ public sealed partial class ReaderMonthMarks
         /// <summary>The setting keeps columns of the document once a year (<see cref="SharedMonthColumns.RoutedAsync"/>).</summary>
         public bool Routed { get; init; }
 
+        /// <summary>The project goes by months (<see cref="MethodologyReaders.ByMonths"/>).</summary>
+        public bool ByMonths { get; init; }
+
         public ChangedNames AnyMonth { get; } = new();
 
         /// <summary>By the month they are later than.</summary>
@@ -90,7 +93,11 @@ public sealed partial class ReaderMonthMarks
             }
 
             var pass = new EditPass([.. ofEdit.Select(e => e.PeriodKey)]);
-            var spoiled = new Spoiled { Routed = (await SharedMonthColumns.RoutedAsync(router, [documentId], ct).ConfigureAwait(false)).Count > 0 };
+            var spoiled = new Spoiled
+            {
+                Routed = (await SharedMonthColumns.RoutedAsync(router, [documentId], ct).ConfigureAwait(false)).Count > 0,
+                ByMonths = readers.ByMonths,
+            };
             if (ofEdit.Count > 0)
             {
                 await SpoilAsync(pass, spoiled, pass.Months.Min(), [.. ofEdit.Select(e => e.ColumnDefId).Distinct()], null, ct).ConfigureAwait(false);
@@ -131,7 +138,7 @@ public sealed partial class ReaderMonthMarks
         foreach (var ofVersion in versions.Where(v => columnIds.Contains(v.Key)).ToLookup(v => v.Value, v => v.Key))
         {
             var snapshot = await metadata!.GetAsync(ofVersion.Key, ct).ConfigureAwait(false);
-            var ofYearVersion = layouts?.IsYearVersion(ofVersion.Key) == true;
+            var ofYearVersion = spoiled.ByMonths && layouts?.IsYearVersion(ofVersion.Key) == true;
             if (!spoiled.Edges.TryGetValue(ofVersion.Key, out var edges))
             {
                 spoiled.Edges[ofVersion.Key] = edges = await EdgesAsync(ofVersion.Key, ct).ConfigureAwait(false);

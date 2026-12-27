@@ -18,9 +18,9 @@ namespace Ecr.Application.Ports;
 /// already overwritten. Outside a session there is no cache and the store behaves as always.
 /// </para>
 /// <para>
-/// Input cells written OUTSIDE this store during the session (another request, a raw SQL path) are not seen by it. That is
-/// safe because a recalculation session runs under the document lock: edits of the document wait for the lock, so no input
-/// of the document changes while the session is open.
+/// Input cells written OUTSIDE this store during the session (an edit, a raw SQL path) are not seen by it: the run takes the boundary
+/// of its inputs before it reads them, so such a write brings a recalculation of its own or leaves a mark. A run that closes such a
+/// recalculation as done must call <see cref="ForgetOwnerReads"/> first (C05).
 /// </para>
 /// <para>
 /// PR3 review: a plain session (the formula pass after one edit) loads only the (owner period, table) pairs it needs. A
@@ -38,4 +38,7 @@ public interface IOwnerReadSession
     /// <param name="prefetchYear">Prefetch the document's owner year on the first miss (chain step, shared load).</param>
     /// <returns>Session end token.</returns>
     public IDisposable BeginOwnerReadSession(bool prefetchYear) => BeginOwnerReadSession();
+
+    /// <summary>C05: the next read in the open session asks the database again; nothing outside a session.</summary>
+    public void ForgetOwnerReads();
 }

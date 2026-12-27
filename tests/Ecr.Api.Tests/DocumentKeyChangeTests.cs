@@ -97,6 +97,13 @@ public sealed class DocumentKeyChangeTests(SqlServerFixture sql)
         var response = await PostAsync(client, s.DocumentId, "FRESH-2", s.OldKey, "typo").ConfigureAwait(true);
 
         await AssertProblemAsync(response, HttpStatusCode.Conflict, "err.ECR-DOC-0409.rekeyLocked").ConfigureAwait(true);
+
+        // G01-E5: the period is called as the screens call it; the number stays a field for programs.
+        var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(true)).RootElement;
+        var period = problem.GetProperty("periodKey").GetString();
+        Assert.Equal(6, period?.Length);
+        Assert.DoesNotContain(period!, problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Equal("Monthly", problem.GetProperty("periodKind").GetString());
         await AssertKeyUnchangedAsync(s).ConfigureAwait(true);
     }
 

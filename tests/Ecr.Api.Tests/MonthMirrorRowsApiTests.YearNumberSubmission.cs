@@ -19,7 +19,7 @@ namespace Ecr.Api.Tests;
 /// The number of the year is October x 2 and is kept in January. The job of the edit of October left it old, or finds it right at the moment
 /// when a submission of January writes another one: in both cases nobody would ask for it again.
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorYearNumberTests
 {
     /// <summary>January is approved, October goes from 4 to 5, and its job ends without a result. October is submitted: the number follows.</summary>
     /// <param name="lost">Nothing of the job is left; otherwise it failed for good.</param>
@@ -210,11 +210,14 @@ public sealed partial class MonthMirrorRowsApiTests
             },
             services: _ => services => StepAtOtherMonths.Register(services, step)).ConfigureAwait(true);
     }
+}
 
-    private static Task<HttpResponseMessage> SubmitMonthAsync(HttpClient client, Scenario s, int period)
+public abstract partial class MonthMirrorTestsBase
+{
+    private protected static Task<HttpResponseMessage> SubmitMonthAsync(HttpClient client, Scenario s, int period)
         => WorkflowStepAsync(client, s, "submit", new { sheetDefId = s.Doc.SheetDefId, periodKey = period, acknowledgeWarnings = true });
 
-    private static async Task SetOctoberAsync(Scenario s, decimal value)
+    private protected static async Task SetOctoberAsync(Scenario s, decimal value)
     {
         var column = s.ColumnIds["M10"];
         await using var db = s.Builder.CreateContext();
@@ -222,14 +225,17 @@ public sealed partial class MonthMirrorRowsApiTests
             $"UPDATE doc.CellValue SET ValueNumeric = {value} WHERE PeriodKey = {Oct} AND ColumnDefId = {column}").ConfigureAwait(false));
     }
 
-    private static async Task<int> FormulaJobsAsync(Scenario s)
+    private protected static async Task<int> FormulaJobsAsync(Scenario s)
     {
         var target = DbBackgroundJobScheduler.TargetKeyOf<IFormulaRecalculationJob>(
             FormulaRecalculationTarget.OfDocument(s.Doc.DocumentId, createdByUserId: null));
         await using var db = s.Builder.CreateContext();
         return await db.JobProgresses.CountAsync(j => j.TargetKey == target && j.State == "Queued").ConfigureAwait(false);
     }
+}
 
+public sealed partial class MonthMirrorYearNumberTests
+{
     /// <summary>The real job of the formulas with a step of the test before it.</summary>
     private sealed class EndingFormulaJob(FormulaRecalculationJob inner, JobEnding ending, long documentId) : IFormulaRecalculationJob
     {

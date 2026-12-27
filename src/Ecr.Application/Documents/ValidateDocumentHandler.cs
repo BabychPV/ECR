@@ -71,7 +71,10 @@ public sealed class ValidateDocumentHandler(
     IUiStringCatalog? uiStrings = null,
 
     // The sheets of the document, for the months a finding names; `null` - tests.
-    IDocumentStore? documents = null)
+    IDocumentStore? documents = null,
+
+    // F200: the numbers of methodologies, only where parts of them are stored. `null` - tests.
+    Calculations.ShownResults? shownResults = null)
 {
     /// <summary>✎ Огляд H4: стеля знахідок порожніх входів методологій у результаті «Перевірити» (як перелік при відкритті).</summary>
     public const int MaxRequiredInputMessages = 5000;
@@ -396,7 +399,7 @@ public sealed class ValidateDocumentHandler(
             var permitSnapshot = await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false);
             messages.AddRange(await PermitCoverageIssues
                 .RunAsync(permitTargets, registries, cellStore, rowStore, periods, headers, dataMonths,
-                    permitSnapshot, documentId, instances, periodKey, currentUser.Language, ct, permitHistory, columnMapper)
+                    permitSnapshot, documentId, instances, periodKey, currentUser.Language, ct, permitHistory, columnMapper, shownResults)
                 .ConfigureAwait(false));
         }
 

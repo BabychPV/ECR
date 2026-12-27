@@ -279,8 +279,10 @@ async function measureAllHeaders(page: Page): Promise<string[]> {
       for (const part of Array.from(cell.querySelectorAll<HTMLElement>('.ecr-header-name, .ecr-header-unit, .ecr-hg-label, .ecr-header-required, .ecr-header-month-status'))) {
         const r = part.getBoundingClientRect();
         if (r.width === 0 || r.height === 0) continue;
-        if (r.top < cellBox.top - eps || r.bottom > cellBox.bottom + eps) {
-          problems.push(`«${who}» ${part.className}: поза коміркою по вертикалі ${r.top.toFixed(1)}–${r.bottom.toFixed(1)} проти ${cellBox.top.toFixed(1)}–${cellBox.bottom.toFixed(1)}`);
+        // F220: рамка назви сягає вище за перший рядок (місце для Й і Ё); рядок починається під її внутрішнім відступом.
+        const top = r.top + parseFloat(getComputedStyle(part).paddingTop);
+        if (top < cellBox.top - eps || r.bottom > cellBox.bottom + eps) {
+          problems.push(`«${who}» ${part.className}: поза коміркою по вертикалі ${top.toFixed(1)}–${r.bottom.toFixed(1)} проти ${cellBox.top.toFixed(1)}–${cellBox.bottom.toFixed(1)}`);
         }
         if (part.matches('.ecr-header-unit, .ecr-hg-label') && part.scrollHeight > part.clientHeight + 1) {
           problems.push(`«${who}» ${part.className}: текст обрізаний по висоті ${String(part.scrollHeight)} > ${String(part.clientHeight)}`);

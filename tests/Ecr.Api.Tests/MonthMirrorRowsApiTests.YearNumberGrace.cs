@@ -8,7 +8,7 @@ using Xunit;
 namespace Ecr.Api.Tests;
 
 /// <summary>January is edited in its days of grace: the number of the year is a late change too, unless a month of the year is still open.</summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorYearNumberTests
 {
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]

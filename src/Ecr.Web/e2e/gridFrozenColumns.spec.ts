@@ -475,3 +475,100 @@ test('frozen columns changed through a chosen range: nothing stays chosen rather
   await closeView(page);
   expect(await copied(page)).toBe('untouched');
 });
+
+/*
+ * F49: a click beside the table (its toolbar) took the frame off, though the cells stayed chosen and were copied. The frame is there exactly
+ * where Ctrl+C gives these cells, and nothing but the copy acts on them.
+ */
+const anyFrame = (page: Page) => page.locator('revo-grid').locator('.selection-border-range, .ecr-kept-frame').filter({ visible: true });
+
+async function chosenAndLeft(page: Page): Promise<{ box: { x: number; y: number; width: number; height: number } | null; text: string }> {
+  await open(page);
+  await chooseCells(page, { row: 1, col: 1 }, { row: 2, col: 2 });
+  const box = await anyFrame(page).boundingBox();
+  const text = (await copied(page)).trim();
+  await freeze(page);
+  await closeView(page);
+
+  return { box, text };
+}
+
+test('F49: the frame of the chosen cells stays after a click in the toolbar and moves with them, and Ctrl+C gives them', async ({ page }) => {
+  const before = await chosenAndLeft(page);
+
+  await expect(anyFrame(page)).toHaveCount(1);
+  expect(await anyFrame(page).boundingBox()).toEqual(before.box);
+  expect((await copied(page)).trim()).toBe(before.text);
+
+  const cell = scrolledCell(page, 1, 1);
+  const offset = async (): Promise<number> => Math.round(((await anyFrame(page).boundingBox())?.x ?? -999) - ((await cell.boundingBox())?.x ?? 0));
+  const start = await offset();
+  await cell.hover();
+  await page.mouse.wheel(60, 0);
+  await expect.poll(async () => (await cell.boundingBox())?.x).not.toBe(before.box?.x);
+  expect(await offset()).toBe(start);
+  await expect(anyFrame(page)).toHaveCount(1);
+});
+
+test('F49: Delete pressed in the toolbar changes nothing in the chosen cells', async ({ page }) => {
+  await chosenAndLeft(page);
+  const shown = await scrolledCell(page, 1, 1).innerText();
+
+  await page.keyboard.press('Delete');
+  await page.waitForTimeout(1_500);
+
+  expect(await patches(page)).toEqual([]);
+  expect(await scrolledCell(page, 1, 1).innerText()).toBe(shown);
+});
+
+test('F49: no frame where Ctrl+C gives nothing, and only the new one after the next choice', async ({ page }) => {
+  await chosenAndLeft(page);
+
+  await page.evaluate(() => {
+    const outside = document.createElement('button');
+    outside.id = 'outside';
+    outside.textContent = 'outside';
+    outside.style.cssText = 'position:fixed;left:0;bottom:0;z-index:9999';
+    document.body.append(outside);
+  });
+  await page.locator('#outside').click();
+  await expect(anyFrame(page)).toHaveCount(0);
+  expect(await copied(page)).toBe('untouched');
+
+  // Back in the toolbar the same cells are copied again.
+  await page.locator('[data-grid-view-menu]').first().focus();
+  expect(await copied(page)).not.toBe('untouched');
+  await expect(anyFrame(page)).toHaveCount(1);
+
+  await scrolledCell(page, 0, 1).click();
+  await expect(anyFrame(page)).toHaveCount(1);
+  await expect(page.locator('.ecr-kept-frame')).toHaveCount(0);
+});
+
+test('F49: the frame is there after a click on plain text beside the cells and in an open menu, where Ctrl+C gives them too', async ({ page }) => {
+  const before = await chosenAndLeft(page);
+
+  await page.getByText(/grid\.status\.count/).first().click();
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
+  expect((await copied(page)).trim()).toBe(before.text);
+  await expect(anyFrame(page)).toHaveCount(1);
+
+  await page.locator('[data-grid-view-menu]').first().click();
+  await page.locator('[data-grid-view-dropdown] button').first().focus();
+  expect((await copied(page)).trim()).toBe(before.text);
+  await expect(anyFrame(page)).toHaveCount(1);
+});
+
+test('F49: a key of the table chooses another cell: one frame, on that cell, and Ctrl+C gives it', async ({ page }) => {
+  await chosenAndLeft(page);
+
+  await page.locator('revo-grid [tabindex="0"]').last().focus();
+  await page.keyboard.press('Control+End');
+  await expect(formulaBar(page)).toContainText('M10');
+  await expect(page.locator('.ecr-kept-frame')).toHaveCount(0);
+  await page.locator('[data-grid-view-menu]').first().click();
+  await closeView(page);
+
+  await expect(anyFrame(page)).toHaveCount(1);
+  expect((await copied(page)).trim()).toBe('10');
+});

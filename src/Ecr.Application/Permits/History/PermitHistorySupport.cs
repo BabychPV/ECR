@@ -1,6 +1,7 @@
 // src/Ecr.Application/Permits/History/PermitHistorySupport.cs
 using System.Globalization;
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Errors;
@@ -91,8 +92,20 @@ internal sealed record PermitHistoryRow(
         {
             Decision = decision,
             SegmentTarget = segmentTarget,
+            Snapshot = snapshot,
         };
     }
+
+    /// <summary>Version of the month.</summary>
+    public required TemplateVersionSnapshot Snapshot { get; init; }
+
+    /// <summary>Whether the numbers of the row belong to another month (<see cref="YearNumbers"/>).</summary>
+    /// <param name="periods">Periods.</param>
+    /// <param name="bounds">Days of the month of the instance.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<bool> IsOfAnotherMonthAsync(IPeriodStore periods, PeriodBounds? bounds, CancellationToken ct)
+        => (await YearNumbers.ReadAsync(periods, Snapshot, Instance.DocumentId, new PeriodKey(Instance.PeriodKey), bounds, ct).ConfigureAwait(false))
+            .AreOfAnotherMonth(Table, Instance.SheetCopyId, RowKey);
 
     /// <summary>
     /// ✎ B2 (L5, дефект 2): Id таблиці й колонки, під якими лежать сегменти історії рядка (версія сегментів — ЧИННА). У
@@ -396,8 +409,12 @@ internal static class PermitHistoryReader
     internal sealed record RowTarget(
         TableDef Table, ColumnDef? Column, long? SheetCopyId, string RowKey, PeriodKey Period, long BaseEntryId,
         IReadOnlyDictionary<int, CellValueData> Cells, IReadOnlyList<PermitSegment> Segments,
-        IReadOnlyDictionary<int, string?> AddedBy, string? HeaderFieldCode = null, PeriodBounds? Bounds = null)
+        IReadOnlyDictionary<int, string?> AddedBy, string? HeaderFieldCode = null, PeriodBounds? Bounds = null,
+        bool OfAnotherMonth = false, TableInstanceRef? Instance = null, long RowId = 0)
     {
+        /// <summary>F200: the results the numbers of <c>Calculated</c> columns are, by column.</summary>
+        public IReadOnlyDictionary<int, ResultOrigin>? Origins { get; init; }
+
         /// <summary>The permit column's id (0 — the row relies on the header permit, Ship 2).</summary>
         public int PermitColumnId => Column?.Id ?? 0;
 
@@ -407,12 +424,15 @@ internal static class PermitHistoryReader
         /// <summary>The spans of the history.</summary>
         public IReadOnlyList<PermitSpan> Spans { get; } =
             PermitTimeline.Spans(BaseEntryId, Segments.Select(s => (s.ValidFrom, s.RegistryEntryId)));
+
+        /// <summary>What the row has to divide in this period; nothing if its numbers belong to another month (<see cref="YearNumbers"/>).</summary>
+        public IReadOnlyList<PermitSplitUnit> Units => OfAnotherMonth ? [] : SplitUnits(Table, Period, Bounds, Spans);
     }
 
     /// <summary>The history of the row just written.</summary>
     public static async Task<RowPermitHistoryDto> RowAsync(
         IPermitHistoryStore store, IRegistryStore registries, PermitHistoryRow row, string? language, DocumentReadScope readable,
-        CancellationToken ct, PeriodBounds? bounds = null)
+        CancellationToken ct, PeriodBounds? bounds = null, bool ofAnotherMonth = false)
     {
         // ✎ B2 (L5, дефект 2): сегменти — за Id версії сегментів (`SegmentTarget`), частини місяця — за версією екземпляра.
         var segments = await store
@@ -422,12 +442,12 @@ internal static class PermitHistoryReader
             .ConfigureAwait(false);
         var target = new RowTarget(
             row.Table, row.Column, row.Instance.SheetCopyId, row.RowKey, new PeriodKey(row.Instance.PeriodKey), row.BaseEntryId,
-            row.Cells, segments, segments.ToDictionary(s => s.Id, _ => (string?)null), Bounds: bounds);
+            row.Cells, segments, segments.ToDictionary(s => s.Id, _ => (string?)null), Bounds: bounds, OfAnotherMonth: ofAnotherMonth);
         var entries = (await registries
                 .FindEntriesByIdsAsync([.. segments.Select(s => s.RegistryEntryId).Append(row.BaseEntryId).Distinct()], ct)
                 .ConfigureAwait(false))
             .ToDictionary(e => e.Id);
-        var months = SplitUnits(target.Table, target.Period, bounds, target.Spans).Select(u => u.PartKey).ToList();
+        var months = target.Units.Select(u => u.PartKey).ToList();
         var parts = await store.PartsAsync(row.Instance.DocumentId, months, ct).ConfigureAwait(false);
         return RowDto(target, entries, parts, readable, language).Dto;
     }
@@ -457,7 +477,7 @@ internal static class PermitHistoryReader
         var pendingCount = 0;
         var anyHidden = false;
         var numbers = row.Table.Columns.ToDictionary(c => c.Id, c => (Value: row.Cells.GetValueOrDefault(c.Id), IsCalculated: IsCalculated(c, row.Cells)));
-        foreach (var unit in SplitUnits(row.Table, row.Period, row.Bounds, row.Spans))
+        foreach (var unit in row.Units)
         {
             var monthKey = unit.PartKey;
             var inMonth = PermitTimeline.InUnit(row.Spans, unit);
@@ -475,7 +495,9 @@ internal static class PermitHistoryReader
                 .ToDictionary(g => g.Key, g => g.ToList());
             var done = rowParts
                 .Where(g => numbers.TryGetValue(g.Key, out var n)
-                            && (n.IsCalculated ? IsDivided(g.Value, spans.Count, n.Value) : IsSplit(g.Value, spans.Count)))
+                            && (n.IsCalculated
+                                ? IsDivided(g.Value, spans.Count, n.Value) && AreOf(g.Value, row.Table.Columns.First(c => c.Id == g.Key), row.Origins?.GetValueOrDefault(g.Key))
+                                : IsSplit(g.Value, spans.Count)))
                 .Select(g => g.Key)
                 .ToHashSet();
             var pending = DataCellsInUnit(row.Table, row.Period, row.Cells, new HashSet<int> { row.PermitColumnId }, unit)
@@ -488,7 +510,7 @@ internal static class PermitHistoryReader
             List<ColumnDef> cellColumns = monthColumns.Count > 0
                 ? [.. monthColumns.Where(c => row.Period.Year == unit.First.Year && c.MonthNumber == unit.First.Month)]
                 : row.Table.Columns
-                    .Where(c => !c.IsDeleted && c.DataType is CellDataType.Decimal or CellDataType.Int or CellDataType.Formula && c.Id != row.PermitColumnId
+                    .Where(c => !c.IsDeleted && c.DataType is CellDataType.Decimal or CellDataType.Int or CellDataType.Formula or CellDataType.Calculated && c.Id != row.PermitColumnId
                                 && (rowParts.ContainsKey(c.Id)
                                     || DataCellsInUnit(row.Table, row.Period, row.Cells, new HashSet<int>(), unit).Any(d => d.Id == c.Id)
                                     || CalculatedCellsInUnit(row.Table, row.Period, row.Cells, unit).Any(d => d.Id == c.Id)))
@@ -503,7 +525,13 @@ internal static class PermitHistoryReader
                         ? ps.FirstOrDefault(p => p.PartNo == n)?.ValueNumeric
                         : null)],
                     done.Contains(c.Id),
-                    numbers[c.Id].IsCalculated))
+                    numbers[c.Id].IsCalculated,
+                    row.Origins?.GetValueOrDefault(c.Id)?.Whole switch
+                    {
+                        ResultWhole.SeveralResults => CellSplitValueDto.SeveralResults,
+                        ResultWhole.PlaceUnknown => CellSplitValueDto.PlaceUnknown,
+                        _ => null,
+                    }))
                 .ToList();
             List<string> pendingCodes = [.. pending.Where(c => readable.CanReadColumn(c.Id)).Select(c => c.Code)];
             split.Add(new SplitMonthDto(unit.First, pendingCodes, spans, cellValues, unit.IsSingleMonth ? null : unit.Last));
@@ -604,18 +632,18 @@ internal static class PermitHistoryReader
         return monthColumns.Count > 0
             ? monthColumns.Where(c => period.Year == unit.First.Year && c.MonthNumber == unit.First.Month)
             : unit.PartKey == period.Value
-                ? table.Columns.Where(c => !c.IsDeleted && c.DataType is CellDataType.Decimal or CellDataType.Int or CellDataType.Formula)
+                ? table.Columns.Where(c => !c.IsDeleted && c.DataType is CellDataType.Decimal or CellDataType.Int or CellDataType.Formula or CellDataType.Calculated)
                 : [];
     }
 
-    /// <summary>F200: the number of a formula column, also a manual one in its place, or a calculated number in any other column.</summary>
+    /// <summary>F200: the number of a formula column, also a manual one in its place, that of a methodology, or a calculated number in any other column.</summary>
     /// <param name="column">Column.</param>
     /// <param name="cells">Cells of the row.</param>
     public static bool IsCalculated(ColumnDef column, IReadOnlyDictionary<int, CellValueData> cells)
     {
         ArgumentNullException.ThrowIfNull(column);
         ArgumentNullException.ThrowIfNull(cells);
-        return column.DataType == CellDataType.Formula || (cells.TryGetValue(column.Id, out var v) && v is { IsEmpty: false, IsCalculated: true });
+        return column.DataType is CellDataType.Formula or CellDataType.Calculated || (cells.TryGetValue(column.Id, out var v) && v is { IsEmpty: false, IsCalculated: true });
     }
 
     /// <summary>
@@ -628,6 +656,23 @@ internal static class PermitHistoryReader
     public static bool IsDivided(IReadOnlyCollection<CellPermitPart> parts, int partCount, CellValueData? value)
         => value is { IsEmpty: false, ValueNumeric: { } number } && IsSplit(parts, partCount)
            && parts.Where(p => p.PartNo <= partCount).Sum(p => p.ValueNumeric ?? 0m) == number;
+
+    /// <summary>
+    /// F200: the parts of a number of a methodology name the result they divide, as <c>rpt.v_CalculationResultByPermit</c> reads them: parts of
+    /// another methodology, output or substance are not parts of this number, even with the same sum. Any other number has nothing to name.
+    /// </summary>
+    /// <param name="parts">Stored parts of the cell.</param>
+    /// <param name="column">Column.</param>
+    /// <param name="origin">The result the number is; <c>null</c> - there is none.</param>
+    public static bool AreOf(IReadOnlyCollection<CellPermitPart> parts, ColumnDef column, ResultOrigin? origin)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        ArgumentNullException.ThrowIfNull(column);
+        return column.DataType != CellDataType.Calculated
+               || (origin is { Whole: ResultWhole.Nothing }
+                   && parts.All(p => p.MethodologyId == origin.MethodologyId && p.SubstanceEntryId == origin.SubstanceEntryId
+                                     && string.Equals(p.OutputCode, origin.OutputCode, StringComparison.OrdinalIgnoreCase)));
+    }
 
     /// <summary>A cell is split when every one of its <paramref name="partCount"/> parts holds a value.</summary>
     public static bool IsSplit(IReadOnlyCollection<CellPermitPart> parts, int partCount)

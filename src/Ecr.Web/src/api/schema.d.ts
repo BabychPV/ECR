@@ -11972,6 +11972,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/opening": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Opens a document whose link names no month: the month it opens on, the calendar of its project, the card and the tables of that month.
+         *     The right is `Document.View`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentOpeningDto"];
+                        "text/json": components["schemas"]["DocumentOpeningDto"];
+                        "text/plain": components["schemas"]["DocumentOpeningDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/purge": {
         parameters: {
             query?: never;
@@ -46148,6 +46202,8 @@ export interface components {
              * @description The stored value (the sum once split; the single «unsplit» value before).
              */
             total: null | string;
+            /** @description F200: why the number of a methodology cannot be divided: `severalResults`, `placeUnknown`; `null` - it can. */
+            wholeBecause?: null | string;
         };
         /**
          * @description Фізична модель зберігання комірок таблиці (D-21).
@@ -46906,7 +46962,7 @@ export interface components {
             /** @description False: the template switched the total of the column off, the page leaves the place under it empty. */
             showTotal?: boolean;
             style?: null | components["schemas"]["CellStyleDto"];
-            /** @description E06: the column beside it with the unit of each row for these numbers; null - none, or not visible to the reader. */
+            /** @description E06: the unit column after the whole group of number columns this one stands in: the unit of each row for these numbers; null - none, or not visible to the reader. */
             unitColumnCode?: null | string;
             /** Format: int32 */
             unitId: null | number;
@@ -49000,6 +49056,20 @@ export interface components {
              */
             withIssues: number;
         };
+        /** @description What a page needs to open a document whose link names no month. */
+        DocumentOpeningDto: {
+            /** @description The same as `GET /projects/{id}/periods`. */
+            calendar: components["schemas"]["PeriodCalendarDto"];
+            document: null | components["schemas"]["DocumentSummary"];
+            /**
+             * Format: int32
+             * @description The month it opens on: the current one of the project, for a year document the first month of that year. `null` - the project has
+             *     none; then only the calendar is told.
+             */
+            periodKey: null | number;
+            /** @description The same as `GET /documents/{id}/tables?periodKey=` for that month. */
+            tables: components["schemas"]["DocumentTableDto"][];
+        };
         /** @description Власник документа після передачі. */
         DocumentOwnerDto: {
             /**
@@ -51057,7 +51127,7 @@ export interface components {
             latestFrom: null | string;
             /**
              * Format: int32
-             * @description Those of them with 0 &lt; Σ &lt; 90 %: most likely an incomplete composition.
+             * @description Those of them with 0 &lt; Σ below the limit of the sum rule (lowSumBelow): most likely an incomplete composition.
              */
             lowSumVersions: number;
             /** @description Назва. */
@@ -55010,7 +55080,6 @@ export interface components {
              *     перерахунок (`RecalculationJobId`); `null` - перегляду немає.
              */
             computedCells?: null | components["schemas"]["ComputedCellDto"][];
-            /** @description F13: new rows that approved months do not take; `null` - every month takes them. */
             leftOut?: null | components["schemas"]["RowsLeftOutDto"];
             /**
              * @description Адреси `rowKey:columnCode` комірок, записаних за політикою `Warn`
@@ -60464,7 +60533,6 @@ export interface components {
         };
         /** @description Створений рядок динамічної таблиці. */
         RowKeyResponse: {
-            /** @description F13: the approved months that do not take the row; `null` - every month takes it. */
             leftOut?: null | components["schemas"]["RowsLeftOutDto"];
             /**
              * @description Задача формул нового рядка (колонки `SHEETNAME()`); `null` — задачі немає. Клієнт стежить за нею, як за

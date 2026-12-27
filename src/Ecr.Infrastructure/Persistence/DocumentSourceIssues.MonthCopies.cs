@@ -41,22 +41,6 @@ internal sealed partial class DocumentSourceIssues
         """);
 
     /// <summary>
-    /// The live rows of <see cref="Pages"/>. The instances of a page are created together, so their ids follow each other: every unbroken run of ids is
-    /// one seek. The cells are read the same way by the ids of the rows. An id that stands alone is a seek of its own, as before.
-    /// </summary>
-    private static readonly string PageRows = string.Create(
-        System.Globalization.CultureInfo.InvariantCulture,
-        $"""
-        SELECT r.PeriodKey, r.Id, r.TableInstanceId, r.RowKey
-          FROM (SELECT g.PeriodKey, MIN(g.Id) AS Lo, MAX(g.Id) AS Hi
-                  FROM (SELECT i.PeriodKey, i.Id, i.Id - DENSE_RANK() OVER (PARTITION BY i.PeriodKey ORDER BY i.Id) AS Grp
-                          FROM ({Pages}) AS i) AS g
-                 GROUP BY g.PeriodKey, g.Grp) AS b
-         INNER LOOP JOIN doc.TableRow AS r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
-               ON r.PeriodKey = b.PeriodKey AND r.TableInstanceId BETWEEN b.Lo AND b.Hi AND r.IsDeleted = 0
-        """);
-
-    /// <summary>
     /// Follows <see cref="SourceFingerprintSql"/> as one more part of the same statement: one row for each asked period of a source with
     /// month columns in a monthly project, without such numbers too, so that a state without the part is known to be an older one.
     /// </summary>
@@ -66,16 +50,13 @@ internal sealed partial class DocumentSourceIssues
     /// while the month itself has none for the same row and column, and the results are left out: each month calculates its own.
     /// One hash for each number and one sum: the sum of a month does not depend on the order, and its text says the page (a result: with a
     /// minus), the row and the column, so numbers that change places show.
-    /// The price (F244): the pages are read as runs of rows, and what is joined to them by a hash, not by a seek for each row or result. A source of
-    /// 20 tables with 300 rows on each of twelve pages: 304,117 -> 16,585 pages, with results 2,037,829 -> 327,861. The callers ask for all twelve
-    /// months, so the hashes are most of the time that is left. <c>ISNULL</c> has them calculated once: SUM of a value that may be null counts its
-    /// nulls too and calculated each hash twice. <c>HASH GROUP</c>: the server expects a few numbers and would sort all of them outside the memory.
-    /// The memory (F253): the first side of a hash join is kept in memory, so the results come last in every join of their part.
-    /// <c>DISABLE_OPTIMIZED_NESTED_LOOP</c>: no sort of the results before they are looked up. <c>MAX_GRANT_PERCENT</c>: a full edition works in
-    /// batches from 131,072 results on and gave each hash its share of the whole estimate, 625 MB for 14 used; one percent leaves it the least
-    /// its hashes need, 30 MB (14 without batches). <c>MAXDOP 1</c>: each thread takes that least again, 176 MB for six; a recalculation reads
-    /// with one thread anyway, but <see cref="RecalcQueryHintInterceptor"/> leaves alone a statement that has hints of its own. All of them exist
-    /// from SQL Server 2016 SP1 on. <c>DISALLOW_BATCH_MODE</c> would be an error before 2019.
+    /// The price (F244, F253): the rows and the numbers of a page are two ranges of their keys, merged as they are read, so nothing of them is kept in
+    /// memory; a page whose rows are scattered (as in <see cref="SourceTokenSql"/>) is read row by row. The results come last in every hash join of their part.
+    /// <c>ISNULL</c> has each hash calculated once: SUM of a value that may be null counts its nulls too and calculated it twice.
+    /// The hints: <c>HASH GROUP</c>, since the server expects a few numbers and would sort all of them; <c>NO_PERFORMANCE_SPOOL</c>, or it writes all
+    /// numbers to a work table; <c>DISABLE_OPTIMIZED_NESTED_LOOP</c>: no sort of the results before they are looked up; <c>MAX_GRANT_PERCENT</c>:
+    /// an estimate far too high asked for up to 625 MB on a full edition, the joins need 10. <c>MAXDOP 1</c>: each thread takes that least again;
+    /// <see cref="RecalcQueryHintInterceptor"/> leaves alone a statement that has hints of its own. All of them exist from SQL Server 2016 SP1 on.
     /// </remarks>
     internal static readonly string MonthCopiesSql = string.Create(
         System.Globalization.CultureInfo.InvariantCulture,
@@ -98,20 +79,24 @@ internal sealed partial class DocumentSourceIssues
                           FROM (SELECT o.D, o.Y, o.T, o.Routed, o.PeriodKey, o.RowKey, o.ColumnDefId, o.ValueNumeric, cd.MonthNumber
                                   FROM ({AskedColumns}) AS cd
                                  INNER HASH JOIN
-                                       (SELECT pr.D, pr.Y, pr.T, pr.Routed, pr.PeriodKey, pr.RowKey, n.ColumnDefId, n.ValueNumeric
-                                          FROM (SELECT pg.D, pg.Y, pg.T, pg.Routed, r.PeriodKey, r.Id, r.RowKey
-                                                  FROM ({Pages}) AS pg
-                                                 INNER HASH JOIN ({PageRows}) AS r ON r.PeriodKey = pg.PeriodKey AND r.TableInstanceId = pg.Id) AS pr
-                                         INNER HASH JOIN
-                                               (SELECT c.PeriodKey, c.TableRowId, c.ColumnDefId, c.ValueNumeric
-                                                  FROM (SELECT g.PeriodKey, MIN(g.Id) AS Lo, MAX(g.Id) AS Hi
-                                                          FROM (SELECT w.PeriodKey, w.Id, w.Id - DENSE_RANK() OVER (PARTITION BY w.PeriodKey ORDER BY w.Id) AS Grp
-                                                                  FROM ({PageRows}) AS w) AS g
-                                                         GROUP BY g.PeriodKey, g.Grp) AS b
-                                                 INNER LOOP JOIN doc.CellValue AS c WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))
-                                                       ON c.PeriodKey = b.PeriodKey AND c.TableRowId BETWEEN b.Lo AND b.Hi
-                                                      AND c.ValueNumeric IS NOT NULL AND c.IsEmpty = 0) AS n
-                                               ON n.PeriodKey = pr.PeriodKey AND n.TableRowId = pr.Id) AS o
+                                       (SELECT pg.D, pg.Y, pg.T, pg.Routed, pg.PeriodKey, n.RowKey, n.ColumnDefId, n.ValueNumeric
+                                          FROM ({Pages}) AS pg
+                                         CROSS APPLY (SELECT COUNT_BIG(*) AS N, MIN(l.Id) AS Lo, MAX(l.Id) AS Hi
+                                                        FROM doc.TableRow AS l WITH (FORCESEEK, INDEX (IX_TableRow_Live))
+                                                       WHERE l.PeriodKey = pg.PeriodKey AND l.TableInstanceId = pg.Id AND l.IsDeleted = 0) AS b
+                                         CROSS APPLY (SELECT r.RowKey, c.ColumnDefId, c.ValueNumeric
+                                                        FROM doc.TableRow AS r WITH (FORCESEEK (PK_TableRow (PeriodKey, Id)))
+                                                       INNER MERGE JOIN doc.CellValue AS c WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))
+                                                             ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
+                                                       WHERE r.PeriodKey = pg.PeriodKey AND r.Id >= b.Lo AND r.Id <= b.Hi AND r.TableInstanceId = pg.Id AND r.IsDeleted = 0
+                                                         AND c.PeriodKey = pg.PeriodKey AND c.TableRowId >= b.Lo AND c.TableRowId <= b.Hi
+                                                         AND c.ValueNumeric IS NOT NULL AND c.IsEmpty = 0 AND b.Hi - b.Lo < b.N * 8
+                                                      UNION ALL
+                                                      SELECT r.RowKey, c.ColumnDefId, c.ValueNumeric
+                                                        FROM doc.TableRow AS r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                                                       INNER LOOP JOIN doc.CellValue AS c WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))
+                                                             ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.ValueNumeric IS NOT NULL AND c.IsEmpty = 0
+                                                       WHERE r.PeriodKey = pg.PeriodKey AND r.TableInstanceId = pg.Id AND r.IsDeleted = 0 AND b.Hi - b.Lo >= b.N * 8) AS n) AS o
                                        ON o.ColumnDefId = cd.Id AND cd.MonthNumber <> o.PeriodKey % 100) AS v
                          -- CASE, not OR: the numbers of a page for each month pass by without a look at the rest.
                          WHERE 1 = CASE WHEN v.Routed = 0 THEN 1
@@ -140,13 +125,16 @@ internal sealed partial class DocumentSourceIssues
                                  INNER LOOP JOIN doc.Document AS d ON d.Id = y.D
                                  INNER LOOP JOIN doc.Project AS p ON p.Id = d.ProjectId AND p.PeriodKind = {(byte)PeriodKind.Monthly}
                                  CROSS JOIN {MonthNumbers} AS n (N)
-                                 INNER LOOP JOIN calc.CalculationRun AS cr WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey)))
-                                       ON cr.Status = N'Current' AND cr.ProjectId = d.ProjectId AND cr.PeriodKey = y.Y * 100 + n.N
-                                      AND (cr.DocumentId = y.D
-                                           OR (cr.DocumentId IS NULL
-                                               AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
-                                                                WHERE own.Status = N'Current' AND own.ProjectId = d.ProjectId AND own.PeriodKey = y.Y * 100 + n.N
-                                                                  AND own.DocumentId = y.D)))
+                                 CROSS APPLY (SELECT mine.PeriodKey, mine.Id
+                                                FROM calc.CalculationRun AS mine WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                               WHERE mine.Status = N'Current' AND mine.ProjectId = d.ProjectId AND mine.PeriodKey = y.Y * 100 + n.N AND mine.DocumentId = y.D
+                                              UNION ALL
+                                              SELECT whole.PeriodKey, whole.Id
+                                                FROM calc.CalculationRun AS whole WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                               WHERE whole.Status = N'Current' AND whole.ProjectId = d.ProjectId AND whole.PeriodKey = y.Y * 100 + n.N AND whole.DocumentId IS NULL
+                                                 AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                                                  WHERE own.Status = N'Current' AND own.ProjectId = d.ProjectId AND own.PeriodKey = y.Y * 100 + n.N
+                                                                    AND own.DocumentId = y.D)) AS cr
                                  INNER LOOP JOIN calc.CalculationResult AS own WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
                                        ON own.PeriodKey = cr.PeriodKey AND own.DocumentId = y.D AND own.CalculationRunId = cr.Id) AS res
                                ON pg.PeriodKey = res.PeriodKey AND pg.Id = res.TableInstanceId AND pg.D = res.D AND pg.Routed = 0)
@@ -154,7 +142,7 @@ internal sealed partial class DocumentSourceIssues
                                ON cd.TableDefId = pg.T AND cd.Code = res.OutputCode AND cd.MonthNumber <> res.PeriodKey % 100) AS x
                  GROUP BY x.D, x.Y, x.MonthNumber) AS m
                ON m.D = s.D AND m.Y = s.P / 100 AND m.MonthNumber = s.P % 100
-        OPTION (HASH GROUP, MAXDOP 1, MAX_GRANT_PERCENT = 1, USE HINT ('DISABLE_OPTIMIZED_NESTED_LOOP'))
+        OPTION (HASH GROUP, MAXDOP 1, NO_PERFORMANCE_SPOOL, MAX_GRANT_PERCENT = 1, USE HINT ('DISABLE_OPTIMIZED_NESTED_LOOP'))
         """);
 
     /// <summary>The whole statement of the fingerprints. Stands after <see cref="MonthCopiesSql"/>: fields are set in the order of the file.</summary>

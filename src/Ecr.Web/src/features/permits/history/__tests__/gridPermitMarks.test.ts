@@ -95,10 +95,28 @@ describe('withPermitMarks', () => {
     expect(properties['class']).toBe('ecr-cell-numeric ecr-cell-split-done');
   });
 
-  it('a number of a methodology in a row with history says it stays whole; a zero or another row — no note', () => {
-    expect(cell(marked[2]!, 'R1', '3').properties['title']).toBe('permits.history.calculatedNotSplit');
-    expect(cell(marked[2]!, 'R1', '0.0000').properties['title']).toBeUndefined();
-    expect(cell(marked[2]!, 'R2', '3').properties['title']).toBeUndefined();
+  it.each([
+    ['severalResults', '3', 'permits.history.calculatedNotSplit'],
+    ['placeUnknown', '3', 'permits.history.placeUnknown'],
+    ['severalResults', '0.0000', undefined],
+  ])('F200: a number of a methodology that cannot be divided says why (%s, %s); another row or no reason from the server — no note', (wholeBecause, total, note) => {
+    const month = seaWaterRow().splitMonths[0]!;
+    const number = { columnCode: 'Total', total, parts: [null, null], isSplit: false, isCalculated: true, wholeBecause };
+    const history = historyOf(seaWaterRow({ splitMonths: [{ ...month, cells: [...month.cells, number] }] }));
+    const shown = withPermitMarks(columns, slice, permitGridMarksOf(history, 701, null), rowKeyOf);
+
+    expect(cell(shown[2]!, 'R1', total).properties['title']).toBe(note);
+    expect(cell(shown[2]!, 'R2', total).properties['title']).toBeUndefined();
+    expect(cell(marked[2]!, 'R1', total).properties['title']).toBeUndefined();
+  });
+
+  it('F200: a divided number of a methodology has the mark of a division, like that of a formula', () => {
+    const month = seaWaterRow().splitMonths[0]!;
+    const number = { columnCode: 'Total', total: '3', parts: ['1', '2'], isSplit: true, isCalculated: true };
+    const history = historyOf(seaWaterRow({ splitMonths: [{ ...month, cells: [...month.cells, number] }] }));
+    const shown = withPermitMarks(columns, slice, permitGridMarksOf(history, 701, null), rowKeyOf);
+
+    expect((cell(shown[2]!, 'R1', '3').template as Node).props['data-split-cell']).toBe('split');
   });
 
   it('F13 p220 j7: a CALCULATED row (server lists no cell to split) — no «Split needed», the value and «credited to …»', () => {

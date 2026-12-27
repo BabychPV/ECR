@@ -43,9 +43,12 @@ public sealed partial class MonthMirrorRowsApiTests
             Assert.Equal(nameof(EditDenyReason.NoGrant), ReasonOf(body));
             Assert.Empty(await LiveRowsAsync(s, "TYPED").ConfigureAwait(true));
         });
+}
 
+public abstract partial class MonthMirrorTestsBase
+{
     /// <summary>Signs in a person with the same grant as the user of the scenario, but only in the months given.</summary>
-    private static async Task<HttpClient> SignInLimitedAsync(EcrApiFactory app, Scenario s, int from, int to)
+    private protected static async Task<HttpClient> SignInLimitedAsync(EcrApiFactory app, Scenario s, int from, int to)
     {
         var userName = $"q17l_{Guid.NewGuid():N}"[..20];
         await using (var db = s.Builder.CreateContext())
@@ -74,7 +77,10 @@ public sealed partial class MonthMirrorRowsApiTests
         Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");
         return client;
     }
+}
 
+public sealed partial class MonthMirrorRowsApiTests
+{
     private static async Task<JsonElement> FirstRowAsync(HttpClient client, YearlyPage page)
     {
         var slice = await ReadAsync(

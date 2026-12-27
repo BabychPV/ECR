@@ -2,6 +2,7 @@
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Documents.CalcStatus;
 
@@ -31,7 +32,8 @@ public sealed class DocumentStaleMonths(
     IPeriodStore periods,
     IWorkflowStore workflow,
     IDocumentStore documents,
-    IDocumentSheetCopyStore sheetCopies)
+    IDocumentSheetCopyStore sheetCopies,
+    IRowMonthAnchors? rowMonths = null)    // `null` - tests.
 {
     /// <summary>Застарілі місяці документа з ознакою «перерахується».</summary>
     /// <param name="documentId">Документ.</param>
@@ -76,6 +78,19 @@ public sealed class DocumentStaleMonths(
                 .ToDictionary(g => g.SheetDefId, g => g.Copies);
         }
 
+        // G19: an approved first month still calculates the rows of the open months and the numbers of the year, as the recalculation itself decides.
+        var approved = sheets is null
+            ? []
+            : keys.Where(k => AllApproved(sheets.GetValueOrDefault(k) ?? [], included, copies)).ToHashSet();
+        var lost = stale.Where(m => m.FormulasLost && approved.Contains(m.PeriodKey)).Select(m => m.PeriodKey).Distinct().ToList();
+        if (lost.Count > 0 && rowMonths is not null)
+        {
+            var open = await rowMonths
+                .WithOpenRowsAsync([.. lost.Select(k => new CalculationTarget(documentId, new PeriodKey(k)))], sheetDefId: null, ct)
+                .ConfigureAwait(false);
+            approved.ExceptWith(open.Select(t => t.PeriodKey.Value));
+        }
+
         return
         [
             .. stale.OrderBy(m => m.PeriodKey).Select(m =>
@@ -84,7 +99,7 @@ public sealed class DocumentStaleMonths(
                     Effective(states.GetValueOrDefault(m.PeriodKey), permitted.Contains(m.PeriodKey)),
                     archived,
                     window,
-                    sheets is not null && AllApproved(sheets.GetValueOrDefault(m.PeriodKey) ?? [], included, copies));
+                    approved.Contains(m.PeriodKey));
                 return new CalcStaleMonthDto(m.PeriodKey, m.Since, reason is null, reason, ApprovedMonthCauseDto.Of(m.Cause));
             }),
         ];

@@ -12,12 +12,16 @@ using Xunit.Abstractions;
 
 namespace Ecr.Api.Tests;
 
+public abstract partial class MonthMirrorTestsBase
+{
+    private protected static readonly AsyncLocal<StrongBox<bool>?> Measuring = new();
+}
+
 /// <summary>R4: a row added after a month was approved does not get into that month until the month is reopened.</summary>
 /// <remarks>MUTATION: in <c>MirroredRowCreation.BatchesAsync</c> do not leave the approved months out - the first test is red.</remarks>
-public sealed partial class MonthMirrorRowsApiTests
+[Collection("SqlServer")]
+public sealed partial class MonthMirrorLateRowsTests(SqlServerFixture sql, ITestOutputHelper output) : MonthMirrorTestsBase(sql, output)
 {
-    private static readonly AsyncLocal<StrongBox<bool>?> Measuring = new();
-
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -157,16 +161,17 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>The number of commands does not depend on how many months the table was opened in or approved in.</summary>
+    /// <remarks>Both documents have an approved month with the table: the answer that names it (F13) takes two commands, for one month as for three.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "R4-approved-rows")]
     public async Task Adding_a_row_takes_the_same_number_of_commands_for_more_months()
     {
-        var few = await MeasureAddingAsync([1, 10], [2]).ConfigureAwait(true);
+        var few = await MeasureAddingAsync([1, 2, 10], [2]).ConfigureAwait(true);
         var many = await MeasureAddingAsync([1, 2, 3, 4, 5, 6, 10, 11], [2, 3, 4]).ConfigureAwait(true);
 
-        output.WriteLine($"2 months, 1 approved = {few.Total}; 8 months, 3 approved = {many.Total}\n{few.Format()}");
+        output.WriteLine($"3 months, 1 approved = {few.Total}; 8 months, 3 approved = {many.Total}\n{few.Format()}");
         Assert.True(few.Total == many.Total, $"{few.Total} and {many.Total}\n--- few:\n{few.Format()}\n--- many:\n{many.Format()}");
     }
 
@@ -235,8 +240,11 @@ public sealed partial class MonthMirrorRowsApiTests
 
         return seen.MinBy(t => t.Total)!;
     }
+}
 
-    private static async Task<CommandTallySnapshot> MeasureAsync(Func<Task> action)
+public abstract partial class MonthMirrorTestsBase
+{
+    private protected static async Task<CommandTallySnapshot> MeasureAsync(Func<Task> action)
     {
         // The setting of the server is read again every ten minutes, whatever is measured.
         using var counter = new SqlClientCommandCounter(
@@ -259,7 +267,7 @@ public sealed partial class MonthMirrorRowsApiTests
         return counter.Tally.Snapshot();
     }
 
-    private static async Task ApproveAsync(Scenario s, int month, bool markIsKnown)
+    private protected static async Task ApproveAsync(Scenario s, int month, bool markIsKnown)
     {
         await using var db = s.Builder.CreateContext();
         await using var transaction = await db.Database.BeginTransactionAsync().ConfigureAwait(false);
@@ -277,7 +285,7 @@ public sealed partial class MonthMirrorRowsApiTests
         await transaction.CommitAsync().ConfigureAwait(false);
     }
 
-    private static async Task<List<string>> KeysOnScreenAsync(HttpClient client, Scenario s, int period)
+    private protected static async Task<List<string>> KeysOnScreenAsync(HttpClient client, Scenario s, int period)
     {
         var table = period == s.Doc.PeriodKey.Value ? s.Doc.TableInstanceId : s.Others[period].TableInstanceId;
         using var response = await client.GetAsync(new Uri(

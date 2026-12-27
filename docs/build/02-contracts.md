@@ -3492,7 +3492,9 @@ public interface IDocumentPeriodReopenStore
 `doc.PermitSegment` — пізніші дозволи «з дати» комірки дозволу рядка (логічна адреса: таблиця, копія аркуша, ключ рядка,
 колонка) або поля шапки; базовий дозвіл — значення комірки/шапки, сегмент діє до дня перед наступним. `doc.CellPermitPart`
 — частини місячного значення між дозволами (`ps_ByPeriodKey`, архівуються з періодом у `arc.CellPermitPart`); місячна
-комірка тримає суму частин.
+комірка тримає суму частин. ✎ 2026-12-27 (F200, міграція `PP01CellPermitPartResult`): частина числа методики називає результат,
+який ділить (`MethodologyId`, `OutputCode`, `SubstanceEntryId`; у частин введених чисел і формул - `NULL`). Частина рахується, лише поки
+результат комірки той самий і частини дають його точно; звіт - `rpt.v_CalculationResultByPermit`. `Down` тримає такі частини в `doc.KeptResultPart`, наступний `Up` повертає їх.
 
 ```csharp
 public interface IPermitHistoryStore
@@ -4609,7 +4611,11 @@ Q-17.4: сесія читання власників на ОДНУ задачу 
 відкриває її на час прогону (поточний період + зсуви `[Period:-N]`/`[Period:#k]`);
 `MonthRoutedCellStore` у сесії читає введені комірки власників раз на ключ
 (документ × період-власник × таблиця), а не на кожен період читання. Перерахунок
-введених комірок власників НЕ пише, тому інвалідації немає; поза сесією кешу немає.
+введених комірок власників НЕ пише; обчислена комірка поверх введеної викидає ключ із кешу; поза сесією кешу немає.
+C05: натискання на весь документ відкриває одну сесію на захоплення задачі, а не на кожен місяць. Лок документа між
+місяцями вільний, тож правка за цей час у сесії не видна: межа входів захоплення старша за неї, правка має власний
+перерахунок (він закінчує захоплення) або позначку. Перерахунок, який це натискання бере на себе (паркує), кличе
+`ForgetOwnerReads`. Ціна: до `OwnerPrefetchMaxCells` комірок (100 000) у пам'яті до кінця захоплення, не місяця.
 Перерахунок читачів: `CrossPeriodReaders.ReaderSequences` — змінений ВВЕДЕНИЙ
 стовпець таблиці «місяці в колонках» робить читачами всі наявні періоди року,
 окрім періоду каскаду, де є залежність-комірка зі зсувом 0/null на цю колонку
@@ -4620,6 +4626,8 @@ Q-17.4: сесія читання власників на ОДНУ задачу 
 public interface IOwnerReadSession
 {
     public IDisposable BeginOwnerReadSession();
+    public IDisposable BeginOwnerReadSession(bool prefetchYear);
+    public void ForgetOwnerReads();
 }
 ```
 
@@ -6031,6 +6039,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/years` | `Document.View` (✎ b27: роки періодів проєктів, які викликач бачить — межа `ReadableProjects` переліку; → `{ years: [int] }`, від новішого; варіанти фільтра «Year») | 6 |
 | `POST` | `/api/v1/documents` | `Document.Create` | 1 |
 | `GET` | `/api/v1/documents/{id}` | `Document.View` | 1 |
+| `GET` | `/api/v1/documents/{id}/opening` | `Document.View` (C06: what a link without a month opens on; → `DocumentOpeningDto { periodKey, calendar, document, tables }`: the current month of the project, for a year document the first month of that year, and for it the same answers as `GET /projects/{id}/periods`, `GET /documents/{id}?periodKey=` and `GET /documents/{id}/tables?periodKey=`; no current month - `periodKey` and `document` are `null`) | 1 |
 | `DELETE` | `/api/v1/documents/{id}` | `Document.Delete` | 6 |
 | `POST` | `/api/v1/documents/{id}/business-key` | `Document.ChangeKey` | 6 |
 | `GET` | `/api/v1/documents/{id}/migrate-version` | `Template.Edit` | 8 |
@@ -6124,9 +6133,9 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/documents/{documentId}/row-locks` | власник документа з `Write` на таблицю або `Document.RowLock` у проєкті документа (✎ B75: блокує рядки на проміжок дат, усе або нічого; 403 `rowLockDenied`, 404, 409 `rowAlreadyLocked`, 422 `lockRangeInvalid`) | 3 |
 | `DELETE` | `/api/v1/documents/{documentId}/row-locks/{lockId}` | власник блокування або `Document.RowLock` у проєкті документа (✎ B75: знімає блокування, історія лишається; 403, 404) | 3 |
 | `GET` | `/api/v1/projects/{projectId}/document-reopens` | — (✎ приймальна i4: видимий проєкт; діючі винятки «місяць відкрито для документа» — `items` (документ, номер, місяць, `openUntil`, причина, хто відкрив) лише ВИДИМИХ документів, за місяцем і номером; `canClose` — `Period.Reopen` у проєкті; невидимий проєкт — 404) | 3 |
-| `GET` | `/api/v1/documents/{documentId}/permit-history` | — (✎ (j) 09.11: видимий документ; історія дозволів полів шапки й видимих рядків «KZ…A до 14.02 · KZ…B з 15.02» і місяці, які ще треба поділити між дозволами (`cellsNeedingSplit`); ✎ 2026-12-23: комірки лише тих колонок, які читач бачить у таблиці, `hasHidden` — щось не показано, у періоді `?periodKey=`; невидимий документ — 404; ✎ 2026-11-11 (C-10): `splitMonths[].monthTo` — останній день одиниці, коли вона довша за місяць (колонка без місяця в квартальному/річному проєкті: одиниця — сам період, ключ частин `doc.CellPermitPart.PeriodKey` — `PeriodKey` комірки); `null` — місяць) | 3 |
+| `GET` | `/api/v1/documents/{documentId}/permit-history` | — (✎ (j) 09.11: видимий документ; історія дозволів полів шапки й видимих рядків «KZ…A до 14.02 · KZ…B з 15.02» і місяці, які ще треба поділити між дозволами (`cellsNeedingSplit`); ✎ 2026-12-23: комірки лише тих колонок, які читач бачить у таблиці, `hasHidden` — щось не показано, у періоді `?periodKey=`; невидимий документ — 404; ✎ 2026-11-11 (C-10): `splitMonths[].monthTo` — останній день одиниці, коли вона довша за місяць (колонка без місяця в квартальному/річному проєкті: одиниця — сам період, ключ частин `doc.CellPermitPart.PeriodKey` — `PeriodKey` комірки); `null` — місяць; ✎ 2026-12-27 (F200): числа методик теж у `cells`, `wholeBecause` — чому число не ділиться: `severalResults`, `placeUnknown`) | 3 |
 | `POST` | `/api/v1/documents/{documentId}/permit-history/rows` | право редагувати комірку дозволу рядка (`CanEditCell`) (✎ (j1) 09.11: дозвіл рядка «з дати» в тому самому документі й рядку; аудит `PermitSegment/Add` — хто, обидва дозволи, дата; 403 `ECR-ACCS-0403 deniedCells`; 422 `ECR-CELL-4223 permitGap` — дні без чинного дозволу між дозволами названо (j4); 422 `ECR-CELL-4223 missingEntry`; 422 `ECR-REQ-0422 permitHistoryTarget`/`permitHistoryDate`; 409 `ECR-CELL-0409 concurrentChange` — шкалу дозволу змінив інший користувач між читанням і записом, ✎ D-1 аудиту 2026-11-10) | 3 |
-| `PUT` | `/api/v1/documents/{documentId}/permit-history/splits` | право редагувати місячну комірку (`CanEditCell`) (✎ (j2/jh3) 09.11: частини місяця, який ділять два дозволи рядка, — вводить користувач, без пропорції за днями; комірка з усіма частинами отримує суму звичайним записом комірки (аудит значення, перерахунок, `baseVersion`), часткове збереження лишає старе значення «неподіленим»; частини — `doc.CellPermitPart`, аудит `CellPermitPart/Split` (хто, частини, дозволи, дні); 409 `ECR-CELL-0409` (✎ fx-permit-split-lost-update: `expectedParts` — частини, які показав діалог; збережені інші — `batchStale` з усіма комірками, поля немає — `reloadPage`); 422 `ECR-REQ-0422 permitSplitInvalid`; 409 `ECR-CELL-0409 concurrentChange` — шкалу дозволу змінив інший користувач між читанням і записом, ✎ D-1 аудиту 2026-11-10) | 3 |
+| `PUT` | `/api/v1/documents/{documentId}/permit-history/splits` | право редагувати місячну комірку (`CanEditCell`) (✎ (j2/jh3) 09.11: частини місяця, який ділять два дозволи рядка, — вводить користувач, без пропорції за днями; комірка з усіма частинами отримує суму звичайним записом комірки (аудит значення, перерахунок, `baseVersion`), часткове збереження лишає старе значення «неподіленим»; частини — `doc.CellPermitPart`, аудит `CellPermitPart/Split` (хто, частини, дозволи, дні); 409 `ECR-CELL-0409` (✎ fx-permit-split-lost-update: `expectedParts` — частини, які показав діалог; збережені інші — `batchStale` з усіма комірками, поля немає — `reloadPage`); 422 `ECR-REQ-0422 permitSplitInvalid`; ✎ 2026-12-27 (F200): 422 `ECR-REQ-0422 permitPartsSeveralResults`/`permitPartsPlaceUnknown` — число методики не є одним результатом із відомим місцем; 409 `ECR-CELL-0409 concurrentChange` — шкалу дозволу змінив інший користувач між читанням і записом, ✎ D-1 аудиту 2026-11-10) | 3 |
 | `POST` | `/api/v1/documents/{documentId}/permit-history/rows/undo` | право редагувати комірку дозволу рядка (✎ (j) 09.11: скасовує останній доданий дозвіл рядка; аудит `PermitSegment/Remove`; 422 `ECR-REQ-0422 permitHistoryNothingToUndo` — нічого не додано або його місяці вже поділено; 409 `ECR-CELL-0409 concurrentChange` — шкалу дозволу змінив інший користувач між читанням і записом, ✎ D-1 аудиту 2026-11-10) | 3 |
 | `POST` | `/api/v1/documents/{documentId}/permit-history/header` | грант Write на проєкт + стан документа, як запис шапки (✎ (jh1) 09.11: дозвіл поля шапки «з дати»; Ship 1 — лише з 1-го числа; посеред місяця — 422 `ECR-HDR-4223 permitChangeMidMonth` з переліком рядків, що спираються на дозвіл шапки й мають дані в тому місяці («додайте дозвіл у рядках»); 422 `ECR-HDR-4223 permitGap`; аудит `PermitSegment/Add`; 409 `ECR-CELL-0409 concurrentChange` — шкалу дозволу змінив інший користувач між читанням і записом, ✎ D-1 аудиту 2026-11-10) | 3 |
 | `POST` | `/api/v1/documents/{documentId}/permit-history/header/undo` | грант Write на проєкт (✎ (j) 09.11: скасовує останній доданий дозвіл поля шапки; аудит `PermitSegment/Remove`; 422 `ECR-REQ-0422 permitHistoryNothingToUndo` — нічого не додано або його місяць уже поділено, ✎ C-9 аудиту 2026-11-10; 409 `ECR-CELL-0409 concurrentChange` — шкалу дозволу змінив інший користувач між читанням і записом, ✎ D-1 аудиту 2026-11-10) | 3 |
@@ -9273,9 +9282,12 @@ reopened, or a person leaves the approved one.
   `RowUnits` is the only place that knows it. The page gets it as `ColumnDto.unitColumnCode` and `RowDto.unitId` (compact row: `u`).
 - `ColumnTotalDto.units: [{ unitId, sum, count }]` in `GET …/totals` and in the totals of `POST …/query`; absent when no row of the column has a unit
   of its own. `sum` and `count` stay over all rows and are not shown.
-- The database groups by column and unit: one statement for each unit column (one if only template rows have units), one more if an unfilled cell has
-  a number by default, one question about the archive for each; nothing for a table without such columns. One line for each column and unit comes
-  back, whatever the number of rows. Measured with 14,400 rows, warm: 1.3 s for one column, 2.3-4.3 s for 60 (the plain sum of 60 columns: 1.3 s), on a busy PC.
+- The database groups by column and unit: one statement for all unit columns, one more if an unfilled cell has a number by default, one question about
+  the archive; nothing for a table without such columns. One line for each column and unit comes back, whatever the number of rows. Measured with
+  14,400 rows (F11, SQL Server 2022 Developer, warm, a busy PC): 12 pairs "amount, unit" 128,000 pages and 2.1 s, one statement for each pair took
+  1,294,000 pages and 9.3 s; 60 number columns before one unit column 111,000 pages and 3 s, one pair 108,000 pages and 0.7 s, as before: the unit
+  is looked up once for each row and unit column, not for each number. A statement may take 3 % of the memory for queries (35 MB there, 14 MB used).
+  Each question makes its own plan (11-114 ms): the plan of a table of five rows took 24.6 s for 14,400 rows on 2019 Express, its own 2.4 s.
   Read cell by cell as before: methodology numbers, month columns of another period, columns with row defaults, cells with text, the archive.
 - With rows added after the approval of the first month (F13) the late rows are taken off the total of their unit; a unit that had only them is gone.
 - The sum and the average of cells or whole columns that a person selects follow the same rule: one for each unit, also when the columns have

@@ -159,6 +159,74 @@ public sealed partial class CrossPeriodRoutedSqlTests
         }
     }
 
+    /// <summary>
+    /// C05: a session lasts for all months of a press, so it outlives the transactions of the months. A calculated number written over an
+    /// entered one and rolled back leaves the entered one, in the session too.
+    /// </summary>
+    /// <remarks>MUTATION: remove only the cell from the slot instead of the slot itself (<c>OnWritten</c>) - red, the session has no number.</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "C05")]
+    public async Task A_rolled_back_write_does_not_take_the_entered_number_out_of_the_session()
+    {
+        var world = await ArrangeAsync(fullYear: true);
+        await SetOwnerValueAsync(world, 7m);
+        var ct = CancellationToken.None;
+        var owner = world.Others[OwnerMonth];
+        var m11 = world.Doc.MonthColumnDefIds[OwnerMonth - 1];
+
+        await using var db = world.Builder.CreateContext();
+        var store = Store(db, world);
+        using (store.BeginOwnerReadSession(prefetchYear: true))
+        {
+            Assert.Equal(7m, M11(await store.ReadSliceAsync(world.Doc.TableInstanceId, new PeriodKey(Period(ViewMonth)), ct), m11));
+            await store.ReadSliceAsync(owner.TableInstanceId, owner.PeriodKey, ct);
+            await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+            {
+                await store.ApplyAsync(
+                    new CellChangeSet(
+                        owner.TableInstanceId,
+                        [new CellRecord(
+                            new CellAddress(owner.PeriodKey, owner.RowIds[0], m11), world.Doc.TableDefId,
+                            new CellValueData { ValueNumeric = 13m, IsCalculated = true })],
+                        [], [owner.RowIds[0]], ChangedByUserId: 1, IsLateEdit: false),
+                    ct);
+                await transaction.RollbackAsync(ct);
+            }
+
+            Assert.Equal(7m, M11(await store.ReadSliceAsync(world.Doc.TableInstanceId, new PeriodKey(Period(ViewMonth)), ct), m11));
+        }
+    }
+
+    /// <summary>C05: after <c>ForgetOwnerReads</c> the open session shows what another request has written, and keeps it again.</summary>
+    /// <remarks>MUTATION: <c>ForgetOwnerReads</c> does nothing - red, the session still shows 7.</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "C05")]
+    public async Task A_session_that_forgot_reads_the_entered_number_again()
+    {
+        var world = await ArrangeAsync(fullYear: true);
+        await SetOwnerValueAsync(world, 7m);
+        var m11 = world.Doc.MonthColumnDefIds[OwnerMonth - 1];
+
+        await using var db = world.Builder.CreateContext();
+        var store = Store(db, world);
+        using (store.BeginOwnerReadSession(prefetchYear: true))
+        {
+            Assert.Equal(7m, await ShownAsync());
+            await SetOwnerValueAsync(world, 8m);
+            store.ForgetOwnerReads();
+
+            Assert.Equal(8m, await ShownAsync());
+            Assert.Equal(8m, await ShownAsync());
+            Assert.Equal(2, store.OwnerQueryCount);
+        }
+
+        async Task<decimal?> ShownAsync()
+            => M11(
+                await store.ReadSliceAsync(world.Doc.TableInstanceId, new PeriodKey(Period(ViewMonth)), CancellationToken.None), m11);
+    }
+
     private MonthRoutedCellStore Store(Ecr.Infrastructure.Persistence.EcrDbContext db, World world)
         => new(new NormalizedCellStore(db), new MonthColumnRouter(db, Config(true)), world.Metadata, db);
 

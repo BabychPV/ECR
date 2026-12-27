@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 
 /**
  * Cells written under the `Warn` policy outside the access window (`FR-2.16`, `D-239`).
@@ -13,8 +13,9 @@ import { useMemo, useSyncExternalStore } from 'react';
  * response actually named such cells, and it is statically taken only by
  * `DocumentGrid` — which lives in the lazy grid chunk anyway.
  *
- * ⚠ The marks are only added while the tab is alive: an edit outside the window stays
- * such after the next save of the same cell.
+ * ⚠ The marks of a slice are only added: an edit outside the window stays such after the
+ * next save of the same cell. I20: a tab is open for days, so the slices written last are
+ * kept (`MaxSlices`) and those on the screen; for the others the server says it, see below.
  *
  * ⛔ After a reload the icon comes from the SLICE
  * (`TableSliceDto.outOfWindowCells`: cells whose last change in
@@ -26,6 +27,9 @@ import { useMemo, useSyncExternalStore } from 'react';
 
 const marks = new Map<string, ReadonlySet<string>>();
 const listeners = new Set<() => void>();
+/** How many grids show a slice. */
+const shown = new Map<string, number>();
+const MaxSlices = 100;
 const Empty: ReadonlySet<string> = new Set();
 
 function sliceKey(tableInstanceId: number, periodKey: number): string {
@@ -44,7 +48,13 @@ export function recordOutOfWindow(
 
   // ⚠ A new `Set`, not a mutation of the existing one: `useSyncExternalStore` compares
   // snapshots by reference, and a mutated set would not redraw the grid.
-  marks.set(key, new Set([...(marks.get(key) ?? Empty), ...cells]));
+  const known = marks.get(key) ?? Empty;
+  marks.delete(key); // The slice written last stands last.
+  marks.set(key, new Set([...known, ...cells]));
+  for (const oldest of marks.keys()) {
+    if (marks.size <= MaxSlices) break;
+    if (oldest !== key && !shown.has(oldest)) marks.delete(oldest);
+  }
   for (const listener of listeners) listener();
 }
 
@@ -56,11 +66,15 @@ export function outOfWindowMarksOf(
   return marks.get(sliceKey(tableInstanceId, periodKey)) ?? Empty;
 }
 
-function subscribe(listener: () => void): () => void {
+function subscribe(key: string, listener: () => void): () => void {
   listeners.add(listener);
+  shown.set(key, (shown.get(key) ?? 0) + 1);
 
   return () => {
     listeners.delete(listener);
+    const left = (shown.get(key) ?? 1) - 1;
+    if (left === 0) shown.delete(key);
+    else shown.set(key, left);
   };
 }
 
@@ -94,7 +108,9 @@ export function useOutOfWindowMarks(
   const snapshot = (): ReadonlySet<string> =>
     outOfWindowMarksOf(tableInstanceId, periodKey);
 
-  const recorded = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const key = sliceKey(tableInstanceId, periodKey);
+  const subscribeSlice = useCallback((listener: () => void) => subscribe(key, listener), [key]);
+  const recorded = useSyncExternalStore(subscribeSlice, snapshot, snapshot);
 
   return useMemo(() => mergeOutOfWindow(fromSlice, recorded), [fromSlice, recorded]);
 }

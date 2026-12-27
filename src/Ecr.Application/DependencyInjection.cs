@@ -336,6 +336,7 @@ public static class DependencyInjection
         services.AddScoped<Permits.History.UndoRowPermitHandler>();
         services.AddScoped<Permits.History.AddHeaderPermitHandler>();
         services.AddScoped<Permits.History.UndoHeaderPermitHandler>();
+        services.AddScoped<Calculations.ShownResults>();   // F200: the numbers of methodologies a history offers to divide
         services.AddScoped<Permits.History.GetPermitHistoryHandler>();
         services.AddScoped<Permits.History.ImportSplitCells>();
         services.AddScoped<Permits.History.SaveCellSplitsHandler>();
@@ -629,6 +630,7 @@ public static class DependencyInjection
 
         // Етап 5: обмін із Excel, звітність, інтеграція, стан задач.
         services.AddScoped<Documents.GetDocumentTablesHandler>();
+        services.AddScoped<Documents.Opening.GetDocumentOpeningHandler>();
         services.AddScoped<Documents.GetTableStatusHandler>();
         services.AddScoped<Documents.ExportDocumentHandler>();
         services.AddScoped<Documents.DownloadExportHandler>();

@@ -860,9 +860,11 @@ public sealed class RowStore(
                       db.FormulaErrors.Any(e => e.PeriodKey == x.t.PeriodKeyValue && e.TableInstanceId == x.t.Id),
                       x.ProjectId,
                       x.CreatedByUserId)
-                  { HasApprovedSheet = db.ApprovalStates.Any(
-                        a => a.DocumentId == x.t.DocumentId && a.PeriodKey == x.t.PeriodKeyValue && a.SheetCopyId == null
-                             && a.Status == Domain.Enums.DocumentStatus.Approved) })
+                  {
+                      HasApprovedSheet = db.ApprovalStates.Any(
+                          a => a.DocumentId == x.t.DocumentId && a.PeriodKey == x.t.PeriodKeyValue && a.SheetCopyId == null
+                               && a.Status == Domain.Enums.DocumentStatus.Approved),
+                  })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -907,9 +909,11 @@ public sealed class RowStore(
                       db.FormulaErrors.Any(e => e.PeriodKey == x.t.PeriodKeyValue && e.TableInstanceId == x.t.Id),
                       x.ProjectId,
                       x.CreatedByUserId)
-                  { HasApprovedSheet = db.ApprovalStates.Any(
-                        a => a.DocumentId == x.t.DocumentId && a.PeriodKey == x.t.PeriodKeyValue && a.SheetCopyId == null
-                             && a.Status == Domain.Enums.DocumentStatus.Approved) })
+                  {
+                      HasApprovedSheet = db.ApprovalStates.Any(
+                          a => a.DocumentId == x.t.DocumentId && a.PeriodKey == x.t.PeriodKeyValue && a.SheetCopyId == null
+                               && a.Status == Domain.Enums.DocumentStatus.Approved),
+                  })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

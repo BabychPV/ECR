@@ -21,7 +21,6 @@ told|src/Ecr.Api/Health/ReportDatasetsHealthCheck.cs|Take(MaxListed)|2|names in 
 told|src/Ecr.Api/Health/SourceTrashHealthCheck.cs|Take(MaxCodes)|1|the count stands beside the examples
 told|src/Ecr.Application/Audit/SheetChangesSinceSubmission.cs|ReadCellsAsync(RecordsPerPage)|1|the rest is behind "load more", and the count says "at least"
 told|src/Ecr.Api/Health/SourcesHealthCheck.cs|Take(MaxNamed)|1|the answer has the total; the card says "and N more"
-told|src/Ecr.Application/Documents/RowsLeftOut.cs|Take(MaxNamed)|1|the message says "and N more"; the true number of the rows is in the answer
 told|src/Ecr.Application/Templates/PublishChecks.cs|Take(UnitConflictSample)|1|dots stand after the examples when there are more
 told|src/Ecr.Infrastructure/Jobs/MigrateDocumentVersionJob.cs|break at JobProgressMessageCodec.MaxEncodedLength|1|the message gives the number of all columns and says where the full list is
 told|src/Ecr.Application/Calculations/ApprovedBindingNumbers.cs|Take(Examples)|2|examples in a message; the check itself reads everything
@@ -53,7 +52,6 @@ told|src/Ecr.Application/Documents/CalculationIssueHints.cs|Take(MaxOptions)|1|t
 told|src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs|SearchCandidatesAsync(MentionScanBudget)|1|where the check for more begins; the part field of the answer says so
 told|src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs|loop<MaxMentions|1|the part field of the answer says so
 told|src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs|loop<MentionScanBudget|1|the part field of the answer says so
-told|src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs|loop<MyMentionsBudget|1|the part field of the answer says so
 told|src/Ecr.Application/Documents/DocumentQueryHandlers.cs|Take(MaxOwners)|1|the part field of the answer says so
 told|src/Ecr.Application/Documents/DocumentVersionHandlers.cs|Take(MaxItems)|3|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/EditAssignments/EditAssignmentHandlers.cs|break at MaxVisibilityProfiles|1|the others are shown as unknown
@@ -67,6 +65,7 @@ told|src/Ecr.Application/Documents/PatchCellsHandler.MonthRouting.cs|Take(MaxCon
 told|src/Ecr.Application/Documents/PatchCellsHandler.PermitValidity.cs|Take(MaxConflictDetails)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/PatchCellsHandler.SeenValue.cs|Take(MaxConflictDetails)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/RowLocks/RowLockHandlers.cs|Take(10)|2|the number of the rest is named
+told|src/Ecr.Application/Documents/RowsLeftOut.cs|Take(MaxNamed)|1|the answer has the number of all rows; the message says how many more there are
 told|src/Ecr.Application/Documents/StepApproversResolver.cs|LoadAsync(MaxCandidates)|1|the answer has a mark or the total
 told|src/Ecr.Application/Documents/StepApproversResolver.cs|Take(MaxNames)|1|the answer has a mark or the total
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|ListForeignMethodologyKeysAsync(MaxMethodologyKeysListed)|1|examples in a refusal; the whole step is refused
@@ -184,7 +183,7 @@ told|src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql|TOP(10)|1|exampl
 told|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(8)|1|names of the views that wait, in a message; it says "and N more", and the next run makes them all
 bounded|src/Ecr.Infrastructure/Persistence/CalculationResultStore.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order of the locks
 bounded|src/Ecr.Infrastructure/Persistence/DocumentSheetCopyStore.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order of the locks
-bounded|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(9223372036854775807)|1|the largest number there is: it cuts nothing, it only keeps the month before its results
+bounded|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(9223372036854775807)|3|the largest number there is: it cuts nothing, it only keeps the month before its results, and works the permits of an archived year out once
 told|src/Ecr.Infrastructure/Persistence/Sql/17-rpt-datasets.sql|TOP(500)|1|value counts of a preview; the procedure is a preview only
 told|src/Ecr.Infrastructure/Persistence/ThingNameStore.cs|Take(MessageNames.MaxListed)|2|names for a list that was made with this limit; the number of the rest is named
 told|src/Ecr.Infrastructure/Persistence/TemplateVersionStore.cs|Take(MaxDuplicateDocuments)|2|examples in a refusal; the whole step is refused

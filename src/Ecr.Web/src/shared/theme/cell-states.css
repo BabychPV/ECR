@@ -1019,6 +1019,8 @@
  * hidden line stood among the tails of the line above, where no lower edge parts them. So the hidden line stands further away: the first line
  * is low and the others are high, which keeps the first two 1.1em apart and puts the next one 1.5em lower, below the edge of the box.
  * The air of the low first line is given back above it, so a name of one line or two takes the same place as before.
+ * F220: the letters are higher than their line, and the edge of the box took the tops off Й and Ё. The box reaches further up over what
+ * stands above it (a margin gives the place back), and the boxes around it cut only at the sides.
  * Lengths only: no measure of a font and no query of the browser (`scroll-state` pushed the line away before; Chrome 161 did not apply it).
  */
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name:has(> :only-child:not(.ecr-header-ends)),
@@ -1028,10 +1030,10 @@
   --ecr-first-line: 0.7;
 
   box-sizing: border-box;
-  min-height: 1.3em;
-  max-height: 2.4em;
-  margin-block-end: -0.2em;
-  padding-block-start: 0.2em;
+  min-height: 1.55em;
+  max-height: 2.65em;
+  margin-block: -0.25em -0.2em;
+  padding-block-start: 0.45em;
   line-height: 1.5;
 }
 
@@ -1042,15 +1044,31 @@
   --ecr-first-line: 1.1;
 
   min-height: 0;
-  max-height: 1.25em;
-  margin-block-end: -0.15em;
-  padding-block: 0 0.15em;
+  max-height: 1.5em;
+  margin-block: -0.25em -0.15em;
+  padding-block: 0.25em 0.15em;
   line-height: 1.9;
 }
 
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> :only-child:not(.ecr-header-ends))::first-line,
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name span::first-line {
   line-height: var(--ecr-first-line, 1.1);
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell > .header-content:has(> .ecr-header-two-line),
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line,
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name:not(:has(> :only-child:not(.ecr-header-ends))),
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status) > :first-child:not(.ecr-header-ends),
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name .ecr-header-ends:first-child {
+  min-width: 0;
+  overflow: clip visible;
+}
+
+/* The ellipsis of these needs a box that cuts on every side. */
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-ends > .ecr-header-start,
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-ends > .ecr-header-end {
+  margin-block-start: -0.25em;
+  padding-block-start: 0.25em;
 }
 
 /* Comma between name and unit - for the screen reader only ("Name, unit"). */

@@ -72,7 +72,11 @@ public interface IDocumentCalcStatusStore
 /// <param name="PeriodKey">Місяць.</param>
 /// <param name="Since">Відколи, UTC.</param>
 /// <param name="Cause">What has changed since the approval (<see cref="IDocumentCalcStatusStore.ApprovedReadsChangedAsync"/>); <c>null</c> - not told.</param>
-public sealed record StaleMonthFact(int PeriodKey, DateTime? Since, ApprovedReadsCause? Cause = null);
+public sealed record StaleMonthFact(int PeriodKey, DateTime? Since, ApprovedReadsCause? Cause = null)
+{
+    /// <summary>The job of its formulas was lost: a run takes this mark away, also from a first month that is approved and keeps rows of open months.</summary>
+    public bool FormulasLost { get; init; }
+}
 
 /// <summary>F12: what has changed since the approval of a month.</summary>
 /// <param name="DataChanged">A value or a row that the sheet reads.</param>

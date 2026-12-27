@@ -32,7 +32,7 @@ public sealed partial class DocumentVersionMigrationTests
         {
             await using var scope = r.App.Services.CreateAsyncScope();
             using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None).ConfigureAwait(false);
-            await LoadAsync(scope.ServiceProvider, r, r.S.Doc.ColumnDefIds[1]).ConfigureAwait(false);
+            await LoadAsync(scope.ServiceProvider, r, r.Before).ConfigureAwait(false);
             await r.LastMoveAsync(false).ConfigureAwait(false);
             await LoadAsync(scope.ServiceProvider, r, r.Column).ConfigureAwait(false);
 

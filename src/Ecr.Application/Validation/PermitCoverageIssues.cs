@@ -59,6 +59,7 @@ public static class PermitCoverageIssues
     /// ✎ B2 (L5, дефект 3): Id сегментів історії рядків (чинна версія) → колонки версії <paramref name="snapshot"/>;
     /// <c>null</c> — Id як є (тести).
     /// </param>
+    /// <param name="shownResults">F200: the numbers of methodologies, read only where parts of them are stored; <c>null</c> — tests.</param>
     public static async Task<IReadOnlyList<ValidationMessage>> RunAsync(
         IPermitRegistryIndex? permitTargets,
         IRegistryStore registries,
@@ -74,7 +75,8 @@ public static class PermitCoverageIssues
         string language,
         CancellationToken ct,
         IPermitHistoryStore? history = null,
-        IColumnPathMapper? columnMapper = null)
+        IColumnPathMapper? columnMapper = null,
+        Calculations.ShownResults? shownResults = null)
     {
         ArgumentNullException.ThrowIfNull(registries);
         ArgumentNullException.ThrowIfNull(cells);
@@ -104,7 +106,7 @@ public static class PermitCoverageIssues
         var messages = new List<ValidationMessage>();
         messages.AddRange(await RowFindingsAsync(
                 registries, cells, rows, periods, snapshot, tables, permitColumnsOf, documentId, instances, periodKey, language, history,
-                columnMapper, ct)
+                columnMapper, shownResults, ct)
             .ConfigureAwait(false));
 
         if (dataMonths is not null)
@@ -117,7 +119,8 @@ public static class PermitCoverageIssues
         if (history is not null)
         {
             messages.AddRange(await HeaderSplitFindingsAsync(
-                    history, registries, cells, rows, headers, periods, tables, permitColumnsOf, documentId, instances, periodKey, language, ct)
+                    history, registries, cells, rows, headers, periods, snapshot, tables, permitColumnsOf, documentId, instances, periodKey,
+                    language, shownResults, ct)
                 .ConfigureAwait(false));
         }
 
@@ -138,6 +141,7 @@ public static class PermitCoverageIssues
         string language,
         IPermitHistoryStore? history,
         IColumnPathMapper? columnMapper,
+        Calculations.ShownResults? shownResults,
         CancellationToken ct)
     {
         var permitInstances = instances.Where(i => permitColumnsOf.ContainsKey(i.TableDefId)).ToList();
@@ -219,7 +223,14 @@ public static class PermitCoverageIssues
                 .ConfigureAwait(false);
 
         var bounds = await periods.FindPeriodBoundsAsync(documentId, periodKey.Value, ct).ConfigureAwait(false);
+        var results = await ResultsOfPartsAsync(
+            shownResults, documentId, periodKey, parts, permitInstances, tables, rowIdsByInstance, slices, ct).ConfigureAwait(false);
+        var yearNumbers = segmentsOf.Count == 0
+            ? null
+            : await Permits.History.YearNumbers.ReadAsync(periods, snapshot, documentId, periodKey, bounds, ct).ConfigureAwait(false);
         var messages = new List<ValidationMessage>();
+        var withParts = RowsWithParts(parts);
+        var keyOf = rowIdsByInstance.ToDictionary(i => i.Key, i => i.Value.ToDictionary(p => p.Value, p => p.Key));
 
         foreach (var (instance, rowId, rowCells) in byRow)
         {
@@ -230,14 +241,14 @@ public static class PermitCoverageIssues
             var periodMonths = bounds is { } b ? PermitMonthCoverage.MonthsOfPeriod(b.PeriodStart, b.PeriodEnd) : [];
             var months = PermitMonthCoverage.RowMonthsWithData(monthOf, periodKey.Year, rowCells, permitIds, periodMonths);
             var calculatedOnly = PermitMonthCoverage.RowCalculatedOnlyMonths(monthOf, periodKey.Year, rowCells, permitIds, periodMonths);
-            if (months.Count == 0 && calculatedOnly.Count == 0)
+            var rowKey = keyOf.GetValueOrDefault(instance.TableInstanceId)?.GetValueOrDefault(rowId);
+
+            // F200: the number of a methodology is no cell, so a row may hold parts of it and nothing else.
+            if (months.Count == 0 && calculatedOnly.Count == 0
+                && (rowKey is null || !withParts.Contains((table.Id, instance.SheetCopyId, rowKey))))
             {
                 continue;
             }
-
-            var rowKey = rowIdsByInstance.TryGetValue(instance.TableInstanceId, out var keys)
-                ? keys.FirstOrDefault(p => p.Value == rowId).Key
-                : null;
 
             foreach (var column in permitColumns)
             {
@@ -252,7 +263,8 @@ public static class PermitCoverageIssues
                 {
                     messages.AddRange(HistoryFindings(
                         table, instance, rowKey, column, entryId, segments, entries, parts, rowCells, months, calculatedOnly,
-                        periodKey, bounds, language));
+                        periodKey, bounds, yearNumbers?.AreOfAnotherMonth(table, instance.SheetCopyId, rowKey) == true, language,
+                        c => results?.Find(instance.TableInstanceId, rowId, c), results is not null));
                     continue;
                 }
 
@@ -308,7 +320,10 @@ public static class PermitCoverageIssues
         IReadOnlyList<DateOnly> calculatedOnly,
         PeriodKey periodKey,
         PeriodBounds? bounds,
-        string language)
+        bool ofAnotherMonth,
+        string language,
+        Func<int, (CellValueData Value, Calculations.ResultOrigin Origin)?> resultOf,
+        bool resultsRead)
     {
         var messages = new List<ValidationMessage>();
         var spans = Permits.History.PermitHistoryCoverage.SpansOf(baseEntryId, segments);
@@ -332,7 +347,7 @@ public static class PermitCoverageIssues
             }
         }
 
-        foreach (var unit in Permits.History.PermitHistoryReader.SplitUnits(table, periodKey, bounds, spans))
+        foreach (var unit in ofAnotherMonth ? [] : Permits.History.PermitHistoryReader.SplitUnits(table, periodKey, bounds, spans))
         {
             var inMonth = Permits.History.PermitTimeline.InUnit(spans, unit);
             var monthKey = unit.PartKey;
@@ -343,7 +358,7 @@ public static class PermitCoverageIssues
                 messages, table, periodKey, unit, rowCells,
                 [.. parts.Where(p => p.PeriodKeyValue == monthKey && p.TableDefId == table.Id && p.SheetCopyId == instance.SheetCopyId
                                      && string.Equals(p.RowKey, rowKey, StringComparison.Ordinal))],
-                inMonth.Count, NameOf(entries, inMonth[^1].EntryId), rowKey, language);
+                inMonth.Count, NameOf(entries, inMonth[^1].EntryId), rowKey, language, resultOf, resultsRead);
             foreach (var cell in Permits.History.PermitHistoryReader.DataCellsInUnit(
                          table, periodKey, rowCells, new HashSet<int> { column.Id }, unit))
             {
@@ -376,12 +391,14 @@ public static class PermitCoverageIssues
         IRowStore rows,
         IDocumentHeaderStore headers,
         IPeriodStore periods,
+        TemplateVersionSnapshot snapshot,
         Dictionary<int, TableDef> tables,
         Dictionary<int, List<ColumnDef>> permitColumnsOf,
         long documentId,
         IReadOnlyList<TableInstanceRef> instances,
         PeriodKey periodKey,
         string language,
+        Calculations.ShownResults? shownResults,
         CancellationToken ct)
     {
         var relying = instances.Where(i => !permitColumnsOf.ContainsKey(i.TableDefId) && tables.ContainsKey(i.TableDefId)).ToList();
@@ -430,20 +447,35 @@ public static class PermitCoverageIssues
         var keys = await rows.GetRowIdsBatchAsync(ids, periodKey, ct).ConfigureAwait(false);
         (keys, slices) = await Security.LateRows
             .LeaveOutAsync(rows, Security.LateRowsOf.Month, periodKey, keys, slices, ct).ConfigureAwait(false);
+        var results = await ResultsOfPartsAsync(shownResults, documentId, periodKey, parts, relying, tables, keys, slices, ct).ConfigureAwait(false);
+        var yearNumbers = await Permits.History.YearNumbers.ReadAsync(periods, snapshot, documentId, periodKey, bounds, ct).ConfigureAwait(false);
         var messages = new List<ValidationMessage>();
+        var withParts = RowsWithParts(parts);
 
         foreach (var instance in relying)
         {
             var table = tables[instance.TableDefId];
             var keyOf = keys.TryGetValue(instance.TableInstanceId, out var map) ? map.ToDictionary(p => p.Value, p => p.Key) : [];
-            foreach (var rowCells in (slices.GetValueOrDefault(instance.TableInstanceId) ?? []).GroupBy(c => c.Address.TableRowId))
+            var rowsOf = (slices.GetValueOrDefault(instance.TableInstanceId) ?? [])
+                .GroupBy(c => c.Address.TableRowId)
+                .ToDictionary(g => g.Key, g => g.ToDictionary(c => c.Address.ColumnDefId, c => c.Value));
+            foreach (var (id, key) in keyOf)
             {
-                if (keyOf.GetValueOrDefault(rowCells.Key) is not { } rowKey)
+                // F200: the number of a methodology is no cell, so a row with parts of it may have no stored cell at all.
+                if (withParts.Contains((table.Id, instance.SheetCopyId, key)))
+                {
+                    rowsOf.TryAdd(id, []);
+                }
+            }
+
+            foreach (var (rowId, byColumn) in rowsOf)
+            {
+                if (keyOf.GetValueOrDefault(rowId) is not { } rowKey
+                    || yearNumbers.AreOfAnotherMonth(table, instance.SheetCopyId, rowKey))
                 {
                     continue;
                 }
 
-                var byColumn = rowCells.ToDictionary(c => c.Address.ColumnDefId, c => c.Value);
                 foreach (var unit in Permits.History.PermitHistoryReader.SplitUnits(table, periodKey, bounds, spans))
                 {
                     var inMonth = Permits.History.PermitTimeline.InUnit(spans, unit);
@@ -455,7 +487,8 @@ public static class PermitCoverageIssues
                         messages, table, periodKey, unit, byColumn,
                         [.. parts.Where(p => p.PeriodKeyValue == monthKey && p.TableDefId == table.Id && p.SheetCopyId == instance.SheetCopyId
                                              && string.Equals(p.RowKey, rowKey, StringComparison.Ordinal))],
-                        inMonth.Count, NameOf(entries, inMonth[^1].EntryId), rowKey, language);
+                        inMonth.Count, NameOf(entries, inMonth[^1].EntryId), rowKey, language,
+                        c => results?.Find(instance.TableInstanceId, rowId, c), results is not null);
                     foreach (var cell in Permits.History.PermitHistoryReader.DataCellsInUnit(
                                  table, periodKey, byColumn, new HashSet<int>(), unit))
                     {
@@ -478,6 +511,10 @@ public static class PermitCoverageIssues
         return messages;
     }
 
+    /// <summary>The rows that have stored parts of a number of a methodology.</summary>
+    private static HashSet<(int TableDefId, long? SheetCopyId, string RowKey)> RowsWithParts(IReadOnlyList<Domain.Entities.Documents.CellPermitPart> parts)
+        => [.. parts.Where(p => p.MethodologyId is not null).Select(p => (p.TableDefId, p.SheetCopyId, p.RowKey))];
+
     /// <summary>
     /// F200: parts of a calculated number that no longer give it - a Warning at the cell, never a stop: the report counts the number whole to the
     /// permit of the last day until it is divided again.
@@ -485,7 +522,7 @@ public static class PermitCoverageIssues
     private static void AddOutOfDateParts(
         List<ValidationMessage> messages, TableDef table, PeriodKey periodKey, Permits.History.PermitSplitUnit unit,
         IReadOnlyDictionary<int, CellValueData> rowCells, List<Domain.Entities.Documents.CellPermitPart> rowParts, int partCount, string lastPermit,
-        string rowKey, string language)
+        string rowKey, string language, Func<int, (CellValueData Value, Calculations.ResultOrigin Origin)?> resultOf, bool resultsRead)
     {
         if (rowParts.Count == 0)
         {
@@ -498,11 +535,15 @@ public static class PermitCoverageIssues
         foreach (var cell in Permits.History.PermitHistoryReader.NumericColumnsInUnit(table, periodKey, unit))
         {
             var parts = rowParts.Where(p => p.ColumnDefId == cell.Id && p.ValueNumeric is not null).ToList();
-            var number = rowCells.GetValueOrDefault(cell.Id);
+            var isResult = cell.DataType == CellDataType.Calculated;
+            var result = isResult ? resultOf(cell.Id) : null;
+            var number = isResult ? result?.Value : rowCells.GetValueOrDefault(cell.Id);
             if (parts.Count == 0
                 || entered.Contains(cell.Id)
+                || (isResult && !resultsRead)
                 || !Permits.History.PermitHistoryReader.IsCalculated(cell, rowCells)
-                || Permits.History.PermitHistoryReader.IsDivided(parts, partCount, number))
+                || (Permits.History.PermitHistoryReader.IsDivided(parts, partCount, number)
+                    && Permits.History.PermitHistoryReader.AreOf(parts, cell, result?.Origin)))
             {
                 continue;
             }
@@ -559,6 +600,42 @@ public static class PermitCoverageIssues
             BlocksSave: false,
             MessageKey: key,
             Params: parameters);
+    }
+
+    /// <summary>
+    /// F200: the numbers of methodologies that have stored parts, to tell whether the parts still give them; <c>null</c> - there are no such parts,
+    /// and nothing is read.
+    /// </summary>
+    private static async Task<Calculations.ResultNumbers?> ResultsOfPartsAsync(
+        Calculations.ShownResults? shownResults, long documentId, PeriodKey periodKey, IReadOnlyList<Domain.Entities.Documents.CellPermitPart> parts,
+        IReadOnlyList<TableInstanceRef> instances, Dictionary<int, TableDef> tables,
+        IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> rowIds, IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> slices,
+        CancellationToken ct)
+    {
+        var ofResults = parts.Where(p => p.MethodologyId is not null).ToList();
+        if (shownResults is null || ofResults.Count == 0)
+        {
+            return null;
+        }
+
+        var asked = new List<Calculations.ShownTable>();
+        foreach (var instance in instances)
+        {
+            var keys = ofResults.Where(p => p.TableDefId == instance.TableDefId && p.SheetCopyId == instance.SheetCopyId)
+                .Select(p => p.RowKey).ToHashSet(StringComparer.Ordinal);
+            var ids = (rowIds.GetValueOrDefault(instance.TableInstanceId) ?? new Dictionary<string, long>())
+                .Where(r => keys.Contains(r.Key)).ToDictionary(r => r.Key, r => r.Value, StringComparer.Ordinal);
+            if (ids.Count > 0)
+            {
+                var wanted = ids.Values.ToHashSet();
+                asked.Add(new Calculations.ShownTable(
+                    instance, tables[instance.TableDefId], ids,
+                    [.. (slices.GetValueOrDefault(instance.TableInstanceId) ?? []).Where(c => wanted.Contains(c.Address.TableRowId))]));
+            }
+        }
+
+        var columns = ofResults.Select(p => p.ColumnDefId).ToHashSet();
+        return await shownResults.NumbersAsync(documentId, periodKey.Value, asked, _ => columns, ct).ConfigureAwait(false);
     }
 
     /// <summary>The rule of the history page: the parts of a formula's number, also of a manual one in its place, must give it.</summary>

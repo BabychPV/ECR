@@ -120,6 +120,107 @@ public sealed class ImportSplitCellsTests
         await _registries.DidNotReceive().FindEntriesByIdsAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>()).ConfigureAwait(true);
     }
 
+    /// <summary>
+    /// F05: a year sheet keeps a table without months in its columns once, in January. A workbook of September holds its numbers too: only the one of a row
+    /// of September is divided there.
+    /// </summary>
+    /// <param name="rowMonth">The month of the row.</param>
+    /// <param name="hasEarlierMonth">The year has months before September; else September itself keeps the table.</param>
+    /// <param name="kind">Periods of the project: only one of months keeps a number for the others.</param>
+    /// <param name="divided">Whether the number is set aside.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Finding", "F05")]
+    [InlineData(null, true, PeriodKind.Monthly, false)]
+    [InlineData(4, true, PeriodKind.Monthly, false)]
+    [InlineData(9, true, PeriodKind.Monthly, true)]
+    [InlineData(null, false, PeriodKind.Monthly, true)]
+    [InlineData(null, true, PeriodKind.Custom, true)]
+    public async Task A_number_kept_once_a_year_is_set_aside_only_in_the_month_of_its_row(
+        int? rowMonth, bool hasEarlierMonth, PeriodKind kind, bool divided)
+    {
+        _periods.FindPeriodKindAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(kind);
+        Shares(copy: null, "R1", new DateOnly(2026, 9, 15));
+        _periods.FindPeriodBoundsAsync(DocumentId, 202609, Arg.Any<CancellationToken>())
+            .Returns(new PeriodBounds(new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 30)));
+        _periods.FindPeriodStatesAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyCollection<int>>().ToDictionary(p => p, _ => hasEarlierMonth ? PeriodState.Open : (PeriodState?)null));
+        var (table, snapshot) = KeptOnce(rowMonth);
+
+        var found = await new ImportSplitCells(_history, _registries, Substitute.For<ICurrentUser>(), _periods, _targets, _headers)
+            .FindAsync(
+                DocumentId, new PeriodKey(202609), snapshot, [table], new Dictionary<ImportCellAddress, bool> { [new(TableId, null, "R1", 1)] = true },
+                _ => PermitA, _ => true, CancellationToken.None).ConfigureAwait(true);
+
+        Assert.Equal(divided ? 1 : 0, found.Count);
+    }
+
+    /// <summary>
+    /// F05: the number of a row of another month is in every workbook, and the write asks for its division by the month of the row. So it is set aside with
+    /// the days of that month, or a workbook of September would be refused as a whole.
+    /// </summary>
+    /// <param name="rowMonth">The month of the row; none - January keeps the number.</param>
+    /// <param name="month">The month the permit changes in, on the 15th.</param>
+    /// <param name="stored">The parts are stored and the cell of the workbook is empty.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Finding", "F05")]
+    [InlineData(4, 4, false)]
+    [InlineData(4, 4, true)]
+    [InlineData(null, 1, false)]
+    [InlineData(null, 1, true)]
+    public async Task A_number_of_another_month_is_set_aside_with_the_parts_of_its_own_month(int? rowMonth, int month, bool stored)
+    {
+        var (first, change, last) = (new DateOnly(2026, month, 1), new DateOnly(2026, month, 15), new DateOnly(2026, month, DateTime.DaysInMonth(2026, month)));
+        Shares(copy: null, "R1", change);
+        _periods.FindPeriodBoundsAsync(DocumentId, 202609, Arg.Any<CancellationToken>())
+            .Returns(new PeriodBounds(new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 30)));
+        _periods.FindPeriodStatesAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyCollection<int>>().ToDictionary(p => p, _ => (PeriodState?)PeriodState.Open));
+        CellPermitPart[] parts = stored
+            ? [
+                new(202600 + month, DocumentId, TableId, null, "R1", 1, 1, PermitA, first, change.AddDays(-1), 5m),
+                new(202600 + month, DocumentId, TableId, null, "R1", 1, 2, PermitB, change, last, 7m),
+            ]
+            : [];
+        _history.PartsAsync(DocumentId, Arg.Is<IReadOnlyCollection<int>>(k => k.Contains(202600 + month)), Arg.Any<CancellationToken>()).Returns(parts);
+        var (table, snapshot) = KeptOnce(rowMonth);
+
+        var found = await new ImportSplitCells(_history, _registries, Substitute.For<ICurrentUser>(), _periods, _targets, _headers)
+            .FindAsync(
+                DocumentId, new PeriodKey(202609), snapshot, [table], new Dictionary<ImportCellAddress, bool> { [new(TableId, null, "R1", 1)] = !stored },
+                _ => PermitA, _ => true, CancellationToken.None).ConfigureAwait(true);
+
+        Assert.Equal(
+            [(first, change.AddDays(-1), stored ? 5m : (decimal?)null), (change, last, stored ? 7m : (decimal?)null)],
+            Assert.Single(found).Value!.Select(p => (p.DayFrom, p.DayTo, p.Value)));
+        await _periods.Received(1).FindPeriodBoundsAsync(Arg.Any<long>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).ConfigureAwait(true);
+    }
+
+    /// <summary>A year sheet with a table without months in its columns: one number (column 1), the permit, and the row R1.</summary>
+    private static (TableDef Table, TemplateVersionSnapshot Snapshot) KeptOnce(int? rowMonth)
+    {
+        var table = new TableDef(1, EcrCode.Create("ONCE"), Text("Once"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        SetId(table, TableId);
+        var number = new ColumnDef(TableId, EcrCode.Create("QTY"), Text("Quantity"), 1, CellDataType.Decimal);
+        SetId(number, 1);
+        table.AddColumn(number);
+        var permit = new ColumnDef(TableId, EcrCode.Create("PERMIT"), Text("Permit"), 2, CellDataType.Lookup);
+        SetId(permit, PermitColumn);
+        permit.SetLookup(9);
+        table.AddColumn(permit);
+        var sheet = new SheetDef(1, EcrCode.Create("S"), Text("S"), 1);
+        sheet.AddTable(table);
+        var row = new RowDef(TableId, RowKey.Create("R1"), 1, Text("One"), RowKind.Item);
+        row.SetMonthNumber((byte?)rowMonth);
+        table.AddRow(row);
+        return (table, new TemplateVersionSnapshot(
+            1, 0, [sheet], table.Columns.ToDictionary(c => c.Id), new Dictionary<(int TableDefId, string RowKey), RowDef> { [(TableId, "R1")] = row })
+        {
+            YearLayout = true,
+        });
+    }
+
     private readonly List<PermitSegmentRecord> _segments = [];
 
     private void Shares(long? copy, string rowKey, DateOnly from)

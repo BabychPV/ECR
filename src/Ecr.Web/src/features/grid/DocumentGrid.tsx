@@ -3572,7 +3572,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         attachLater(loadStickyGroupLabels(), (module) => module.attachStickyGroupLabels(node)),
         // Full text of a truncated header, group or cell: delegated listeners on the root, one tooltip.
         // ✎ doc-header-1366-4 (PSS-20 budget): the tooltip is needed only on hover - the module loads separately right after mounting.
-        attachLater(import('./truncationTooltip'), (module) => module.installTruncationTooltip(node)),
+        attachLater(import('./afterDrawn'), (module) => module.installAfterDrawn(node)),
         (() => {
           const tracker = trackEditorTouched(node);
           editorTouched.current = tracker;
@@ -3716,12 +3716,18 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       setNavigated({ key: cellKey(rowKey, column.code), seq: request.seq });
     }
 
+    // F49: the cell gone to is the chosen one, as after a key (`go`): Ctrl+C gave the cells chosen before the jump, or nothing.
+    const cell = { rowIndex: coordinate.y, columnIndex: coordinate.x };
+    const range = { fromRow: coordinate.y, toRow: coordinate.y, fromColumn: coordinate.x, toColumn: coordinate.x };
+    selection.current = { anchor: cell, range };
+    totalsSelection.current = null;
+    publishSelection(tableInstanceId, periodKey, range);
     void revealGridCell(node, coordinate, pinnedStartRef.current, request.keepPage !== true, request.keepPage === true)
       .then((revealed) => {
         // ⛔ A programmatic `setCellsFocus` does NOT send the `focuscell` DOM event (only the human cursor sends it), so without this
         // the formula bar and inspector (History "This cell", Info) would not see the cell navigated to from
         // a remark or from the sheet log, although the highlight and focus are on it.
-        if (revealed) publishFocus(tableInstanceId, periodKey, { rowIndex: coordinate.y, columnIndex: coordinate.x });
+        if (revealed) publishFocus(tableInstanceId, periodKey, cell);
       })
       .finally(done);
   }, [navigateTo, replayTarget, data, tableInstanceId, periodKey, tableQuery, queryEngine, queryView.busy, hiddenByFilter, longTable, serverQuery.current, serverOrder, goTo, locateRow]);

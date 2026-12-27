@@ -130,7 +130,9 @@ public sealed partial class FieldMapConversionStore(
                     ON b.ProjectId = od.ProjectId AND {EntriesUnderCodesOfToday.CoversSql} AND (b.[Month] IS NULL OR b.[Month] = r.PeriodKey % 100)
                  CROSS APPLY (SELECT known.Code, 0 AS Doubt WHERE b.ColumnDefId IS NULL
                               UNION ALL
-                              SELECT b.Code, CAST(b.Doubt AS int) WHERE b.Code IS NOT NULL) AS nm) AS n
+                              SELECT b.Code, CAST(b.Doubt AS int) WHERE b.Code IS NOT NULL) AS nm
+                  -- A row has entries of all its columns: those of other codes are left out before they are sorted and numbered, by code.
+                  JOIN (SELECT DISTINCT Code FROM @found WHERE Marked = 0) AS wanted ON wanted.Code = nm.Code) AS n
           JOIN @found AS kept
             ON kept.DocumentId = n.DocumentId AND kept.TableDefId = n.TableDefId AND kept.RowKey = n.RowKey AND kept.FromKey = n.FromKey
            AND kept.Code = n.Code AND kept.Marked = 0 AND (kept.IsMonth = 0 OR kept.PeriodKey = n.PeriodKey)

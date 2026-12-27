@@ -20,7 +20,7 @@ using Xunit;
 namespace Ecr.Api.Tests;
 
 /// <summary>R4: a paste of many rows, the group and balance rows of the template, the workbook of an approved month and its import.</summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorLateRowsTests
 {
     private const string GroupRow = "GRP";
     private const string BalanceRow = "BAL";

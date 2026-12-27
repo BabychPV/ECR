@@ -53,6 +53,9 @@ public sealed partial class CalculatedCellOverlay(
     /// <summary>Скільки прикладів неоднозначних комірок потрапляє в один запис журналу.</summary>
     private const int AmbiguousSamples = 5;
 
+    /// <summary>F200: collects where each number comes from; <c>null</c> - nobody asks.</summary>
+    public ICollection<CellOrigin>? Origins { get; init; }
+
     /// <summary>Накладає результати на комірки кількох екземплярів таблиць одного документа й періоду.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="periodKey">Період.</param>
@@ -245,6 +248,8 @@ public sealed partial class CalculatedCellOverlay(
 
                     var total = matched.Total;
                     var unitId = matched.UnitId;
+                    Origins?.Add(new CellOrigin(
+                        table.TableInstanceId, rowId, binding.ColumnDefId, CalculatedResultMatching.OriginOf(binding, candidates, ownInstance)));
 
                     overlaid.Add(new CellRecord(
                         new CellAddress(key, rowId, binding.ColumnDefId),

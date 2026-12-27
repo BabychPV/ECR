@@ -1,4 +1,5 @@
 // src/Ecr.Application/Ports/IThingNameStore.cs
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Ports;
@@ -19,6 +20,12 @@ public interface IThingNameStore
     /// <param name="projectId">Only documents of this project; <c>null</c> - of any.</param>
     /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyDictionary<long, string>> DocumentsAsync(IReadOnlyCollection<long> documentIds, int? projectId, CancellationToken ct);
+
+    /// <summary>What a period of the project is - a month, a quarter; <c>null</c> - there is no such project or document.</summary>
+    /// <param name="projectId">Project; <c>null</c> - that of the document.</param>
+    /// <param name="documentId">Document, when the project is not given.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<PeriodKind?> PeriodKindAsync(int? projectId, long? documentId, CancellationToken ct);
 
     /// <summary>Name of the source entity; <c>null</c> - there is none.</summary>
     /// <param name="sourceEntityId">Source entity.</param>

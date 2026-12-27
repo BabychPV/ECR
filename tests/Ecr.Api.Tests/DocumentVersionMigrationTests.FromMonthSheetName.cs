@@ -44,9 +44,8 @@ public sealed partial class DocumentVersionMigrationTests
                     formula.AssignColumn(columnId);
                     formula.SetEvaluationOrder(1);
                     before.FormulaDefs.Add(formula);
+                    SaveAsDraft(before, tableId);
                 }
-
-                await before.SaveChangesAsync().ConfigureAwait(false);
             },
         }).ConfigureAwait(true);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
