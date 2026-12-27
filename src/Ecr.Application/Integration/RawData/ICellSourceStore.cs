@@ -200,7 +200,11 @@ public sealed record CellSourceMap(
     Ecr.Domain.Entities.External.AggregationKind? Kind = null,
     bool IsStep = false,
     int? SourceUnitId = null,
-    int? TargetUnitId = null);
+    int? TargetUnitId = null)
+{
+    /// <summary>The source is on, itself and its connection; when it is off, nobody asks it for a number.</summary>
+    public bool SourceIsActive { get; init; } = true;
+}
 
 /// <summary>A reading of the time window of a row.</summary>
 /// <param name="RetrievedAt">When the source was asked (UTC).</param>

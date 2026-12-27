@@ -1,8 +1,14 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/MaterializeCellBindingTests.ClearedNumber.cs
 using Ecr.Application.Documents;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -61,6 +67,67 @@ public sealed partial class MaterializeCellBindingTests
 
         await RunMonthAsync(provider, stand, 3);
         Assert.All(await NumbersAsync(stand), n => Assert.Null(n.Value));
+    }
+
+    /// <summary>F145f: nobody asks a source that is switched off, by itself or with its connection; the page of the cell has to know it.</summary>
+    /// <param name="bound">The cell has a binding; otherwise a field mapping.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F145")]
+    public async Task The_source_of_a_cell_says_whether_it_is_switched_off(bool bound)
+    {
+        await using var stand = await MonthlyStandAsync(PeriodState.Open);
+        var column = bound ? stand.Month(1) : stand.Chain.ColumnDefIds[1];
+        if (bound)
+        {
+            await stand.BindAsync(1, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
+        }
+        else
+        {
+            await stand.LegacyMapAsync(column);
+        }
+
+        var entity = stand.EntityId;
+        var source = await stand.Db.SourceEntities.Where(e => e.Id == entity).Select(e => e.DataSourceId).SingleAsync();
+        var connectionWasOn = await stand.Db.DataSources.Where(s => s.Id == source).Select(s => s.IsActive).SingleAsync();
+        try
+        {
+            await SwitchAsync(stand, source, entityOn: true, connectionOn: true);
+            Assert.True(await IsOnAsync(stand, bound, column));
+
+            await SwitchAsync(stand, source, entityOn: false, connectionOn: true);
+            Assert.False(await IsOnAsync(stand, bound, column));
+
+            await SwitchAsync(stand, source, entityOn: true, connectionOn: false);
+            Assert.False(await IsOnAsync(stand, bound, column));
+        }
+        finally
+        {
+            await SwitchAsync(stand, source, entityOn: false, connectionWasOn);
+        }
+    }
+
+    private static async Task SwitchAsync(Stand stand, int source, bool entityOn, bool connectionOn)
+    {
+        var entity = stand.EntityId;
+        await stand.Db.SourceEntities.Where(e => e.Id == entity).ExecuteUpdateAsync(s => s.SetProperty(e => e.IsActive, entityOn));
+        await stand.Db.DataSources.Where(s => s.Id == source).ExecuteUpdateAsync(s => s.SetProperty(d => d.IsActive, connectionOn));
+    }
+
+    /// <summary>By the name of the property: the test compiles on the code before the repair as well, where nothing says it.</summary>
+    private static async Task<bool?> IsOnAsync(Stand stand, bool bound, int column)
+    {
+        var store = new CellSourceStore(stand.Db, Substitute.For<IUnitCatalog>());
+        var row = await KeyAsync(stand);
+        var map = bound
+            ? (await store.BindingAsync(
+                stand.Chain.TableInstanceId, stand.Chain.PeriodKey.Value, stand.Chain.TableDefId, column, row, CancellationToken.None))?.Map
+            : Assert.Single(await store.MapsAsync(column, row, 5, CancellationToken.None));
+        Assert.NotNull(map);
+        return (bool?)map.GetType().GetProperty("SourceIsActive")?.GetValue(map);
     }
 
     /// <summary>What the page of January leaves behind when a person empties the cell.</summary>

@@ -73,6 +73,20 @@ public sealed class ArchiveReadinessMailNotifier(
     /// <param name="kind">Вид.</param>
     public static string TransferBodyKey(ArchiveTransferMail kind) => $"notifications.archiveTransfer.{Camel(kind)}.body";
 
+    /// <summary>Key of the text for the arguments of the mail: a failure that a person can help has a text of its own (why, what to do).</summary>
+    /// <param name="kind">Kind.</param>
+    /// <param name="args">Arguments of the mail.</param>
+    /// <remarks>The numbers are those <c>arc.usp_ArchiveYear</c> throws: 50022 - the tables were in use, 50023 - a foreign key is missing.</remarks>
+    private static string TransferBodyKey(ArchiveTransferMail kind, IReadOnlyDictionary<string, string> args)
+        => kind != ArchiveTransferMail.Failed
+            ? TransferBodyKey(kind)
+            : args.GetValueOrDefault("reason") switch
+            {
+                "SQL 50022" => "notifications.archiveTransfer.failedInUse.body",
+                "SQL 50023" => "notifications.archiveTransfer.failedLostKey.body",
+                _ => TransferBodyKey(kind),
+            };
+
     /// <summary>Ключі шаблону «не готовий».</summary>
     public const string NotReadySubjectKey = "notifications.projectArchiveNotReady.subject";
 
@@ -264,7 +278,7 @@ public sealed class ArchiveReadinessMailNotifier(
         {
             _ = await ProjectMailQueue
                 .EnqueueAsync(
-                    mailboxes, catalog, outbox, TransferEventCode(kind), TransferSubjectKey(kind), TransferBodyKey(kind), group,
+                    mailboxes, catalog, outbox, TransferEventCode(kind), TransferSubjectKey(kind), TransferBodyKey(kind, args), group,
                     _ => new Dictionary<string, string>(args, StringComparer.Ordinal) { ["projects"] = list }, ct)
                 .ConfigureAwait(false);
         }

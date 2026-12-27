@@ -168,7 +168,8 @@ public sealed class GetJobStatusHandler(
     ICurrentUser currentUser,
     IUiStringCatalog catalog,
     IJobProgressStore? progressStore = null,
-    IJobQueuePosition? queuePosition = null)
+    IJobQueuePosition? queuePosition = null,
+    Localization.ReadableNames? names = null)
 {
     /// <summary>Право на перегляд стану системи (`02-contracts.md` §9).</summary>
     public const string Permission = "System.ViewHealth";
@@ -265,17 +266,20 @@ public sealed class GetJobStatusHandler(
         var withheld = details is { Length: > 0 }
             && !await SeesAllOfAsync(profile, targetKey ?? jobId, status.DocumentId, ct).ConfigureAwait(false);
 
+        // The reason is stored with numbers: what they are called is decided by what THIS reader may see.
+        Task<string?> ReasonAsync(string? stored) => JobProgressMessageResolver.ResolveAsync(
+            catalog, currentUser.Language, stored, ct,
+            names is null ? null : parameters => names.OfAsync(profile, parameters, currentUser.Language, ct));
+
         return status with
         {
-            ErrorDetails = withheld
-                ? null
-                : await JobProgressMessageResolver.ResolveAsync(catalog, currentUser.Language, details, ct).ConfigureAwait(false),
+            ErrorDetails = withheld ? null : await ReasonAsync(details).ConfigureAwait(false),
             ErrorDetailsWithheld = withheld ? true : null,
             QueuePosition = position?.Position,
             EstimatedStartAt = position?.EstimatedStartAt,
             Message = resolvedMessage,
             // ✎ fx-live-1214-texts AC-2: помилка проваленої задачі — конвертом ключа каталогу (мовою читача тут); старий текст — як є.
-            Error = await JobProgressMessageResolver.ResolveAsync(catalog, currentUser.Language, status.Error, ct).ConfigureAwait(false),
+            Error = await ReasonAsync(status.Error).ConfigureAwait(false),
             ResultUrl = JobResultUrl.For(
                 profile, jobId, null, status.State, status.Message, status.DocumentId),
             CreatedByUserId = createdByUserId,

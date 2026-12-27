@@ -7,6 +7,7 @@ import type { DocumentSummary } from '@/api/types';
 import { useVersionMigrationAction } from '@/features/documents/VersionMigrationAction';
 import type { VersionMigrationReport } from '@/features/documents/versionMigrationApi';
 import { showDone, showWarning } from '@/shared/ui/notify';
+import { formatPeriodKey } from '@/shared/format';
 import { testTheme } from '@/test/render';
 
 /**
@@ -419,7 +420,7 @@ describe('useVersionMigrationAction', () => {
     await screen.findByText('⟦documents.migrateLockedAffected (count=1)⟧');
     expect(document.querySelector('[data-migrate-locked-affected]')).not.toBeNull();
     expect(
-      screen.getByText('⟦documents.migrateLockedItem (sheet=GEN, period=202601, status=Approved)⟧'),
+      screen.getByText(`⟦documents.migrateLockedItem (sheet=GEN, period=${formatPeriodKey(202601)}, status=⟦status.sheet.Approved⟧)⟧`),
     ).toBeDefined();
     expect((screen.getByTestId('migrate-apply') as HTMLButtonElement).disabled).toBe(true);
   });
@@ -442,7 +443,7 @@ describe('useVersionMigrationAction', () => {
     await screen.findByText('⟦documents.migrateRefusalLockedMonths⟧');
     expect(screen.queryByText('lockedMonthsChange')).toBeNull();
     expect(
-      screen.getByText('⟦documents.migrateLockedItem (sheet=GEN, period=202611, status=Approved)⟧'),
+      screen.getByText(`⟦documents.migrateLockedItem (sheet=GEN, period=${formatPeriodKey(202611)}, status=⟦status.sheet.Approved⟧)⟧`),
     ).toBeDefined();
     expect((screen.getByTestId('migrate-apply') as HTMLButtonElement).disabled).toBe(true);
   });

@@ -68,7 +68,7 @@ public sealed class ActivatePermitHandler(
             var current = all.FirstOrDefault(h => h.Entry.Id == permitId) ?? throw PermitErrors.NotFound(permitId);
             if (current.Entry.IsActive)
             {
-                throw PermitErrors.NotDraft(permitId, current.StatusOn(reader.Today));
+                throw PermitErrors.NotDraft(permitId, current.Number, current.StatusOn(reader.Today));
             }
 
 

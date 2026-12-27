@@ -7198,6 +7198,10 @@
               "string"
             ]
           },
+          "sourceIsActive": {
+            "description": "`false` - the source is switched off, itself or its connection: nobody asks it for a number.",
+            "type": "boolean"
+          },
           "sourcePath": {
             "description": "Тег.",
             "type": "string"
@@ -7546,7 +7550,7 @@
           },
           "isCalculated": {
             "default": false,
-            "description": "F200: the number is calculated. It may be divided and never blocks Submit; its parts without `IsSplit` are out of date.",
+            "description": "F200: the number is calculated. It may be divided. The number of a formula never blocks Submit; one a person put over the formula does until `IsSplit`. Parts of a formula without `IsSplit` are out of date.",
             "type": "boolean"
           },
           "isSplit": {
@@ -15208,6 +15212,14 @@
             "type": [
               "null",
               "array"
+            ]
+          },
+          "lockedOverrideSheets": {
+            "description": "How many submitted or approved sheets (each month of it) hold the manual values that would go; `lockedOverrideItems` names not more than\n`MaxLockedItems` of them. `null` - none.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
             ]
           },
           "lockedOverridesLost": {

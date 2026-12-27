@@ -106,6 +106,27 @@ public sealed class VersionMigrationLockedOverridesTests
         Assert.Empty(noMarks.Items);
     }
 
-    private static ProjectFormulaOverride Mark(int columnId, long rowId)
-        => new(new CellAddress(new PeriodKey(Period), rowId, columnId), DocumentId, "R1", "100");
+    /// <summary>NEW2: the list has a limit, the number of sheets in the refusal and in the dialog has none.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Finding", "NEW2")]
+    public void The_number_of_sheets_is_the_whole_one_when_the_list_is_cut()
+    {
+        const int documents = MigrateDocumentVersionHandler.MaxLockedItems + 1;
+        var (from, sheetId, columnId) = Source();
+
+        var result = MigrateDocumentVersionHandler.LockedOverrideTouches(
+            [.. Enumerable.Range(1, documents).Select(d => Mark(columnId, 1000 + d, d))],
+            from,
+            [.. Enumerable.Range(1, documents).Select(d => new VersionMigrationLockedSheet(d, sheetId, Period, "Approved"))]);
+
+        Assert.Equal(documents, result.Marks);
+        Assert.Equal(MigrateDocumentVersionHandler.MaxLockedItems, result.Items.Count);
+
+        // By its name: the test compiles on the code before the repair as well, where there is no such number.
+        Assert.Equal(documents, result.GetType().GetProperty("Sheets")?.GetValue(result));
+    }
+
+    private static ProjectFormulaOverride Mark(int columnId, long rowId, long documentId = DocumentId)
+        => new(new CellAddress(new PeriodKey(Period), rowId, columnId), documentId, "R1", "100");
 }

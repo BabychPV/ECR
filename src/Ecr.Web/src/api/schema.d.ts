@@ -45942,6 +45942,8 @@ export interface components {
             sourceEntityId: number;
             /** @description Підпис сутності. */
             sourceEntityName: null | string;
+            /** @description `false` - the source is switched off, itself or its connection: nobody asks it for a number. */
+            sourceIsActive?: boolean;
             /** @description Тег. */
             sourcePath: string;
             /** @description Одиниця джерела. */
@@ -46101,7 +46103,7 @@ export interface components {
             /** @description The month column. */
             columnCode: string;
             /**
-             * @description F200: the number is calculated. It may be divided and never blocks Submit; its parts without `IsSplit` are out of date.
+             * @description F200: the number is calculated. It may be divided. The number of a formula never blocks Submit; one a person put over the formula does until `IsSplit`. Parts of a formula without `IsSplit` are out of date.
              * @default false
              */
             isCalculated: boolean;
@@ -49735,6 +49737,12 @@ export interface components {
              *     `MaxLockedItems`; `null` — таких немає. ⛔ Лише коди аркушів, періоди й статуси.
              */
             lockedOverrideItems?: null | components["schemas"]["LockedSheetItem"][];
+            /**
+             * Format: int32
+             * @description How many submitted or approved sheets (each month of it) hold the manual values that would go; `lockedOverrideItems` names not more than
+             *     `MaxLockedItems` of them. `null` - none.
+             */
+            lockedOverrideSheets?: null | number;
             /**
              * Format: int32
              * @description ✎ V-7 (рішення PO 11.11): скільки ручних значень замість формул (D-461), яких формула цільової версії не дозволяє,

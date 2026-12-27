@@ -59,6 +59,7 @@ public sealed partial class RefusalParameterKindsTests
         ["ROW-0409.rowKeyExists:rowKeys"] = "The only key is in the sentence ({rowKey}).",
         ["SEC-0409.dangerousRoleNeedsConfirmation:dangerousPermissions"] = "The permissions are in the sentence ({permissions}).",
         ["SUB-4221.hiddenIssues:messages"] = "On purpose: the issues are outside what the person may see.",
+        ["SUB-4221.hiddenIssuesApprove:messages"] = "On purpose: the issues are outside what the person may see.",
         ["TMPL-0409.documentLimitBelowExistingHidden:documentIds"] = "On purpose: some of the documents are outside what the person may see.",
     };
 

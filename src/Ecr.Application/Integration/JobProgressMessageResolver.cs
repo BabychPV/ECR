@@ -33,8 +33,10 @@ public static class JobProgressMessageResolver
     /// конверт (JSON із ключем) лишається кориснішим за виняток на
     /// <c>GET /api/v1/jobs/{jobId}</c>.
     /// </remarks>
+    /// <param name="names">Names of the things the parameters name by number, as this reader may see them; <c>null</c> - the numbers stay.</param>
     public static async Task<string?> ResolveAsync(
-        IUiStringCatalog catalog, string languageCode, string? rawMessage, CancellationToken ct)
+        IUiStringCatalog catalog, string languageCode, string? rawMessage, CancellationToken ct,
+        Func<IReadOnlyDictionary<string, string>, Task<IReadOnlyDictionary<string, string>>>? names = null)
     {
         ArgumentNullException.ThrowIfNull(catalog);
 
@@ -47,6 +49,15 @@ public static class JobProgressMessageResolver
         {
             var strings = await catalog.GetScopedAsync(languageCode, UiStringScope.Private, ct)
                 .ConfigureAwait(false);
+
+            if (names is not null && envelope.Params is { Count: > 0 } stored
+                && await names(stored).ConfigureAwait(false) is { Count: > 0 } readable)
+            {
+                envelope = envelope with
+                {
+                    Params = stored.Concat(readable).DistinctBy(p => p.Key).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
+                };
+            }
 
             return Resolve(envelope, strings);
         }

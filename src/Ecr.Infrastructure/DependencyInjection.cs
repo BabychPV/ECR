@@ -258,6 +258,7 @@ public static class DependencyInjection
         services.AddScoped<IDocumentStore, DocumentStore>();
         services.AddScoped<IDocumentAccessModeStore, DocumentAccessModeStore>(); // P-1129-ACCESS (порція 4)
         services.AddScoped<IProjectTemplateStore, ProjectTemplateStore>();   // B74 P3 (D-576)
+        services.AddScoped<IThingNameStore, ThingNameStore>(); // names for a refusal, by number
         services.AddScoped<IProjectWindowStore, ProjectWindowStore>();       // project-window (етап 2)
         services.AddScoped<IProjectRolloverStore, ProjectRolloverStore>();   // project-window (етап 5)
         services.AddScoped<IProjectRolloverRecipientStore, Notifications.ProjectRolloverRecipientStore>(); // етап 6

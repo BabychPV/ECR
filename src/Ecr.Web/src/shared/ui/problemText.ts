@@ -157,6 +157,10 @@ function catalogDetailOf(problem: EcrApiError['problem']): string | null {
     if (code in params && typeof text === 'string' && text.trim() !== '') params[code] = text;
   }
 
+  // The name of a right beside its code, as on the server (`WithLocalizedPermission`).
+  const right = params['permission'];
+  if (typeof right === 'string' && hasText(`permission.${right}`)) params['permission'] = `${t(`permission.${right}`)} (${right})`;
+
   return t(key, params);
 }
 
@@ -190,6 +194,7 @@ const NameOf: Readonly<Record<string, string>> = {
   sheets: 'sheetNames',
   months: 'sheetMonths',
   headerFieldCodes: 'headerFieldNames',
+  projectId: 'projectName',
 };
 
 /**

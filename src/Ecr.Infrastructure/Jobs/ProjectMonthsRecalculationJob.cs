@@ -3,6 +3,7 @@ using System.Globalization;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Errors;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Errors;
 using Microsoft.Extensions.Logging;
@@ -93,6 +94,8 @@ public sealed partial class ProjectMonthsRecalculationJob(
                     ["messageKey"] = "err.ECR-JOB-0409.projectMonthsNotQueued",
                     ["projectId"] = request.ProjectId.ToString(CultureInfo.InvariantCulture),
                     ["documents"] = failed.Count.ToString(CultureInfo.InvariantCulture),
+                    ["documentIds"] = MessageNames.Listed(
+                        [.. failed.Select(d => d.Document).Order().Select(d => d.ToString(CultureInfo.InvariantCulture))]),
                 });
         }
 

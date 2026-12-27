@@ -68,7 +68,7 @@ public sealed class UpdatePermitHandler(
         var current = all.FirstOrDefault(h => h.Entry.Id == permitId) ?? throw PermitErrors.NotFound(permitId);
         if (current.StatusOn(reader.Today) == PermitStatuses.Expired)
         {
-            throw PermitErrors.NotEditable(permitId);
+            throw PermitErrors.NotEditable(permitId, current.Number);
         }
 
         var twin = all.FirstOrDefault(h =>
@@ -95,7 +95,7 @@ public sealed class UpdatePermitHandler(
         {
             // Блокування запису, потім звірка токена: читання версії - новим оператором, тож бачить уже закомічену чужу правку.
             await rows.LockEntriesAsync([permitId], innerCt).ConfigureAwait(false);
-            await reader.RequireVersionAsync(permitId, request.RowVersion, innerCt).ConfigureAwait(false);
+            await reader.RequireVersionAsync(permitId, current.Number, request.RowVersion, innerCt).ConfigureAwait(false);
 
             // ⛔ PA-A-07 (клас «створення»): зміна номера чи початку на значення, яке паралельно займає інший запит, проходила
             // перевірку twin вище (вона бачить лише закомічене). Замок на (тип, новий номер) + повторна перевірка під ним;

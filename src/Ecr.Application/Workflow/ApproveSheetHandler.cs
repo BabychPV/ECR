@@ -363,6 +363,9 @@ public sealed class ApproveSheetHandler(
     /// <summary>Refusal: a required column the template got after the submission is empty.</summary>
     public const string RequiredAddedMessageKey = "err.ECR-SUB-4221.requiredAddedAfterSubmission";
 
+    /// <summary>Refusal: everything that stops the approval is outside what the approver may see.</summary>
+    public const string HiddenIssuesMessageKey = "err.ECR-SUB-4221.hiddenIssuesApprove";
+
     /// <summary>
     /// ✎ C-1: відмова затвердження — 422 <c>ECR-SUB-4221</c>; комірки під забороною погоджувача не називаються
     /// (S6, <c>HiddenValidationIssues</c>, як у поданні).
@@ -384,7 +387,7 @@ public sealed class ApproveSheetHandler(
                 : $"The sheet cannot be approved: {problem}: {shown.Count}.",
             new Dictionary<string, object?>
             {
-                ["messageKey"] = onlyHidden ? Validation.HiddenValidationIssues.MessageKey : messageKey,
+                ["messageKey"] = onlyHidden ? HiddenIssuesMessageKey : messageKey,
                 ["columns"] = onlyHidden || messageKey != RequiredAddedMessageKey
                     ? null
                     : string.Join(", ", shown.Select(m => m.Params?.GetValueOrDefault("column")).OfType<string>().Distinct(StringComparer.Ordinal)),

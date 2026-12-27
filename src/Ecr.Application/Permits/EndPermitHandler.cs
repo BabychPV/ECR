@@ -77,7 +77,7 @@ public sealed class EndPermitHandler(
             var status = current.StatusOn(reader.Today);
             if (status != PermitStatuses.Active)
             {
-                throw PermitErrors.NotActive(permitId, status);
+                throw PermitErrors.NotActive(permitId, current.Number, status);
             }
 
             var from = current.Entry.ValidFrom ?? DateOnly.MinValue;
