@@ -458,8 +458,9 @@ public sealed partial class ReaderMonthMarks(
     /// </para>
     /// <para>
     /// After a move "from month" the tables are those of two versions, and a month stands on one of them: it is not asked for the sheets of a version it has
-    /// no table of. A mark there would name a sheet the month doesn't have, beside the right one or where nothing reads the change. The versions are looked up
-    /// once for a month and only if the asked tables are those of two. With tables left behind by a move a version too many may be asked, never one too few.
+    /// no table of. A mark there would name a sheet the month doesn't have, beside the right one or where nothing reads the change. Whether the asked tables are
+    /// those of two versions, and the versions of the tables the document has, are read before the statement: a table never changes its version. If they are
+    /// of one, no table of a month is read. With tables left behind by a move a version too many may be asked, never one too few.
     /// </para>
     /// </remarks>
     private async Task<List<ReaderSheet>> ReaderSheetsAsync(
@@ -467,6 +468,26 @@ public sealed partial class ReaderMonthMarks(
         => await db.Database
             .SqlQuery<ReaderSheet>(FormattableStringFactory.Create(
                 """
+                SET NOCOUNT ON;
+                DECLARE @asked TABLE (TableDefId int NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, VersionId int NOT NULL);
+                INSERT @asked (TableDefId, SheetDefId, VersionId)
+                SELECT t.Id, t.SheetDefId, sd.TemplateVersionId
+                  FROM (SELECT DISTINCT CAST(j.[value] AS int) AS Id FROM OPENJSON({4}) AS j) AS a
+                  JOIN cfg.TableDef AS t ON t.Id = a.Id
+                  JOIN cfg.SheetDef AS sd ON sd.Id = t.SheetDefId;
+                DECLARE @ofTwo bit = (SELECT IIF(MIN(VersionId) < MAX(VersionId), 1, 0) FROM @asked);
+                DECLARE @versionOf TABLE (TableDefId int NOT NULL PRIMARY KEY, VersionId int NOT NULL);
+                IF @ofTwo = 1
+                    INSERT @versionOf (TableDefId, VersionId)
+                    SELECT t.Id, sd.TemplateVersionId
+                      FROM (SELECT DISTINCT i.TableDefId AS Id
+                              FROM doc.Document AS d
+                              JOIN doc.Period AS p ON p.ProjectId = d.ProjectId AND p.PeriodKey BETWEEN {0} AND {1}
+                              JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id
+                             WHERE d.Id = {2}) AS a
+                      JOIN cfg.TableDef AS t ON t.Id = a.Id
+                      JOIN cfg.SheetDef AS sd ON sd.Id = t.SheetDefId;
                 WITH Months AS (
                     SELECT d.ProjectId, r.PeriodKey, MAX(r.StartedAt) AS StartedAt
                       FROM doc.Document AS d
@@ -488,22 +509,14 @@ public sealed partial class ReaderMonthMarks(
                                                         OR TRY_CAST(CASE WHEN ISJSON(w.Payload) = 1 THEN JSON_VALUE(w.Payload, '$.projectId') END AS int)
                                                            = own.ProjectId))))) AS jobs
                  CROSS JOIN Months AS m
-                 CROSS APPLY (SELECT MIN(os.TemplateVersionId) AS Oldest, MAX(os.TemplateVersionId) AS Newest
+                 CROSS APPLY (SELECT MIN(o.VersionId) AS Oldest, MAX(o.VersionId) AS Newest
                                 FROM doc.TableInstance AS oi WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
-                                JOIN cfg.TableDef AS ot ON ot.Id = oi.TableDefId
-                                JOIN cfg.SheetDef AS os ON os.Id = ot.SheetDefId
-                               WHERE oi.PeriodKey = m.PeriodKey AND oi.DocumentId = {2}
-                                 AND EXISTS (SELECT 1
-                                               FROM OPENJSON({4}) AS j
-                                               JOIN cfg.TableDef AS t ON t.Id = CAST(j.[value] AS int)
-                                               JOIN cfg.SheetDef AS sd ON sd.Id = t.SheetDefId
-                                             HAVING MIN(sd.TemplateVersionId) < MAX(sd.TemplateVersionId))) AS stands
+                                JOIN @versionOf AS o ON o.TableDefId = oi.TableDefId
+                               WHERE @ofTwo = 1 AND oi.PeriodKey = m.PeriodKey AND oi.DocumentId = {2}) AS stands
                  CROSS APPLY (SELECT k.SheetDefId, MAX(k.Marked) AS Marked
-                                FROM (SELECT t.SheetDefId, 1 AS Asked, 0 AS Marked
-                                        FROM OPENJSON({4}) AS j
-                                        JOIN cfg.TableDef AS t ON t.Id = CAST(j.[value] AS int)
-                                        JOIN cfg.SheetDef AS sd ON sd.Id = t.SheetDefId
-                                       WHERE stands.Oldest IS NULL OR sd.TemplateVersionId BETWEEN stands.Oldest AND stands.Newest
+                                FROM (SELECT asked.SheetDefId, 1 AS Asked, 0 AS Marked
+                                        FROM @asked AS asked
+                                       WHERE stands.Oldest IS NULL OR asked.VersionId BETWEEN stands.Oldest AND stands.Newest
                                       UNION ALL
                                       SELECT t.SheetDefId, 0, 1
                                         FROM aud.RowChange AS rc
