@@ -278,11 +278,69 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
         Assert.Equal(taken, await check.CalculationBindings.AnyAsync(b => b.TableDefId == f.Document.TableDefId && b.MethodologyId == other));
     }
 
+    /// <summary>
+    /// E17: a binding saved on such a column before it was refused can be switched off. An approval that holds its bindings goes on showing its number
+    /// and stops nothing; one from before the bindings were held says what to do, and after the sheet is returned to work the binding goes.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Finding", "E17")]
+    public async Task An_earlier_binding_of_a_column_kept_once_for_the_year_can_be_switched_off(bool heldByApproval)
+    {
+        var f = await ArrangeAsync();
+        await using var db = f.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE cfg.TableDef SET LayoutKind = {(byte)TableLayoutKind.MonthsInColumns} WHERE Id = {f.Document.TableDefId};
+            UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Calculated}, IsMonthColumn = 0, MonthNumber = NULL WHERE Id = {f.Document.ColumnDefIds[0]};
+            UPDATE cfg.TemplateVersion SET Layout = {(byte)TemplateLayout.YearWithMonthColumns} WHERE Id = {f.Document.TemplateVersionId};
+            """);
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = {Now}, PublishedByUserId = 1 WHERE Id = {f.Document.TemplateVersionId}");
+
+        var state = new Ecr.Domain.Entities.Workflow.ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, f.Document.PeriodKey.Value);
+        state.Submit(1, Now.AddMinutes(10));
+        state.Approve(1, Now.AddMinutes(20));
+        db.ApprovalStates.Add(state);
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            if (heldByApproval)
+            {
+                var held = await new ApprovedContentStore(db).CaptureAsync(f.Document.SheetDefId, CancellationToken.None);
+                state.HoldApprovedContent(held.BindingSetId, held.RowMark);
+            }
+
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+
+        var methodology = await db.CalculationBindings.AsNoTracking().Where(b => b.TableDefId == f.Document.TableDefId).Select(b => b.MethodologyId).SingleAsync();
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        async Task SwitchOffAsync()
+        {
+            await using var own = f.Builder.CreateContext();
+            await SaveBindingAsync(own, f, methodology, new MetadataCache(memory, own), columnNo: 0, output: "E_CO2", isActive: false);
+        }
+
+        if (!heldByApproval)
+        {
+            var refused = await Assert.ThrowsAsync<BusinessRuleException>(SwitchOffAsync);
+            Assert.Equal("err.ECR-CALC-0422.bindingChangesApproved", refused.Details!["messageKey"]);
+            state.Reopen(1, "Binding", Now.AddMinutes(30));
+            await db.SaveChangesAsync();
+        }
+
+        await SwitchOffAsync();
+
+        await using var check = f.Builder.CreateContext();
+        Assert.False(await check.CalculationBindings.Where(b => b.TableDefId == f.Document.TableDefId).Select(b => b.IsActive).SingleAsync());
+    }
+
     private static async Task SaveBindingAsync(
         EcrDbContext db, Fixture f, int methodologyId, IMetadataCache? metadata = null, IMonthColumnRouter? router = null,
-        ICalculationTrigger? trigger = null)
+        ICalculationTrigger? trigger = null, int columnNo = 1, string output = "E_CH4", bool isActive = true)
     {
-        var column = f.Document.ColumnDefIds[1];
+        var column = f.Document.ColumnDefIds[columnNo];
         await db.Database.ExecuteSqlAsync(
             $"UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Calculated} WHERE Id = {column} AND DataType <> {(byte)CellDataType.Calculated};");
         var access = Substitute.For<IAccessDecisionService>();
@@ -296,7 +354,7 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
                 new CalculationBindingStore(db), new MethodologyDraftStore(db), new MethodologyStore(db), new UnitOfWork(db, clock), access, user,
                 new AuditWriter(db), clock, new TemplateVersionStore(db), new Repository<TableDef, int>(db), new Repository<SheetDef, int>(db),
                 bindingMonths: new BindingMonthStore(db, clock), recalculation: trigger, metadata: metadata, monthRouter: router)
-            .HandleAsync(methodologyId, column, "E_CH4", "{}", isActive: true, CancellationToken.None);
+            .HandleAsync(methodologyId, column, output, "{}", isActive, CancellationToken.None);
     }
 
     private sealed record Fixture(TestDocumentBuilder Builder, TestDocument Document, int RegistryId, string RegistryCode);
