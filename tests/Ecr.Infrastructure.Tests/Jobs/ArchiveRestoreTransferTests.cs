@@ -312,11 +312,11 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
 
     /// <summary>
     /// H04: another session transfers, returns or removes at this moment (50025). The request waits for the next night, no attempt is counted, and
-    /// the night goes on with the next request.
+    /// the night goes on with the next request. The requester is told once, not every night; a night with another outcome begins a new series.
     /// </summary>
     [Fact]
     [Trait("Finding", "H04")]
-    public async Task A_return_that_finds_another_session_at_work_waits_and_costs_no_attempt()
+    public async Task A_return_that_finds_another_session_at_work_waits_costs_no_attempt_and_is_told_once()
     {
         await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(BusyYear), Key(BusyOtherYear));
         var first = await ReadyProjectAsync(BusyYear, 57m);
@@ -346,7 +346,26 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
 
             Assert.Empty(run.Mails);
             Assert.Equal(2, run.RestoreMails.Count(m => m.Kind == ArchiveTransferMail.RestoreDeferred && m.Args["reason"] == "SQL 50025"));
+            Assert.Equal(2, run.RestoreMails.Count(m => m.Kind == ArchiveTransferMail.RestoreAnnounced));
             Assert.Null(await StateAsync());
+
+            // The next night the session still holds the lock: both requests are tried, nobody gets a mail again.
+            run.RestoreMails.Clear();
+            await run.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            Assert.Equal(4, run.Executor.Calls.Count);
+            Assert.Empty(run.RestoreMails.Select(m => m.Kind));
+
+            // A night with another outcome lies between: the first request is told again, the second is not.
+            await ExecuteAsync($$$"""
+                INSERT itg.MaintenanceRun (JobCode, StartedAt, FinishedAt, Status, DetailsJson)
+                VALUES (N'{{{ArchiveTransferJob.Code}}}', SYSUTCDATETIME(), SYSUTCDATETIME(), N'Failed', N'{"step":"restoreFailed","details":{"requestId":{{{requests[0]}}},"year":2057}}');
+                """);
+            await run.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            Assert.Equal(
+                [(ArchiveTransferMail.RestoreAnnounced, first.ProjectId), (ArchiveTransferMail.RestoreDeferred, first.ProjectId)],
+                run.RestoreMails.Select(m => (m.Kind, m.ProjectId)));
         }
         finally
         {
