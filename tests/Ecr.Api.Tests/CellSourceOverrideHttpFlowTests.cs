@@ -35,7 +35,7 @@ namespace Ecr.Api.Tests;
 /// (г) <c>CellSourceCatalog.ReadValuesAsync</c> на кожну комірку — червоніє «зріз 10 = зріз 1».
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CellSourceOverrideHttpFlowTests(SqlServerFixture sql, ITestOutputHelper output)
+public sealed partial class CellSourceOverrideHttpFlowTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const string Password = "Cell-Source-D603-Step5!";
     private const decimal StoredPi = 42.5m;
