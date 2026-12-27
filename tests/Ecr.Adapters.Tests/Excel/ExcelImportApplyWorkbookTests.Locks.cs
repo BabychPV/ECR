@@ -95,6 +95,10 @@ public sealed partial class ExcelImportApplyWorkbookTests
     }
 
     /// <summary>The number of commands does not grow with the number of sheets: the locks are one call, their states another.</summary>
+    /// <remarks>
+    /// One sheet needs one command less than two or ten: its state is read with the rights, and the states of all other sheets are one question
+    /// (<c>AccessDecisionService</c>), which is not asked when there are none.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -151,13 +155,16 @@ public sealed partial class ExcelImportApplyWorkbookTests
 
         await MeasureAsync(10);   // the caches of the process
         var one = await MeasureAsync(1);
+        var two = await MeasureAsync(2);
         var ten = await MeasureAsync(10);
 
         var text = $"1 sheet: {one.Commands} commands, {one.Locks} locks, {one.Held.TotalMilliseconds:0} ms from the first lock to the end; "
+                   + $"2 sheets: {two.Commands} commands; "
                    + $"10 sheets: {ten.Commands} commands, {ten.Locks} locks, {ten.Held.TotalMilliseconds:0} ms.\n"
                    + "Only with ten sheets: " + string.Join("\n---\n", ten.Texts.Except(one.Texts));
-        Assert.Equal((1, 10), (one.Locks, ten.Locks));
-        Assert.True(one.Commands == ten.Commands, text);
+        Assert.Equal((1, 2, 10), (one.Locks, two.Locks, ten.Locks));
+        Assert.True(two.Commands == ten.Commands, text);
+        Assert.True(ten.Commands - one.Commands is 0 or 1, text);
     }
 
     /// <summary>
