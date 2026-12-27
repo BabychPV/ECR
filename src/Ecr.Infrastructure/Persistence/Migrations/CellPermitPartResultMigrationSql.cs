@@ -20,9 +20,6 @@ public static class CellPermitPartResultMigrationSql
         SELECT CAST(0 AS bit) AS InArchive, PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo,
                ValueNumeric, MethodologyId, OutputCode, SubstanceEntryId
         INTO   doc.KeptResultPart FROM doc.CellPermitPart WHERE MethodologyId IS NOT NULL;
-        DECLARE @pp01Line nvarchar(400) = (SELECT CONCAT(N''PP01: parts of numbers of methodologies, kept in doc.KeptResultPart for the next update: '',
-                                                         COUNT(*), N'', documents: '', COUNT(DISTINCT DocumentId)) FROM doc.KeptResultPart);
-        PRINT @pp01Line;
         DELETE FROM doc.CellPermitPart WHERE MethodologyId IS NOT NULL;');
         IF COL_LENGTH(N'arc.CellPermitPart', N'MethodologyId') IS NOT NULL
         EXEC(N'
@@ -31,6 +28,11 @@ public static class CellPermitPartResultMigrationSql
         SELECT 1, PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric, MethodologyId,
                OutputCode, SubstanceEntryId
         FROM   arc.CellPermitPart WHERE MethodologyId IS NOT NULL;');
+        EXEC(N'
+        DECLARE @pp01Line nvarchar(400) = (SELECT CONCAT(N''PP01: parts of numbers of methodologies, kept in doc.KeptResultPart for the next update: '',
+                                                         COUNT(*), N'', documents: '', COUNT(DISTINCT DocumentId),
+                                                         N'', parts in the archive: '', COUNT(CASE WHEN InArchive = 1 THEN 1 END)) FROM doc.KeptResultPart);
+        PRINT @pp01Line;');
         """;
 
     /// <summary>Last step of <c>Up</c>: gives the parts back, then removes the table.</summary>

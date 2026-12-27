@@ -69,7 +69,7 @@ public sealed class PP01CellPermitPartResultMigrationTests(SqlServerFixture sql)
         ((SqlConnection)db.Database.GetDbConnection()).InfoMessage += (_, e) => printed.AddRange(e.Errors.Cast<SqlError>().Select(x => x.Message));
         await migrator.MigrateAsync(all[index - 1]);
 
-        Assert.EndsWith(": 3, documents: 2", Assert.Single(printed, l => l.StartsWith("PP01", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.EndsWith(": 3, documents: 2, parts in the archive: 0", Assert.Single(printed, l => l.StartsWith("PP01", StringComparison.Ordinal)), StringComparison.Ordinal);
         Assert.Equal("||", await TextAsync(cs, Columns));
         Assert.Equal("", await TextAsync(cs, Index));
         Assert.Equal(before, await TextAsync(cs, Parts));
@@ -131,7 +131,10 @@ public sealed class PP01CellPermitPartResultMigrationTests(SqlServerFixture sql)
 
         var before = db.Database.GetMigrations().TakeWhile(m => !m.EndsWith("_PP01CellPermitPartResult", StringComparison.Ordinal)).Last();
         var migrator = db.GetService<IMigrator>();
+        var printed = new List<string>();
+        ((SqlConnection)db.Database.GetDbConnection()).InfoMessage += (_, e) => printed.AddRange(e.Errors.Cast<SqlError>().Select(x => x.Message));
         await migrator.MigrateAsync(before);
+        Assert.EndsWith(": 4, documents: 2, parts in the archive: 2", Assert.Single(printed, l => l.StartsWith("PP01", StringComparison.Ordinal)), StringComparison.Ordinal);
         Assert.Equal("0", await TextAsync(cs, "SELECT CONVERT(varchar(9), COUNT(*)) FROM doc.CellPermitPart"));
 
         await migrator.MigrateAsync();
