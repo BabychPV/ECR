@@ -13,7 +13,8 @@ public sealed partial class UnlockedMonthRecalculation
     /// <summary>
     /// Sheets of months with a table whose bindings, or the row filter of a methodology bound to it, changed after the last full calculation
     /// of the month. The change itself marks the months it reaches, but it queues only the open ones, and a year in the archive it does not
-    /// reach at all.
+    /// reach at all. Also a table whose result columns the publication of a template version connected: that marks only the months that could be
+    /// calculated then (G08).
     /// </summary>
     /// <remarks>
     /// The project is locked meanwhile: at most four commands, whatever the number of documents, months and changes. An approved sheet is
@@ -42,7 +43,12 @@ public sealed partial class UnlockedMonthRecalculation
                         SELECT b.TableDefId, sc.ChangedAt
                           FROM aud.StructureChange AS sc
                           JOIN cfg.CalculationBinding AS b ON b.MethodologyId = sc.EntityId AND b.IsActive = 1
-                         WHERE sc.EntityType = {CalculationBindingChange.RowFilterEntityType} AND sc.ChangedAt > {oldest}) AS x
+                         WHERE sc.EntityType = {CalculationBindingChange.RowFilterEntityType} AND sc.ChangedAt > {oldest}
+                        UNION ALL
+                        SELECT TRY_CAST(j.[value] AS int), pe.ChangedAt
+                          FROM aud.PublicationEvent AS pe
+                         CROSS APPLY OPENJSON(CASE WHEN ISJSON(pe.ResultDiffJson) = 1 THEN pe.ResultDiffJson END, '$.tableDefIds') AS j
+                         WHERE pe.EntityType = N'TemplateVersion' AND pe.ChangedAt > {oldest}) AS x
                   JOIN cfg.TableDef AS t ON t.Id = x.TableDefId
                  GROUP BY x.TableDefId, t.SheetDefId
                 OPTION (RECOMPILE)
