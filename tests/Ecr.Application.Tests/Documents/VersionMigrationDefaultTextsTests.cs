@@ -234,6 +234,11 @@ public sealed class VersionMigrationDefaultTextsTests
         Named(builder.Column(table, "STATE", CellDataType.Lookup), "State", "Состояние").SetLookup(States);
         Named(builder.Column(table, "NOTE", CellDataType.String), "Note", "Примечание");
         Named(builder.Column(table, "MEASURE", CellDataType.Unit), "Measure", "Единица");
+        foreach (var i in Enumerable.Range(1, 7))
+        {
+            builder.Column(table, $"X{i}", CellDataType.String);
+        }
+
         if (ofColumns?.ContainsKey("MORE") == true)
         {
             Named(builder.Column(table, "MORE", CellDataType.Lookup), "More", "Ещё").SetLookup(States);
