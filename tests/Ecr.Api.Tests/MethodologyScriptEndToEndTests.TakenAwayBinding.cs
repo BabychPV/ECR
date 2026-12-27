@@ -16,8 +16,8 @@ public sealed partial class MethodologyScriptEndToEndTests
 {
     /// <summary>
     /// Bound and calculated; the binding is switched off and the next version is published without it. Nobody presses: the number leaves the page and every
-    /// report. An approved month keeps the number it was approved with. A number that a formula left in the column before the methodology came is seen again:
-    /// the nightly check names it (UNBOUND_CALCULATED_COLUMN).
+    /// report. An approved month keeps the number it was approved with. A number that a formula left in the column before the methodology came does not
+    /// come back in its place: in an open month it goes too, in an approved one it stays stored and is shown as little as at the approval.
     /// </summary>
     /// <param name="periodKey">Month.</param>
     /// <param name="approved">The month is approved before the binding is taken away.</param>
@@ -26,7 +26,8 @@ public sealed partial class MethodologyScriptEndToEndTests
     [Theory]
     [InlineData(209901, false, false, "page -; view -; results -")]
     [InlineData(209902, true, false, "page 20; view 20; results 20")]
-    [InlineData(209903, false, true, "page 5; view 5; results -")]
+    [InlineData(209903, false, true, "page -; view -; results -")]
+    [InlineData(209904, true, true, "page 20; view 20; results 20")]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "P61")]
@@ -70,6 +71,14 @@ public sealed partial class MethodologyScriptEndToEndTests
         await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
 
         Assert.Equal(after, await ShownAsync(u.Worker, s, m).ConfigureAwait(true));
+        await using var check = s.Builder.CreateContext();
+        var (row, column) = (s.Document.RowIds[0], s.Calculated[0].Id);
+        var stored = await check.CellValues.AsNoTracking()
+            .Where(c => c.PeriodKeyValue == periodKey && c.TableRowId == row && c.ColumnDefId == column && c.ValueNumeric != null)
+            .Select(c => c.ValueNumeric)
+            .ToArrayAsync().ConfigureAwait(true);
+        decimal?[] kept = hadFormula && approved ? [5m] : [];
+        Assert.Equal(kept, stored);
     }
 
     /// <summary>The number of the first row on the page, in the report view of the table and in the view of the results.</summary>
