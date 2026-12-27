@@ -82,10 +82,13 @@ public sealed partial class TemplateFormulaRegistryStalenessTests
         }
         finally
         {
+            // The indexes are rebuilt: the server frees the pages of deleted rows later, and another test counts the pages of all formulas.
             await db.Database.ExecuteSqlAsync($"""
                 DELETE u FROM cfg.RegistryUse AS u JOIN cfg.RegistryDef AS r ON r.Id = u.RegistryDefId WHERE r.Code LIKE {tag + "[_]%"};
                 DELETE FROM cfg.FormulaDef WHERE TableDefId = {others.TableDefId};
                 DELETE FROM cfg.RegistryDef WHERE Code LIKE {tag + "[_]%"};
+                ALTER INDEX ALL ON cfg.FormulaDef REBUILD;
+                ALTER INDEX ALL ON cfg.RegistryUse REBUILD;
                 UPDATE STATISTICS cfg.FormulaDef;
                 UPDATE STATISTICS cfg.RegistryUse;
                 """);
