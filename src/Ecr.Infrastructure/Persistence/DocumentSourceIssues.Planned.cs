@@ -19,7 +19,9 @@ internal sealed partial class DocumentSourceIssues
     /// <summary>The approved sheets that read a month that moves.</summary>
     /// <param name="move">What the move changes.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <remarks>Without a template that reads the moved one nothing is asked of the documents.</remarks>
+    /// <remarks>
+    /// Without a template that reads the moved one nothing is asked of the documents. A copy of a sheet is approved on its own, and is named with its number.
+    /// </remarks>
     internal async Task<IReadOnlyList<ApprovedMonthToMark>> PlannedAsync(ApprovedMarkQuestion move, CancellationToken ct)
     {
         var templateId = await db.TemplateVersions.AsNoTracking()
@@ -33,7 +35,7 @@ internal sealed partial class DocumentSourceIssues
         var keys = move.PeriodKeys.ToList();
         var documents = await db.ApprovalStates.AsNoTracking()
             .ExceptWorkflowNone(db)
-            .Where(s => s.Status == DocumentStatus.Approved && s.SheetCopyId == null && keys.Contains(s.PeriodKey)
+            .Where(s => s.Status == DocumentStatus.Approved && keys.Contains(s.PeriodKey)
                         && db.Documents.Any(d => d.Id == s.DocumentId && d.ProjectId == move.ProjectId))
             .Select(s => s.DocumentId)
             .Distinct()
@@ -79,13 +81,13 @@ internal sealed partial class DocumentSourceIssues
 
         await LoadRecordedAsync([.. asked.Select(a => (a.DocumentId, a.PeriodKey)).Distinct()], ct).ConfigureAwait(false);
         var bySheet = new List<(long DocumentId, int PeriodKey, int TemplateId)>();
-        var marked = new HashSet<(long DocumentId, int PeriodKey, int SheetDefId)>();
+        var marked = new HashSet<(long DocumentId, int PeriodKey, int SheetDefId, long? CopyId)>();
         foreach (var (documentId, periodKey, link, source, month) in asked)
         {
             var sheets = approvals[(documentId, periodKey)].ToList();
             if (await StandTogetherAsync(link.Link.StatePrefix, source, periodKey / 100, month, documentId, periodKey, sheets, ct).ConfigureAwait(false))
             {
-                marked.UnionWith(sheets.Select(s => (documentId, periodKey, s.SheetDefId)));
+                marked.UnionWith(sheets.Where(s => s.Approved).Select(s => (documentId, periodKey, s.SheetDefId, s.CopyId)));
             }
             else
             {
@@ -101,12 +103,23 @@ internal sealed partial class DocumentSourceIssues
         foreach (var (documentId, periodKey, sourceTemplateId) in bySheet.Distinct())
         {
             var reading = await ReadingSheetsAsync(sourceTemplateId, documentId, periodKey, [.. approvals[(documentId, periodKey)]], ct).ConfigureAwait(false);
-            marked.UnionWith(reading.Select(s => (documentId, periodKey, s.SheetDefId)));
+            marked.UnionWith(reading.Select(s => (documentId, periodKey, s.SheetDefId, s.CopyId)));
         }
 
         var sheetIds = marked.Select(m => m.SheetDefId).Distinct().ToList();
         var codes = await db.SheetDefs.AsNoTracking()
             .Where(s => sheetIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Code, ct).ConfigureAwait(false);
-        return [.. marked.Where(m => codes.ContainsKey(m.SheetDefId)).Select(m => new ApprovedMonthToMark(m.DocumentId, codes[m.SheetDefId], m.PeriodKey))];
+        var copyIds = marked.Select(m => m.CopyId).OfType<long>().Distinct().ToList();
+        var ordinals = copyIds.Count == 0
+            ? []
+            : await db.DocumentSheets.AsNoTracking()
+                .Where(s => copyIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.CopyOrdinal, ct).ConfigureAwait(false);
+        return
+        [
+            .. marked.Where(m => codes.ContainsKey(m.SheetDefId)).Select(m => new ApprovedMonthToMark(
+                m.DocumentId,
+                ApprovedReadsMark.NameOf(codes[m.SheetDefId], m.CopyId is { } copy && ordinals.TryGetValue(copy, out var ordinal) ? ordinal : null),
+                m.PeriodKey)),
+        ];
     }
 }

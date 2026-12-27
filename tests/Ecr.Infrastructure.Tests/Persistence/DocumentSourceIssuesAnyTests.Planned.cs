@@ -38,6 +38,41 @@ public sealed partial class DocumentSourceIssuesAnyTests
         Assert.Equal(planned.Select(m => m.PeriodKey), (await ListAsync(w.World.Land.DocumentId)).Select(i => i.PeriodKey));
     }
 
+    /// <summary>
+    /// A copy of the sheet is approved on its own, beside an original that is approved or was returned: the list names what will be marked, a copy with its
+    /// number, and never an open one.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [Trait("Finding", "F268")]
+    [Trait("Requirement", "sweep-B-1")]
+    public async Task The_forecast_names_an_approved_copy_beside_its_original(bool originalApproved, bool copyApproved, bool marked)
+    {
+        var w = await ArrangeAsync();
+        var land = w.World.Land;
+        await AddRowAsync(w, ofTemplate: true);
+        var original = await ApproveLandAsync(w);
+        await SourceIssueWorld.AddCopyStateAsync(
+            sql, land.DocumentId, land.SheetDefId, March, Approved.AddHours(-1), copyApproved ? Approved : null);
+        if (!originalApproved)
+        {
+            await SourceIssueWorld.ReopenAsync(sql, original, Approved.AddHours(1));
+        }
+
+        var planned = await PlannedAsync(w, from: 0);
+        await MoveRowsAsync(w, from: 0);
+
+        await using var db = sql.CreateContext();
+        var sheet = await db.SheetDefs.Where(s => s.Id == land.SheetDefId).Select(s => s.Code).SingleAsync();
+        List<string> expected = [.. originalApproved ? [sheet] : Array.Empty<string>(), .. copyApproved ? [$"{sheet} (2)"] : Array.Empty<string>()];
+        Assert.Equal(expected.Select(s => new ApprovedMonthToMark(land.DocumentId, s, March)), planned.OrderBy(m => m.SheetCode, StringComparer.Ordinal));
+        int[] months = marked ? [March] : [];
+        Assert.Equal(months, (await ListAsync(land.DocumentId)).Select(i => i.PeriodKey).ToArray());
+    }
+
     /// <summary>A reader that is not approved gets no mark: its month is calculated again.</summary>
     [Fact]
     [Trait("Finding", "F268")]

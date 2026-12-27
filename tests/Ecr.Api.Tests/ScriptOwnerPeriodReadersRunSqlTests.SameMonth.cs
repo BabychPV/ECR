@@ -45,12 +45,13 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
     /// <summary>
     /// The only methodology of the approved sheet fills the column of March. With one table for the year January shows nothing of it; with a table per
-    /// month the page of January has a March column too, and the number in it was calculated in January. A copy of the sheet keeps its months apart in every layout.
+    /// month the page of January has a March column too, and the number in it was calculated in January. No methodology calculates a copy of the sheet.
     /// </summary>
     [Theory]
     [InlineData(TemplateLayout.YearWithMonthColumns, false, false)]
-    [InlineData(TemplateLayout.YearWithMonthColumns, true, true)]
+    [InlineData(TemplateLayout.YearWithMonthColumns, true, false)]
     [InlineData(TemplateLayout.PerMonthCopies, false, true)]
+    [InlineData(TemplateLayout.PerMonthCopies, true, false)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-approved-input-changed-same-document")]

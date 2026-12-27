@@ -395,7 +395,7 @@ internal sealed partial class DocumentSourceIssues
     /// <remarks>
     /// Its values are stored in runs and compared later: a change of any value marks every calculated month as out of date.
     /// A row always has the period of its instance (<c>FK_TableRow_Instance</c>); a result has no such key, so a result whose
-    /// instance is not in its own period is looked up in the other periods (the last branch, executed only for such a result).
+    /// instance is not in its own period is looked up in the other periods of the project (the last branch, executed only for such a result).
     /// The results are those of the calculated rows (<c>RowDef.CalculationRole</c>), as the source reader takes them.
     /// The price (F253): the pages and the calculated rows of the asked tables are read once and matched to the results by hash joins, with the results
     /// last: only the small sides are kept in memory. A look-up of the page, the row and the run for each result was most of the time (144,000
@@ -454,7 +454,7 @@ internal sealed partial class DocumentSourceIssues
                                                AND (cr.DocumentId = m.D
                                                     OR (cr.DocumentId IS NULL
                                                         AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = m.D)
-                                                        AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own
+                                                        AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
                                                                          WHERE own.Status = N'Current' AND own.ProjectId = cr.ProjectId
                                                                            AND own.DocumentId = m.D AND own.PeriodKey = m.P)))
                                          INNER LOOP JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
@@ -463,7 +463,14 @@ internal sealed partial class DocumentSourceIssues
                                  OUTER APPLY (SELECT TOP (1) i.TableDefId AS T
                                                 FROM (SELECT 1 AS One WHERE page.T IS NULL AND res.TableInstanceId IS NOT NULL
                                                          AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS there WHERE there.PeriodKey = res.P AND there.Id = res.TableInstanceId)) AS lost
-                                               INNER LOOP JOIN doc.TableInstance AS i ON i.DocumentId = res.D AND i.Id = res.TableInstanceId AND i.SheetCopyId IS NULL
+                                               CROSS APPLY (SELECT m.P FROM s AS m WHERE m.D = res.D
+                                                            UNION ALL
+                                                            SELECT per.PeriodKey
+                                                              FROM doc.Document AS d
+                                                             INNER LOOP JOIN doc.Period AS per WITH (FORCESEEK (UQ_Period (ProjectId))) ON per.ProjectId = d.ProjectId
+                                                             WHERE d.Id = res.D) AS y
+                                               INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id)))
+                                                     ON i.PeriodKey = y.P AND i.Id = res.TableInstanceId AND i.DocumentId = res.D AND i.SheetCopyId IS NULL
                                                INNER LOOP JOIN t ON t.D = res.D AND t.T = i.TableDefId) AS other
                                ) AS v ON v.T = rd.TableDefId AND v.SourceRowKey = rd.RowKey) AS w
                  GROUP BY w.D, w.P) AS fs
@@ -505,42 +512,63 @@ internal sealed partial class DocumentSourceIssues
     }
 
     /// <summary>The state of one source document as v1 recorded it: <c>@doc</c>, <c>@periods</c>, <c>@tables</c>, <c>@ftab</c>.</summary>
+    /// <remarks>
+    /// Of the instances the original pages of the asked tables count, in whatever period of the project a result names them. They are asked for period by
+    /// period, for no index of the instances begins with the document: without a period the pages of all documents are read (G01-C6). The runs are made distinct by a row number: with DISTINCT the server finds no plan
+    /// (error 8622).
+    /// </remarks>
     internal const string LegacyStatesSql =
         """
         WITH s AS (SELECT @doc AS D, CAST(j.[value] AS int) AS P FROM OPENJSON(@periods) AS j),
              t AS (SELECT @doc AS D, CAST(j.[value] AS int) AS T FROM OPENJSON(@tables) AS j),
              ft AS (SELECT j.D, j.T FROM OPENJSON(@ftab) WITH (D bigint '$.d', T int '$.t') AS j)
-        SELECT p.Period AS Period, N'R' AS Kind, CONCAT(rs.Cnt, ':', rs.Sm) AS Value, CAST(0 AS bigint) AS Instance
+        SELECT p.Period AS Period, N'R' AS Kind, CONCAT(rs.Cnt, ':', rs.Sm) AS Value
           FROM (SELECT CAST(j.[value] AS int) AS Period FROM OPENJSON(@periods) AS j) AS p
          OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
-                        FROM doc.TableRow AS r
-                       WHERE r.IsDeleted = 0 AND r.PeriodKey = p.Period
-                         AND r.TableInstanceId IN (SELECT i.Id FROM doc.TableInstance AS i
-                                                    WHERE i.DocumentId = @doc AND i.SheetCopyId IS NULL
-                                                      AND i.TableDefId IN (SELECT CAST(t.[value] AS int) FROM OPENJSON(@tables) AS t))) AS rs
+                        FROM (SELECT DISTINCT t.T FROM t) AS mt
+                       INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId, TableDefId)))
+                             ON i.PeriodKey = p.Period AND i.DocumentId = @doc AND i.TableDefId = mt.T AND i.SheetCopyId IS NULL
+                       INNER LOOP JOIN doc.TableRow AS r WITH (FORCESEEK, INDEX (IX_TableRow_Live))
+                             ON r.PeriodKey = p.Period AND r.TableInstanceId = i.Id AND r.IsDeleted = 0) AS rs
         UNION ALL
         SELECT s.P, N'I', CONCAT(N'',
         """ + "\n" + InstancePart + """
-        ), CAST(0 AS bigint) FROM s
+        ) FROM s
         UNION ALL
-        SELECT res.PeriodKey, N'F',
-               CONCAT(res.TableInstanceId, N'|', res.SourceRowKey, N'|', res.OutputCode, N'|', CONVERT(nvarchar(80), res.[Value])),
-               res.TableInstanceId
-          FROM calc.CalculationRun AS cr
-          JOIN calc.CalculationResult AS res ON res.CalculationRunId = cr.Id
-         WHERE cr.Status = N'Current'
-           AND res.PeriodKey IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@periods) AS j)
-           AND (cr.DocumentId = @doc
-                OR (cr.DocumentId IS NULL
-                    AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @doc)
-                    AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own
-                                     WHERE own.Status = N'Current' AND own.ProjectId = cr.ProjectId
-                                       AND own.DocumentId = @doc AND own.PeriodKey = res.PeriodKey)))
-           AND res.DocumentId = @doc
-           AND EXISTS (SELECT 1 FROM doc.TableInstance AS i
-                         JOIN cfg.RowDef AS rd WITH (FORCESEEK) ON rd.TableDefId = i.TableDefId AND rd.RowKey = res.SourceRowKey
-                                              AND rd.IsDeleted = 0 AND rd.CalculationRole <> 0
-                        WHERE i.DocumentId = @doc AND i.Id = res.TableInstanceId)
+        SELECT v.P, N'F',
+               CONCAT(v.TableInstanceId, N'|', v.SourceRowKey, N'|', v.OutputCode, N'|', CONVERT(nvarchar(80), v.[Value]))
+          FROM (SELECT def.TableDefId, def.RowKey
+                  FROM (SELECT DISTINCT t.T FROM t) AS mt
+                 INNER LOOP JOIN cfg.RowDef AS def WITH (FORCESEEK) ON def.TableDefId = mt.T
+                 WHERE def.IsDeleted = 0 AND def.CalculationRole <> 0) AS rd
+         INNER HASH JOIN
+               (SELECT res.P, res.TableInstanceId, res.SourceRowKey, res.OutputCode, res.[Value], page.T
+                  FROM (SELECT i.Id, i.TableDefId AS T
+                          FROM (SELECT s.P FROM s
+                                UNION
+                                SELECT per.PeriodKey
+                                  FROM doc.Document AS d
+                                 INNER LOOP JOIN doc.Period AS per WITH (FORCESEEK (UQ_Period (ProjectId))) ON per.ProjectId = d.ProjectId
+                                 WHERE d.Id = @doc) AS y
+                         CROSS JOIN (SELECT DISTINCT t.T FROM t) AS mt
+                         INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId, TableDefId)))
+                               ON i.PeriodKey = y.P AND i.DocumentId = @doc AND i.TableDefId = mt.T AND i.SheetCopyId IS NULL) AS page
+                 INNER HASH JOIN
+                       (SELECT m.P, r.TableInstanceId, r.SourceRowKey, r.OutputCode, r.[Value]
+                          FROM (SELECT DISTINCT s.P FROM s) AS m
+                         CROSS APPLY (SELECT f.Id FROM (SELECT run.CalculationRunId AS Id, ROW_NUMBER() OVER (PARTITION BY run.CalculationRunId ORDER BY (SELECT NULL)) AS N
+                                                        FROM calc.CalculationResult AS run WITH (FORCESEEK, INDEX (IX_CalculationResult_DocRun))
+                                                       WHERE run.PeriodKey = m.P AND run.DocumentId = @doc) AS f WHERE f.N = 1) AS u
+                         INNER LOOP JOIN calc.CalculationRun AS cr WITH (FORCESEEK) ON cr.Id = u.Id AND cr.Status = N'Current'
+                               AND (cr.DocumentId = @doc
+                                    OR (cr.DocumentId IS NULL
+                                        AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @doc)
+                                        AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                                         WHERE own.Status = N'Current' AND own.ProjectId = cr.ProjectId
+                                                           AND own.DocumentId = @doc AND own.PeriodKey = m.P)))
+                         INNER LOOP JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                               ON r.PeriodKey = m.P AND r.DocumentId = @doc AND r.CalculationRunId = cr.Id) AS res
+                       ON page.Id = res.TableInstanceId) AS v ON v.T = rd.TableDefId AND v.SourceRowKey = rd.RowKey
         """;
 
     /// <summary>
@@ -562,17 +590,11 @@ internal sealed partial class DocumentSourceIssues
                     (await SourceParametersAsync([source], ct).ConfigureAwait(false))[2])
                 .ToListAsync(ct).ConfigureAwait(false);
 
-            var instances = (await db.TableInstances.AsNoTracking()
-                    .Where(i => i.DocumentId == source.DocumentId && i.SheetCopyId == null && source.TableIds.Contains(i.TableDefId))
-                    .Select(i => i.Id)
-                    .ToListAsync(ct).ConfigureAwait(false))
-                .ToHashSet();
-
             var states = new Dictionary<int, string>();
             foreach (var period in rows.Where(r => r.Kind == "R"))
             {
                 var results = rows
-                    .Where(r => r.Kind == "F" && r.Period == period.Period && instances.Contains(r.Instance))
+                    .Where(r => r.Kind == "F" && r.Period == period.Period)
                     .Select(r => r.Value)
                     .Order(StringComparer.Ordinal);
                 var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
@@ -594,5 +616,5 @@ internal sealed partial class DocumentSourceIssues
     private sealed record FingerprintRow(long Doc, int Period, string Value);
 
     /// <summary>v1 fingerprint row: <c>R</c> - the period row stamp, <c>F</c> - one calculation result, <c>I</c> - the instance part.</summary>
-    private sealed record SourceStateRow(int Period, string Kind, string Value, long Instance);
+    private sealed record SourceStateRow(int Period, string Kind, string Value);
 }

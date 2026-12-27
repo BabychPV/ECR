@@ -32,6 +32,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// A later month counts only for a script that may read it: which months, its text says (<see cref="ScriptMonthIndexes"/>).
 /// Records of the approved sheet itself never mark its own month: it is locked, and what it holds is what was approved. The exception is a year
 /// table with its months in rows, kept in the first month: an approval locks the rows of its own month only.
+/// No methodology calculates a copy of a sheet or reads one: an approved copy is marked only by what its formulas read, and a change on a page of a copy is
+/// nothing to the methodologies of the originals.
 /// Rows added or deleted since the approval are compared the same way (<see cref="RowsAsync"/>), and so is the version of each methodology that
 /// is valid for the month (<see cref="VersionsAsync"/>). A formula of the template that reads another month is compared the same way
 /// (<see cref="FormulasOfVersion"/>). A record of the very moment of the approval belongs to it; the next millisecond counts.
@@ -378,6 +380,38 @@ internal static partial class ApprovedReadsMark
         INSERT INTO @o (PeriodKey, Oldest) SELECT PeriodKey, MIN(ChangedAt) FROM @w WHERE Older = 0 GROUP BY PeriodKey HAVING COUNT(*) > @rows;
         """;
 
+    /// <summary>The document <c>@document</c> has a copy of a sheet. Two seeks: no index begins with the document and holds the copies.</summary>
+    private const string HasCopiesSql =
+        "EXISTS (SELECT 1 FROM doc.DocumentSheet AS o JOIN doc.DocumentSheet AS n ON n.CopyOfId = o.Id\n"
+        + "         WHERE o.DocumentId = @document AND o.CopyOfId IS NULL AND n.CopyOfId IS NOT NULL)";
+
+    /// <summary>
+    /// <c>@z</c>: the rows of the changed cells that are on a page of a copy. Empty, and nothing is read for it, in a document without copies. A row that is
+    /// gone is not in it: it counts for everybody.
+    /// </summary>
+    private const string CopiesSql =
+        """
+
+        DECLARE @z TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, PRIMARY KEY (PeriodKey, TableRowId));
+        IF
+        """
+        + " " + HasCopiesSql + "\n"
+        + """
+            INSERT INTO @z (PeriodKey, TableRowId)
+            SELECT r.PeriodKey, r.Id
+              FROM (SELECT d.PeriodKey, d.TableRowId FROM @d AS d UNION SELECT u.PeriodKey, u.TableRowId FROM @u AS u) AS c
+              JOIN doc.TableRow AS r WITH (FORCESEEK (PK_TableRow (PeriodKey, Id))) ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+              JOIN doc.TableInstance AS i WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id))) ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+             WHERE i.SheetCopyId IS NOT NULL
+            OPTION (RECOMPILE, LOOP JOIN);
+        """;
+
+    /// <summary>The cell <c>v</c> is on no page of a copy: a methodology reads the originals, its own sheet and the others.</summary>
+    private const string OfOriginalSql =
+        """
+                  AND NOT EXISTS (SELECT 1 FROM @z AS z WHERE z.PeriodKey = v.PeriodKey AND z.TableRowId = v.TableRowId)
+        """;
+
     /// <summary>The records of the calculation that the approval <c>t</c> stands for; as <see cref="ApprovedNumbersMoment.IsStart"/>, a millisecond on either side.</summary>
     private const string OwnRecordSql =
         "u.RunStart BETWEEN t.RunFrom AND t.RunTo AND u.RunMonth <= t.Month AND u.ChangedAt > t.CalculationsSince";
@@ -421,7 +455,9 @@ internal static partial class ApprovedReadsMark
         """
                   -- LateRowRule: a later row is no part of the approved month, but for a row of the template and for one the month still has. A row
                   -- without a month is late like any other; one of the template keeps its month, so June counts where the rows of June are read.
+                  -- The mark is of the original: a row of a copy is not held against it.
                   AND (k.RowMark IS NULL OR v.TableRowId <= k.RowMark
+                       OR EXISTS (SELECT 1 FROM @z AS z WHERE z.PeriodKey = v.PeriodKey AND z.TableRowId = v.TableRowId)
                        OR EXISTS (SELECT 1
                                     FROM doc.TableRow AS r WITH (FORCESEEK)
                                    WHERE r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
@@ -469,7 +505,7 @@ internal static partial class ApprovedReadsMark
                        OR (v.PeriodKey > t.PeriodKey AND k.Later & POWER(2, v.PeriodKey % 100) <> 0))
                   AND v.PeriodKey / 100 = t.PeriodKey / 100
         """
-        + "\n" + LateRowSql + "\n"
+        + "\n" + OfOriginalSql + "\n" + LateRowSql + "\n"
         + """
                 ORDER BY v.Since
                ) AS h
@@ -485,11 +521,12 @@ internal static partial class ApprovedReadsMark
 
     private const string DiffersEndSql = "\nOPTION (RECOMPILE);";
 
-    internal const string DiffersSql = WindowSql + ReadsSql + "\n" + ComparedSql + "\n" + DiffersSelectSql + DiffersEndSql;
+    internal const string DiffersSql = WindowSql + ReadsSql + "\n" + ComparedSql + "\n" + CopiesSql + "\n" + DiffersSelectSql + DiffersEndSql;
 
     /// <summary>The same with the sheets whose formulas read another month (<see cref="FormulaDiffersSql"/>); one command, one window.</summary>
     internal const string DiffersWithFormulasSql =
-        WindowSql + ReadsSql + "\n" + FormulaReadsSql + "\n" + ComparedSql + "\n" + DiffersSelectSql + "\n" + FormulaDiffersSql + DiffersEndSql;
+        WindowSql + ReadsSql + "\n" + FormulaReadsSql + "\n" + ComparedSql + "\n" + CopiesSql + "\n" + DiffersSelectSql + "\n" + FormulaDiffersSql
+        + DiffersEndSql;
 
     /// <summary>
     /// <see cref="Domain.Enums.CellDataType.String"/>: a text column is compared letter by letter, elsewhere <c>0.5</c> is <c>0.50</c>.
@@ -563,13 +600,17 @@ internal static partial class ApprovedReadsMark
     {
         var readers = (formulas?.Values ?? []).SelectMany(f => f.Sheets).ToList();
         var bound = db.CalculationBindings.Where(b => b.IsActive);
+
+        // No methodology calculates a copy: only its formulas may read something.
         System.Linq.Expressions.Expression<Func<Domain.Entities.Workflow.ApprovalState, bool>> isTarget = readers.Count == 0
-            ? a => db.TableInstances.Any(i => i.DocumentId == documentId && i.PeriodKeyValue == a.PeriodKey && i.SheetCopyId == a.SheetCopyId
+            ? a => a.SheetCopyId == null
+                   && db.TableInstances.Any(i => i.DocumentId == documentId && i.PeriodKeyValue == a.PeriodKey && i.SheetCopyId == null
                                               && db.TableDefs.Any(t => t.Id == i.TableDefId && t.SheetDefId == a.SheetDefId)
                                               && bound.Any(b => b.TableDefId == i.TableDefId))
             : a => db.TableInstances.Any(i => i.DocumentId == documentId && i.PeriodKeyValue == a.PeriodKey && i.SheetCopyId == a.SheetCopyId
                                               && db.TableDefs.Any(t => t.Id == i.TableDefId && t.SheetDefId == a.SheetDefId)
-                                              && (readers.Contains(a.SheetDefId) || bound.Any(b => b.TableDefId == i.TableDefId)));
+                                              && (readers.Contains(a.SheetDefId)
+                                                  || (a.SheetCopyId == null && bound.Any(b => b.TableDefId == i.TableDefId))));
 
         // By table and code, and named: asked without the seek, the server read the columns of all templates for one approved sheet.
         var columnsByCode = db.ColumnDefs.FromSqlRaw("SELECT x.* FROM cfg.ColumnDef AS x WITH (FORCESEEK (UQ_ColumnDef (TableDefId, Code)))");
@@ -777,12 +818,13 @@ internal static partial class ApprovedReadsMark
         {
             var target = targets[n];
             var version = versions[target.TemplateVersionId];
-            if (newVersions?.Of(target, version) is { Count: > 0 } changed)
+            var isCopy = target.SheetCopyId is not null;
+            if (!isCopy && newVersions?.Of(target, version) is { Count: > 0 } changed)
             {
                 marks.Add(new Live(target.PeriodKey, changed.Min(c => c.PublishedAt), changed));
             }
 
-            if (await RowsReadAsync(db, runtime, edges, version, target, rows, approvals, rowReads, ct).ConfigureAwait(false)
+            if (!isCopy && await RowsReadAsync(db, runtime, edges, version, target, rows, approvals, rowReads, ct).ConfigureAwait(false)
                 is { } rowsSince)
             {
                 marks.Add(new Live(target.PeriodKey, rowsSince));
@@ -812,6 +854,11 @@ internal static partial class ApprovedReadsMark
                 {
                     marks.Add(new Live(target.PeriodKey, gone));
                 }
+            }
+
+            if (isCopy)
+            {
+                continue; // The rest is what methodologies read.
             }
 
             var month = version.MonthThatCounts(target.SheetDefId, target.PeriodKey);

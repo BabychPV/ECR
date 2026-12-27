@@ -1881,7 +1881,7 @@ public sealed partial class RecalculationService(
     /// <param name="switchMarks">The marks of all passes of the switch; <c>null</c> - the only pass, it locks its own.</param>
     /// <returns>Number of cells written.</returns>
     private async Task<int> ApplyAsync(
-        PendingFormulaWrite pending, CancellationToken ct, bool sheetsHeld = false, Func<int, bool>? refuseIfApproved = null,
+        PendingFormulaWrite pending, CancellationToken ct, bool sheetsHeld = false, Func<(int SheetDefId, long? CopyId), bool>? refuseIfApproved = null,
         Func<CancellationToken, Task>? holdMonth = null, SwitchMarks? switchMarks = null)
     {
         var (instance, periodKey, instances, tables, byInstance, errorDelta, stored, rowKeyByRowIdByInstance,
@@ -2724,7 +2724,7 @@ public sealed partial class RecalculationService(
         HashSet<(int SheetDefId, long? CopyId)>? submittedByFlag = null,
         Dictionary<(int SheetDefId, long? CopyId), List<int>>? submittedMonths = null,
         bool sheetsHeld = false,
-        Func<int, bool>? refuseIfApproved = null,
+        Func<(int SheetDefId, long? CopyId), bool>? refuseIfApproved = null,
         HashSet<(int SheetDefId, long? CopyId)>? approvedKept = null,
         Dictionary<(int SheetDefId, int PeriodKey), Domain.Enums.DocumentStatus>? monthStates = null)
     {
@@ -2841,7 +2841,7 @@ public sealed partial class RecalculationService(
             // methodology results of this switch through the overlay - skipping it would commit results next to the old values.
             if (status == Domain.Enums.DocumentStatus.Approved
                 && !writeApproved
-                && refuseIfApproved?.Invoke(sheetDefId) == true)
+                && refuseIfApproved?.Invoke(sheet) == true)
             {
                 throw StateChanged(documentId, periodKey.Value, sheetDefId);
             }

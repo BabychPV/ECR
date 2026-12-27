@@ -66,15 +66,16 @@ internal static partial class ApprovedReadsMark
         {
             if (await forecast.MarksAsync(approval, ct).ConfigureAwait(false))
             {
-                marked.Add(new ApprovedMonthToMark(approval.DocumentId, NameOf(approval), approval.PeriodKey));
+                marked.Add(new ApprovedMonthToMark(approval.DocumentId, NameOf(approval.SheetCode, approval.CopyOrdinal), approval.PeriodKey));
             }
         }
 
         return marked;
     }
 
-    private static string NameOf(PlannedApproval approval)
-        => approval.CopyOrdinal is { } copy ? string.Create(CultureInfo.InvariantCulture, $"{approval.SheetCode} ({copy})") : approval.SheetCode;
+    /// <summary>The sheet, and of a copy its number.</summary>
+    internal static string NameOf(string sheetCode, short? copyOrdinal)
+        => copyOrdinal is { } copy ? string.Create(CultureInfo.InvariantCulture, $"{sheetCode} ({copy})") : sheetCode;
 
     /// <summary>The approved sheets of the template in the whole project, also in the months before the move: they may read a later one. One command.</summary>
     private static Task<List<PlannedApproval>> ApprovedOfProjectAsync(EcrDbContext db, ApprovedMarkQuestion move, CancellationToken ct)
@@ -452,7 +453,8 @@ internal static partial class ApprovedReadsMark
                 }
             }
 
-            return _bound.Contains(versionId)
+            // No methodology calculates a copy.
+            return approval.SheetCopyId is null && _bound.Contains(versionId)
                    && await ReadsByMethodologyAsync(approval, versionId, sheet, month, [.. written.Select(c => (c.Own!.Value, c.Months))], ct)
                        .ConfigureAwait(false);
         }
@@ -507,7 +509,7 @@ internal static partial class ApprovedReadsMark
         /// </summary>
         private async Task<bool> HasOtherVersionAsync(PlannedApproval approval, CancellationToken ct)
         {
-            if (move.Results.Count == 0 || !Moves(approval) || !_bound.Contains(move.TargetVersionId))
+            if (move.Results.Count == 0 || approval.SheetCopyId is not null || !Moves(approval) || !_bound.Contains(move.TargetVersionId))
             {
                 return false;
             }

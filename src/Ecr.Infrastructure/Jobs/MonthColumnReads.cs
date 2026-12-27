@@ -25,8 +25,9 @@ internal static class MonthColumnReads
     /// <param name="outputs">Codes of the outputs of the methodology; none - not known.</param>
     /// <param name="takenByAnother">Another methodology depends on it.</param>
     /// <param name="onePage">
-    /// The document has one table for the year and no copy of the sheet (<see cref="CopiedSheets"/>). With a table per month, and in a copy in every
-    /// layout, each month shows its own number in every month column. <c>false</c> also if it is not known.
+    /// The document has one table for the year and no copy of the sheet (<see cref="CopiedSheets"/>). With a table per month each month shows its own
+    /// number in every month column. A sheet with a copy counts as such a one although no methodology calculates a copy: at most a pass or a mark too
+    /// many. <c>false</c> also if it is not known.
     /// </param>
     /// <remarks>
     /// A run calculates every bound methodology in every month; a month column only shows the number of its own one. The number of another month

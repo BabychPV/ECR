@@ -18,6 +18,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// numbers that came back leave no mark. Written only for a column that is read elsewhere, in a year with an approved sheet or one that waits for its
 /// approval, which may come before this is committed, and then always, whatever marks the reading months have: an older mark goes with their next run,
 /// and nothing else would tell of this change.
+/// The numbers are always of the original: no methodology calculates a copy of a sheet.
 /// </remarks>
 internal static class MonthNumbers
 {
