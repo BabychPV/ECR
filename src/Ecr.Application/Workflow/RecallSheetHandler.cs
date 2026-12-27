@@ -37,7 +37,9 @@ public sealed class RecallSheetHandler(
     IClock clock,
     // D-462: повернутий аркуш знову редагований — комірки наздоганяють сирий шар (SheetMaterializationTrigger);
     // `null` — тестові фабрики обробника без черги.
-    IMaterializationScheduler? materialization = null)
+    IMaterializationScheduler? materialization = null,
+    // Point 61: a returned sheet may hold a number that nothing gives any more; `null` - test factories.
+    IUnlockedMonthRecalculation? unlocked = null)
 {
     /// <summary>Відкликає аркуш.</summary>
     /// <param name="documentId">Документ.</param>
@@ -115,6 +117,7 @@ public sealed class RecallSheetHandler(
 
         var firstStepId = await FirstStepIdAsync(documentId, projectId, key.Value, ct).ConfigureAwait(false);
 
+        RecalcIntentRef? unlockedIntent = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             // ⚠ Той самий `UPDLOCK`, що й у `Reopen`: аркуш не має повернутися в
@@ -165,6 +168,12 @@ public sealed class RecallSheetHandler(
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
 
+            // Point 61: a number that nothing gives any more was kept because the sheet was submitted.
+            unlockedIntent = unlocked is null
+                ? null
+                : await unlocked
+                    .MarkAsync(new UnlockedMonths(projectId.Value, documentId, [periodKey], InsideOpenWindow: true), innerCt).ConfigureAwait(false);
+
             // RS (Q5): збір пише лише в оригінал — для копії наздоганяти нічого.
             if (sheetCopyId is null)
             {
@@ -173,6 +182,11 @@ public sealed class RecallSheetHandler(
                     .ConfigureAwait(false);
             }
         }, ct).ConfigureAwait(false);
+
+        if (unlocked is not null)
+        {
+            await unlocked.EnqueueAsync(unlockedIntent, CancellationToken.None).ConfigureAwait(false);
+        }
 
         if (sheetCopyId is null)
         {

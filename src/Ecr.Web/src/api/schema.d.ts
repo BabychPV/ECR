@@ -43444,6 +43444,18 @@ export interface components {
              */
             sheetDefId: number;
         };
+        /** @description Approved months of a sheet that a move may mark as out of date (F268). */
+        ApprovedMarkItem: {
+            /**
+             * Format: int64
+             * @description Document: one that moves, or one of the project that reads it.
+             */
+            documentId: number;
+            /** @description Months in ascending order. */
+            periodKeys: number[];
+            /** @description Sheet; a copy has its number: `GAS (2)`. */
+            sheetCode: string;
+        };
         /** @description What has changed since the approval of a month. */
         ApprovedMonthCauseDto: {
             /** @description Data that the calculations of the month may use has changed. */
@@ -49791,6 +49803,16 @@ export interface components {
             applied: boolean;
             /**
              * Format: int32
+             * @description How many approved months of sheets there are in all, also those the list does not have. `null` - none.
+             */
+            approvedMarkMonths?: null | number;
+            /**
+             * @description F268, only in a check: approved sheets with the months that may be marked as out of date after the move; the numbers in them stay. Not more than
+             *     `MaxLockedItems`, and only what the reader sees. `null` - none.
+             */
+            approvedMarks?: null | components["schemas"]["ApprovedMarkItem"][];
+            /**
+             * Format: int32
              * @description Скільки грантів на ресурсах (аркуш/таблиця/колонка) вихідної версії не мають відповідника за кодом у новій і
              *     через це блокують перенос; `null`, коли таких немає. ⛔ Лише кількість — які саме ресурси й ролі, не
              *     розкривається, доки перелік не фільтрується через AccessProfile.
@@ -50936,7 +50958,7 @@ export interface components {
             setAt: string;
             /** @description Ім'я автора; `null` — користувача вже немає. */
             setBy: null | string;
-            /** @description ✎ D-603: що замінено — `"Formula"` чи `"Pi"`. */
+            /** @description ✎ D-603: що замінено — `"Formula"`, `"Pi"` чи `"None"`. */
             source?: string;
         };
         /** @description ✎ D-461: відповідь на зміну «Дозволити ручне значення». */
@@ -67156,7 +67178,9 @@ export interface components {
              * @description `Added` — нове в цільовій версії; `Removed` — зникає без даних;
              *             `Lost` — зникає разом із введеними значеннями; `Modified` —
              *             змінюється тлумачення (тип, одиниця, довідник, обов'язковість);
-             *             `Presentation` — лише вигляд.
+             *             `Presentation` — лише вигляд; `NumberWithoutFormula` — calculated numbers that go with their formula
+             *             (Values of them, NewValue names the months);
+             *             `TypedNotOnYearSheet` - numbers typed over a formula in months the year sheet does not show (counted and named the same way).
              */
             kind: string;
             /** @description Стане. */

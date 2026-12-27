@@ -125,6 +125,77 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
+    /// <summary>
+    /// The months differ in an entry of a registry. The reader gets the names of the entries; one who may not see the registry gets neither them nor the cell,
+    /// only that there are more differences.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "Blue", "209905=Red 209910=Blue")]
+    [InlineData(false, "Red", "209905=Red (R1) 209910=Red (B1)")]
+    [InlineData(true, "Blue", "")]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "pc2-role-months")]
+    public async Task The_differences_name_the_entries_of_a_registry_the_reader_sees(bool closed, string second, string told)
+    {
+        var y = await ArrangeYearAsync(targetMonths: 12).ConfigureAwait(true);
+        try
+        {
+            await RemoveAnchorC2Async(y).ConfigureAwait(true);
+            await PutC2Async(y, 209910, rowIndex: 0, 56m).ConfigureAwait(true);
+            List<string> ids;
+            await using (var db = y.Builder.CreateContext())
+            {
+                var registry = new Ecr.Domain.Entities.Configuration.RegistryDef(
+                    EcrCode.Create($"DIF_{Guid.NewGuid():N}"[..20]), Name("Colours"), isTemporal: false);
+                db.RegistryDefs.Add(registry);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                var red = new Ecr.Domain.Entities.Dictionaries.RegistryEntry(registry.Id, EcrCode.Create("R1"), Name("Red"));
+                var blue = new Ecr.Domain.Entities.Dictionaries.RegistryEntry(registry.Id, EcrCode.Create("B1"), Name(second));
+                db.RegistryEntries.AddRange(red, blue);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                ids = [$"\"#{red.Id}\"", $"\"#{blue.Id}\""];
+                foreach (var (month, entry) in new[] { (209905, red.Id), (209910, blue.Id) })
+                {
+                    Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+                        $"""
+                         UPDATE doc.CellValue SET ValueNumeric = NULL, ValueRegistryEntryId = {entry}
+                          WHERE PeriodKey = {month} AND TableRowId = {y.Row1ByPeriod[month]} AND ColumnDefId = {y.Doc.ColumnDefIds[1]}
+                         """).ConfigureAwait(true));
+                }
+
+                if (closed)
+                {
+                    var role = new Role(EcrCode.Create($"RGD{Guid.NewGuid():N}"[..14]), Name("Registry closed"));
+                    db.Roles.Add(role);
+                    await db.SaveChangesAsync().ConfigureAwait(true);
+                    db.RoleAssignments.Add(new RoleAssignment(role.Id, y.UserId, null));
+                    db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Registry, registry.Id, GrantLevel.Read, isDeny: true));
+                    await db.SaveChangesAsync().ConfigureAwait(true);
+                }
+            }
+
+            using var app = CreateYearApp();
+            using var client = await SignedInAsync(app, y.UserName).ConfigureAwait(true);
+            using var dry = await PostYearAsync(client, y, dryRun: true).ConfigureAwait(true);
+            var preview = await dry.Content.ReadAsStringAsync().ConfigureAwait(true);
+            Assert.True(dry.StatusCode == HttpStatusCode.OK, $"{dry.StatusCode}: {preview} {app.ErrorsText}");
+            var report = JsonDocument.Parse(preview).RootElement;
+
+            Assert.Equal(["nonMonthConflict"], report.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()));
+            var listed = report.GetProperty("nonMonthConflicts");
+            var cells = listed.ValueKind == JsonValueKind.Null ? [] : listed.EnumerateArray().ToList();
+            Assert.Equal(told, string.Join(' ', cells.SelectMany(c => c.GetProperty("values").EnumerateArray())
+                .Select(v => $"{v.GetProperty("periodKey").GetInt32()}={v.GetProperty("value").GetString()}")));
+            Assert.Equal(closed ? 0 : 1, cells.Count);
+            Assert.All(ids, id => Assert.DoesNotContain(id, preview, StringComparison.Ordinal));
+            Assert.Equal(closed, preview.Contains("documents.migrateWarnMoreDifferences", StringComparison.Ordinal));
+        }
+        finally
+        {
+            await CleanupYearAsync(y).ConfigureAwait(true);
+        }
+    }
+
     private static bool SaysMoreSheets(JsonElement report)
         => report.GetProperty("warnings") is { ValueKind: JsonValueKind.Array } warnings
            && warnings.EnumerateArray().Any(w => w.GetProperty("messageKey").GetString() == "documents.migrateWarnMoreLockedSheets");

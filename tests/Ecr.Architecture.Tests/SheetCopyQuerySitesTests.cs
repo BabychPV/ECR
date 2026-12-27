@@ -35,6 +35,10 @@ public sealed partial class SheetCopyQuerySitesTests
             "перегляд видалення джерела: стан погодження ВСІХ екземплярів аркуша (оригінал і копії) — погоджена копія теж блокує",
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.TypedNumbers.cs"] =
             "F190: a cell a source fills is one of an original, and the state of the original holds it (SheetCopyId IS NULL on both); a number in doubt is counted by its own row, that of a copy too: it is moved with the original",
+        ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.WithoutFormula.cs"] =
+            "P61: every sheet by its own state: the number of a copy is held by the approval of that copy, the number of an original by that of the original",
+        ["src/Ecr.Infrastructure/Persistence/ApprovedMarkForecast.Owed.cs"] =
+            "F268: only whether the project has an approved sheet at all; the approval of a copy counts like that of an original, its month gets a mark too",
         ["src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.OfProject.cs"] = "F190: originals only (SheetCopyId IS NULL), as FieldMapConversionStore.cs",
         ["src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs"] =
             "D-603 крок 10: лише оригінали (SheetCopyId IS NULL) — комірки людини для позначок при переводі на прив'язку",
@@ -140,6 +144,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/SourceEventViewStore.cs"] = "OriginalOnly (стан блокування)",
         ["src/Ecr.Infrastructure/Persistence/ApprovableMonths.cs"] =
             "months with anything submitted, the original or a copy: they are only locked, so a submitted copy adds a month and never hides one",
+        ["src/Ecr.Infrastructure/Persistence/PermitBindingService.Year.cs"] =
+            "rows of a permit belong to the original only: its table and its state in the first month (OriginalOnly, SheetCopyId == null)",
         ["src/Ecr.Infrastructure/Persistence/PermitBindingService.cs"] = "OriginalOnly: рядки з дозволу — лише оригіналу",
         ["src/Ecr.Infrastructure/Persistence/PermitDataMonthsReader.cs"] =
             "rule (h): місяці з даними документа для дозволу шапки — лише оригінали (OriginalOnly), як «Перевірити»",
@@ -166,6 +172,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "approvals of the originals and of the copies: an approved copy keeps its numbers as well, so a changed source is named for it too; whether the month is approved is asked of the originals only",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.MonthCopies.cs"] =
             "H04: the numbers of other months in the first instance of a source - originals only (SheetCopyId IS NULL), as in DocumentSourceIssues.States.cs",
+        ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.Planned.cs"] =
+            "F268: approvals and pages of the originals only (SheetCopyId == null), as in DocumentSourceIssues: the reader takes nothing from a copy",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs"] =
             "#1353: the source state fingerprint (rows and F_ results) and the choice of the source document - only original instances "
             + "(SheetCopyId IS NULL), because the consumer reads only the original from the source (SourceDocumentCompositionReader, DocumentSourceStore): "
@@ -312,6 +320,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "SheetStates/Sheets: ключ КОД#sheetCopyId, стан СВОГО рядка складу; WhereState — те саме; Distinct id/кодів аркушів",
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs"] =
             "fx-approved-month-mark: the state, the instances and the journal entry of the same copy (NULL is the original)",
+        ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Planned.cs"] =
+            "F268: the approvals of all sheets of a project before a move, originals and copies; each is named with its copy",
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Formulas.cs"] =
             "F210: the versions of all approved sheets, originals and copies; a changed value counts only in the copy the formula reads (0 is the original)",
         ["src/Ecr.Infrastructure/Persistence/BindingCondition.cs"] =

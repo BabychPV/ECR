@@ -337,7 +337,7 @@ public sealed class ImportDiffBuilder
                     && decisions.TryGetValue(new CellAddress(period, overrideRowId, column.ColumnDefId), out var overrideDecision)
                     && overrideDecision.IsAllowed
                     && overrideDecision.ViaFormulaOverride
-                    && (incoming is null || overrideDecision.ViaSourceOverride || overridePolicy.Allows(row.RowKey, definition));
+                    && (incoming is null || overrideDecision.ViaSourceOverride || overridePolicy.TakesTyped(row.RowKey, definition));
 
                 // ✎ P1 12.11 (coordinator decision): the entry in the list stays (the person sees that the workbook value will not
                 // land), but it is a WARNING - `ExcelImporter.EnsureAllOrNothing` and the client (`ImportPanel.isCalculatedSkip`)

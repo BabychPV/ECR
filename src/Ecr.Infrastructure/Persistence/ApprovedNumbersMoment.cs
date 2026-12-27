@@ -50,7 +50,15 @@ internal static class ApprovedNumbersMoment
     /// <summary>The approvals of a document with that moment, to be joined into a LINQ query: the same text, so the readers cannot differ.</summary>
     /// <param name="db">Context.</param>
     /// <param name="documentId">Document.</param>
-    public static IQueryable<ApprovalMoment> OfDocument(EcrDbContext db, long documentId)
+    public static IQueryable<ApprovalMoment> OfDocument(EcrDbContext db, long documentId) => Of(db, "a.DocumentId = {0}", documentId);
+
+    /// <summary>The same for all documents of a project, in one query.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="projectId">Project.</param>
+    public static IQueryable<ApprovalMoment> OfProject(EcrDbContext db, int projectId)
+        => Of(db, "a.DocumentId IN (SELECT p.Id FROM doc.Document AS p WHERE p.ProjectId = {0})", projectId);
+
+    private static IQueryable<ApprovalMoment> Of(EcrDbContext db, string which, object id)
         => db.Database.SqlQuery<ApprovalMoment>(FormattableStringFactory.Create(
             $$"""
             SELECT a.Id AS Id, COALESCE(o.Since, r.Since, a.ApprovedAt) AS Since, COALESCE(o.Since, r.CalculationsSince, a.ApprovedAt) AS CalculationsSince
@@ -65,9 +73,9 @@ internal static class ApprovedNumbersMoment
                              -- The same moment written twice: one may be cut to the millisecond, the other rounded.
                              AND c.ChangedAt BETWEEN DATEADD(millisecond, -1, a.ApprovedAt) AND DATEADD(millisecond, 1, a.ApprovedAt)
                            ORDER BY c.ChangedAt DESC, c.Id DESC) AS r
-             WHERE a.DocumentId = {0}
+             WHERE {{which}}
             """,
-            documentId));
+            id));
 
     /// <summary>An approval and since when its numbers hold what they read; <c>null</c> - its moment is not known.</summary>
     internal sealed class ApprovalMoment

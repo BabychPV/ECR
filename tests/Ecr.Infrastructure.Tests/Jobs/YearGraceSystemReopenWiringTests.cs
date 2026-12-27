@@ -92,13 +92,23 @@ public sealed class YearGraceSystemReopenWiringTests(SqlServerFixture sql) : IDi
             var periodId = await ArmClosedNovemberAsync(builder, doc);
 
             // До кінця року (31.12 вечір) — нічого: вікно ще не почалось.
-            await RunStateJobAsync(builder, SiteTime(2026, 12, 31, 20), Substitute.For<IMaterializationScheduler>());
+            var unlocked = Substitute.For<IUnlockedMonthRecalculation>();
+            await RunStateJobAsync(builder, SiteTime(2026, 12, 31, 20), Substitute.For<IMaterializationScheduler>(), unlocked: unlocked);
+            await unlocked.DidNotReceive().MarkAsync(Arg.Is<UnlockedMonths>(m => m.ProjectId == doc.ProjectId), Arg.Any<CancellationToken>());
             Assert.Equal(PeriodState.Closed, (await PeriodAsync(builder, periodId)).State);
             Assert.Equal(0, await ReopenAuditCountAsync(periodId));
 
             // 01.01 — системний Reopen.
             var materialization = Substitute.For<IMaterializationScheduler>();
-            var error = await RunStateJobAsync(builder, SiteTime(2027, 1, 1, 10), materialization);
+            var stored = new RecalcIntentRef(7);
+            _ = unlocked.MarkAsync(
+                    Arg.Is<UnlockedMonths>(m => m.ProjectId == doc.ProjectId && m.DocumentId == null && m.InsideOpenWindow && m.PeriodKeys!.Contains(November)),
+                    Arg.Any<CancellationToken>())
+                .Returns(stored);
+            var error = await RunStateJobAsync(builder, SiteTime(2027, 1, 1, 10), materialization, unlocked: unlocked);
+
+            // Point 61: the opened months are asked for numbers that nothing gives any more, and what was stored is queued after the commit.
+            await unlocked.Received(1).EnqueueAsync(stored, Arg.Any<CancellationToken>());
 
             var reopened = await PeriodAsync(builder, periodId);
             Assert.True(reopened.State == PeriodState.Grace, $"01.01 листопад мав відкритися. Збій прогону: {error}");
@@ -528,7 +538,7 @@ public sealed class YearGraceSystemReopenWiringTests(SqlServerFixture sql) : IDi
     /// <summary>Справжній прогін задачі станів (зі справжнім аудитом); збій чужого проєкту — текстом.</summary>
     private static async Task<string?> RunStateJobAsync(
         TestDocumentBuilder builder, DateTime at, IMaterializationScheduler materialization,
-        IBackgroundJobScheduler? jobs = null)
+        IBackgroundJobScheduler? jobs = null, IUnlockedMonthRecalculation? unlocked = null)
     {
         await using var db = builder.CreateContext();
 
@@ -536,7 +546,7 @@ public sealed class YearGraceSystemReopenWiringTests(SqlServerFixture sql) : IDi
         {
             await new PeriodStateJob(
                     db, new PeriodStateCalculator(), new UnitOfWork(db), new TestClock(at),
-                    materialization, logger: null, audit: new AuditWriter(db), jobs: jobs)
+                    materialization, logger: null, audit: new AuditWriter(db), jobs: jobs, unlocked: unlocked)
                 .ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
             return null;
         }

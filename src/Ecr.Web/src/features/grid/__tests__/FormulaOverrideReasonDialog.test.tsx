@@ -36,6 +36,16 @@ describe('FormulaOverrideReasonDialog', () => {
     expect(onSave).toHaveBeenCalledWith('meter replaced');
   });
 
+  it('point 61: the formula is gone, so the dialog does not promise that it comes back', () => {
+    render(
+      <MantineProvider>
+        <FormulaOverrideReasonDialog count={1} initialReason="" kind="None" onSave={vi.fn()} onCancel={vi.fn()} />
+      </MantineProvider>,
+    );
+    expect(screen.queryByText(/grid\.typed\.dialogTitle/)).not.toBeNull();
+    expect(screen.queryByText(/grid\.typed\.dialogBody/)).not.toBeNull();
+  });
+
   it('понад 1000 символів — помилка поля, зберегти не можна', () => {
     show();
     fireEvent.change(reasonField(), { target: { value: 'x'.repeat(1001) } });

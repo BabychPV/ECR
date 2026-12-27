@@ -778,7 +778,10 @@ public sealed partial class DocumentVersionMigrationStore(
                         values = [];
                     }
 
-                    values!.Add(new NonMonthConflictValue(reader.GetInt32(4), AnchorValueText(reader)));
+                    values!.Add(new NonMonthConflictValue(reader.GetInt32(4), AnchorValueText(reader))
+                    {
+                        RegistryEntryId = reader.IsDBNull(9) ? null : reader.GetInt32(9),
+                    });
                 }
 
                 if (current is { } last && values is not null)

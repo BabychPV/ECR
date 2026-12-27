@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { TableSliceDto } from '@/api/types';
 import type { components } from '@/api/schema';
 import { t } from '@/shared/i18n';
-import type { FormulaManualCell } from './formulaOverride';
+import { manualCellOf, type FormulaManualCell } from './formulaOverride';
 
 /**
  * ✎ D-603 (step 7): cells bound to PI on the grid - a "PI" mark, a manual value instead of PI, and reverting.
@@ -63,19 +63,25 @@ export function piSourceOf(slice: Pick<TableSliceDto, 'sourceCells'>, rowKey: st
   return slice.sourceCells?.[`${rowKey}:${columnCode}`] ?? null;
 }
 
-/** What a manual value replaces in a set of cells: only formulas, only PI, or both (dialog and button wording). */
-export type OverrideKind = 'Formula' | 'Pi' | 'Mixed';
+/**
+ * What a manual value replaces in a set of cells: only formulas, only PI, or both (dialog and button wording); `None` - nothing: the version has no
+ * formula for these cells any more (point 61), so nothing comes back when the number is cleared.
+ */
+export type OverrideKind = 'Formula' | 'Pi' | 'Mixed' | 'None';
 
 /** Kind of the set (`piCellText.overrideKindOf`); PI texts not loaded yet (no PI cells in the slice) - `Formula`. */
 export function overrideKindOf(
   slice: Pick<TableSliceDto, 'sourceCells' | 'formulaOverride'>,
   cells: readonly { rowKey: string; columnCode: string }[],
 ): OverrideKind {
+  if (cells.length > 0 && cells.every((cell) => manualCellOf(slice, cell.rowKey, cell.columnCode)?.source === 'None')) return 'None';
+
   return loaded === null ? 'Formula' : loaded.overrideKindOf(slice, cells);
 }
 
-/** Revert button label: "Revert formula" / "Revert to PI value" / "Revert calculated values (N)". */
+/** Revert button label: "Clear the typed value" / "Revert formula" / "Revert to PI value" / "Revert calculated values (N)". */
 export function restoreLabelOf(kind: OverrideKind, count: number): string {
+  if (kind === 'None') return count > 1 ? t('grid.typed.clearMany', { count }) : t('grid.typed.clear');
   if (kind !== 'Formula' && loaded !== null) return loaded.piRestoreLabel(kind, count);
 
   return count > 1 ? t('grid.formulaOverride.restoreMany', { count }) : t('grid.formulaOverride.restore');

@@ -468,10 +468,15 @@ public sealed partial class PatchCellsHandler
             .Where(c => !c.IsDeleted && c.DataType is CellDataType.Decimal or CellDataType.Int)
             .Select(c => c.Id)
             .ToHashSet();
+
+        // F04: over a calculated number the new one is entered whole, then its parts: parts of a calculated number have to give that very number
+        // (SaveCellSplitsHandler), so asking for them here would leave no way in.
+        var calculated = context.Table.Columns.Where(c => c.IsComputed).Select(c => c.Id).ToHashSet();
         var writes = changes.Upserts
             .Where(u => PermitMonthCoverage.HasData(u.Value) && u.Value.ValueNumeric is not null
                         && (monthOf.Count > 0 ? monthOf.ContainsKey(u.Address.ColumnDefId) : numeric.Contains(u.Address.ColumnDefId))
-                        && !(previous.TryGetValue(u.Address, out var was) && was == u.Value))
+                        && !calculated.Contains(u.Address.ColumnDefId)
+                        && !(previous.TryGetValue(u.Address, out var was) && (was == u.Value || was.IsCalculated)))
             .ToList();
         if (writes.Count == 0)
         {

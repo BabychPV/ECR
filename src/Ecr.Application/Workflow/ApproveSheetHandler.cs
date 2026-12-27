@@ -59,7 +59,10 @@ public sealed class ApproveSheetHandler(
     // The kind of the periods, for the names in a refusal; `null` - test factories.
     IPeriodStore? periods = null,
     // What a calculation of the document commits after the approval; `null` - test factories.
-    IApprovalOrder? approvalOrder = null)
+    IApprovalOrder? approvalOrder = null,
+
+    // Point 61: a returned sheet may hold a number that nothing gives any more; `null` - test factories.
+    IUnlockedMonthRecalculation? unlocked = null)
 {
     /// <summary>✎ Аудит BL-1: ключ відмови «аркуш змінився, відколи погоджувач його відкрив».</summary>
     public const string StateChangedMessageKey = "err.ECR-DOC-0409.approvalStateChanged";
@@ -245,6 +248,7 @@ public sealed class ApproveSheetHandler(
             : null;
         var finalApproved = false;
         RecalcIntentRef? sourceIntent = null;
+        RecalcIntentRef? unlockedIntent = null;
         // ✎ B80 N5: перекриття «й затверджені залежні» (право + причина перевірено в транзакції); після коміту — у тригер.
         var approvedOverride = new System.Runtime.CompilerServices.StrongBox<ApprovedRecalculationOverride?>(null);
         await OtherMonthBusy.ByRightAsync(documentId, Documents.NamedMonths.For(access, profile, documents), () => uow.ExecuteInTransactionAsync(
@@ -296,6 +300,17 @@ public sealed class ApproveSheetHandler(
                 // ✎ B80 (T-A): лише ОСТАТОЧНИЙ крок (стан став Approved) і лише оригінал аркуша; проміжний крок — ні.
                 finalApproved = approved && sheetCopyId is null && state.Status == DocumentStatus.Approved;
 
+                // Point 61: a rejection returns the sheet to work, and a number that nothing gives any more was kept because it was submitted.
+                unlockedIntent = approved || unlocked is null
+                    ? null
+                    : await unlocked
+                        .MarkAsync(
+                            new UnlockedMonths(
+                                await access.DocumentProjectIdAsync(documentId, innerCt).ConfigureAwait(false) ?? 0, documentId, [periodKey],
+                                InsideOpenWindow: true),
+                            innerCt)
+                        .ConfigureAwait(false);
+
                 // ⛔ D-462: відхилення — аркуш знову редагований; черга в базі — постановка тут, останнім оператором.
                 // RS (Q5): збір пише лише в оригінал — повернута копія наздоганяти сирий шар не має чого.
                 if (!approved && sheetCopyId is null)
@@ -316,6 +331,11 @@ public sealed class ApproveSheetHandler(
                     .ConfigureAwait(false);
             },
             ct), ct).ConfigureAwait(false);
+
+        if (unlocked is not null)
+        {
+            await unlocked.EnqueueAsync(unlockedIntent, CancellationToken.None).ConfigureAwait(false);
+        }
 
         if (!approved && sheetCopyId is null)
         {

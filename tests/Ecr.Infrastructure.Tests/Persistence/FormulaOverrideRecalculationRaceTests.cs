@@ -534,7 +534,7 @@ public sealed class FormulaOverrideRecalculationRaceTests(SqlServerFixture sql)
     }
 
     /// <summary>Знімок: OUT (Formula) = [IN] * 2 з «Дозволити ручне значення».</summary>
-    private static IMetadataCache Metadata(TestDocument doc)
+    private static RelationRollupRecalculationTests.LoadingCache Metadata(TestDocument doc)
     {
         var text = Column(doc, 1, "TXT", CellDataType.String);
         var input = Column(doc, 2, "IN", CellDataType.Decimal);
@@ -563,7 +563,7 @@ public sealed class FormulaOverrideRecalculationRaceTests(SqlServerFixture sql)
 
         var metadata = Substitute.For<IMetadataCache>();
         metadata.GetAsync(doc.TemplateVersionId, Arg.Any<CancellationToken>()).Returns(snapshot);
-        return metadata;
+        return new RelationRollupRecalculationTests.LoadingCache(metadata);
     }
 
     private static ColumnDef Column(TestDocument doc, int ordinal, string code, CellDataType type)

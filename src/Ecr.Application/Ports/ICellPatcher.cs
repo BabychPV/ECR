@@ -160,6 +160,12 @@ public sealed record IntegrationBatchOutcome(IntegrationWriteResult? Written, Ex
 /// </param>
 public sealed record IntegrationCellValue(string RowKey, int ColumnDefId, decimal? Value, bool Governed = false)
 {
+    /// <summary>
+    /// The cell was bound a moment ago: a number typed by somebody who did not know the binding may still arrive without a mark, so the journal is
+    /// asked as well as the mark (<see cref="Governed"/>).
+    /// </summary>
+    public bool JustBound { get; init; }
+
     /// <summary>What brings the value; with it a value held back by an approved month is recorded (<c>ext.WaitingCellValue</c>).</summary>
     public WaitingValueSource? Waiting { get; init; }
 

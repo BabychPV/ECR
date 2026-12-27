@@ -56,18 +56,18 @@ public sealed class CellSourceStore(
     /// <para>
     /// ⚠ Seeks, for each of the at most twelve months: <c>UQ_TableInstance (PeriodKey, DocumentId, TableDefId)</c>, the row by
     /// <c>(PeriodKey, TableInstanceId, RowKey)</c>, the cell by its key, the log by <c>IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt DESC)</c>.
-    /// Its order ends with the time: with the Id beside it in one ORDER BY every entry of the cell was read and sorted, so the entries of the last moment are
-    /// taken first.
+    /// The last entry is the one with the highest Id, as for the load and the mark: the clocks of two servers may differ. The index holds the Id, so the entries
+    /// of the one cell are looked through in it, and only the last one is read from the log.
     /// </para>
     /// </remarks>
     public const string LastWriteSql = $"""
         {MonthsHead}
-        OUTER APPLY (SELECT TOP (1) cc.Origin, cc.NewValue, cc.ChangedAt, cc.Id
-                     FROM (SELECT TOP (1) WITH TIES e.Origin, e.NewValue, e.ChangedAt, e.Id
-                           FROM aud.CellChange AS e
-                           WHERE e.DocumentId = @document AND e.TableRowId = r.Id AND e.ColumnDefId = @column
-                           ORDER BY e.ChangedAt DESC) AS cc
-                     ORDER BY cc.Id DESC) AS c
+        OUTER APPLY (SELECT e.Origin, e.NewValue, e.ChangedAt, e.Id
+                     FROM (SELECT TOP (1) n.ChangedAt, n.Id
+                           FROM aud.CellChange AS n
+                           WHERE n.DocumentId = @document AND n.TableRowId = r.Id AND n.ColumnDefId = @column
+                           ORDER BY n.Id DESC) AS t
+                     JOIN aud.CellChange AS e ON e.ChangedAt = t.ChangedAt AND e.Id = t.Id) AS c
         {MonthsTail}
         """;
 
@@ -105,16 +105,16 @@ public sealed class CellSourceStore(
         {MonthsHead}
         OUTER APPLY (SELECT TOP (1) cc.Origin, cc.NewValue, cc.ChangedAt, cc.Id
                      FROM OPENJSON(@columns) WITH (ColumnDefId int '$.c', Doubt bit '$.d', [Month] int '$.m', {EntriesUnderCodesOfToday.StayColumnsSql}) AS j
-                     CROSS APPLY (SELECT TOP (1) t.Origin, t.NewValue, t.ChangedAt, t.Id
-                                  FROM (SELECT TOP (1) WITH TIES e.Origin, e.NewValue, e.ChangedAt, e.Id
-                                        FROM aud.CellChange AS e
-                                        WHERE e.DocumentId = @document AND e.TableRowId = r.Id AND e.ColumnDefId = j.ColumnDefId
-                                          AND e.ChangedAt >= ISNULL(j.FromTime, '0001-01-01') AND e.ChangedAt < ISNULL(j.ToTime, '9999-12-31T23:59:59.999')
-                                        ORDER BY e.ChangedAt DESC) AS t
-                                  ORDER BY t.Id DESC) AS cc
+                     CROSS APPLY (SELECT e.Origin, e.NewValue, e.ChangedAt, e.Id
+                                  FROM (SELECT TOP (1) n.ChangedAt, n.Id
+                                        FROM aud.CellChange AS n
+                                        WHERE n.DocumentId = @document AND n.TableRowId = r.Id AND n.ColumnDefId = j.ColumnDefId
+                                          AND n.ChangedAt >= ISNULL(j.FromTime, '0001-01-01') AND n.ChangedAt < ISNULL(j.ToTime, '9999-12-31T23:59:59.999')
+                                        ORDER BY n.Id DESC) AS t
+                                  JOIN aud.CellChange AS e ON e.ChangedAt = t.ChangedAt AND e.Id = t.Id) AS cc
                      WHERE (j.[Month] IS NULL OR j.[Month] = r.PeriodKey % 100) AND r.PeriodKey BETWEEN ISNULL(j.FirstKey, 0) AND ISNULL(j.LastKey, 2147483647)
                        AND (j.Doubt = 0 OR (cc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(cc.NewValue) > 0))
-                     ORDER BY cc.ChangedAt DESC, cc.Id DESC) AS c
+                     ORDER BY cc.Id DESC) AS c
         {MonthsTail}
         """;
 

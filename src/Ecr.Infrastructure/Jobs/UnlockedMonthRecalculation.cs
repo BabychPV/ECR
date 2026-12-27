@@ -23,7 +23,10 @@ public sealed partial class UnlockedMonthRecalculation(
     IBackgroundJobScheduler jobs,
     IRecalcOutbox outbox,
     IClock clock,
-    ILogger<UnlockedMonthRecalculation>? logger = null) : IUnlockedMonthRecalculation
+    ILogger<UnlockedMonthRecalculation>? logger = null,
+    IMetadataCache? metadata = null,
+    IFormulaOverrideStore? overrides = null,
+    IPeriodStore? periods = null) : IUnlockedMonthRecalculation
 {
     private readonly ILogger _logger = logger ?? (ILogger)NullLogger.Instance;
 
@@ -31,6 +34,12 @@ public sealed partial class UnlockedMonthRecalculation(
     public async Task<RecalcIntentRef?> MarkAsync(UnlockedMonths scope, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(scope);
+        if (scope.InsideOpenWindow)
+        {
+            // A closed month and a submitted sheet were calculated all the time, so nothing else in it is out of date.
+            return await QueueAsync(scope, await MarkNumbersWithoutFormulaAsync(scope, ct).ConfigureAwait(false), sourceMonths: null, ct).ConfigureAwait(false);
+        }
+
         var targets = await MarkCoreAsync(scope, only: null, addedRows: true, ct).ConfigureAwait(false);
 
         // F217: opening a month takes no number off a page, so its readers are asked for the months the page holds. Not so after a move to another
@@ -78,6 +87,13 @@ public sealed partial class UnlockedMonthRecalculation(
             }
         }
 
+        return await QueueAsync(scope, targets, sourceMonths, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Queues the months, or stores them to be queued after the commit.</summary>
+    private async Task<RecalcIntentRef?> QueueAsync(
+        UnlockedMonths scope, IReadOnlyList<CalculationTarget> targets, IReadOnlyList<int>? sourceMonths, CancellationToken ct)
+    {
         // The queue in the database commits the job together with the opening: submit and approve never see the open month without
         // it, and a failure to queue rolls the opening back. Many documents - one job of the project that asks for each of them
         // after the commit: asking takes about half a second per document, and here the project is locked. Another queue is asked
@@ -101,8 +117,8 @@ public sealed partial class UnlockedMonthRecalculation(
 
     /// <summary>
     /// Which months write what is returned: the returned months, and the first month of their year when the sheet keeps something of them there -
-    /// a methodology result or a formula in a column without a month, or rows that have the returned month (<see cref="RowMonthAnchors"/>). Such a column
-    /// counts also when it is bound to nothing now: the approval kept its number, and what reads that number has to be calculated without it.
+    /// a number in a computed column without a month, or rows that have the returned month (<see cref="RowMonthAnchors"/>). Such a column counts also when
+    /// nothing fills it now, no methodology and no formula: the approval kept its number, and what reads that number has to be calculated without it.
     /// </summary>
     /// <remarks>⛔ The one rule for a return: what is worked out in the first month for another reason is added here, not queued beside it.</remarks>
     private async Task<IReadOnlyCollection<int>> WithFirstMonthAsync(
@@ -114,8 +130,9 @@ public sealed partial class UnlockedMonthRecalculation(
                 from t in db.TableDefs.AsNoTracking()
                 join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
                 join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
-                where s.Id == sheetDefId && !t.IsDeleted && v.Layout == TemplateLayout.YearWithMonthColumns
-                      && (db.ColumnDefs.Any(c => c.TableDefId == t.Id && !c.IsMonthColumn && !c.IsDeleted && c.DataType == CellDataType.Calculated)
+                where t.SheetDefId == sheetDefId && !t.IsDeleted && v.Layout == TemplateLayout.YearWithMonthColumns
+                      && (db.ColumnDefs.Any(c => c.TableDefId == t.Id && !c.IsMonthColumn && !c.IsDeleted
+                                                    && (c.DataType == CellDataType.Calculated || c.DataType == CellDataType.Formula))
                           || ofTheYear.Contains(t.Id)
                           || (t.LayoutKind == TableLayoutKind.PerPeriodInstance
                               && db.RowDefs.Any(r => r.TableDefId == t.Id && !r.IsDeleted && r.MonthNumber != null

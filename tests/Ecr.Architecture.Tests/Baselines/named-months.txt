@@ -168,6 +168,7 @@ text|validation.permit.partsOutOfDate|OwnCheck
 text|validation.permit.splitDiffers|OwnCheck
 text|validation.permit.splitNeeded|OwnCheck
 answer|ApprovalQueueItemDto|OwnCheck
+answer|ApprovedMarkItem|OwnCheck
 answer|ArchivePendingDocumentSheet|WholeProject
 answer|ArchivePendingSheet|WholeProject
 answer|ArchiveReadinessView|WholeProject

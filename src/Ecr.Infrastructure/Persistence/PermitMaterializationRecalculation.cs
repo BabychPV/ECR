@@ -50,7 +50,7 @@ internal static partial class PermitMaterializationRecalculation
                         TableInstanceId = materialized.EntryTableInstanceId,
                         PeriodKey = periodKey.Value,
                         Cells = RecalculationSeed.Stamp(
-                            cells.Select(c => new RecalculationSeed(c.RowId, c.ColumnId)),
+                            cells.Select(c => new RecalculationSeed(c.RowId, c.ColumnId, c.PeriodKey, c.TableInstanceId)),
                             periodKey.Value, materialized.EntryTableInstanceId),
                     },
                     ct)

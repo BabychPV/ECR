@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/TwoRulesOfTypedNumbersTests.cs
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
@@ -13,11 +14,12 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
 /// The rule "a person typed this number" is written twice: for the connection of cells (<c>HumanCellsSql</c>, D-603) and for the move of a project
-/// (<c>KeepHumanCellsOfProjectSql</c>, F190). Both get the same document here and must mark the same cells.
+/// (<c>KeepHumanCellsOfProjectSql</c>, F190). Both get the same document here and must mark the same cells. Four more places ask the same of the journal
+/// without setting a mark; they get that document too.
 /// </summary>
 /// <remarks>Mutation: in one of the two order the entries by <c>ChangedAt</c>, leave out <c>DATALENGTH</c>, or read only the month of the cell.</remarks>
 [Collection("SqlServer")]
-public sealed class TwoRulesOfTypedNumbersTests(SqlServerFixture sql)
+public sealed partial class TwoRulesOfTypedNumbersTests(SqlServerFixture sql)
 {
     private const string Person = "UserEdit";
     private const string Source = "Integration";
@@ -26,12 +28,14 @@ public sealed class TwoRulesOfTypedNumbersTests(SqlServerFixture sql)
     [
         "typed", "typed, then the source", "the source, then typed", "typed, then cleared", "no entry", "typed on the former version",
         "typed on the former version, then the source", "typed later by number, earlier by the clock", "has a mark", "calculated", "imported", "deleted row",
-        "typed in another column",
+        "typed in another column", "typed over a formula", "typed over a formula, then given back", "typed over the source", "given back to the source",
+        "typed, then calculated",
     ];
 
     private static readonly string[] Kept =
     [
         "typed", "the source, then typed", "typed on the former version", "typed later by number, earlier by the clock", "has a mark", "imported",
+        "typed over a formula", "typed over the source",
     ];
 
     [Theory]
@@ -101,6 +105,12 @@ public sealed class TwoRulesOfTypedNumbersTests(SqlServerFixture sql)
                         "typed later by number, earlier by the clock" => [(column, 5, "8", Source), (column, 2, "9", Person)],
                         "imported" => [(column, 1, "9", "Import")],
                         "typed in another column" => [(doc.ColumnDefIds[2], 1, "9", Person)],
+                        "typed over a formula" => [(column, 1, "8", CellChangeOrigins.Recalculation), (column, 2, "9", CellChangeOrigins.FormulaOverride)],
+                        "typed over a formula, then given back" =>
+                            [(column, 1, "8", CellChangeOrigins.FormulaOverride), (column, 2, "", CellChangeOrigins.FormulaRestored)],
+                        "typed over the source" => [(column, 1, "8", Source), (column, 2, "9", CellChangeOrigins.SourceOverride)],
+                        "given back to the source" => [(column, 1, "8", CellChangeOrigins.SourceOverride), (column, 2, "9", CellChangeOrigins.SourceRestored)],
+                        "typed, then calculated" => [(column, 1, "8", Person), (column, 2, "9", CellChangeOrigins.Recalculation)],
                         _ => [],
                     };
                     foreach (var (entryColumn, hour, value, origin) in entries)
@@ -137,6 +147,10 @@ public sealed class TwoRulesOfTypedNumbersTests(SqlServerFixture sql)
             // The number of the year stands in its first month, that of March in March.
             Assert.All(byMove.Where(m => m.Case != "has a mark"), m => Assert.Equal(m.Column == bound[0] ? 202601 : 202603, m.Period));
         }
+
+        await AssertOtherReadersAsync(
+            new Asked(db, doc, months, bound, former, [.. cells.Select(c => (c.BindingId, c.ColumnDefId, c.RowKey))]), onceAYear,
+            [.. byMove.Select(m => (m.Case, m.Column, m.Period))]);
 
         async Task<List<(string Case, int Column, int Period, int? Binding, CellOverrideSourceKind? Kind)>> MarkedByAsync(Func<FieldMapConversionStore, Task> rule)
         {

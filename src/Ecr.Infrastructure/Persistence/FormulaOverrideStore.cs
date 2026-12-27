@@ -1,3 +1,4 @@
+using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
@@ -104,6 +105,23 @@ public sealed class FormulaOverrideStore(EcrDbContext db) : IFormulaOverrideStor
                 select o.TableRowId)
             .AnyAsync(ct)
             .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ColumnWithoutFormula>> WithoutFillerAsync(IReadOnlyList<ColumnWithoutFormula> columns, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+        var fillers = await DocumentVersionMigrationStore.FillersAsync(db, [.. columns.Select(c => c.TargetColumnDefId)], ct).ConfigureAwait(false);
+        return [.. columns.Where(c => !fillers.Replaces(c.TargetColumnDefId))];
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<NumberWithoutFormula>> ReadNumbersWithoutFormulaAsync(
+        long documentId, PeriodKey periodKey, bool approvals, IReadOnlyList<ColumnWithoutFormula> columns, CancellationToken ct)
+        => DocumentVersionMigrationStore.NumbersWithoutFormulaOfMonthAsync(db, documentId, periodKey.Value, approvals, columns, ct);
+
+    /// <inheritdoc />
+    public Task ForgetPermitPartsAsync(PeriodKey periodKey, IReadOnlyCollection<CellAddress> cells, CancellationToken ct)
+        => DocumentVersionMigrationStore.ForgetPermitPartsAsync(db, periodKey.Value, cells, ct);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FormulaOverrideMark>> ReadInstanceAsync(

@@ -237,6 +237,7 @@ public static class DependencyInjection
         });
         services.AddScoped<IDocumentVersionStore, DocumentVersionStore>();
         services.AddScoped<IDocumentVersionMigrationStore, DocumentVersionMigrationStore>();
+        services.AddScoped<IApprovedMarkForecast, ApprovedMarkForecast>();
         services.AddScoped<IPeriodStore, PeriodStore>();
         services.AddScoped<IDocumentPeriodReopenStore, DocumentPeriodReopenStore>();
         services.AddScoped<ArchiveReadinessStore>();  // project-window (етап 7)

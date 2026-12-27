@@ -33,7 +33,9 @@ public sealed record VersionMigrationCellUsage(int ColumnDefId, int? RowDefId, l
 /// <c>Added</c> — нове в цільовій версії; <c>Removed</c> — зникає без даних;
 /// <c>Lost</c> — зникає разом із введеними значеннями; <c>Modified</c> —
 /// змінюється тлумачення (тип, одиниця, довідник, обов'язковість);
-/// <c>Presentation</c> — лише вигляд.
+/// <c>Presentation</c> — лише вигляд; <c>NumberWithoutFormula</c> — calculated numbers that go with their formula
+/// (<paramref name="Values"/> of them, <paramref name="NewValue"/> names the months);
+/// <c>TypedNotOnYearSheet</c> - numbers typed over a formula in months the year sheet does not show (counted and named the same way).
 /// </param>
 /// <param name="ChangeClass">Клас зміни (ФВ-7.3).</param>
 /// <param name="Values">Скільки введених значень зачіпає відмінність.</param>
@@ -569,8 +571,8 @@ public static partial class VersionMigrationPlanner
     }
 
     /// <summary>The live formulas of the target table that the source table does not have with the same text and dialect.</summary>
-    private static IEnumerable<FormulaDef> ChangedFormulas(
-        TableDef from, TableDef to, IReadOnlyList<VersionMigrationColumn> columnMap, Dictionary<int, int> rowMap)
+    internal static IEnumerable<FormulaDef> ChangedFormulas(
+        TableDef from, TableDef to, IReadOnlyList<VersionMigrationColumn> columnMap, IReadOnlyDictionary<int, int> rowMap)
     {
         var columns = columnMap.ToDictionary(c => c.SourceColumnDefId, c => c.TargetColumnDefId);
 

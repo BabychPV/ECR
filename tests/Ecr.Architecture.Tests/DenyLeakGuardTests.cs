@@ -212,6 +212,10 @@ public sealed partial class DenyLeakGuardTests
             (1, "a code from the definition of the template, which the person edits (Template.Edit is asked first); no value"),
         ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | src.Code"] =
             (1, "code of a header field of the template, the same right"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | names[id].Name"] =
+            (1, "Registry entry in a difference: only of columns the reader sees (DifferencesSeenAsync runs first) and of registries not denied to the reader (IsDeniedIn filters `names`)."),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | names[id].Code"] =
+            (1, "Registry entry in a difference: only of columns the reader sees (DifferencesSeenAsync runs first) and of registries not denied to the reader (IsDeniedIn filters `names`)."),
         ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | c.Name"] =
             (1, "name of a link between month columns of the template, the same right"),
         ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | i.NewValue"] =
