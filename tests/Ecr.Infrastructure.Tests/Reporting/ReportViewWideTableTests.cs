@@ -658,6 +658,112 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         Assert.Equal(one.Statements, many.Statements);
     }
 
+    /// <summary>
+    /// The names of links and units: every join more in a wide view costs the server a second of planning, so the number of joins must not follow
+    /// the number of link columns or of languages. Counted in the plan, not measured by the clock.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "rpt-names-plan")]
+    public async Task The_plan_of_a_view_does_not_grow_with_its_links_and_units()
+    {
+        var languages = Convert.ToInt32((await QueryAsync("SELECT COUNT(*) FROM sys_ecr.Language WHERE IsActive = 1"))[0][0], CultureInfo.InvariantCulture);
+        Assert.True(languages > 1, $"{languages} languages");
+        var found = new Dictionary<string, List<(int Lookups, int Joins)>>(StringComparer.Ordinal);
+        foreach (var links in new[] { 1, 6 })
+        {
+            var columns = Codes("L", links, CellDataType.Lookup).Concat(Codes("U", links, CellDataType.Unit)).Concat(Codes("E", 24, CellDataType.Decimal)).ToList();
+            var (templateId, tpl) = await NewTemplateAsync();
+            var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
+            await SetLayoutAsync(v.VersionId, 1);
+            await GenerateAsync(v.VersionId, routing: false);
+            foreach (var suffix in new[] { "", "_v1" })
+            {
+                var view = Sanitize($"v_{tpl}_S_T") + suffix;
+                Assert.Equal(
+                    links * 2 * languages,
+                    (int)(await QueryAsync($"SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') AND name LIKE N'[LU]00_[_]Name[_]%'"))[0][0]!);
+                var plan = await PlanAsync($"SELECT * FROM rpt.[{view}]");
+                var lookups = Regex.Matches(plan, "<Object [^>]*Table=\"\\[(RegistryEntry|Unit)\\]\"").Count;
+                var joins = Regex.Matches(plan, "<RelOp [^>]*LogicalOp=\"[^\"]*(Join|Apply)\"").Count;
+                Assert.True(joins > 0, "no join in the plan");
+                if (!found.TryGetValue(suffix, out var list))
+                {
+                    found[suffix] = list = [];
+                }
+
+                list.Add((lookups, joins));
+            }
+        }
+
+        Assert.All(found, f =>
+        {
+            Assert.Equal(4, f.Value[0].Lookups);   // records and units, months in work and archived ones
+            Assert.Equal(f.Value[0], f.Value[1]);
+        });
+    }
+
+    /// <summary>Every link and unit has its own name in every language: two of one record, one that is empty, records without a name of their own.</summary>
+    [Fact]
+    [Trait("Requirement", "rpt-names-plan")]
+    public async Task Each_link_and_unit_of_a_row_has_its_own_name()
+    {
+        var columns = Codes("L", 6, CellDataType.Lookup).Concat(Codes("U", 3, CellDataType.Unit)).Concat(Codes("E", 2, CellDataType.Decimal)).ToList();
+        var (templateId, tpl) = await NewTemplateAsync();
+        var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.PerPeriodInstance, columns);
+        var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+        var (_, r1, r2) = await InstanceAsync(doc, 209901, v.TableId);
+        await ExecuteAsync($$"""
+            DECLARE @reg int;
+            INSERT INTO cfg.RegistryDef (Code, NameL10n) VALUES (N'N{{tpl}}', N'{}');
+            SET @reg = SCOPE_IDENTITY();
+            INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, CreatedAt, CreatedByUserId)
+            VALUES (@reg, N'A', N'{"en":"A en","ru":"A ru","kz":"A kz"}', '2099-01-01', 1), (@reg, N'B', N'{"en":"B en"}', '2099-01-01', 1),
+                   (@reg, N'C', N'{"ru":"C ru","en":""}', '2099-01-01', 1), (@reg, N'D', N'no json', '2099-01-01', 1);
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId)
+            SELECT 209901, x.RowId, cd.Id, {{v.TableId}}, e.Id
+              FROM (VALUES ({{r1}}, N'L001', N'A'), ({{r1}}, N'L002', N'B'), ({{r1}}, N'L003', N'C'), ({{r1}}, N'L005', N'A'), ({{r1}}, N'L006', N'D'),
+                           ({{r2}}, N'L001', N'B'), ({{r2}}, N'L006', N'A')) AS x (RowId, Col, Entry)
+              JOIN cfg.ColumnDef AS cd ON cd.TableDefId = {{v.TableId}} AND cd.Code = x.Col
+              JOIN dic.RegistryEntry AS e ON e.RegistryDefId = @reg AND e.Code = x.Entry;
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueUnitId)
+            SELECT 209901, {{r1}}, cd.Id, {{v.TableId}}, CASE cd.Code WHEN N'U001' THEN (SELECT MIN(Id) FROM uom.Unit) ELSE (SELECT MAX(Id) FROM uom.Unit) END
+              FROM cfg.ColumnDef AS cd WHERE cd.TableDefId = {{v.TableId}} AND cd.Code IN (N'U001', N'U003');
+            """);
+        await GenerateAsync(v.VersionId, routing: false);
+
+        foreach (var suffix in new[] { "", "_v1" })
+        {
+            var view = Sanitize($"v_{tpl}_S_T") + suffix;
+            var rows = (await NamedAsync($"SELECT * FROM rpt.[{view}]")).ToDictionary(r => (string)r["_RowKey"]!, StringComparer.Ordinal);
+            object?[] Names(string row, string language) => [.. columns.Where(c => c.Code[0] == 'L').Select(c => rows[row][$"{c.Code}_Name_{language}"])];
+            Assert.Equal(new object?[] { "A en", "B en", "C", null, "A en", "D" }, Names("R1", "en"));
+            Assert.Equal(new object?[] { "A ru", "B en", "C ru", null, "A ru", "D" }, Names("R1", "ru"));
+            Assert.Equal(new object?[] { "B en", null, null, null, null, "A en" }, Names("R2", "en"));
+            var units = await QueryAsync("SELECT COALESCE(NULLIF(JSON_VALUE(u.NameL10n, N'$.\"en\"'), N''), u.Code) FROM uom.Unit AS u WHERE u.Id IN (SELECT MIN(Id) FROM uom.Unit UNION ALL SELECT MAX(Id) FROM uom.Unit) ORDER BY u.Id");
+            Assert.Equal(new[] { units[0][0], null, units[1][0] }, new[] { rows["R1"]["U001_Name_en"], rows["R1"]["U002_Name_en"], rows["R1"]["U003_Name_en"] });
+            Assert.Equal(
+                [("nvarchar", (short)8000, true)],
+                (await QueryAsync($"SELECT DISTINCT TYPE_NAME(user_type_id), max_length, is_nullable FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') AND name LIKE N'[LU]00_[_]Name[_]%'"))
+                    .Select(r => ((string)r[0]!, (short)r[1]!, (bool)r[2]!)));
+        }
+    }
+
+    /// <summary>The estimated plan of a query, as XML; nothing is run.</summary>
+    private async Task<string> PlanAsync(string query)
+    {
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = "SET SHOWPLAN_XML ON";
+        await command.ExecuteNonQueryAsync();
+        command.CommandText = query;
+        var plan = (string)(await command.ExecuteScalarAsync())!;
+        command.CommandText = "SET SHOWPLAN_XML OFF";
+        await command.ExecuteNonQueryAsync();
+        return plan;
+    }
+
     private static string YearCode(int group, int month) => string.Create(CultureInfo.InvariantCulture, $"G{group:00}_M{month:00}");
 
     private static CellDataType GroupType(int group)
