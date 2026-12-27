@@ -776,6 +776,21 @@ public sealed class PeriodStore(
             .FirstOrDefaultAsync(ct);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<long, Ecr.Domain.Enums.PeriodKind>> FindPeriodKindsAsync(
+        IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var ids = documentIds.Distinct().ToList();
+        return await (
+                from document in db.Documents.AsNoTracking()
+                where ids.Contains(document.Id)
+                join project in db.Projects.AsNoTracking() on document.ProjectId equals project.Id
+                select new { document.Id, project.PeriodKind })
+            .ToDictionaryAsync(d => d.Id, d => d.PeriodKind, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     /// <remarks>✎ integ-calc-trigger-batch: той самий предикат, що <see cref="IsDocumentProjectArchivedOrArchivingAsync"/>, — одним запитом.</remarks>
     public async Task<IReadOnlySet<long>> DocumentsWithArchivedProjectAsync(
         IReadOnlyCollection<long> documentIds, CancellationToken ct)

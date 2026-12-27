@@ -425,6 +425,7 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
         )}
         <DocumentAccessModeRow
           projectId={projectId}
+          periodKind={project.periodKind}
           mode={project.documentAccessMode ?? 'Legacy'}
           canChange={manages && project.status !== 'Archived' && can(session.data, 'Security.ManageRoles')}
         />
@@ -450,6 +451,7 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
         <PurgeProjectModal
           projectId={projectId}
           code={project.code}
+          periodKind={project.periodKind}
           opened={purging}
           onClose={() => setPurging(false)}
           onDeleted={() => {
@@ -465,7 +467,7 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
         </Text>
       )}
       {/* ✎ project-window (етап 7, §10.1–10.2): готовність року і «не подається» — для активного проєкту й керівника. */}
-      {manages && project.status === 'Active' && <ArchiveReadinessPanel projectId={projectId} />}
+      {manages && project.status === 'Active' && <ArchiveReadinessPanel projectId={projectId} periodKind={project.periodKind} />}
 
       {/* ✎ project-window (етап 5, §8.5): попередній / наступний рік, дія «створити проєкт наступного року». */}
       <NextYearPanel projectId={projectId} projectStatus={project.status} canManage={manages} />

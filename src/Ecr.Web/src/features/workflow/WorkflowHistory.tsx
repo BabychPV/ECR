@@ -62,6 +62,8 @@ function actionLabel(action: string): string {
 
 /** One row of the transition log. */
 function EventRow({ event, sheetName }: { event: WorkflowEvent; sheetName: SheetNameOf }): JSX.Element {
+  const periodName = usePeriodName();
+
   return (
     <Group gap="xs" role="listitem" data-testid="workflow-history-event">
       <Text size="sm" c="dimmed">
@@ -90,7 +92,7 @@ function EventRow({ event, sheetName }: { event: WorkflowEvent; sheetName: Sheet
       )}
       {event.reason !== null && (
         <Text size="sm" style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
-          {countsSourceValues(event.action) ? sourceRefreshText(event.reason) : approvalReasonText(event.reason)}
+          {countsSourceValues(event.action) ? sourceRefreshText(event.reason) : approvalReasonText(event.reason, periodName)}
         </Text>
       )}
     </Group>

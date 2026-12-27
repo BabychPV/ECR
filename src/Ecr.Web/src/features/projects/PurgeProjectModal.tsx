@@ -2,7 +2,7 @@ import { useEffect, useState, type JSX } from 'react';
 import { Alert, Anchor, Button, Code, Group, List, Loader, Modal, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { periodNameOf } from '@/features/documents/documentPeriod';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError } from '@/shared/ui/notify';
@@ -44,12 +44,15 @@ function CodeLabel({ text, code }: { readonly text: string; readonly code: strin
 export function PurgeProjectModal({
   projectId,
   code,
+  periodKind,
   opened,
   onClose,
   onDeleted,
 }: {
   readonly projectId: number;
   readonly code: string;
+  /** `PeriodKind` of the project; without it the periods are named as months. */
+  readonly periodKind?: string | undefined;
   readonly opened: boolean;
   readonly onClose: () => void;
   readonly onDeleted: () => void;
@@ -104,7 +107,7 @@ export function PurgeProjectModal({
             {data.archivedPeriodKeys.length > 0 || data.blocker === 'err.ECR-PRD-0409.purgeArchived' ? (
               <Alert color="statusWarning" data-purge-blocker="archived">
                 {t('projects.purge.archived', {
-                  periods: data.archivedPeriodKeys.map((k) => formatPeriodKey(k)).join(', ') || '—',
+                  periods: data.archivedPeriodKeys.map((k) => periodNameOf(k, periodKind)).join(', ') || '—',
                 })}
               </Alert>
             ) : null}
@@ -196,13 +199,13 @@ export function PurgeProjectModal({
             </Text>
             {data.dataMonths.length > 0 && (
               <Text size="sm" c="dimmed">
-                {t('projects.purge.months', { months: data.dataMonths.map((k) => formatPeriodKey(k)).join(', ') })}
+                {t('projects.purge.months', { months: data.dataMonths.map((k) => periodNameOf(k, periodKind)).join(', ') })}
               </Text>
             )}
             {/* ✎ R3 C2-f: approved months are deleted without recovery — the person sees this before confirming. */}
             {data.approvedMonths.length > 0 && (
               <Text size="sm" fw={500} data-purge-approved-months="">
-                {t('projects.purge.approvedMonths', { months: data.approvedMonths.map((k) => formatPeriodKey(k)).join(', ') })}
+                {t('projects.purge.approvedMonths', { months: data.approvedMonths.map((k) => periodNameOf(k, periodKind)).join(', ') })}
               </Text>
             )}
             {/* ✎ project-window (§7.8; decision 14.12): calculation stream data for the months of this project is deleted together with

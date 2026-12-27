@@ -91,6 +91,8 @@ text|err.ECR-PRM-0422.headerRoleApprovedMonths|NotADocumentMonth
 text|err.ECR-PRM-4102.sheet|NotADocumentMonth
 text|err.ECR-REG-0409.gasCompositionLocked|NotADocumentMonth
 text|err.ECR-REQ-0422.permitPartsIncomplete|Echo
+text|err.ECR-REQ-0422.permitPartsPlaceUnknown|Echo
+text|err.ECR-REQ-0422.permitPartsSeveralResults|Echo
 text|err.ECR-REQ-0422.permitPartsSum|Echo
 text|err.ECR-ROW-0409.sharedValueOfApprovedMonths|OwnCheck
 text|err.ECR-ROW-0409.sharedValueOfApprovedMonthsAndHidden|OwnCheck

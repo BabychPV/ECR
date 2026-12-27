@@ -218,14 +218,12 @@ public static partial class UiStringResolver
         };
     }
 
-    /// <summary>Підстановки-ключі періоду (<c>yyyyMM</c>), які в тексті відмови показуються назвою місяця.</summary>
+    /// <summary>Parameters whose value is the key of one period.</summary>
     private static readonly string[] PeriodKeyParameters = ["sourcePeriodKey"];
 
     /// <summary>
-    /// Підміняє в підстановках ключ періоду <c>202601</c> людською назвою місяця мовою читача («January 2026»,
-    /// «Январь 2026»): відмова воріт місяця джерела (<c>ECR-SUB-4221</c>) показувала сирий ключ. Назва складається з тих
-    /// самих ключів каталогу, що й клієнтський <c>formatMonthYear</c> (<c>periods.monthOf</c>, <c>periods.month.N</c>);
-    /// значення не <c>yyyyMM</c> або ключів у каталозі немає — без змін (сирий ключ краще за порожнечу).
+    /// Puts the name of a period in the language of the reader in the place of its key: <c>202601</c> becomes «January 2026», or «Q1 2026» when
+    /// <see cref="PeriodKindDetail"/> says that the project has quarters (<see cref="PeriodName"/>). A value that has no name stays as it is.
     /// </summary>
     /// <param name="catalog">Каталог мови запиту.</param>
     /// <param name="parameters">Підстановки.</param>
@@ -238,10 +236,11 @@ public static partial class UiStringResolver
         Dictionary<string, string>? result = null;
         foreach (var name in PeriodKeyParameters)
         {
-            if (parameters.TryGetValue(name, out var raw) && MonthName(catalog, raw) is { } month)
+            if (parameters.TryGetValue(name, out var raw)
+                && PeriodName(catalog, parameters.GetValueOrDefault(PeriodKindDetail), raw) is { } period)
             {
                 result ??= new Dictionary<string, string>(parameters, StringComparer.Ordinal);
-                result[name] = month;
+                result[name] = period;
             }
         }
 
@@ -251,7 +250,7 @@ public static partial class UiStringResolver
             foreach (var name in KindedPeriodParameters)
             {
                 if (parameters.TryGetValue(name, out var raw)
-                    && PeriodKeyPattern().Replace(raw, match => PeriodName(catalog, kind, match.Value)) is var named
+                    && PeriodKeyPattern().Replace(raw, match => PeriodName(catalog, kind, match.Value) ?? match.Value) is var named
                     && !string.Equals(named, raw, StringComparison.Ordinal))
                 {
                     result ??= new Dictionary<string, string>(parameters, StringComparer.Ordinal);
@@ -271,34 +270,51 @@ public static partial class UiStringResolver
 
     private static readonly string[] KindedPeriodParameters = [PeriodsParameter, PeriodKeyParameter];
 
-    /// <summary>Beside <see cref="PeriodsParameter"/> or <see cref="PeriodKeyParameter"/>: the name of the <c>PeriodKind</c> of the project.</summary>
+    /// <summary>Beside a key of a period or <see cref="PeriodsParameter"/>: the name of the <c>PeriodKind</c> of the project.</summary>
     public const string PeriodKindDetail = "periodKind";
 
     [System.Text.RegularExpressions.GeneratedRegex(@"(?<![\d+])\d{6}(?!\d)")]
     private static partial System.Text.RegularExpressions.Regex PeriodKeyPattern();
 
-    /// <summary>The period as the screens call it (<c>formatPeriodKey</c> of the client); the number when it has no name.</summary>
-    private static string PeriodName(UiStringCatalog catalog, string kind, string periodKey)
+    /// <summary>
+    /// The period (<c>202602</c> or <c>2026-02</c>) as the screens call it (<c>formatPeriodKey</c> of the client): February 2026, Q2 2026, 2026;
+    /// <c>null</c> - it is no period of that kind, or there is no text for it.
+    /// </summary>
+    /// <param name="catalog">Catalog of the reader's language.</param>
+    /// <param name="kind">Name of the <c>PeriodKind</c> of the project; <c>null</c> - not known, the period is a month.</param>
+    /// <param name="raw">Raw value.</param>
+    public static string? PeriodName(UiStringCatalog catalog, string? kind, string raw)
     {
-        var year = periodKey[..4];
-        var number = int.Parse(periodKey.AsSpan(4), System.Globalization.CultureInfo.InvariantCulture);
-        var sequence = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var key = kind switch
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(raw);
+
+        var digits = raw.Length == 7 && raw[4] == '-' ? raw.Remove(4, 1) : raw;
+        if (digits.Length != 6
+            || !int.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var periodKey)
+            || periodKey % 100 == 0)
         {
-            nameof(Domain.Enums.PeriodKind.Monthly) => "periods.monthOf",
-            nameof(Domain.Enums.PeriodKind.Quarterly) => "periods.quarterOf",
-            nameof(Domain.Enums.PeriodKind.Custom) => "periods.customOf",
-            _ => null,
+            return null;
+        }
+
+        var year = digits[..4];
+        var sequence = (periodKey % 100).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        (string? Key, int Last) name = kind switch
+        {
+            null or nameof(Domain.Enums.PeriodKind.Monthly) => ("periods.monthOf", 12),
+            nameof(Domain.Enums.PeriodKind.Quarterly) => ("periods.quarterOf", 4),
+            nameof(Domain.Enums.PeriodKind.Custom) => ("periods.customOf", 99),
+            _ => (null, 0),
         };
-        if (key is null)
+        if (name.Key is null)
         {
-            return kind == nameof(Domain.Enums.PeriodKind.Yearly) ? year : periodKey;
+            return kind == nameof(Domain.Enums.PeriodKind.Yearly) ? year : null;
         }
 
         var month = catalog.Strings.GetValueOrDefault($"periods.month.{sequence}");
-        return !catalog.Strings.TryGetValue(key, out var pattern) || string.IsNullOrWhiteSpace(pattern)
-               || (kind == nameof(Domain.Enums.PeriodKind.Monthly) && string.IsNullOrWhiteSpace(month))
-            ? periodKey
+        return periodKey % 100 > name.Last
+               || !catalog.Strings.TryGetValue(name.Key, out var pattern) || string.IsNullOrWhiteSpace(pattern)
+               || (name.Key == "periods.monthOf" && string.IsNullOrWhiteSpace(month))
+            ? null
             : Format(pattern, new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["year"] = year,
@@ -306,32 +322,6 @@ public static partial class UiStringResolver
                 ["quarter"] = sequence,
                 ["sequence"] = sequence,
             });
-    }
-
-    /// <summary>Name of a month (<c>202601</c> or <c>2026-01</c>) in the language of the catalog; <c>null</c>: not a month, or no text for it.</summary>
-    /// <param name="catalog">Catalog of the reader's language.</param>
-    /// <param name="raw">Raw value.</param>
-    public static string? MonthName(UiStringCatalog catalog, string raw)
-    {
-        ArgumentNullException.ThrowIfNull(catalog);
-        ArgumentNullException.ThrowIfNull(raw);
-
-        var digits = raw.Length == 7 && raw[4] == '-' ? raw.Remove(4, 1) : raw;
-        if (!int.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var key)
-            || key / 100 < 1 || key % 100 is < 1 or > 12
-            || !catalog.Strings.TryGetValue("periods.monthOf", out var pattern)
-            || string.IsNullOrWhiteSpace(pattern)
-            || !catalog.Strings.TryGetValue($"periods.month.{key % 100}", out var month)
-            || string.IsNullOrWhiteSpace(month))
-        {
-            return null;
-        }
-
-        return Format(pattern, new Dictionary<string, string>
-        {
-            ["month"] = month,
-            ["year"] = (key / 100).ToString(System.Globalization.CultureInfo.InvariantCulture),
-        });
     }
 
     /// <summary>The states of a permit; their labels are <c>permits.state.*</c>, the ones of its page.</summary>

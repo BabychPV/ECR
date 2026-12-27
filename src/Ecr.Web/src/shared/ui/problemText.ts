@@ -147,7 +147,7 @@ function catalogDetailOf(problem: EcrApiError['problem']): string | null {
     }
     if (name !== 'messageKey' && (typeof value === 'string' || typeof value === 'number')) {
       // Period key (`202601`) shown to a person as a month name, as on the server (`WithLocalizedPeriods`).
-      params[name] = name === 'sourcePeriodKey' ? formatPeriodKey(Number(value)) || value : value;
+      params[name] = name === 'sourcePeriodKey' ? formatPeriodKey(Number(value), typeof kind === 'string' ? kind : undefined) || value : value;
     }
   }
 

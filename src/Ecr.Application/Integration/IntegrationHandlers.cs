@@ -172,7 +172,10 @@ public sealed class GetJobStatusHandler(
     Localization.ReadableNames? names = null,
 
     // The sheets of the document of a job, for the months its message names; `null` - factories of tests.
-    IDocumentStore? documents = null)
+    IDocumentStore? documents = null,
+
+    // The kind of the periods its message names; `null` - factories of tests.
+    IPeriodStore? periods = null)
 {
     /// <summary>Право на перегляд стану системи (`02-contracts.md` §9).</summary>
     public const string Permission = "System.ViewHealth";
@@ -247,9 +250,11 @@ public sealed class GetJobStatusHandler(
 
         // Months outside the role are not named; what is computed from the message below still reads it as it is stored.
         var months = new JobMonthsByRight(access, profile, documents);
+        var kinds = new JobPeriodKinds(periods);
         var resolvedMessage = await JobProgressMessageResolver
             .ResolveAsync(
-                catalog, currentUser.Language, await months.MessageAsync(status.Message, status.DocumentId, ct).ConfigureAwait(false), ct)
+                catalog, currentUser.Language, await months.MessageAsync(status.Message, status.DocumentId, ct).ConfigureAwait(false), ct,
+                periodKind: await kinds.OfAsync(status.Message, status.DocumentId, ct).ConfigureAwait(false))
             .ConfigureAwait(false);
 
         // ⛔ Розклад на дочірні задачі (P4): батько `Succeeded` = «розкладено», не «пораховано».
@@ -273,9 +278,10 @@ public sealed class GetJobStatusHandler(
             && !await SeesAllOfAsync(profile, targetKey ?? jobId, status.DocumentId, ct).ConfigureAwait(false);
 
         // The reason is stored with numbers: what they are called is decided by what THIS reader may see.
-        Task<string?> ReasonAsync(string? stored) => JobProgressMessageResolver.ResolveAsync(
+        async Task<string?> ReasonAsync(string? stored) => await JobProgressMessageResolver.ResolveAsync(
             catalog, currentUser.Language, stored, ct,
-            names is null ? null : parameters => names.OfAsync(profile, parameters, currentUser.Language, ct));
+            names is null ? null : parameters => names.OfAsync(profile, parameters, currentUser.Language, ct),
+            await kinds.OfAsync(stored, status.DocumentId, ct).ConfigureAwait(false)).ConfigureAwait(false);
 
         return status with
         {
@@ -401,7 +407,10 @@ public sealed class ListJobsHandler(
     IJobQueuePosition? queuePosition = null,
 
     // The sheets of the document of a job, for the months its message names; `null` - factories of tests.
-    IDocumentStore? documents = null)
+    IDocumentStore? documents = null,
+
+    // The kind of the periods its message names; `null` - factories of tests.
+    IPeriodStore? periods = null)
 {
     /// <summary>✎ PERF-10: стеля задач переліку, яким рахується місце в черзі (по запиту на задачу).</summary>
     public const int MaxPositioned = 10;
@@ -602,8 +611,16 @@ public sealed class ListJobsHandler(
             shown.Add(await months.MessageAsync(item.Message, item.DocumentId, ct).ConfigureAwait(false));
         }
 
+        var kinds = new JobPeriodKinds(periods);
+        await kinds.ReadAsync(items.Select((item, i) => (shown[i], item.DocumentId)), ct).ConfigureAwait(false);
+        var kindOf = new List<string?>(items.Count);
+        for (var i = 0; i < items.Count; i++)
+        {
+            kindOf.Add(await kinds.OfAsync(shown[i], items[i].DocumentId, ct).ConfigureAwait(false));
+        }
+
         var messages = await JobProgressMessageResolver
-            .ResolveManyAsync(catalog, currentUser.Language, shown, ct)
+            .ResolveManyAsync(catalog, currentUser.Language, shown, ct, kindOf)
             .ConfigureAwait(false);
 
         // ✎ PERF-10 (D-564c): «Мої задачі» — місце й орієнтовний старт задач, що чекають у черзі (перші MaxPositioned).
