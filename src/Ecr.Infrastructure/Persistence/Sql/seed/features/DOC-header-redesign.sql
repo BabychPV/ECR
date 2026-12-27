@@ -44,12 +44,12 @@ GO
 INSERT INTO #UiRemoved ([Key], Lang, OldVal)
 SELECT v.[Key], v.Lang, v.OldVal
   FROM (VALUES
-    (N'document.actionMonth.label', N'en', N'Month'),
-    (N'document.actionMonth.label', N'ru', N'Месяц'),
-    (N'document.actionMonth.label', N'kz', N'Ай'),
-    (N'document.actionMonth.choose', N'en', N'Choose the month to act on'),
-    (N'document.actionMonth.choose', N'ru', N'Выберите месяц, над которым выполняются действия'),
-    (N'document.actionMonth.choose', N'kz', N'Әрекеттер орындалатын айды таңдаңыз')
+    (N'document.actionMonth.label', N'en', N'Period'),
+    (N'document.actionMonth.label', N'ru', N'Период'),
+    (N'document.actionMonth.label', N'kz', N'Кезең'),
+    (N'document.actionMonth.choose', N'en', N'Choose the period to act on'),
+    (N'document.actionMonth.choose', N'ru', N'Выберите период, над которым выполняются действия'),
+    (N'document.actionMonth.choose', N'kz', N'Әрекеттер орындалатын кезеңді таңдаңыз')
        ) AS v ([Key], Lang, OldVal)
 OPTION (RECOMPILE);
 GO

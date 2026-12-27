@@ -311,7 +311,7 @@ describe('діалог «System default…» (глобальне Project.Manage)
     await show({ canManageDefault: true });
     const dialog = await open();
 
-    fireEvent.click(within(dialog).getByRole('switch', { name: /^Reopen closed months automatically after the year ends/ }));
+    fireEvent.click(within(dialog).getByRole('switch', { name: /^Reopen closed periods automatically after the year ends/ }));
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Reason' }), { target: { value: 'Order 13' } });
     await waitFor(() => expect(save(dialog).disabled).toBe(false));
     fireEvent.click(save(dialog));

@@ -2034,7 +2034,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'version.accessMatrixHint',        N'en', N'Period x sheet, as the server will decide it', 1),
     (N'version.accessMatrixLegend',      N'en', N'Dot - open for entry; half circle - some tables of the sheet are locked; cross - the whole sheet is locked. Fix a wrong rule before publishing: after that the structure is frozen.', 1),
     (N'version.accessMatrixData',        N'en', N'depends on data', 1),
-    (N'version.accessMatrixDataHint',    N'en', N'A rule of this sheet reads the document itself - the validity window of a registry entry chosen in the row, or a condition over row values. The picture below is therefore incomplete: in a real document some months may be locked.', 1),
+    (N'version.accessMatrixDataHint',    N'en', N'A rule of this sheet reads the document itself - the validity window of a registry entry chosen in the row, or a condition over row values. The picture below is therefore incomplete: in a real document some periods may be locked.', 1),
     (N'version.accessEditable',          N'en', N'Open for entry', 1),
     (N'version.accessPartial',           N'en', N'Partly locked', 1),
     (N'version.accessBlocked',           N'en', N'Locked', 1),
@@ -2370,7 +2370,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'periods.policyYearGrace',         N'en', N'Year grace (days)', 1),
     (N'periods.policyCreate',            N'en', N'Add policy', 1),
     (N'periods.policyCreated',           N'en', N'The policy is created.', 1),
-    (N'periods.policyUpdated',           N'en', N'Policy saved. Month states updated.', 1),
+    (N'periods.policyUpdated',           N'en', N'Policy saved. Period states updated.', 1),
     -- T6/#52: зміна поясу майданчика — дозволена лише поки жоден період не
     -- відкривався (ФВ-1.1a); кнопка доступна лише чернетці з тієї ж причини,
     -- що й активація вище.
@@ -3674,7 +3674,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'workflow.approveTitle', N'en', N'Approve this sheet?', 1),
     (N'workflow.approveHint', N'en', N'Approved figures become final for this period and go into regulatory reports. To change them later, the sheet has to be returned for edits.', 1),
     (N'document.lock.projectArchived', N'en', N'This project is archived: its documents are read-only.', 1),
-    (N'document.lock.periodClosed', N'en', N'{period} is locked: its data can no longer be edited, imported, submitted or recalculated. To edit it, reopen the month on Projects → Periods, or reopen it for this document if that action is offered to you.', 1),
+    (N'document.lock.periodClosed', N'en', N'{period} is locked: its data can no longer be edited, imported, submitted or recalculated. To edit it, reopen the period on Projects → Periods, or reopen it for this document if that action is offered to you.', 1),
     (N'document.lock.periodNotOpen', N'en', N'Period {period} is not open yet: data entry starts when it opens.', 1),
     (N'document.lock.sheetApproved', N'en', N'This sheet has been approved; editing is closed until it is returned for edits.', 1),
 

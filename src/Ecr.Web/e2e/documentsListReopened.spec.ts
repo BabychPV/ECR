@@ -5,7 +5,7 @@ import { addDocument, createMultiSheetDocument, signIn } from './multiSheet';
  * ✎ 10.11 (слово людини через координатора): закритий місяць, відкритий для ОДНОГО документа, — у переліку документів.
  * Приймальна проти РЕАЛЬНОГО стенда (`tools/e2e-stand.ps1`, workflow `e2e-stand`, `-Grep "Documents list reopened:"`):
  * відкрити січень для A → у смузі A січень «Reopened for this document until …» (відкритий замок), у B — «Locked»;
- * фільтр «Reopened months» лишає лише A; закрити виняток → січень A знову «Locked».
+ * фільтр «Reopened periods» лишає лише A; закрити виняток → січень A знову «Locked».
  *
  * ⚠ Дані — через API: власний проєкт поточного року (`ECR-Standard`, тож січень уже закритий) і два документи; відкриття —
  * тим самим `POST …/period-reopen`, що й банер документа, закриття — `DELETE …/period-reopen` («Close now»).
@@ -96,10 +96,10 @@ test.describe('Documents list reopened', () => {
         expect(Math.abs(box.top - (boxes[0]?.top ?? 0)), JSON.stringify(boxes)).toBeLessThanOrEqual(0.5);
       }
 
-      // Фільтр «Reopened months» — лише A; адреса несе його, «Clear filters» знімає.
+      // Фільтр «Reopened periods» — лише A; адреса несе його, «Clear filters» знімає.
       // ⚠ Вхід Mantine Switch візуально схований (поза областю) — клікаємо підпис, як людина.
-      const toggle = page.getByRole('switch', { name: 'Reopened months' });
-      await page.locator('label', { hasText: 'Reopened months' }).first().click();
+      const toggle = page.getByRole('switch', { name: 'Reopened periods' });
+      await page.locator('label', { hasText: 'Reopened periods' }).first().click();
       await expect(toggle).toBeChecked();
       await expect(page).toHaveURL(/hasReopenedMonths=true/);
       await expect(rowA).toBeVisible({ timeout: 30_000 });

@@ -3,12 +3,12 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'calcResults.cell.addedLater', N'ru', N'Нет числа за {month}: месяц утверждён раньше, чем добавлена эта колонка. Чтобы число появилось, верните лист за этот месяц в черновик.'),
-    (N'calcResults.cell.addedLater', N'kz', N'{month} үшін сан жоқ: ай осы баған қосылғанға дейін бекітілген. Сан шығуы үшін парақты осы ай бойынша нобайға қайтарыңыз.'),
+    (N'calcResults.cell.addedLater', N'ru', N'Нет числа за {month}: период утверждён раньше, чем добавлена эта колонка. Чтобы число появилось, верните лист за этот период в черновик.'),
+    (N'calcResults.cell.addedLater', N'kz', N'{month} үшін сан жоқ: кезең осы баған қосылғанға дейін бекітілген. Сан шығуы үшін парақты осы кезең бойынша нобайға қайтарыңыз.'),
     (N'calcResults.totalWithout', N'ru', N'без: {months}'),
     (N'calcResults.totalWithout', N'kz', N'мұнсыз: {months}'),
-    (N'calcResults.totalWithoutHint', N'ru', N'Не вошли в сумму: {months}. Эти месяцы утверждены раньше, чем добавлена эта колонка, поэтому числа в них нет; нулём они не считаются. После возврата такого месяца в черновик он рассчитывается и входит в сумму.'),
-    (N'calcResults.totalWithoutHint', N'kz', N'Қосындыға кірмеді: {months}. Бұл айлар осы баған қосылғанға дейін бекітілген, сондықтан оларда сан жоқ; олар нөл деп саналмайды. Мұндай ай нобайға қайтарылғаннан кейін есептеліп, қосындыға кіреді.'),
+    (N'calcResults.totalWithoutHint', N'ru', N'Не вошли в сумму: {months}. Эти периоды утверждены раньше, чем добавлена эта колонка, поэтому числа в них нет; нулём они не считаются. После возврата такого периода в черновик он рассчитывается и входит в сумму.'),
+    (N'calcResults.totalWithoutHint', N'kz', N'Қосындыға кірмеді: {months}. Бұл кезеңдер осы баған қосылғанға дейін бекітілген, сондықтан оларда сан жоқ; олар нөл деп саналмайды. Мұндай кезең нобайға қайтарылғаннан кейін есептеліп, қосындыға кіреді.'),
     (N'calcResults.legend.addedLater', N'ru', N'Утверждено до добавления колонки'),
     (N'calcResults.legend.addedLater', N'kz', N'Баған қосылғанға дейін бекітілген')
        ) AS v ([Key], Lang, Val)
@@ -17,9 +17,9 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'calcResults.cell.addedLater', N'en', N'No number for {month}: the month was approved before this column was added. To get one, return the sheet to draft for that month.', 1),
+    (N'calcResults.cell.addedLater', N'en', N'No number for {month}: the period was approved before this column was added. To get one, return the sheet to draft for that period.', 1),
     (N'calcResults.totalWithout', N'en', N'without {months}', 1),
-    (N'calcResults.totalWithoutHint', N'en', N'Not in the total: {months}. These months were approved before this column was added, so they have no number; they do not count as 0. After such a month is returned to draft, it is calculated and counted.', 1),
+    (N'calcResults.totalWithoutHint', N'en', N'Not in the total: {months}. These periods were approved before this column was added, so they have no number; they do not count as 0. After such a period is returned to draft, it is calculated and counted.', 1),
     (N'calcResults.legend.addedLater', N'en', N'Approved before the column was added', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

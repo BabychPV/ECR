@@ -5,8 +5,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'audit.originLabel.VersionMigration', N'ru', N'Перенос на новую версию шаблона'),
     (N'audit.originLabel.VersionMigration', N'kz', N'Үлгінің жаңа нұсқасына көшіру'),
     (N'inspector.rowRestored', N'ru', N'Строка восстановлена'),
-    (N'inspector.resultsOutOfDateHint', N'ru', N'Проект перешёл на другую версию шаблона после последнего расчёта этого листа. Система пересчитывает месяц сама. Если отметка остаётся, пересчитайте месяц кнопкой «Пересчитать».'),
-    (N'inspector.resultsOutOfDateHint', N'kz', N'Осы парақтың соңғы есебінен кейін жоба үлгінің басқа нұсқасына көшті. Жүйе айды өзі қайта есептейді. Белгі қалып қойса, айды «Қайта есептеу» батырмасымен қайта есептеңіз.'),
+    (N'inspector.resultsOutOfDateHint', N'ru', N'Проект перешёл на другую версию шаблона после последнего расчёта этого листа. Система пересчитывает период сама. Если отметка остаётся, пересчитайте период кнопкой «Пересчитать».'),
+    (N'inspector.resultsOutOfDateHint', N'kz', N'Осы парақтың соңғы есебінен кейін жоба үлгінің басқа нұсқасына көшті. Жүйе кезеңді өзі қайта есептейді. Белгі қалып қойса, кезеңді «Қайта есептеу» батырмасымен қайта есептеңіз.'),
     (N'inspector.rowRestored', N'kz', N'Жол қалпына келтірілді')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
@@ -19,7 +19,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'audit.originLabel.VersionMigration', N'en', N'Template version migration', 1),
     (N'inspector.rowRestored', N'en', N'Row restored', 1),
-    (N'inspector.resultsOutOfDateHint', N'en', N'The project moved to another template version after the last calculation of this sheet. The system recalculates the month by itself. If the mark stays, recalculate the month with the Recalculate button.', 1)
+    (N'inspector.resultsOutOfDateHint', N'en', N'The project moved to another template version after the last calculation of this sheet. The system recalculates the period by itself. If the mark stays, recalculate the period with the Recalculate button.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

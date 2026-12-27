@@ -21,7 +21,7 @@ import { overSeen, type SeenRow } from './seenCell';
 const Admin = { user: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
 const PeriodKey = process.env['ECR_E2E_PERIOD'] ?? '';
 const MonthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
-const FixText = /Pick a permit valid in those months/;
+const FixText = /Pick a permit valid in those periods/;
 
 async function ok<T>(response: APIResponse, what: string): Promise<T> {
   const body = await response.text();

@@ -221,7 +221,7 @@ test.describe('Water lock (UAT 08.11)', () => {
     await expect(label.locator('.ecr-row-label-text')).toHaveText(WaterRow);
     const reason = label.locator('.ecr-row-attention-reason');
     await expect(reason).toBeVisible();
-    await expect(reason).toContainText(/reopen the month to edit/i);
+    await expect(reason).toContainText(/reopen the period to edit/i);
     await expect(reason).not.toContainText(/separate approval/i);
   });
 

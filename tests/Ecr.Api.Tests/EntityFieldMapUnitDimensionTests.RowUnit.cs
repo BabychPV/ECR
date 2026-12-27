@@ -281,9 +281,9 @@ public sealed partial class EntityFieldMapUnitDimensionTests
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [InlineData("en", "What happens to the numbers", "open months")]
-    [InlineData("ru", "Что будет с числами", "открытые месяцы")]
-    [InlineData("kz", "Сандар:", "ашық айлар")]
+    [InlineData("en", "What happens to the numbers", "open periods")]
+    [InlineData("ru", "Что будет с числами", "открытые периоды")]
+    [InlineData("kz", "Сандар:", "ашық кезеңдер")]
     public async Task The_finding_names_the_buttons_of_the_repair_and_what_becomes_of_the_numbers(string language, string numbers, string months)
     {
         var text = await UiTextAsync("consistency.finding.SOURCE_UNIT_NOT_OF_CELL", language).ConfigureAwait(true);
