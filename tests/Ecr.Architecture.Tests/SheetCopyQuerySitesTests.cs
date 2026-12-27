@@ -35,6 +35,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "перегляд видалення джерела: стан погодження ВСІХ екземплярів аркуша (оригінал і копії) — погоджена копія теж блокує",
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.TypedNumbers.cs"] =
             "F190: a cell a source fills is one of an original, and the state of the original holds it (SheetCopyId IS NULL on both); a number in doubt is counted by its own row, that of a copy too: it is moved with the original",
+        ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.WithoutFormula.cs"] =
+            "P61: every sheet by its own state: the number of a copy is held by the approval of that copy, the number of an original by that of the original",
         ["src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.OfProject.cs"] = "F190: originals only (SheetCopyId IS NULL), as FieldMapConversionStore.cs",
         ["src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs"] =
             "D-603 крок 10: лише оригінали (SheetCopyId IS NULL) — комірки людини для позначок при переводі на прив'язку",

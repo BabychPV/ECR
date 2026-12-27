@@ -47,7 +47,20 @@ public static class FormulaOverrideMigration
         ArgumentNullException.ThrowIfNull(target);
 
         var policies = new Dictionary<int, FormulaOverridePolicy>();
+        var totals = new Dictionary<int, Func<string, int, bool>>();
         var tables = target.Sheets.SelectMany(s => s.Tables).ToDictionary(t => t.Id);
+
+        // The total of a row fills the cell of a computed column, and it knows no manual values.
+        bool TotalOf(TableDef table, ProjectFormulaOverride mark, ColumnDef column)
+        {
+            if (!totals.TryGetValue(table.Id, out var writes))
+            {
+                totals[table.Id] = writes = Recalculation.FormulaOutputs.TotalsOfRows(table);
+            }
+
+            return column.IsComputed && writes(mark.RowKey, column.Id);
+        }
+
         var lost = new List<ProjectFormulaOverride>();
 
         foreach (var mark in marks)
@@ -69,7 +82,8 @@ public static class FormulaOverrideMigration
             // дозвіл — властивість прив'язки, а не формули. Втрачається лише там, де ціль рахує формула.
             if (mark.SourceKind == Domain.Entities.Documents.CellOverrideSourceKind.Pi)
             {
-                if (policy.FormulaOf(mark.RowKey, column) is not null || column.IsComputed)
+                // P61: a computed column no formula fills replaces nothing, so the number a person typed stays with its mark.
+                if (policy.FormulaOf(mark.RowKey, column) is not null || TotalOf(table, mark, column))
                 {
                     lost.Add(mark);
                 }
@@ -79,7 +93,8 @@ public static class FormulaOverrideMigration
 
             // ✎ Аудит 31.10 (F2): комірку в цільовій версії не рахує жодна формула — це не втрата ручного значення, а
             // звичайне введене значення (<see cref="Unformulated"/>); повертати їй <c>IsCalculated = 1</c> не можна.
-            if (policy.FormulaOf(mark.RowKey, column) is null && !column.IsComputed)
+            // P61: in a computed column too: there the mark stays as it is, with its reason and its author.
+            if (policy.FormulaOf(mark.RowKey, column) is null && !TotalOf(table, mark, column))
             {
                 continue;
             }
@@ -156,7 +171,8 @@ public static class FormulaOverrideMigration
         }
     }
 
-    private static string PathOf(TemplateVersionSnapshot snapshot, ColumnDef column)
+    /// <summary>Path of a column by codes, <c>SHEET.TABLE.COLUMN</c>.</summary>
+    internal static string PathOf(TemplateVersionSnapshot snapshot, ColumnDef column)
     {
         foreach (var sheet in snapshot.Sheets)
         {

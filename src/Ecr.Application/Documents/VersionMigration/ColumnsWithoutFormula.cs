@@ -1,0 +1,114 @@
+// src/Ecr.Application/Documents/VersionMigration/ColumnsWithoutFormula.cs
+using Ecr.Application.Recalculation;
+using Ecr.Application.Templates;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+
+namespace Ecr.Application.Documents.VersionMigration;
+
+/// <summary>A computed column that has lost its formula with the target version: where its numbers are before the move and after it.</summary>
+/// <param name="SourceColumnDefId">Column of the source version.</param>
+/// <param name="TargetColumnDefId">Column of the target version.</param>
+/// <param name="Month">The only month (1..12) whose numbers go to this column; 0 - every month.</param>
+/// <param name="OnceForYear">The target version shows its number in all months of the year.</param>
+/// <param name="AllRows">A formula of the column filled every row: <paramref name="Rows"/> are the exceptions. Otherwise they are the only rows.</param>
+/// <param name="Rows">Keys of rows.</param>
+public sealed record ColumnWithoutFormula(
+    int SourceColumnDefId, int TargetColumnDefId, int Month, bool OnceForYear, bool AllRows, IReadOnlyList<string> Rows);
+
+/// <summary>A number a formula has given, taken away with it.</summary>
+/// <param name="PeriodKey">Month that keeps the cell.</param>
+/// <param name="TableRowId">Row.</param>
+/// <param name="ColumnDefId">Column.</param>
+/// <param name="DocumentId">Document.</param>
+/// <param name="RowKey">Key of the row.</param>
+/// <param name="ValueNumeric">The number.</param>
+/// <param name="ValueString">The error in its place.</param>
+public sealed record NumberWithoutFormula(
+    int PeriodKey, long TableRowId, int ColumnDefId, long DocumentId, string RowKey, decimal? ValueNumeric, string? ValueString);
+
+/// <summary>How many numbers of a column a move would take away in a month.</summary>
+/// <param name="SourceColumnDefId">Column of the source version.</param>
+/// <param name="PeriodKey">Month.</param>
+/// <param name="Numbers">Numbers.</param>
+public sealed record NumbersWithoutFormulaCount(int SourceColumnDefId, int PeriodKey, long Numbers);
+
+/// <summary>
+/// Point 61: the new version has taken a formula away and nobody can type into its column. The number it left would be shown and reported for ever, and no
+/// calculation would change it.
+/// </summary>
+internal static class ColumnsWithoutFormula
+{
+    /// <summary>Kind of the item of the preview.</summary>
+    public const string ItemKind = "NumberWithoutFormula";
+
+    /// <summary>The computed columns whose formula the target version does not have. An input column keeps its number: a person can correct it.</summary>
+    /// <param name="from">Source version.</param>
+    /// <param name="to">Target version.</param>
+    /// <param name="plan">Which column becomes which.</param>
+    public static IReadOnlyList<ColumnWithoutFormula> Of(TemplateVersionSnapshot from, TemplateVersionSnapshot to, VersionMigrationPlan plan)
+    {
+        var before = Tables(from).Where(t => t.Formulas.Any(f => !f.IsDeleted)).ToDictionary(t => t.Id);
+        if (before.Count == 0)
+        {
+            return [];
+        }
+
+        var after = Tables(to).ToDictionary(t => t.Id);
+        var layout = to.YearLayout ? TemplateLayout.YearWithMonthColumns : TemplateLayout.PerMonthCopies;
+        var found = new List<ColumnWithoutFormula>();
+        foreach (var (sourceId, targetId, month) in plan.Columns.Select(c => (c.SourceColumnDefId, c.TargetColumnDefId, 0))
+                     .Concat(plan.MonthColumns.Select(c => (c.SourceColumnDefId, c.TargetColumnDefId, c.MonthNumber)))
+                     .OrderBy(c => c.TargetColumnDefId))
+        {
+            if (!from.ColumnsById.TryGetValue(sourceId, out var source) || !before.TryGetValue(source.TableDefId, out var sourceTable)
+                || !to.ColumnsById.TryGetValue(targetId, out var target) || target is not { IsDeleted: false, IsComputed: true }
+                || !after.TryGetValue(target.TableDefId, out var table))
+            {
+                continue;
+            }
+
+            var (wasAll, wasRows) = FilledBy(sourceTable, sourceId);
+            var (isAll, isRows) = FilledBy(table, targetId);
+            var rows = wasAll ? isRows : [.. wasRows.Except(isRows, StringComparer.Ordinal)];
+            if (!isAll && (wasAll || rows.Count > 0))
+            {
+                found.Add(new ColumnWithoutFormula(
+                    sourceId, targetId, month, PublishChecks.HasOneValueForYear(layout, table.LayoutKind, target.IsMonthColumn), wasAll,
+                    [.. rows.Order(StringComparer.Ordinal)]));
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>One item for a column of the source version: how many numbers go, and in which months.</summary>
+    /// <param name="counts">Numbers by column and month.</param>
+    /// <param name="source">Source version.</param>
+    public static IEnumerable<VersionMigrationItem> Items(IReadOnlyList<NumbersWithoutFormulaCount> counts, TemplateVersionSnapshot source)
+        => counts.GroupBy(c => c.SourceColumnDefId).OrderBy(g => g.Key).Select(g => new VersionMigrationItem(
+            FormulaOverrideMigration.PathOf(source, source.ColumnsById[g.Key]), ItemKind, ChangeClass.Presentation, g.Sum(c => c.Numbers),
+            NewValue: Permits.Validity.PermitMonthCoverage.DescribePeriods(g.Select(c => c.PeriodKey).Distinct().Order())));
+
+    /// <summary>Whether a formula fills the column in every row, and in which rows formulas of a row or of a cell do.</summary>
+    private static (bool All, HashSet<string> Rows) FilledBy(TableDef table, int columnDefId)
+    {
+        var rows = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var formula in table.Formulas.Where(f => !f.IsDeleted && (f.ColumnDefId is null || f.ColumnDefId == columnDefId)))
+        {
+            if (formula.Scope == FormulaScope.Column)
+            {
+                return (true, []);
+            }
+
+            if (FormulaOutputs.RowKeyOf(table, formula) is { } key)
+            {
+                rows.Add(key);
+            }
+        }
+
+        return (false, rows);
+    }
+
+    private static IEnumerable<TableDef> Tables(TemplateVersionSnapshot version) => version.Sheets.SelectMany(s => s.Tables);
+}
