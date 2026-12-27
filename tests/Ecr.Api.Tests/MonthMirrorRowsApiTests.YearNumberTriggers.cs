@@ -12,6 +12,7 @@ using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Api.Tests;
 
@@ -20,7 +21,8 @@ namespace Ecr.Api.Tests;
 /// (<c>LateRowYearNumber</c>), a button, the night. January being approved must not leave the old number there. Only when something else than a
 /// month changed since the approval, a registry here, the approved number stays with a mark (D-508, F61).
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+[Collection("SqlServer")]
+public sealed partial class MonthMirrorYearNumberTests(SqlServerFixture sql, ITestOutputHelper output) : MonthMirrorTestsBase(sql, output)
 {
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -138,21 +140,36 @@ public sealed partial class MonthMirrorRowsApiTests
             beforeStart: s => ofRow
                 ? OldNumbersOfTotalRowAsync(s, readsRegistry: false)
                 : OldNumberOfOctoberAsync(s, monthFormula, readsRegistry: false));
+}
 
-    private const string TotalRow = "TOTAL";
+public abstract partial class MonthMirrorTestsBase
+{
+    private protected const string TotalRow = "TOTAL";
 
-    private static async Task<bool> NothingRunsAsync(Scenario s)
+    /// <summary>No job of the document waits or runs, and no job is still to be ordered for it or its project.</summary>
+    private protected static async Task<bool> NothingRunsAsync(Scenario s)
     {
         var id = s.Doc.DocumentId;
+        const string end = "[,}]%"; // The number ends there: 12 is not 123.
         await using var db = s.Builder.CreateContext();
         return (await db.Database.SqlQuery<int>($"""
-            SELECT COUNT(*) AS [Value] FROM itg.JobProgress
-             WHERE (DocumentId = {id} OR TargetKey LIKE CONCAT('%doc', {id}, '-%')) AND State IN ('Queued', 'Running')
+            SELECT (SELECT COUNT(*) FROM itg.JobProgress
+                     WHERE (DocumentId = {id} OR TargetKey LIKE CONCAT('%doc', {id}, '-%')) AND State IN ('Queued', 'Running'))
+                 + (SELECT COUNT(*) FROM itg.RecalcOutbox
+                     WHERE DispatchedAt IS NULL AND (PayloadJson LIKE CONCAT('%"DocumentId":', {id}, {end})
+                                                     OR PayloadJson LIKE CONCAT('%"ProjectId":', {s.Doc.ProjectId}, {end}))) AS [Value]
             """).ToListAsync().ConfigureAwait(false)).Single() == 0;
     }
 
+    /// <summary>Waits until <see cref="NothingRunsAsync"/>. ⛔ Fails if that never comes: "the number is still the old one" would prove nothing.</summary>
+    private protected static async Task QuietAsync(Scenario s)
+    {
+        await UntilAsync(() => NothingRunsAsync(s), tries: 300).ConfigureAwait(false);
+        Assert.True(await NothingRunsAsync(s).ConfigureAwait(false), await StateAsync(s).ConfigureAwait(false));
+    }
+
     /// <summary>October's input is 5 and the number of the year still that of 4. January holds 12, with a month formula as its result for 4.</summary>
-    private static async Task OldNumberOfOctoberAsync(Scenario s, bool monthFormula, bool readsRegistry)
+    private protected static async Task OldNumberOfOctoberAsync(Scenario s, bool monthFormula, bool readsRegistry)
     {
         await AddYearFormulaAsync(s, "YF", readsRegistry, monthFormula, source: "M10").ConfigureAwait(false);
         await OldNumberOfTheYearAsync(s, Oct, "M10").ConfigureAwait(false);
@@ -173,7 +190,7 @@ public sealed partial class MonthMirrorRowsApiTests
     /// A formula of a row, as the template screen makes it: without a column, so it writes into every column of the row, the shared one too. October's
     /// input is 5 and its number of the row 10; the number of the year is still that of 4.
     /// </summary>
-    private static async Task OldNumbersOfTotalRowAsync(Scenario s, bool readsRegistry)
+    private protected static async Task OldNumbersOfTotalRowAsync(Scenario s, bool readsRegistry)
     {
         static LocalizedText Name(string text) => new(new Dictionary<string, string> { ["en"] = text });
 
@@ -226,7 +243,7 @@ public sealed partial class MonthMirrorRowsApiTests
         await MayRecalculateAsync(s).ConfigureAwait(false);
     }
 
-    private static async Task MayRecalculateAsync(Scenario s)
+    private protected static async Task MayRecalculateAsync(Scenario s)
     {
         await using var db = s.Builder.CreateContext();
         var roleId = await db.RoleAssignments

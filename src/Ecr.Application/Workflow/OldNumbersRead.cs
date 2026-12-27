@@ -119,6 +119,12 @@ public sealed class OldNumbersRead(
     /// <summary>Year layout: the tables with a column of the year that takes a number; the formula of a row, which names no column, fills it too.</summary>
     private HashSet<int> _tablesOfYear = [];
 
+    /// <summary>
+    /// Year layout: the months of the rows a formula fills in a table whose rows are the months. Such a table is kept in the first month, and the row of
+    /// an open month is calculated there although the first month is approved (G19).
+    /// </summary>
+    private Dictionary<int, List<int>> _rowMonths = [];
+
     /// <summary>The months to be recalculated before the sheet holds no old number; empty - it reads none, or it is approved and keeps its numbers.</summary>
     /// <param name="sheetDefId">Sheet.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -292,6 +298,12 @@ public sealed class OldNumbersRead(
             .SelectMany(t => t.Columns)
             .Where(c => !c.IsMonthColumn || (c.MonthNumber is { } number && months.Contains(before + number)))
             .ToDictionary(c => c.Id, c => c.IsMonthColumn ? c.MonthNumber!.Value : FirstMonth);
+        _rowMonths = tables.Where(RowMonths.Has)
+            .SelectMany(t => t.Formulas.Where(f => !f.IsDeleted), (t, f) => (
+                f.Id, Months: t.Rows.Where(r => !r.IsDeleted && (f.RowDefId is null || r.Id == f.RowDefId))
+                    .Select(r => RowMonths.Of(snapshot, t.Id, r.RowKeyValue)).OfType<byte>().Select(m => before + m).Distinct().Where(months.Contains).ToList()))
+            .Where(f => f.Months.Count > 0)
+            .ToDictionary(f => f.Id, f => f.Months);
     }
 
     /// <summary>As <see cref="Recalculation.FormulaOutputs.TotalsOfRows"/>: a formula that names no column fills only those that take a number.</summary>
@@ -640,7 +652,7 @@ public sealed class OldNumbersRead(
     /// <summary>
     /// A number an approved first month keeps for the whole year, and a recalculation writes all the same: it is made of months, and one of them is open
     /// for its sheet. The kinds of a version are worked out once and stay beside its dependencies. Not of the copy that asks: it keeps every number in its
-    /// own month, and the approval of the original says nothing about it.
+    /// own month, and the approval of the original says nothing about it. The same goes for the row of an open month, kept in the first one.
     /// </summary>
     private bool FollowsOpenMonths(Node formula, int month)
         => _yearMonths.Count > 0 && month == _yearMonths[0] && formula.SheetDefId != readerCopy?.SheetDefId
@@ -648,7 +660,8 @@ public sealed class OldNumbersRead(
            && IsApproved(first, month, formula.SheetDefId)
            && !NotInDocument(formula.SheetDefId)
            && _yearMonths.Exists(m => !IsApprovedIn(m, formula.SheetDefId))
-           && IsMadeOfMonths(formula);
+           && (IsMadeOfMonths(formula)
+               || (_rowMonths.TryGetValue(formula.FormulaId, out var rows) && rows.Exists(m => !IsApprovedIn(m, formula.SheetDefId))));
 
     /// <summary>This month and those its formulas may read, step by step, whatever sheet they are of.</summary>
     private List<int> MonthsThatMayBeRead()
@@ -741,7 +754,8 @@ public sealed class OldNumbersRead(
         => _yearMonths.Count > 0
            && _known.GetValueOrDefault(_yearMonths[0]) is { ApprovedSheets.Count: > 0 } first
            && _formulasByTable!.SelectMany(t => t)
-               .Any(n => n.SheetDefId != readerCopy?.SheetDefId && first.ApprovedSheets.Contains(n.SheetDefId) && IsMadeOfMonths(n));
+               .Any(n => n.SheetDefId != readerCopy?.SheetDefId && first.ApprovedSheets.Contains(n.SheetDefId)
+                         && (_rowMonths.ContainsKey(n.FormulaId) || IsMadeOfMonths(n)));
 
     private bool IsMadeOfMonths(Node formula)
         => (_kinds ??= SharedNumberKinds.Of(snapshot, _dependencies)).Kind(formula.FormulaId) is SharedNumberKind.Total or SharedNumberKind.OfMonths;

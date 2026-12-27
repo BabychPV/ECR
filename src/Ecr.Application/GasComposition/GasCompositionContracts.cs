@@ -24,7 +24,7 @@ public static class GasCompositionPermissions
 /// <param name="VersionCount">Версій усіх кейсів.</param>
 /// <param name="LatestFrom">Найпізніша дата дії серед версій; <c>null</c> — версій немає.</param>
 /// <param name="DeviatingVersions">Versions whose sum is further from 100 % than the rule allows, or that have no composition.</param>
-/// <param name="LowSumVersions">Those of them with 0 &lt; Σ &lt; <see cref="GasSumCheckDto.LowSumBelow"/>: most likely an incomplete composition.</param>
+/// <param name="LowSumVersions">Those of them with 0 &lt; Σ below the limit of the sum rule (lowSumBelow): most likely an incomplete composition.</param>
 /// <param name="NoCompositionVersions">Версій без складу (Σ = 0, «No composition»; у FLERT — 16).</param>
 public sealed record GasStreamListItemDto(
     long Id,

@@ -117,7 +117,8 @@ public sealed class OutOfDateApproval(
         // The question the submission asks. A sheet without a methodology, and one that reads an old number of another month, has no other.
         var read = await new OldNumbersRead(
                 methodologies, versions, snapshot, versionId, documentId, key.Value, periods,
-                yearLayout: monthRouter?.RoutesComputedVersion(versionId) == true, asked: month, workflow: workflow,
+                yearLayout: await Documents.YearDocumentPeriods.HoldsYearAsync(monthRouter, versionId, documentId, key.Value, ct).ConfigureAwait(false),
+                asked: month, workflow: workflow,
                 readerCopy: sheetCopyId is { } copyId ? (sheetDefId, copyId) : null)
             .CausesAsync(sheetDefId, ct).ConfigureAwait(false);
         var readsOld = read != OldNumbersRead.Causes.None;

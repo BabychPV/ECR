@@ -140,6 +140,9 @@ export type DocumentPage = Schemas['PagedResultOfDocumentSummary'];
 /** Екземпляр таблиці документа разом з аркушем, якому він належить. */
 export type DocumentTableDto = Schemas['DocumentTableDto'];
 
+/** What opens a document whose link names no month: the month, the calendar, the card and the tables of that month. */
+export type DocumentOpeningDto = Schemas['DocumentOpeningDto'];
+
 /** Шаблон у переліку. */
 export type TemplateSummary = Schemas['TemplateSummary'];
 

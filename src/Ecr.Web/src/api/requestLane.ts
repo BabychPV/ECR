@@ -34,7 +34,7 @@ export const MaxDeferredInFlight = 5;
 export const SlotHoldMs = 5000;
 
 const documentPath = /^\/api\/v1\/documents\/\d+(?:[/?]|$)/;
-const criticalPath = /^\/api\/v1\/documents\/\d+(?:\/tables(?:\/\d+\/compact)?)?(?:\?.*)?$/;
+const criticalPath = /^\/api\/v1\/documents\/\d+(?:\/opening|\/tables(?:\/\d+\/compact)?)?(?:\?.*)?$/;
 
 /** Шлях без походження (`http://host`), якщо його передали повним. */
 function pathOf(input: string): string {

@@ -14,8 +14,14 @@ using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Api.Tests;
+
+public abstract partial class MonthMirrorTestsBase
+{
+    private protected const string SharedNumber = "SHR";
+}
 
 /// <summary>
 /// fx-shared-number-of-approved-months: a formula of a column without a month stands once for the year, and every month shows it. An approved
@@ -23,10 +29,9 @@ namespace Ecr.Api.Tests;
 /// shared values alone stays while a month that shows it is approved, whatever has changed: a collected value, a registry, a month returned to work.
 /// </summary>
 /// <remarks>The number is made and approved at the real time, like in the product: what is newer than the approval depends on it.</remarks>
-public sealed partial class MonthMirrorRowsApiTests
+[Collection("SqlServer")]
+public sealed partial class MonthMirrorSharedNumberTests(SqlServerFixture sql, ITestOutputHelper output) : MonthMirrorTestsBase(sql, output)
 {
-    private const string SharedNumber = "SHR";
-
     /// <summary>
     /// The collection brings another value for the input of the formula. A shared one waits while a month is approved, so the number has nothing to
     /// say; a value of October comes in, and the total follows it.
@@ -228,7 +233,10 @@ public sealed partial class MonthMirrorRowsApiTests
             [1, 2, 3], total: true, expected: 10, registry: true,
             (s, app, client, _) => AddEntryAsync(s, app, client),
             marks: true, text: (months, count) => $"({months}) / (1 - {count})");
+}
 
+public abstract partial class MonthMirrorTestsBase
+{
     /// <summary>
     /// 5 is typed, the formula makes 10 of it, the months are approved; then <paramref name="change"/>, and a person has everything calculated.
     /// </summary>
@@ -243,7 +251,7 @@ public sealed partial class MonthMirrorRowsApiTests
     /// <param name="text">Another formula, from the text of the months and that of the number of entries of the registry.</param>
     /// <param name="stored">The number January has already, before anything is typed.</param>
     /// <param name="changedAfterSubmission">January is submitted, not approved, and its number changes after that: the sheet says so.</param>
-    private Task OnSharedNumberAsync(
+    private protected Task OnSharedNumberAsync(
         int[] approved, bool total, int expected, bool registry, Func<Scenario, EcrApiFactory, HttpClient, YearlyPage, Task> change,
         bool factor = false, bool? marks = null, bool collected = false, Func<string, string, string>? text = null, decimal? stored = null,
         bool changedAfterSubmission = false)
@@ -362,7 +370,7 @@ public sealed partial class MonthMirrorRowsApiTests
                 await db.SaveChangesAsync().ConfigureAwait(false);
             });
 
-    private static async Task CollectAsync(EcrApiFactory app, YearlyPage page, string alias, decimal value)
+    private protected static async Task CollectAsync(EcrApiFactory app, YearlyPage page, string alias, decimal value)
     {
         var s = page.S;
 
@@ -376,13 +384,13 @@ public sealed partial class MonthMirrorRowsApiTests
             CancellationToken.None).ConfigureAwait(false);
     }
 
-    private static async Task<decimal?> SharedAsync(HttpClient client, YearlyPage page)
+    private protected static async Task<decimal?> SharedAsync(HttpClient client, YearlyPage page)
         => (await RowOnPageAsync(client, page, page.S.RowKey).ConfigureAwait(false)).GetProperty("cells").TryGetProperty(SharedNumber, out var cell)
            && cell.GetString() is { Length: > 0 } text
             ? decimal.Parse(text, CultureInfo.InvariantCulture)
             : null;
 
-    private static async Task<(int FormulaId, int RegistryId, string Code)> RegistryOfAsync(EcrDbContext db, Scenario s)
+    private protected static async Task<(int FormulaId, int RegistryId, string Code)> RegistryOfAsync(EcrDbContext db, Scenario s)
     {
         var found = await (
             from formula in db.FormulaDefs
@@ -394,14 +402,14 @@ public sealed partial class MonthMirrorRowsApiTests
         return (found.Id, found.Registry, found.Code);
     }
 
-    private static async Task AddEntryAsync(Scenario s, EcrApiFactory app, HttpClient client)
+    private protected static async Task AddEntryAsync(Scenario s, EcrApiFactory app, HttpClient client)
     {
         await using var db = s.Builder.CreateContext();
         var (_, id, code) = await RegistryOfAsync(db, s).ConfigureAwait(false);
         await AddEntryAsync(app, client, id, code).ConfigureAwait(false);
     }
 
-    private static Task<string> AddEntryAsync(EcrApiFactory app, HttpClient client, int registryId, string code)
+    private protected static Task<string> AddEntryAsync(EcrApiFactory app, HttpClient client, int registryId, string code)
         => ExpectAsync(app, HttpStatusCode.Created, client.PostAsJsonAsync(
             new Uri($"/api/v1/registries/{code}/entries", UriKind.Relative),
             new
@@ -414,7 +422,7 @@ public sealed partial class MonthMirrorRowsApiTests
                 values = new Dictionary<string, object?>(),
             }));
 
-    private static async Task ApproveNowAsync(Scenario s, int month, DateTime? submittedAt = null)
+    private protected static async Task ApproveNowAsync(Scenario s, int month, DateTime? submittedAt = null)
     {
         await using var db = s.Builder.CreateContext();
         await using var transaction = await db.Database.BeginTransactionAsync().ConfigureAwait(false);

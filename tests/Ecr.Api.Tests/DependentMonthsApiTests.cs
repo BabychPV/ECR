@@ -25,6 +25,28 @@ using Xunit;
 
 namespace Ecr.Api.Tests;
 
+/// <summary>What several classes of tests need: the documents, the requests, and what is read back afterwards. It has no tests.</summary>
+public abstract partial class DependentMonthsTestsBase(SqlServerFixture sql)
+{
+    private protected readonly SqlServerFixture sql = sql;
+
+    private protected const string Password = "Dependent-Months-B79!";
+    private protected const string FlagVariable = "ECR_Collection__MonthColumnRouting";
+    private protected const int Year = 2099;
+    private protected const int View = 209910;
+    private protected const int Anchor = 209901;
+
+    /// <summary>Загальний стовпець, який читає формула (є залежні розрахунки).</summary>
+    private protected const string Fuel = "FUEL";
+
+    /// <summary>Загальний числовий стовпець без жодного читача.</summary>
+    private protected const string Free = "FREE";
+
+    private protected static readonly JsonSerializerOptions MapJson = new(JsonSerializerDefaults.Web);
+
+    private protected static readonly DateTime Now = new(2026, 10, 15, 10, 0, 0, DateTimeKind.Utc);
+}
+
 /// <summary>
 /// ✎ B79 (рішення людини 13.11), наскрізно через HTTP на справжній базі: <c>PATCH /documents/{id}/cells</c> у загальний
 /// (не місячний) стовпець річної таблиці, який читає формула, відхиляється <c>DependentMonthsLocked</c>, поки хоч один
@@ -45,24 +67,8 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
+public sealed partial class DependentMonthsApiTests(SqlServerFixture sql) : DependentMonthsTestsBase(sql)
 {
-    private const string Password = "Dependent-Months-B79!";
-    private const string FlagVariable = "ECR_Collection__MonthColumnRouting";
-    private const int Year = 2099;
-    private const int View = 209910;
-    private const int Anchor = 209901;
-
-    /// <summary>Загальний стовпець, який читає формула (є залежні розрахунки).</summary>
-    private const string Fuel = "FUEL";
-
-    /// <summary>Загальний числовий стовпець без жодного читача.</summary>
-    private const string Free = "FREE";
-
-    private static readonly JsonSerializerOptions MapJson = new(JsonSerializerDefaults.Web);
-
-    private static readonly DateTime Now = new(2026, 10, 15, 10, 0, 0, DateTimeKind.Utc);
-
     /// <summary>Затверджені місяці першого сценарію — у відмові за зростанням.</summary>
     private static readonly int[] ApprovedMonths = [209901, 209903];
 
@@ -867,8 +873,11 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
                 },
             }).ConfigureAwait(false);
     }
+}
 
-    private sealed record Scenario(
+public abstract partial class DependentMonthsTestsBase
+{
+    private protected sealed record Scenario(
         TestDocumentBuilder Builder, TestDocument Doc, string Writer, int WriterId, string ColumnDenied, string Stranger,
         int LockerId, IReadOnlyList<string> RowKeys, string TableCode,
         Dictionary<string, int> ColumnIds, Dictionary<string, string> ColumnCodes)
@@ -876,7 +885,10 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
         /// <summary>✎ Квіз 16.11: аркуш B, формула якого читає FUEL аркуша A (лише в сценарії «читач на іншому аркуші»).</summary>
         public (int Id, string Code, long CopyId)? ReaderSheet { get; init; }
     }
+}
 
+public sealed partial class DependentMonthsApiTests
+{
     // ── 10. Квіз 16.11: формула ІНШОГО аркуша читає стовпець — його затверджений місяць блокує і названий ──
 
     /// <summary>
@@ -1111,9 +1123,12 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
         Assert.True(response.IsSuccessStatusCode, $"GET зрізу: {response.StatusCode}\n{text}");
         return JsonDocument.Parse(text).RootElement.Clone();
     }
+}
 
+public abstract partial class DependentMonthsTestsBase
+{
     /// <summary>Хост із маршрутизацією місячних стовпців: змінна оточення діє лише на час його старту.</summary>
-    private EcrApiFactory Boot(
+    private protected EcrApiFactory Boot(
         Action<IServiceCollection>? services = null, bool databaseQueue = false, int? shutdownSeconds = null)
     {
         var settings = new Dictionary<string, string>();
@@ -1144,7 +1159,7 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
         }
     }
 
-    private static async Task<HttpClient> SignInAsync(EcrApiFactory app, string userName)
+    private protected static async Task<HttpClient> SignInAsync(EcrApiFactory app, string userName)
     {
         var client = app.CreateClient();
         var login = await client.PostAsJsonAsync(
@@ -1154,7 +1169,7 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
         return client;
     }
 
-    private static async Task<string> ExpectAsync(EcrApiFactory app, HttpStatusCode expected, Task<HttpResponseMessage> call)
+    private protected static async Task<string> ExpectAsync(EcrApiFactory app, HttpStatusCode expected, Task<HttpResponseMessage> call)
     {
         using var response = await call.ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -1166,7 +1181,7 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
         return body;
     }
 
-    private static string ReasonOf(string body)
+    private protected static string ReasonOf(string body)
     {
         var root = JsonDocument.Parse(body).RootElement;
         return root.TryGetProperty("reason", out var reason)
@@ -1174,11 +1189,11 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
             : $"немає reason у відповіді: {body}";
     }
 
-    private static Task<HttpResponseMessage> PatchAsync(HttpClient client, Scenario s, params (string Alias, decimal Value)[] cells)
+    private protected static Task<HttpResponseMessage> PatchAsync(HttpClient client, Scenario s, params (string Alias, decimal Value)[] cells)
         => PatchAsync(client, s, row: 0, cells);
 
     /// <summary>PATCH з перегляду 209910; версія рядка — з бази (користувач без доступу зрізу не прочитає).</summary>
-    private static async Task<HttpResponseMessage> PatchAsync(
+    private protected static async Task<HttpResponseMessage> PatchAsync(
         HttpClient client, Scenario s, int row, params (string Alias, decimal Value)[] cells)
     {
         string version;
@@ -1232,7 +1247,7 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
     }
 
     /// <summary>Причина заборони комірки першого рядка в зрізі (<c>null</c> — редагується).</summary>
-    private static async Task<string?> SliceReasonAsync(HttpClient client, Scenario s, string alias)
+    private protected static async Task<string?> SliceReasonAsync(HttpClient client, Scenario s, string alias)
     {
         using var response = await client.GetAsync(new Uri(
             $"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/tables/{s.Doc.TableInstanceId.ToString(CultureInfo.InvariantCulture)}",
@@ -1247,7 +1262,7 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
     }
 
     /// <summary>Фізичні комірки колонки в усіх екземплярах таблиці документа: (період, значення).</summary>
-    private static async Task<List<(int Period, decimal Value)>> StoredAsync(Scenario s, string alias)
+    private protected static async Task<List<(int Period, decimal Value)>> StoredAsync(Scenario s, string alias)
     {
         await using var db = s.Builder.CreateContext();
         var columnId = s.ColumnIds[alias];
@@ -1273,7 +1288,7 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
     /// <param name="sheetDefId">Аркуш; <c>null</c> — аркуш таблиці сценарію (A).</param>
     /// <param name="copyId">Копія аркуша; <c>null</c> — оригінал.</param>
     /// <param name="at">When the sheet was approved; by default before every row the test adds.</param>
-    private static async Task SetStatusAsync(
+    private protected static async Task SetStatusAsync(
         Scenario s, int month, DocumentStatus status, int? sheetDefId = null, long? copyId = null, DateTime? at = null)
     {
         if (status == DocumentStatus.Draft)
@@ -1306,7 +1321,7 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
     /// ✎ Квіз 16.11: FUEL читає НЕ формула аркуша A, а формула аркуша B тієї ж версії (окрема таблиця B).
     /// </param>
     /// <param name="rows">Rows of the table.</param>
-    private async Task<Scenario> ArrangeAsync(bool readerOnOtherSheet = false, int rows = 2)
+    private protected async Task<Scenario> ArrangeAsync(bool readerOnOtherSheet = false, int rows = 2)
     {
         (int Id, string Code, long CopyId)? readerSheet = null;
         long readerCopyId = 0;
@@ -1460,6 +1475,10 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
             ReaderSheet = readerSheet,
         };
     }
+}
+
+public sealed partial class DependentMonthsApiTests
+{
 }
 
 /// <summary>The real access service; runs an action after each answer about cells to edit.</summary>

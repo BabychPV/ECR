@@ -14,7 +14,7 @@ namespace Ecr.Api.Tests;
 /// The number of the year is a sum of October that a relation between two tables writes, and no formula writes a number of the year. It has to
 /// follow October exactly as the number of a formula does (<c>YearNumberTriggers</c>).
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorYearNumberTests
 {
     /// <param name="trigger">What asks for the calculation.</param>
     /// <param name="approved">January, where the number is kept, is approved. Open, it is the control.</param>
@@ -74,6 +74,57 @@ public sealed partial class MonthMirrorRowsApiTests
             beforeStart: async s => total = await OldSumOfOctoberAsync(s, october: 5m).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// January is approved with a sum of 4, and October becomes 5. The sum of a total is made of months, so it follows. The sum of a number that is made
+    /// of one month stays, though the number itself follows October: what such a number reads beside the months isn't followed for a sum.
+    /// </summary>
+    /// <param name="ofTotal">The source is January + October; otherwise October * 2.</param>
+    /// <param name="source">The source in the end.</param>
+    /// <param name="expected">The sum in the end.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", Kept)]
+    [InlineData(true, 5, 5)]
+    [InlineData(false, 10, 4)]
+    public Task A_sum_of_a_shared_number_follows_only_if_it_is_made_of_months(bool ofTotal, int source, int expected)
+    {
+        var total = 0;
+        return OnYearlyPageAsync(
+            OnlyJanuary,
+            async (s, app, client, page) =>
+            {
+                await TypeAsync(app, client, page, ("M10", "5")).ConfigureAwait(false);
+                await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                await ExpectAsync(s, app, "the edit").ConfigureAwait(false);
+                await CalculateAllAsync(app, client, page).ConfigureAwait(false);
+                await ExpectAsync(s, app, "a calculation of everything").ConfigureAwait(false);
+            },
+            beforeStart: async s =>
+            {
+                if (ofTotal)
+                {
+                    await AddTotalAsync(s, SharedNumber).ConfigureAwait(false);
+                }
+                else
+                {
+                    await AddYearFormulaAsync(s, SharedNumber, readsRegistry: false, monthFormula: false, source: "M10").ConfigureAwait(false);
+                }
+
+                total = await OldSumOfOctoberAsync(s, october: ofTotal ? 4m : 2m, source: SharedNumber).ConfigureAwait(false);
+            });
+
+        async Task ExpectAsync(Scenario s, EcrApiFactory app, string after)
+        {
+            await using var db = s.Builder.CreateContext();
+            var sum = await db.CellValues.AsNoTracking().Where(c => c.ColumnDefId == total).Select(c => c.ValueNumeric).SingleAsync().ConfigureAwait(false);
+            var number = (await StoredInJanuaryAsync(s, SharedNumber).ConfigureAwait(false))[s.RowKey];
+            var seen = $"After {after}: the number is {number}, its sum {sum}. ";
+            output.WriteLine("SUM-FACT " + seen);
+            Assert.True((number, sum) == (source, expected), $"{seen}{await StateAsync(s).ConfigureAwait(false)} {app.ErrorsText}");
+        }
+    }
+
     /// <summary>The sum becomes 5, and it is one number: kept in January and in no other month.</summary>
     private static async Task ExpectTotalAsync(Scenario s, EcrApiFactory app, int total, string answer)
     {
@@ -94,8 +145,11 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>A second table of the sheet with one row and a column that takes the sum of October; the sum there is still 4.</summary>
+    /// <param name="s">Scenario.</param>
+    /// <param name="october">What October has now.</param>
+    /// <param name="source">Another column that is summed; <c>null</c> - October itself.</param>
     /// <returns>The column of the sum.</returns>
-    private static async Task<int> OldSumOfOctoberAsync(Scenario s, decimal october)
+    private static async Task<int> OldSumOfOctoberAsync(Scenario s, decimal october, string? source = null)
     {
         await PutAsync(s, Oct, s.RowKey, "M10", october).ConfigureAwait(false);
         var second = await s.Builder.AddTableAsync(s.Doc, TableLayoutKind.PerPeriodInstance, monthColumns: 0, columnCount: 1, rowCount: 1)
@@ -113,7 +167,7 @@ public sealed partial class MonthMirrorRowsApiTests
                 """{"keys":[]}""");
             relation.Update(
                 s.Doc.TableDefId, second.TableDefId, TableRelationKind.Rollup, relation.MatchJson,
-                $$"""{"sourceColumn":"{{s.ColumnCodes["M10"]}}","targetColumn":"SUMOCT","aggregate":"sum"}""",
+                $$"""{"sourceColumn":"{{source ?? s.ColumnCodes["M10"]}}","targetColumn":"SUMOCT","aggregate":"sum"}""",
                 TableRelationDef.OnSourceChangeRecalc, isActive: true);
             db.Add(relation);
             await db.SaveChangesAsync().ConfigureAwait(false);

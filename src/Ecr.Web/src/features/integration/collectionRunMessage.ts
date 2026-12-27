@@ -257,7 +257,11 @@ function adapterRefusal(key: string, params: Record<string, string>): string | n
     case 'err.ECR-INT-0422.queryKindNotConfigured':
       return t('err.ECR-INT-0422.queryKindNotConfigured', params);
     case 'err.ECR-INT-0422.sourceUnitMismatch':
-      return t('err.ECR-INT-0422.sourceUnitMismatch', params);
+      // The code of the unit, as in `MessageNames.NameOf`; a reason stored before has only the number.
+      return t('err.ECR-INT-0422.sourceUnitMismatch', {
+        ...params,
+        ...(params['declaredUnitCode'] ? { declaredUnitId: params['declaredUnitCode'] } : {}),
+      });
     case 'err.ECR-INT-0404.sourcePathNotFound':
       return t('err.ECR-INT-0404.sourcePathNotFound', params);
     case 'err.ECR-INT-0502.credentialsRefused':

@@ -68,6 +68,7 @@ public sealed class SourceUnitConverter(UnitConverter converter, IUnitCatalog ca
                 ["messageKey"] = "err.ECR-INT-0422.sourceUnitMismatch",
                 ["sourcePath"] = sourcePath,
                 ["declaredUnitId"] = declared.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["declaredUnitCode"] = catalogSnapshot.Units.Values.FirstOrDefault(u => u.Id == declared)?.Code,
                 ["actualUnitCode"] = actualSourceUnitCode,
             });
     }

@@ -8,7 +8,8 @@ using Xunit;
 namespace Ecr.Api.Tests;
 
 /// <summary>The state of the calculation on the screen, while the calculation of a saved change is owed.</summary>
-public sealed partial class DependentMonthsApiTests
+[Collection("SqlServer")]
+public sealed partial class DependentMonthsOwedStatusTests(SqlServerFixture sql) : DependentMonthsTestsBase(sql)
 {
     /// <summary>A screen that says "nothing old, nothing running" while the calculation is owed lets a person read the old number as the new one.</summary>
     [Theory]

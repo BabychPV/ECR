@@ -244,14 +244,19 @@ public static partial class UiStringResolver
             }
         }
 
-        // The number of a period is a month, a quarter or a period of the project's own: a list is named only when its kind is known.
-        if (parameters.TryGetValue(PeriodsParameter, out var list)
-            && parameters.TryGetValue(PeriodKindDetail, out var kind)
-            && PeriodKeyPattern().Replace(list, match => PeriodName(catalog, kind, match.Value) ?? match.Value) is var named
-            && !string.Equals(named, list, StringComparison.Ordinal))
+        // The number of a period is a month, a quarter or a period of the project's own: it is named only when the kind is known.
+        if (parameters.TryGetValue(PeriodKindDetail, out var kind))
         {
-            result ??= new Dictionary<string, string>(parameters, StringComparer.Ordinal);
-            result[PeriodsParameter] = named;
+            foreach (var name in KindedPeriodParameters)
+            {
+                if (parameters.TryGetValue(name, out var raw)
+                    && PeriodKeyPattern().Replace(raw, match => PeriodName(catalog, kind, match.Value) ?? match.Value) is var named
+                    && !string.Equals(named, raw, StringComparison.Ordinal))
+                {
+                    result ??= new Dictionary<string, string>(parameters, StringComparer.Ordinal);
+                    result[name] = named;
+                }
+            }
         }
 
         return result ?? parameters;
@@ -259,6 +264,11 @@ public static partial class UiStringResolver
 
     /// <summary>A list of periods (<c>202603, 202608</c>) as a text for the sentence.</summary>
     public const string PeriodsParameter = "periods";
+
+    /// <summary>One period of a project (<c>202603</c>).</summary>
+    public const string PeriodKeyParameter = "periodKey";
+
+    private static readonly string[] KindedPeriodParameters = [PeriodsParameter, PeriodKeyParameter];
 
     /// <summary>Beside a key of a period or <see cref="PeriodsParameter"/>: the name of the <c>PeriodKind</c> of the project.</summary>
     public const string PeriodKindDetail = "periodKind";
@@ -317,6 +327,9 @@ public static partial class UiStringResolver
     /// <summary>The states of a permit; their labels are <c>permits.state.*</c>, the ones of its page.</summary>
     private const string PermitFamily = "permit";
 
+    /// <summary>The levels of a participant of a document.</summary>
+    private const string LevelFamily = "level";
+
     /// <summary>
     /// Puts the name of a right beside its code: <c>Document.View</c> becomes <c>View documents (Document.View)</c>. The code stays, the
     /// administrator looks for it in the list of rights; a code without a name in the catalogue stays alone.
@@ -348,26 +361,29 @@ public static partial class UiStringResolver
     /// Які підстановки повідомлення — НАЗВИ СТАНІВ (<c>Grace</c>, <c>Published</c>) і з якого словника
     /// <c>status.&lt;родина&gt;.*</c> їх перекладати (T2-09).
     /// </summary>
-    private static readonly Dictionary<string, (string Parameter, string Family)> StateParameters =
+    private static readonly Dictionary<string, (string Parameter, string Family)[]> StateParameters =
         new(StringComparer.Ordinal)
         {
-            ["err.ECR-JOB-0409.notActive"] = ("state", "job"),
-            ["err.ECR-JOB-0409.notFailed"] = ("state", "job"),
-            ["err.ECR-JOB-0409.consistencyCheckRunning"] = ("state", "job"),
-            ["err.ECR-TMPL-0409.alreadyPublishedOrDeprecated"] = ("status", "version"),
-            ["err.ECR-TMPL-0409.deprecateRequiresPublished"] = ("status", "version"),
-            ["err.ECR-TMPL-0409.structurallyFrozen"] = ("status", "version"),
-            ["err.ECR-CALC-0409.draftRequired"] = ("status", "version"),
-            ["err.ECR-DOC-0409.reopenWrongState"] = ("status", "sheet"),
-            ["err.ECR-DOC-0409.submitWrongState"] = ("status", "sheet"),
-            ["err.ECR-DOC-0409.approveWrongState"] = ("status", "sheet"),
-            ["err.ECR-DOC-0409.rejectWrongState"] = ("status", "sheet"),
-            ["err.ECR-DOC-0409.recallWrongState"] = ("status", "sheet"),
-            ["err.ECR-PRD-0409.reopenOnlyClosed"] = ("state", "period"),
-            ["err.ECR-PRJ-0422.notDraft"] = ("status", "project"),
-            ["err.ECR-PRD-0409.archiveNotActive"] = ("status", "project"),
-            ["err.ECR-PRM-4096.notDraft"] = ("status", PermitFamily),
-            ["err.ECR-PRM-4096.notActive"] = ("status", PermitFamily),
+            ["err.ECR-JOB-0409.notActive"] = [("state", "job")],
+            ["err.ECR-JOB-0409.notFailed"] = [("state", "job")],
+            ["err.ECR-JOB-0409.consistencyCheckRunning"] = [("state", "job")],
+            ["err.ECR-TMPL-0409.alreadyPublishedOrDeprecated"] = [("status", "version")],
+            ["err.ECR-TMPL-0409.deprecateRequiresPublished"] = [("status", "version")],
+            ["err.ECR-TMPL-0409.structurallyFrozen"] = [("status", "version")],
+            ["err.ECR-CALC-0409.draftRequired"] = [("status", "version")],
+            ["err.ECR-DOC-0409.reopenWrongState"] = [("status", "sheet")],
+            ["err.ECR-DOC-0409.submitWrongState"] = [("status", "sheet")],
+            ["err.ECR-DOC-0409.approveWrongState"] = [("status", "sheet")],
+            ["err.ECR-DOC-0409.rejectWrongState"] = [("status", "sheet")],
+            ["err.ECR-DOC-0409.recallWrongState"] = [("status", "sheet")],
+            ["err.ECR-PRD-0409.reopenOnlyClosed"] = [("state", "period")],
+            ["err.ECR-PRJ-0422.notDraft"] = [("status", "project")],
+            ["err.ECR-PRD-0409.archiveNotActive"] = [("status", "project")],
+            ["err.ECR-PRM-4096.notDraft"] = [("status", PermitFamily)],
+            ["err.ECR-PRM-4096.notActive"] = [("status", PermitFamily)],
+            ["err.ECR-DOC-0409.rekeyLocked"] = [("reason", "sheet")],
+            ["err.ECR-DOC-0409.deleteNotDraft"] = [("reason", "sheet")],
+            ["err.ECR-ACCS-0403.editAssignmentLevelAboveOwn"] = [("level", LevelFamily), ("ownLevel", LevelFamily)],
         };
 
     /// <summary>
@@ -385,19 +401,36 @@ public static partial class UiStringResolver
         ArgumentNullException.ThrowIfNull(messageKey);
         ArgumentNullException.ThrowIfNull(parameters);
 
-        if (!StateParameters.TryGetValue(messageKey, out var target)
-            || !parameters.TryGetValue(target.Parameter, out var raw)
-            || !catalog.Strings.TryGetValue(
-                target.Family == PermitFamily ? $"permits.state.{raw}" : $"status.{target.Family}.{raw}", out var label)
-            || string.IsNullOrWhiteSpace(label))
+        if (!StateParameters.TryGetValue(messageKey, out var targets))
         {
             return parameters;
         }
 
-        return new Dictionary<string, string>(parameters, StringComparer.Ordinal)
+        Dictionary<string, string>? result = null;
+        foreach (var (name, family) in targets)
         {
-            [target.Parameter] = label,
+            if (parameters.TryGetValue(name, out var raw) && StateLabel(catalog, family, raw) is { } label)
+            {
+                result ??= new Dictionary<string, string>(parameters, StringComparer.Ordinal);
+                result[name] = label;
+            }
+        }
+
+        return result ?? parameters;
+    }
+
+    /// <summary>The label of a state; <c>null</c> - the catalogue has none.</summary>
+    private static string? StateLabel(UiStringCatalog catalog, string family, string raw)
+    {
+        // A level of a participant as its dialog calls it; the level of a manager is not given there and has the name of the role page.
+        string[] keys = family switch
+        {
+            PermitFamily => [$"permits.state.{raw}"],
+            LevelFamily => [$"editAssign.level.{raw}", $"enum.grantLevel.{raw}"],
+            _ => [$"status.{family}.{raw}"],
         };
+
+        return Array.Find([.. keys.Select(k => catalog.Strings.GetValueOrDefault(k))], text => !string.IsNullOrWhiteSpace(text));
     }
 
     /// <summary>

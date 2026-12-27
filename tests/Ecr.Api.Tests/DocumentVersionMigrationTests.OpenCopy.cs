@@ -94,14 +94,14 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>
-    /// A move to a year template. In the copy a person has typed a number in October alone. Every month of a copy shows what is its own, so the first month
-    /// stays empty: copied there, the number would be in two months, and a report that counts or adds the months of the copy would have it twice.
+    /// A move to a year template. In the copy a person has typed a number in October alone, and the move puts it into the first month too, in a copy as in an
+    /// original. The first month of the original is approved: the move is refused and names it, and the copy has the numbers it had.
     /// </summary>
-    /// <remarks>For an original the first month is where the year keeps the number, and every month shows it: that one is filled.</remarks>
+    /// <remarks>On purpose stricter than needed: what the move writes into the first month is known by the sheet, not by the copy.</remarks>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "B14")]
-    public Task A_number_of_one_month_of_an_open_copy_does_not_appear_in_the_first_month()
+    public Task An_open_copy_beside_an_approved_first_month_keeps_its_numbers_because_the_move_is_refused()
         => SharedMoveAsync(
             [new(October, SharedRow, 55m)], [],
             async (client, y, sheets) =>
@@ -123,7 +123,8 @@ public sealed partial class DocumentVersionMigrationTests
 
                 var before = await StoredOfCopyAsync(y.Doc.DocumentId, copyId).ConfigureAwait(false);
                 Assert.Single(before);
-                await AssertAppliedAsync(client, y).ConfigureAwait(false);
+                await AssertRefusedAsync(
+                    client, y, $"{SharedSheetCode}|{YearAnchor}|Approved", "sheetsLocked", "err.ECR-DOC-0409.migrateSheetsLocked").ConfigureAwait(false);
                 Assert.Equal(before, await StoredOfCopyAsync(y.Doc.DocumentId, copyId).ConfigureAwait(false));
             },
             approveCopy: true, valuesOnCopy: true);

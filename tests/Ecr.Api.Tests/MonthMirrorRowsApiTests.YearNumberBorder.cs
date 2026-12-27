@@ -15,7 +15,7 @@ namespace Ecr.Api.Tests;
 /// columns stay. The number of a methodology in a shared column stays:
 /// <see cref="YearResultInApprovedMonthTests"/>.
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorYearNumberTests
 {
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -77,9 +77,12 @@ public sealed partial class MonthMirrorRowsApiTests
                 await AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula: false).ConfigureAwait(false);
                 await AddFormulaOfJanuaryAsync(s, "PLAIN").ConfigureAwait(false);
             });
+}
 
+public abstract partial class MonthMirrorTestsBase
+{
     /// <summary>Waits for what another job brings; the check after it says what is missing.</summary>
-    private static async Task UntilAsync(Func<Task<bool>> there, int tries = 100)
+    private protected static async Task UntilAsync(Func<Task<bool>> there, int tries = 100)
     {
         for (var i = 0; i < tries && !await there().ConfigureAwait(false); i++)
         {
@@ -87,7 +90,7 @@ public sealed partial class MonthMirrorRowsApiTests
         }
     }
 
-    private static async Task EditOctoberAsync(EcrApiFactory app, HttpClient client, YearlyPage page, string value, decimal ofYear)
+    private protected static async Task EditOctoberAsync(EcrApiFactory app, HttpClient client, YearlyPage page, string value, decimal ofYear)
     {
         var s = page.S;
         var row = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(false);
@@ -96,10 +99,10 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>The column of January holds the source * 3.</summary>
-    private static Task AddFormulaOfJanuaryAsync(Scenario s, string source) => AddFormulaOfMonthAsync(s, "M1", source);
+    private protected static Task AddFormulaOfJanuaryAsync(Scenario s, string source) => AddFormulaOfMonthAsync(s, "M1", source);
 
     /// <summary>The column of a month holds the source * 3.</summary>
-    private static async Task AddFormulaOfMonthAsync(Scenario s, string month, string source)
+    private protected static async Task AddFormulaOfMonthAsync(Scenario s, string month, string source)
     {
         await using var db = s.Builder.CreateContext();
         var formula = new FormulaDef(
@@ -113,7 +116,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>Everything the table of values holds for a column of the document, as text.</summary>
-    private static async Task<string> OwnCellsAsync(Scenario s, string alias)
+    private protected static async Task<string> OwnCellsAsync(Scenario s, string alias)
     {
         var (document, column) = (s.Doc.DocumentId, s.ColumnIds[alias]);
         await using var db = s.Builder.CreateContext();
@@ -127,7 +130,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>What the list of issues of January says about a column: row and code.</summary>
-    private static async Task<List<(string? Row, string? Code)>> EntriesAsync(HttpClient client, Scenario s, string column)
+    private protected static async Task<List<(string? Row, string? Code)>> EntriesAsync(HttpClient client, Scenario s, string column)
     {
         using var issues = JsonDocument.Parse(await ReadAsync(
             client, $"/api/v1/documents/{s.Doc.DocumentId}/calculation-issues?periodKey={Jan}").ConfigureAwait(false));
@@ -138,7 +141,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>Whether the card says for January that it was calculated again after the decision.</summary>
-    private static async Task<bool> MarkedAsync(HttpClient client, Scenario s)
+    private protected static async Task<bool> MarkedAsync(HttpClient client, Scenario s)
     {
         using var card = JsonDocument.Parse(
             await ReadAsync(client, $"/api/v1/documents/{s.Doc.DocumentId}?periodKey={Jan}").ConfigureAwait(false));

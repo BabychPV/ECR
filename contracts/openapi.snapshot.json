@@ -7617,6 +7617,13 @@
               "null",
               "string"
             ]
+          },
+          "wholeBecause": {
+            "description": "F200: why the number of a methodology cannot be divided: `severalResults`, `placeUnknown`; `null` - it can.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -9364,7 +9371,7 @@
             ]
           },
           "unitColumnCode": {
-            "description": "E06: the column beside it with the unit of each row for these numbers; null - none, or not visible to the reader.",
+            "description": "E06: the unit column after the whole group of number columns this one stands in: the unit of each row for these numbers; null - none, or not visible to the reader.",
             "type": [
               "null",
               "string"
@@ -13963,6 +13970,48 @@
         ],
         "type": "object"
       },
+      "DocumentOpeningDto": {
+        "description": "What a page needs to open a document whose link names no month.",
+        "properties": {
+          "calendar": {
+            "$ref": "#/components/schemas/PeriodCalendarDto",
+            "description": "The same as `GET /projects/{id}/periods`."
+          },
+          "document": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DocumentSummary",
+                "description": "The same as `GET /documents/{id}?periodKey=` for that month; `null` - the reader sees nothing of it there."
+              }
+            ]
+          },
+          "periodKey": {
+            "description": "The month it opens on: the current one of the project, for a year document the first month of that year. `null` - the project has\nnone; then only the calendar is told.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "tables": {
+            "description": "The same as `GET /documents/{id}/tables?periodKey=` for that month.",
+            "items": {
+              "$ref": "#/components/schemas/DocumentTableDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "periodKey",
+          "calendar",
+          "document",
+          "tables"
+        ],
+        "type": "object"
+      },
       "DocumentOwnerDto": {
         "description": "Власник документа після передачі.",
         "properties": {
@@ -17925,7 +17974,7 @@
             ]
           },
           "lowSumVersions": {
-            "description": "Those of them with 0 &lt; Σ &lt; 90 %: most likely an incomplete composition.",
+            "description": "Those of them with 0 &lt; Σ below the limit of the sum rule (lowSumBelow): most likely an incomplete composition.",
             "format": "int32",
             "type": "integer"
           },
@@ -18061,10 +18110,10 @@
           }
         },
         "required": [
-          "lowSumBelow",
           "registryCode",
           "ruleCode",
-          "tolerance"
+          "tolerance",
+          "lowSumBelow"
         ],
         "type": "object"
       },
@@ -70909,6 +70958,68 @@
           }
         },
         "summary": "Переносить документ на нову версію шаблону (ФВ-7.5). Право `Template.Edit`.",
+        "tags": [
+          "Documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/opening": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentOpeningDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentOpeningDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentOpeningDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Opens a document whose link names no month: the month it opens on, the calendar of its project, the card and the tables of that month.\nThe right is `Document.View`.",
         "tags": [
           "Documents"
         ]

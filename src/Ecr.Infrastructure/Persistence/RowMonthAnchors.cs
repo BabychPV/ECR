@@ -9,7 +9,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>Implementation of <see cref="IRowMonthAnchors"/>.</summary>
 /// <remarks>
 /// A row without a month of its own has the month of a row above it in the same table (<c>RowMonths.Resolve</c>), so the months of the rows that
-/// have one are all the months of the table.
+/// have one are all the months of the table. Only in a project of months: a quarter keeps its own copy of the table and has no rows of others.
 /// </remarks>
 public sealed class RowMonthAnchors(EcrDbContext db, IMonthColumnRouter router) : IRowMonthAnchors
 {
@@ -74,7 +74,8 @@ public sealed class RowMonthAnchors(EcrDbContext db, IMonthColumnRouter router) 
                     from i in db.TableInstances.AsNoTracking()
                     where keys.Contains(i.PeriodKeyValue) && documents.Contains(i.DocumentId) && i.SheetCopyId == null && tables.Contains(i.TableDefId)
                     join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
-                    where !db.Periods.Any(p => p.ProjectId == d.ProjectId && p.PeriodKeyValue < i.PeriodKeyValue
+                    join ofMonths in db.Projects.AsNoTracking() on d.ProjectId equals ofMonths.Id
+                    where ofMonths.PeriodKind == PeriodKind.Monthly && !db.Periods.Any(p => p.ProjectId == d.ProjectId && p.PeriodKeyValue < i.PeriodKeyValue
                                                && p.PeriodKeyValue > i.PeriodKeyValue / 100 * 100)
                     select new { i.DocumentId, i.PeriodKeyValue, i.TableDefId, d.ProjectId })
                 .ToListAsync(ct)

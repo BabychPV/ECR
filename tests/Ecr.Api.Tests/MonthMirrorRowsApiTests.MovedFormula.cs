@@ -14,18 +14,23 @@ using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Api.Tests;
+
+public abstract partial class MonthMirrorTestsBase
+{
+    private protected const string MovedColumn = "SUMX";
+}
 
 /// <summary>
 /// fx-migration-changes-approved-month: the document moves from one year template to its next version, which changes only the formula of
 /// a shared column. The recalculation after the move writes that number while any month is open, so an approved January is no reason to
 /// let the move pass: the number is in January itself and every month shows it.
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+[Collection("SqlServer")]
+public sealed partial class MonthMirrorMovedFormulaTests(SqlServerFixture sql, ITestOutputHelper output) : MonthMirrorTestsBase(sql, output)
 {
-    private const string MovedColumn = "SUMX";
-
     /// <summary>The approved months keep 500: the move is refused and names them, or the number stays.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -196,9 +201,12 @@ public sealed partial class MonthMirrorRowsApiTests
             await ForgetYearAsync(target).ConfigureAwait(true);
         }
     }
+}
 
+public abstract partial class MonthMirrorTestsBase
+{
     /// <summary>The administrator of the template moves the document.</summary>
-    private static async Task<HttpResponseMessage> MoveToAsync(EcrApiFactory app, string userName, Scenario s, int targetVersionId, bool dryRun)
+    private protected static async Task<HttpResponseMessage> MoveToAsync(EcrApiFactory app, string userName, Scenario s, int targetVersionId, bool dryRun)
     {
         using var client = app.CreateClient();
         using var login = await client.PostAsJsonAsync(
@@ -212,7 +220,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>The jobs of the move have ended, so a number and a mark they write are there, and the page opens again.</summary>
-    private static async Task AfterTheMoveAsync(HttpClient client, YearlyPage page)
+    private protected static async Task AfterTheMoveAsync(HttpClient client, YearlyPage page)
     {
         await UntilAsync(() => NothingRunsAsync(page.S)).ConfigureAwait(false);
         await UntilAsync(async () =>
@@ -224,16 +232,16 @@ public sealed partial class MonthMirrorRowsApiTests
         await UntilAsync(() => NothingRunsAsync(page.S)).ConfigureAwait(false);
     }
 
-    private static async Task<decimal?> ShownInJanuaryAsync(HttpClient client, YearlyPage page)
+    private protected static async Task<decimal?> ShownInJanuaryAsync(HttpClient client, YearlyPage page)
         => (await RowOnPageAsync(client, page, page.S.RowKey).ConfigureAwait(false)).GetProperty("cells").TryGetProperty(MovedColumn, out var cell)
            && cell.GetString() is { Length: > 0 } text
             ? decimal.Parse(text, CultureInfo.InvariantCulture)
             : null;
 
     /// <summary>A column a formula reads; with a condition it is read in the rows that fulfil it.</summary>
-    private sealed record FormulaRead(string Column, string? Filter = null);
+    private protected sealed record FormulaRead(string Column, string? Filter = null);
 
-    private static Task<(int Version, string UserName)> NextVersionAsync(Scenario s, string source, string before, string after, decimal number)
+    private protected static Task<(int Version, string UserName)> NextVersionAsync(Scenario s, string source, string before, string after, decimal number)
     {
         FormulaRead[] reads = before.Contains('[', StringComparison.Ordinal) ? [new FormulaRead(source)] : [];
         return NextVersionAsync(s, reads, before, after, number);
@@ -247,7 +255,7 @@ public sealed partial class MonthMirrorRowsApiTests
     /// <param name="number">The number January shows.</param>
     /// <param name="both">What else both versions have; the next one is not published yet.</param>
     /// <returns>The next version, and a user who may move the document to it.</returns>
-    private static async Task<(int Version, string UserName)> NextVersionAsync(
+    private protected static async Task<(int Version, string UserName)> NextVersionAsync(
         Scenario s, FormulaRead[] reads, string before, string after, decimal number, Func<EcrDbContext, int, Task>? both = null)
     {
         await AddYearFormulaAsync(s, MovedColumn, readsRegistry: false, monthFormula: false).ConfigureAwait(false);
@@ -309,7 +317,7 @@ public sealed partial class MonthMirrorRowsApiTests
     /// <param name="code">Column with the formula.</param>
     /// <param name="expression">Formula; <c>null</c> - it stays.</param>
     /// <param name="reads">Columns it reads, by alias of the scenario or by code.</param>
-    private static async Task SetFormulaAsync(
+    private protected static async Task SetFormulaAsync(
         EcrDbContext db, Scenario s, int versionId, string code, string? expression, IReadOnlyList<FormulaRead> reads)
     {
         var table = await TableCodeAsync(s).ConfigureAwait(false);
@@ -335,7 +343,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>A shared column that sums January and October.</summary>
-    private static async Task AddTotalAsync(Scenario s, string code)
+    private protected static async Task AddTotalAsync(Scenario s, string code)
     {
         await AddYearFormulaAsync(s, code, readsRegistry: false, monthFormula: false, source: "M10").ConfigureAwait(false);
         await using var db = s.Builder.CreateContext();
@@ -343,14 +351,14 @@ public sealed partial class MonthMirrorRowsApiTests
             db, s, s.Doc.TemplateVersionId, code, $"[{s.ColumnCodes["M1"]}] + [{s.ColumnCodes["M10"]}]", [new("M1"), new("M10")]).ConfigureAwait(false);
     }
 
-    private static async Task<string> TableCodeAsync(Scenario s)
+    private protected static async Task<string> TableCodeAsync(Scenario s)
     {
         await using var db = s.Builder.CreateContext();
         return await db.TableDefs.Where(t => t.Id == s.Doc.TableDefId).Select(t => t.Code).SingleAsync().ConfigureAwait(false);
     }
 
     /// <summary>The page forgets only its own version; a yearly version left behind would change the hosts of the next tests.</summary>
-    private async Task ForgetYearAsync(int versionId)
+    private protected async Task ForgetYearAsync(int versionId)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         await YearLayoutCleanup.ResetAsync(db, [versionId]).ConfigureAwait(false);

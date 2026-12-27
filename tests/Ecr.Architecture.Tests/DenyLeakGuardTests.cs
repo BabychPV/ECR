@@ -118,6 +118,8 @@ public sealed partial class DenyLeakGuardTests
             (6, "the same address, as the key of a planned cell. The sixth: the same set of cells without a row of their own month"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | s.SheetCode"] =
             (1, "fx-integration-approved-month: the sheet whose approved month holds a value of a source back, for the coverage journal of the integration (its readers see the collected values as well); not a refusal to a person"),
+        ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | EntriesUnderCodesOfToday.StayValuesSql"] =
+            (1, "a constant piece of the text of a query: the defaults of the bounds of a stay; no name and no value of a cell, and not a text for a person"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | target.PeriodKey.Value"] =
             (1, "the period of the request of the job, in the error about a table instance that does not exist"),
         ["src/Ecr.Infrastructure/Persistence/DocumentStore.cs | текст | templateCode"] =
@@ -176,8 +178,12 @@ public sealed partial class DenyLeakGuardTests
             (1, "те саме, що деталь month"),
         ["src/Ecr.Application/Documents/PatchCellsHandler.PermitValidity.cs | деталь row | rowName"] =
             (1, "feature (j) j3 (4225): назва рядка, у комірку якого автор САМ пише (після рішення про доступ до цієї комірки); не hex-ключ"),
+        ["src/Ecr.Application/Documents/GetValidationResultHandler.cs | текст | sheet.Code"] =
+            (1, "a key by which the findings of one shared number are compared between the versions of two months, inside SharedOnceAsync; it is in no text and in no answer"),
+        ["src/Ecr.Application/Documents/GetValidationResultHandler.cs | текст | table.Code"] =
+            (1, "a key by which the findings of one shared number are compared between the versions of two months, inside SharedOnceAsync; it is in no text and in no answer"),
         ["src/Ecr.Application/Permits/History/SaveCellSplitsHandler.cs | деталь month | plan.Unit.Label"] =
-            (1, "F200: the name of the month whose number the person divides, in a cell they write themselves; no column, table or value of others"),
+            (2, "F200: the sum of the parts, and a number that is not one result: the name of the month whose number the person divides, in a cell they write themselves; no column, table or value of others"),
         ["src/Ecr.Application/Permits/History/SaveCellSplitsHandler.cs | деталь month | unit.Label"] =
             (1, "F200: the name of the month whose number the person divides, in a cell they write themselves; no column, table or value of others"),
         ["src/Ecr.Application/Permits/History/PermitHistoryHandlers.cs | деталь headerFieldCode | header.Field.Code"] =

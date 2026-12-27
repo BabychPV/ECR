@@ -337,7 +337,7 @@ public sealed record ColumnDto(
     /// <summary>False: the template switched the total of the column off, the page leaves the place under it empty.</summary>
     public bool ShowTotal { get; init; } = true;
 
-    /// <summary>E06: the column beside it with the unit of each row for these numbers; null - none, or not visible to the reader.</summary>
+    /// <summary>E06: the unit column after the whole group of number columns this one stands in: the unit of each row for these numbers; null - none, or not visible to the reader.</summary>
     public string? UnitColumnCode { get; init; }
 
     /// <summary>The column is empty here for that reason; false with months named - the page of a year shows the value of the open ones.</summary>

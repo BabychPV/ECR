@@ -90,6 +90,7 @@ public sealed class RptContractTests(SqlServerFixture sql)
         "_RecalculatedAfterSubmission",
         "RowNameL10n", "RowParentKey", "RowMonth", "RowKind", // F161: of a fixed row, NULL for a row the user added
         "SheetNameL10n", "ColumnMonth", "ColumnKind", // F170
+        "_AddedAfterApproval", // F13: a row of a year page that came after the approval of its month
     ];
 
     [Fact]
@@ -104,15 +105,16 @@ public sealed class RptContractTests(SqlServerFixture sql)
 
         // B138: дві колонки перед колонками F161 — режим погодження версії (cfg.TemplateVersion.WorkflowMode) і позначка «перераховано
         // після подання»; обидві tinyint NOT NULL.
-        Assert.Equal(("_WorkflowMode", "tinyint", 1, false), actual[^9]);
-        Assert.Equal(("_RecalculatedAfterSubmission", "tinyint", 1, false), actual[^8]);
-        Assert.Equal(("RowNameL10n", "nvarchar", -1, true), actual[^7]);
-        Assert.Equal(("RowParentKey", "nvarchar", 200, true), actual[^6]);
-        Assert.Equal(("RowMonth", "tinyint", 1, true), actual[^5]);
-        Assert.Equal(("RowKind", "nvarchar", 20, true), actual[^4]);
-        Assert.Equal(("SheetNameL10n", "nvarchar", -1, true), actual[^3]);
-        Assert.Equal(("ColumnMonth", "tinyint", 1, true), actual[^2]);
-        Assert.Equal(("ColumnKind", "nvarchar", 24, true), actual[^1]);
+        Assert.Equal(("_WorkflowMode", "tinyint", 1, false), actual[^10]);
+        Assert.Equal(("_RecalculatedAfterSubmission", "tinyint", 1, false), actual[^9]);
+        Assert.Equal(("RowNameL10n", "nvarchar", -1, true), actual[^8]);
+        Assert.Equal(("RowParentKey", "nvarchar", 200, true), actual[^7]);
+        Assert.Equal(("RowMonth", "tinyint", 1, true), actual[^6]);
+        Assert.Equal(("RowKind", "nvarchar", 20, true), actual[^5]);
+        Assert.Equal(("SheetNameL10n", "nvarchar", -1, true), actual[^4]);
+        Assert.Equal(("ColumnMonth", "tinyint", 1, true), actual[^3]);
+        Assert.Equal(("ColumnKind", "nvarchar", 24, true), actual[^2]);
+        Assert.Equal(("_AddedAfterApproval", "bit", 1, false), actual[^1]);
     }
 
     /// <summary>The by-permit view: columns are only added, and only at the end.</summary>

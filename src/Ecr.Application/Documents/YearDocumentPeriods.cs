@@ -47,4 +47,18 @@ public static class YearDocumentPeriods
         => router is { Enabled: true }
            && await router.GetDocumentAsync(documentId, period, ct).ConfigureAwait(false) is { } document
            && router.RoutesComputedVersion(document.TemplateVersionId);
+
+    /// <summary>
+    /// Whether the numbers of the year stand on the page of the month: the version has the year layout and the project goes by months. The periods of any
+    /// other project keep all their numbers themselves. The router remembers the answer; nothing is asked for another layout.
+    /// </summary>
+    /// <param name="router">Router; <c>null</c> - test factories.</param>
+    /// <param name="templateVersionId">Version of the period.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<bool> HoldsYearAsync(
+        IMonthColumnRouter? router, int templateVersionId, long documentId, int periodKey, CancellationToken ct)
+        => router?.RoutesComputedVersion(templateVersionId) == true
+           && await router.GetDocumentAsync(documentId, new PeriodKey(periodKey), ct).ConfigureAwait(false) is not null;
 }

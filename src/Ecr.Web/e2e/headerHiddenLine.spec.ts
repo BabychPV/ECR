@@ -289,3 +289,112 @@ for (const fontSize of [12, 14]) {
     }
   });
 }
+
+/** Names whose letters are higher than their line, in one line, in two, longer than two, and in two pieces. */
+const HighNames = ['Ångström Öl Übergang Énergie Àrea', 'Ёмкость Йодного Йогурта Ёлка Йота', 'Йод Ёлка', 'Йод', 'Öl'];
+
+/**
+ * F220: the headers as they are drawn, and once more with boxes that cut nothing; the pixels that come are what a person doesn't see.
+ * `right`: the last 11 px of the header, where the dots of a right-aligned name are; `high`: the letters themselves, above and below.
+ */
+async function cutOff(browser: Browser, fontSize: number, numeric: boolean): Promise<{ readonly headers: number; readonly high: readonly string[]; readonly right: number }> {
+  const context = await browser.newContext({ viewport: { width: 1366, height: 4000 } });
+  try {
+    const page = await context.newPage();
+    const names = [...HighNames.map((name) => [name.slice(0, 9), `<span>${name}</span>`] as const), ['two pieces', twoPieces('Ёлка', ' Й2')] as const];
+    const cells = Kinds.flatMap((kind) => [80, 100, 120].flatMap((width) => names.map(([who, name]) => cellOf(kind, width, who, name, numeric))));
+    await page.setContent(pageOf(fontSize, cells));
+    // Only the name is compared.
+    await page.addStyleTag({ content: '.ecr-header-unit, .ecr-header-late, .ecr-header-month-status, .ecr-header-required, .ecr-header-required-count { visibility: hidden; }' });
+    await page.evaluate(() => document.fonts.ready);
+    const areas = await page.evaluate(() =>
+      Array.from(document.querySelectorAll<HTMLElement>('.rgHeaderCell')).map((header) => {
+        let element = header.querySelector<HTMLElement>('.ecr-header-name') as HTMLElement;
+        while (element.firstElementChild !== null) element = element.firstElementChild as HTMLElement;
+        const text = element.firstChild as Text;
+        let clamp: HTMLElement | null = element;
+        while (clamp !== null && getComputedStyle(clamp).webkitLineClamp === 'none') clamp = clamp.parentElement;
+        const lines = clamp === null ? 2 : Number(getComputedStyle(clamp).webkitLineClamp);
+        const range = document.createRange();
+        let line = 0;
+        let top = Number.NEGATIVE_INFINITY;
+        for (let at = 0; at < text.length; at += 1) {
+          range.setStart(text, at);
+          range.setEnd(text, at + 1);
+          const rect = range.getClientRects()[0];
+          if (rect === undefined || rect.width === 0 || Math.abs(rect.top - top) < 2) continue;
+          top = rect.top;
+          line += 1;
+          if (line <= lines) continue;
+          const hidden = document.createElement('i');
+          Object.assign(hidden.style, { fontStyle: 'inherit', color: 'transparent' });
+          hidden.textContent = text.data.slice(at);
+          text.data = text.data.slice(0, at);
+          element.append(hidden);
+          break;
+        }
+        const box = header.getBoundingClientRect();
+
+        return { who: header.dataset['who'] ?? '', x: box.left, y: box.top, width: box.width };
+      }),
+    );
+    const boxes = 'revogr-header .rgHeaderCell *';
+    const drawn = (await page.screenshot()).toString('base64');
+    // Up and down first: the lines and their dots stay where they are, so every pixel that comes was cut.
+    const upAndDown = await page.addStyleTag({ content: `${boxes} { min-width: 0 !important; overflow: clip visible !important; }` });
+    const high = (await page.screenshot()).toString('base64');
+    await upAndDown.evaluate((style) => { style.textContent = ''; });
+    await page.addStyleTag({ content: `${boxes} { min-width: 0 !important; overflow: clip !important; overflow-clip-margin: 20px !important; }` });
+    const free = (await page.screenshot()).toString('base64');
+    const cut = await page.evaluate(
+      async ({ images, headers }) => {
+        const drawings = await Promise.all(
+          images.map(async (data) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${data}`;
+            await image.decode();
+            const canvas = document.createElement('canvas');
+            canvas.width = image.width;
+            canvas.height = image.height;
+            const context2d = canvas.getContext('2d') as CanvasRenderingContext2D;
+            context2d.drawImage(image, 0, 0);
+
+            return context2d;
+          }),
+        );
+
+        return headers.map((area) => {
+          const [now, tall, all] = drawings.map((drawing) => drawing.getImageData(area.x, area.y, area.width, 45).data);
+          let up = 0;
+          let right = 0;
+          for (let at = 0; at < (now?.length ?? 0); at += 4) {
+            const seen = now?.[at] ?? 0;
+            if (seen - (tall?.[at] ?? 0) > 24) up += 1;
+            if ((at / 4) % area.width >= area.width - 11 && Math.abs(seen - (all?.[at] ?? 0)) > 24) right += 1;
+          }
+
+          return { up, right };
+        });
+      },
+      { images: [drawn, high, free], headers: areas },
+    );
+
+    return {
+      headers: areas.length,
+      high: areas.flatMap((area, at) => ((cut[at]?.up ?? 0) > 0 ? [`${area.who}: ${String(cut[at]?.up)} px`] : [])),
+      right: cut.filter((header) => header.right > 0).length,
+    };
+  } finally {
+    await context.close();
+  }
+}
+
+// `right`: as many as before F220. The dots of a cut name of a number column slide out at the right; that is a question of its own.
+for (const [fontSize, numeric, right] of [[12, false, 0], [12, true, 180], [14, false, 0], [14, true, 104]] as const) {
+  test(`F220: the tops of high letters are seen in every kind of header (${String(fontSize)} px, ${numeric ? 'number' : 'text'})`, async ({ browser }) => {
+    const cut = await cutOff(browser, fontSize, numeric);
+    expect(cut.headers).toBe(Kinds.length * 3 * 6);
+    expect(cut.high.length, cut.high.join('\n')).toBe(0);
+    expect(cut.right, 'headers that lose something at the right edge').toBeLessThanOrEqual(right);
+  });
+}

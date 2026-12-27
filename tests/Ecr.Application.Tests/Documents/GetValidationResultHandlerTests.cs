@@ -106,6 +106,74 @@ public sealed class GetValidationResultHandlerTests
         Assert.Equal(runAt, result.RunAt);
     }
 
+    /// <summary>
+    /// January stands on one version of the template and February on the next: a number shared by the year is found under two ids of its table and is
+    /// one number. It is named with the first month whose sheet is not submitted, and with the table of that month.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Requirement", "F03")]
+    [InlineData(false, 202601, 13)]
+    [InlineData(true, 202602, 23)]
+    public async Task A_number_shared_by_the_year_is_named_once_when_the_months_have_two_versions(bool januarySubmitted, int month, int table)
+    {
+        int[] months = [202601, 202602];
+        _user.Language.Returns("en");
+        var router = Substitute.For<IMonthColumnRouter>();
+        router.Enabled.Returns(true);
+        router.RoutesComputedVersion(Arg.Any<int>()).Returns(true);
+        router.YearPeriodKeysAsync(AccessBuilder.ProjectId, 2026, Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<int>>(months));
+        var sheets = new List<SheetDef>();
+        foreach (var (key, i) in months.Select((m, i) => (m, i)))
+        {
+            var (versionId, sheetId, tableId) = (i + 1, (i * 10) + 12, (i * 10) + 13);
+            var sheet = new SheetDef(versionId, EcrCode.Create("Water"), Text("Water"), 1);
+            SetId(sheet, sheetId);
+            var def = new TableDef(sheetId, EcrCode.Create("T3"), Text("T3"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+            SetId(def, tableId);
+            var column = new ColumnDef(tableId, EcrCode.Create(ColumnCode), Text(ColumnCode), 1, CellDataType.Decimal);
+            SetId(column, tableId + 100);
+            def.AddColumn(column);
+            sheet.AddTable(def);
+            sheets.Add(sheet);
+            _metadata.GetAsync(versionId, Arg.Any<CancellationToken>()).Returns(Snapshot(versionId, sheet));
+            _documents.GetTemplateVersionIdForPeriodAsync(DocumentId, key, Arg.Any<CancellationToken>()).Returns(versionId);
+            router.GetDocumentAsync(DocumentId, new PeriodKey(key), Arg.Any<CancellationToken>())
+                .Returns(new MonthRoutingDocument(DocumentId, AccessBuilder.ProjectId, versionId));
+            var found = new ValidationMessage(ValidationSeverity.Error, UnitLimitIssues.RuleCode, "140 is not possible.", tableId, "row-1", ColumnCode, false)
+            {
+                Params = new Dictionary<string, string>
+                {
+                    [UnitLimitIssues.SharedParameter] = sheetId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                },
+            };
+            _results.GetLatestAsync(DocumentId, key, Arg.Any<CancellationToken>()).Returns(new ValidationSummary(
+                DocumentId, key, new DateTime(2026, 3, 1 + i, 8, 0, 0, DateTimeKind.Utc), 1, 0, 0, JsonSerializer.Serialize<ValidationMessage[]>([found])));
+        }
+
+        _access.ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
+            .Returns(ReadScopes.Everything(Snapshot(1, [.. sheets])));
+        var january = new Ecr.Domain.Entities.Workflow.ApprovalState(DocumentId, 12, months[0]);
+        if (januarySubmitted)
+        {
+            january.Submit(1, new DateTime(2026, 3, 1, 9, 0, 0, DateTimeKind.Utc));
+        }
+
+        var workflow = Substitute.For<IWorkflowStore>();
+        workflow.GetSheetsForPeriodsAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<int, IReadOnlyList<Ecr.Domain.Entities.Workflow.ApprovalState>> { [months[0]] = [january] });
+
+        var year = await new GetValidationResultHandler(
+                _results, _documents, _metadata, _access, _user, _versions, _catalog, monthRouter: router, workflow: workflow)
+            .ReadYearAsync(DocumentId, new PeriodKey(months[0]), CancellationToken.None);
+
+        var named = Assert.Single(year!.Messages);
+        Assert.Equal((month, table), (named.PeriodKey, named.Message.TableDefId));
+
+        static TemplateVersionSnapshot Snapshot(int versionId, params SheetDef[] of)
+            => new(versionId, 0, of, new Dictionary<int, ColumnDef>(), new Dictionary<(int, string), RowDef>());
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
     [Trait("Requirement", "B-11")]

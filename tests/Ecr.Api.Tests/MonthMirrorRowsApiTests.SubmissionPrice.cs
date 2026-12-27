@@ -81,7 +81,7 @@ public sealed partial class MonthMirrorRowsApiTests
 
             await MayReopenAsync(s).ConfigureAwait(false);
             await ApproveAsync(s, 1, markIsKnown: true).ConfigureAwait(false);
-            var (app, client) = await BootAsync(s, flag: false, measured: true, databaseQueue: true).ConfigureAwait(false);
+            var (app, client) = await BootAsync(s, flag: false, measured: true, databaseQueue: true, cachesStay: true).ConfigureAwait(false);
             using var _ = app;
             using var __ = client;
             if (!yearLayout)
@@ -129,12 +129,15 @@ public sealed partial class MonthMirrorRowsApiTests
     /// <param name="OfJanuary">Its commands that ask for January.</param>
     /// <param name="Text">All its commands by kind.</param>
     private sealed record SubmissionPrice(int Commands, long Pages, int Jobs, List<string> OfJanuary, string Text);
+}
 
+public abstract partial class MonthMirrorTestsBase
+{
     /// <summary>
     /// Logical pages of the sessions of the measured request. The count of a session starts again with the first command after its connection
     /// comes from the pool, so it is read before the connection goes back, from another connection.
     /// </summary>
-    private sealed class SessionPages : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
+    private protected sealed class SessionPages : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
     {
         private readonly ConcurrentDictionary<SqlConnection, bool> _used = new();
         private readonly ConcurrentBag<IDisposable> _subscriptions = [];

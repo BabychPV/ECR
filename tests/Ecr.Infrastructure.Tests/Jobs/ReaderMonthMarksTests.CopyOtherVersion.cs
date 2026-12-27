@@ -26,16 +26,31 @@ public sealed partial class ReaderMonthMarksTests
 
         if (moved)
         {
-            var (table, _) = await MoveAsync(s, Feb);
-            await using var db = s.Builder.CreateContext();
-            var sheet = await db.TableDefs.Where(t => t.Id == table).Select(t => t.SheetDefId).SingleAsync();
-            Assert.Equal(2, await db.Database.ExecuteSqlAsync(
-                $"UPDATE doc.TableInstance SET TableDefId = {table} WHERE PeriodKey = {Mar} AND DocumentId = {s.Doc.DocumentId} AND TableDefId = {s.Doc.TableDefId}"));
-            Assert.Equal(2, await db.Database.ExecuteSqlAsync(
-                $"UPDATE doc.DocumentSheet SET SheetDefId = {sheet} WHERE DocumentId = {s.Doc.DocumentId} AND SheetDefId = {s.Doc.SheetDefId}"));
+            await MoveFromFebruaryAsync(s);
         }
 
         Assert.Null(await OnlyMonthAsync(s));
+        await using (var db = s.Builder.CreateContext())
+        {
+            // The same question of an edit: the number a script puts into the column of January counts in the later months.
+            var marks = Marks(db, s, metadata: await MetadataAsync(s));
+            using var edit = marks.FollowFormulas([Jan]);
+            await marks.OnMonthInputsAsync([(s.Doc.DocumentId, Jan, s.MonthColumn)], CancellationToken.None);
+        }
+
+        Assert.Equal(LaterMonths, await MarkedAsync(s));
+    }
+
+    /// <summary>February and March of the sheet and its copy stand on a copy of the version, January on the old one; the sheets of the document name the new one.</summary>
+    private static async Task MoveFromFebruaryAsync(Scenario s)
+    {
+        var (table, _) = await MoveAsync(s, Feb);
+        await using var db = s.Builder.CreateContext();
+        var sheet = await db.TableDefs.Where(t => t.Id == table).Select(t => t.SheetDefId).SingleAsync();
+        Assert.Equal(2, await db.Database.ExecuteSqlAsync(
+            $"UPDATE doc.TableInstance SET TableDefId = {table} WHERE PeriodKey = {Mar} AND DocumentId = {s.Doc.DocumentId} AND TableDefId = {s.Doc.TableDefId}"));
+        Assert.Equal(2, await db.Database.ExecuteSqlAsync(
+            $"UPDATE doc.DocumentSheet SET SheetDefId = {sheet} WHERE DocumentId = {s.Doc.DocumentId} AND SheetDefId = {s.Doc.SheetDefId}"));
     }
 
     private static async Task<byte?> OnlyMonthAsync(Scenario s)

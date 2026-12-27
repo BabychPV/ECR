@@ -15,7 +15,7 @@ namespace Ecr.Api.Tests;
 /// fx-host-stop-limit: a recalculation that does not end by its cancellation is still running when the service has reached
 /// <c>Jobs:ShutdownTimeoutSeconds</c>, and ends with the process. Its row stays open. The next process does the work, once.
 /// </summary>
-public sealed partial class DependentMonthsApiTests
+public sealed partial class DependentMonthsOwedStatusTests
 {
     [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]

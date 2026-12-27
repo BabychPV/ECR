@@ -16,17 +16,20 @@ using Xunit;
 
 namespace Ecr.Api.Tests;
 
+public abstract partial class MonthMirrorTestsBase
+{
+    private protected const string RowsColumn = "ROWX";
+    private protected const string SharedRow = "SHARED";
+    private protected const string JanuaryRow = "JANUARY";
+    private protected const string OctoberRow = "OCTOBER";
+}
+
 /// <summary>
 /// fx-migration-changes-approved-month: a number of the year in an approved January, in templates where January is calculated again after all:
 /// a second sheet is open, a column of a month is calculated, or the months stand in rows. The kind of the formula says what may happen.
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorMovedFormulaTests
 {
-    private const string RowsColumn = "ROWX";
-    private const string SharedRow = "SHARED";
-    private const string JanuaryRow = "JANUARY";
-    private const string OctoberRow = "OCTOBER";
-
     /// <summary>
     /// The next version would make 600 of the 500 the approved January shows. The formula reads no month, so the move is refused. The table stands
     /// in columns of months.
@@ -203,9 +206,12 @@ public sealed partial class MonthMirrorRowsApiTests
         db.FormulaDefs.Add(formula);
         await db.SaveChangesAsync().ConfigureAwait(false);
     }
+}
 
+public abstract partial class MonthMirrorTestsBase
+{
     /// <summary>A second sheet of the document with one table and no formula. Nothing of it is submitted or approved.</summary>
-    private async Task AddOpenSheetAsync(Scenario s)
+    private protected async Task AddOpenSheetAsync(Scenario s)
     {
         var code = $"OPEN{Guid.NewGuid():N}"[..12].ToUpperInvariant();
         await using var db = s.Builder.CreateContext();
@@ -220,7 +226,7 @@ public sealed partial class MonthMirrorRowsApiTests
     /// <summary>
     /// A table with its months in rows on the sheet of the scenario: a row for every month of the year, January's and October's. All hold 500.
     /// </summary>
-    private async Task AddTableOfRowMonthsAsync(Scenario s)
+    private protected async Task AddTableOfRowMonthsAsync(Scenario s)
     {
         var column = await AddTableAsync(
                 s, s.Doc.SheetDefId, "ROWT", RowsColumn, CellDataType.Formula, [(SharedRow, null), (JanuaryRow, 1), (OctoberRow, 10)])
@@ -242,7 +248,7 @@ public sealed partial class MonthMirrorRowsApiTests
 
     /// <summary>A table kept once for the year, in January, with one column and the rows of the template.</summary>
     /// <returns>The column.</returns>
-    private async Task<int> AddTableAsync(
+    private protected async Task<int> AddTableAsync(
         Scenario s, int sheetDefId, string code, string columnCode, CellDataType type, (string Key, byte? Month)[] rows)
     {
         await using var db = s.Builder.CreateContext();
@@ -273,10 +279,10 @@ public sealed partial class MonthMirrorRowsApiTests
         return column.Id;
     }
 
-    private static LocalizedText InEnglish(string text) => new(new Dictionary<string, string> { ["en"] = text });
+    private protected static LocalizedText InEnglish(string text) => new(new Dictionary<string, string> { ["en"] = text });
 
     /// <summary>The number a calculation left in January, in a shared column of the table of the scenario.</summary>
-    private static async Task PutCalculatedAsync(Scenario s, string columnCode, decimal number)
+    private protected static async Task PutCalculatedAsync(Scenario s, string columnCode, decimal number)
     {
         var january = (await RowAsync(s, Jan, s.RowKey).ConfigureAwait(false)).Id;
         await using var db = s.Builder.CreateContext();
@@ -289,7 +295,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>What January holds in a column, by row; the version is the one the document has now.</summary>
-    private static async Task<Dictionary<string, decimal?>> StoredInJanuaryAsync(Scenario s, string columnCode)
+    private protected static async Task<Dictionary<string, decimal?>> StoredInJanuaryAsync(Scenario s, string columnCode)
     {
         var document = s.Doc.DocumentId;
         await using var db = s.Builder.CreateContext();
@@ -315,7 +321,7 @@ public sealed partial class MonthMirrorRowsApiTests
     /// Waits until the number is another one, or fifteen seconds after the last job of the document ended: a number that stays must not look
     /// so only because the calculation has not begun.
     /// </summary>
-    private static async Task SettledNumberAsync(Scenario s, string columnCode, string rowKey)
+    private protected static async Task SettledNumberAsync(Scenario s, string columnCode, string rowKey)
     {
         var quiet = 0;
         for (var i = 0; i < 600 && quiet < 75; i++)
@@ -333,7 +339,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>As <see cref="MarkedAsync"/>, for a document that may have another sheet.</summary>
-    private static async Task<bool> JanuaryMarkedAsync(HttpClient client, Scenario s)
+    private protected static async Task<bool> JanuaryMarkedAsync(HttpClient client, Scenario s)
     {
         using var card = JsonDocument.Parse(
             await ReadAsync(client, $"/api/v1/documents/{s.Doc.DocumentId}?periodKey={Jan}").ConfigureAwait(false));
@@ -342,7 +348,7 @@ public sealed partial class MonthMirrorRowsApiTests
             .Any(sheet => sheet.GetProperty("recalculatedAfterSubmission").GetBoolean() || sheet.GetProperty("recalculatedAfterInputClosed").GetBoolean());
     }
 
-    private static async Task AskForCalculationAsync(Scenario s, EcrApiFactory app, HttpClient client, string trigger)
+    private protected static async Task AskForCalculationAsync(Scenario s, EcrApiFactory app, HttpClient client, string trigger)
     {
         string job;
         switch (trigger)
