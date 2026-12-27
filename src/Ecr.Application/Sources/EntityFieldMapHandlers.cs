@@ -115,7 +115,10 @@ public sealed class CreateEntityFieldMapHandler(
             }
 
             await EntityFieldMapLifecycle.RequireFieldNotRetiredAsync(sources, map, innerCt).ConfigureAwait(false);
-            created = await sources.AddFieldMapAsync(map, innerCt).ConfigureAwait(false);
+
+            // A new one for each attempt: after a lost deadlock the transaction runs again, and a mapping saved once already keeps the number of the
+            // first attempt, with which it cannot be added a second time.
+            created = await sources.AddFieldMapAsync(Copy(map), innerCt).ConfigureAwait(false);
 
             await IntegrationConfigAudit.WriteAsync(
                 audit, clock, currentUser, IntegrationConfigAudit.FieldMapType, created.Id, AuditOperation,
@@ -125,6 +128,17 @@ public sealed class CreateEntityFieldMapHandler(
         }, ct).ConfigureAwait(false);
 
         return Map(created!);
+    }
+
+    /// <summary>The checked mapping as a new one, without a number.</summary>
+    private static EntityFieldMap Copy(EntityFieldMap map)
+    {
+        var copy = map.TargetColumnDefId is { } column
+            ? EntityFieldMap.ToColumn(map.SourceEntityId, map.SourceField, column)
+            : EntityFieldMap.ToRegistryField(map.SourceEntityId, map.SourceField, map.TargetRegistryFieldDefId!.Value);
+        copy.SetUnits(map.SourceUnitId, map.TargetUnitId);
+        copy.SetMaterialization(map.TargetRowKey, map.Aggregation);
+        return copy;
     }
 
     /// <summary>Ключ каталогу відмови «пара (сутність, поле) уже має мапінг».</summary>
