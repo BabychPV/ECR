@@ -152,6 +152,7 @@ export function TableBindingsPanel({ table, canManage, canEditTemplate, template
             (canEditTemplate === true
               ? t('piBinding.noTemplateRowsYet', { tab: t('ctor.tab.rows') })
               : t('piBinding.noTemplateRowsYetAsk'))}
+          {!canManage && <Text size="sm">{t('piBinding.askWhoBinds')}</Text>}
         </Alert>
       )}
 
