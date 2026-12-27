@@ -46135,6 +46135,8 @@ export interface components {
              * @description The stored value (the sum once split; the single «unsplit» value before).
              */
             total: null | string;
+            /** @description F200: why the number of a methodology cannot be divided: `severalResults`, `placeUnknown`; `null` - it can. */
+            wholeBecause?: null | string;
         };
         /**
          * @description Фізична модель зберігання комірок таблиці (D-21).

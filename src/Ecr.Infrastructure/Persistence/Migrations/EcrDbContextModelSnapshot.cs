@@ -4290,6 +4290,13 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<long>("DocumentId")
                         .HasColumnType("bigint");
 
+                    b.Property<int?>("MethodologyId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("OutputCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<byte>("PartNo")
                         .HasColumnType("tinyint");
 
@@ -4303,6 +4310,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.Property<long?>("SheetCopyId")
                         .HasColumnType("bigint");
+
+                    b.Property<int?>("SubstanceEntryId")
+                        .HasColumnType("int");
 
                     b.Property<int>("TableDefId")
                         .HasColumnType("int");

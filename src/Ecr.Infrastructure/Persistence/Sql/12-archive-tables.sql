@@ -101,8 +101,14 @@ CREATE TABLE arc.CellPermitPart
     DayFrom         date           NOT NULL,
     DayTo           date           NOT NULL,
     ValueNumeric    decimal(34,16) NULL,
+    MethodologyId    int           NULL,   -- F200 (PP01): the result a part divides; NULL - a typed number or that of a formula
+    OutputCode       nvarchar(64)  NULL,
+    SubstanceEntryId int           NULL,
     INDEX CCI_arc_CellPermitPart CLUSTERED COLUMNSTORE
 ) ON [DATA_ARCHIVE];
+GO
+IF COL_LENGTH(N'arc.CellPermitPart', N'MethodologyId') IS NULL
+    ALTER TABLE arc.CellPermitPart ADD MethodologyId int NULL, OutputCode nvarchar(64) NULL, SubstanceEntryId int NULL;
 GO
 
 -- Debt «ar»: user cell styles (doc.CellStyle) and manual formula overrides (doc.CellFormulaOverride) are partitioned
@@ -643,7 +649,11 @@ SELECT CAST(4 AS tinyint),
            pp.ColumnDefId, N'|', pp.PartNo, N'|', pp.RegistryEntryId, N'|',
            CONVERT(nvarchar(10), pp.DayFrom, 23), N'|',
            CONVERT(nvarchar(10), pp.DayTo, 23), N'|',
-           ISNULL(CONVERT(nvarchar(60), pp.ValueNumeric), N'~'))), 1, 8) AS bigint)
+           ISNULL(CONVERT(nvarchar(60), pp.ValueNumeric), N'~'),
+           -- F200: only where they are filled: the row of every other part gives the text, and the hash, it gave before.
+           CASE WHEN pp.MethodologyId IS NOT NULL
+                THEN CONCAT(N'|', pp.MethodologyId, N'|', DATALENGTH(pp.OutputCode), N':', pp.OutputCode, N'|',
+                            ISNULL(CONVERT(nvarchar(12), pp.SubstanceEntryId), N'~')) END)), 1, 8) AS bigint)
   FROM arc.CellPermitPart AS pp
 UNION ALL
 SELECT CAST(5 AS tinyint),

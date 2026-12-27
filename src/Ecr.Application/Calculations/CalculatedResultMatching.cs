@@ -74,6 +74,27 @@ public static class CalculatedResultMatching
             : new CalculatedMatch(CalculatedMatchKind.Ambiguous);
     }
 
+    /// <summary>F200: the one result the number of a cell is, or why it is not one; for a cell <see cref="Resolve"/> gave a value to.</summary>
+    /// <param name="binding">The binding that gave the number.</param>
+    /// <param name="candidates">The results given to <see cref="Resolve"/>.</param>
+    /// <param name="ownInstance">The table instance given to it.</param>
+    public static ResultOrigin OriginOf(
+        ColumnResultBinding binding, IReadOnlyList<CalculationResultRow> candidates, long? ownInstance)
+    {
+        ArgumentNullException.ThrowIfNull(binding);
+        ArgumentNullException.ThrowIfNull(candidates);
+
+        var own = candidates.Where(r => ownInstance is not null && r.TableInstanceId == ownInstance).ToList();
+        var substances = (own.Count > 0 ? own : [.. candidates.Where(r => r.TableInstanceId is null)])
+            .Select(r => r.SubstanceEntryId).Distinct().ToList();
+
+        return substances.Count > 1
+            ? new ResultOrigin(binding.MethodologyId, binding.OutputCode, null, ResultWhole.SeveralResults)
+            : own.Count == 0
+                ? new ResultOrigin(binding.MethodologyId, binding.OutputCode, null, ResultWhole.PlaceUnknown)
+                : new ResultOrigin(binding.MethodologyId, own[0].OutputCode, substances[0]);
+    }
+
     /// <summary>Предикат <c>{}</c> — прив'язка на всі рядки.</summary>
     /// <param name="matchJson">Предикат прив'язки.</param>
     public static bool IsCatchAll(string matchJson)

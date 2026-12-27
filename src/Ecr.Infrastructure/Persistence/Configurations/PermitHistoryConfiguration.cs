@@ -80,6 +80,10 @@ public sealed class CellPermitPartConfiguration : IEntityTypeConfiguration<CellP
         builder.Property(x => x.DayFrom).HasColumnType("date");
         builder.Property(x => x.DayTo).HasColumnType("date");
         builder.Property(x => x.ValueNumeric).HasColumnType("decimal(34,16)");
+        builder.Property(x => x.OutputCode).HasMaxLength(64);
+
+        // No foreign keys on the result: as in calc.CalculationResult, and a part that names what is gone divides nothing.
+        builder.Property(x => x.SubstanceEntryId).HasConversion<int?>();
 
         builder.HasIndex(x => new { x.PeriodKeyValue, x.DocumentId, x.TableDefId, x.SheetCopyId, x.RowKey, x.ColumnDefId, x.PartNo })
                .IsUnique()

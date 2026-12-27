@@ -517,7 +517,8 @@ public sealed class GetPermitHistoryHandler(
     IPermitRegistryIndex? permitTargets = null,
     IPeriodStore? periods = null,    // ✎ C-10: межі періоду для одиниці поділу (квартал/рік).
     IColumnPathMapper? columnMapper = null,    // ✎ B2 L2 (знахідка 6): Id сегментів (чинна версія) → колонки версії періоду.
-    IMonthColumnRouter? monthRouter = null)    // Q-17: owner month of a column; `null` - tests.
+    IMonthColumnRouter? monthRouter = null,    // Q-17: owner month of a column; `null` - tests.
+    Calculations.ShownResults? shownResults = null)    // F200: numbers of methodologies; `null` - tests.
 {
     /// <summary>The history.</summary>
     public async Task<DocumentPermitHistoryDto> HandleAsync(long documentId, int periodKey, CancellationToken ct)
@@ -614,7 +615,7 @@ public sealed class GetPermitHistoryHandler(
             var column = table.Columns.First(c => c.Id == columnDefId);
             rowTargets.Add(new PermitHistoryReader.RowTarget(
                 table, column, sheetCopyId, rowKey, period, baseId, rowCells, [.. group.Select(g => g.Segment)],
-                group.ToDictionary(g => g.Segment.Id, g => g.AddedBy), Bounds: bounds));
+                group.ToDictionary(g => g.Segment.Id, g => g.AddedBy), Bounds: bounds, Instance: instance, RowId: rowId));
         }
 
         // ✎ Ship 2 (jh2): rows of tables WITHOUT their own permit column rely on the header permit — those with entered data
@@ -647,28 +648,29 @@ public sealed class GetPermitHistoryHandler(
                 foreach (var instance in headerInstances)
                 {
                     var table = relying[instance.TableDefId];
-                    var keyOf = headerKeys.TryGetValue(instance.TableInstanceId, out var map)
-                        ? map.ToDictionary(p => p.Value, p => p.Key)
-                        : [];
-                    foreach (var rowCells in (headerSlices.GetValueOrDefault(instance.TableInstanceId) ?? []).GroupBy(c => c.Address.TableRowId))
+                    var units = PermitHistoryReader.SplitUnits(table, period, bounds, headerSpans);
+                    var cellsOf = (headerSlices.GetValueOrDefault(instance.TableInstanceId) ?? []).ToLookup(c => c.Address.TableRowId);
+                    foreach (var (rowKey, rowId) in headerKeys.GetValueOrDefault(instance.TableInstanceId) ?? new Dictionary<string, long>())
                     {
-                        var byColumn = rowCells.ToDictionary(c => c.Address.ColumnDefId, c => c.Value);
-                        if (keyOf.GetValueOrDefault(rowCells.Key) is not { } rowKey
-                            || !PermitHistoryReader.SplitUnits(table, period, bounds, headerSpans)
-                                .Any(u => PermitHistoryReader.DataCellsInUnit(table, period, byColumn, new HashSet<int>(), u).Count > 0
-                                          || PermitHistoryReader.NumericColumnsInUnit(table, period, u)
-                                              .Any(c => byColumn.ContainsKey(c.Id) && PermitHistoryReader.IsCalculated(c, byColumn))))
+                        // A number of a methodology is no stored cell: whether the row has one is known only when they are read, below.
+                        var byColumn = cellsOf[rowId].ToDictionary(c => c.Address.ColumnDefId, c => c.Value);
+                        if (!units.Any(u => PermitHistoryReader.DataCellsInUnit(table, period, byColumn, new HashSet<int>(), u).Count > 0
+                                            || PermitHistoryReader.NumericColumnsInUnit(table, period, u)
+                                                .Any(c => c.DataType == CellDataType.Calculated
+                                                          || (byColumn.ContainsKey(c.Id) && PermitHistoryReader.IsCalculated(c, byColumn)))))
                         {
                             continue;
                         }
 
                         rowTargets.Add(new PermitHistoryReader.RowTarget(
                             table, null, instance.SheetCopyId, rowKey, period, headerItem.BaseId, byColumn, segmentsOfHeader, addedBy,
-                            headerItem.Field.Code, bounds));
+                            headerItem.Field.Code, bounds, instance, rowId));
                     }
                 }
             }
         }
+
+        await AddNumbersAsync(documentId, period, rowTargets, ct).ConfigureAwait(false);
 
         var entryIds = headerItems.SelectMany(h => h.Segments.Select(s => s.Segment.RegistryEntryId).Append(h.BaseId))
             .Concat(rowTargets.SelectMany(r => r.Segments.Select(s => s.RegistryEntryId).Append(r.BaseEntryId)))
@@ -710,5 +712,75 @@ public sealed class GetPermitHistoryHandler(
             .ToList();
 
         return new DocumentPermitHistoryDto(headerDtos, rowDtos, built.Sum(r => r.Pending), hasHidden || built.Exists(r => r.Hidden));
+    }
+
+    /// <summary>
+    /// F200: the numbers methodologies give in the shared months. One reading for all rows and tables; none when no shared month has such a column.
+    /// </summary>
+    private async Task AddNumbersAsync(long documentId, PeriodKey period, List<PermitHistoryReader.RowTarget> targets, CancellationToken ct)
+    {
+        if (shownResults is null)
+        {
+            return;
+        }
+
+        var columnsOf = new Dictionary<int, HashSet<int>>();
+        var asked = new List<PermitHistoryReader.RowTarget>();
+        foreach (var target in targets)
+        {
+            var columns = PermitHistoryReader.SplitUnits(target.Table, target.Period, target.Bounds, target.Spans)
+                .SelectMany(u => PermitHistoryReader.NumericColumnsInUnit(target.Table, target.Period, u))
+                .Where(c => c.DataType == CellDataType.Calculated)
+                .Select(c => c.Id)
+                .ToHashSet();
+            if (columns.Count == 0 || target.Instance is null)
+            {
+                continue;
+            }
+
+            asked.Add(target);
+            if (!columnsOf.TryAdd(target.Table.Id, columns))
+            {
+                columnsOf[target.Table.Id].UnionWith(columns);
+            }
+        }
+
+        if (asked.Count == 0)
+        {
+            return;
+        }
+
+        var tables = asked
+            .GroupBy(t => t.Instance!.TableInstanceId)
+            .Select(g => (First: g.First(), Rows: g.DistinctBy(t => t.RowId).ToList()))
+            .Select(g => new Calculations.ShownTable(
+                g.First.Instance!, g.First.Table, g.Rows.ToDictionary(t => t.RowKey, t => t.RowId, StringComparer.Ordinal),
+                [.. g.Rows.SelectMany(t => t.Cells.Select(c => new CellRecord(new CellAddress(period, t.RowId, c.Key), t.Table.Id, c.Value)))]))
+            .ToList();
+        var numbers = await shownResults
+            .NumbersAsync(documentId, period.Value, tables, t => columnsOf[t.Id], ct).ConfigureAwait(false);
+
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var target = targets[i];
+            if (target.Instance is null || !columnsOf.TryGetValue(target.Table.Id, out var columns))
+            {
+                continue;
+            }
+
+            var cells = new Dictionary<int, CellValueData>(target.Cells);
+            var origins = new Dictionary<int, Calculations.ResultOrigin>();
+            foreach (var column in columns)
+            {
+                cells.Remove(column);
+                if (numbers.Find(target.Instance.TableInstanceId, target.RowId, column) is { } number)
+                {
+                    cells[column] = number.Value;
+                    origins[column] = number.Origin;
+                }
+            }
+
+            targets[i] = target with { Cells = cells, Origins = origins };
+        }
     }
 }
