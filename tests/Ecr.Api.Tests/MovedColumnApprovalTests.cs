@@ -1,4 +1,4 @@
-// tests/Ecr.Api.Tests/MovedColumnReadersTests.cs
+// tests/Ecr.Api.Tests/MovedColumnApprovalTests.cs
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
@@ -15,7 +15,7 @@ namespace Ecr.Api.Tests;
 /// A move to a new version "from a month on", where every month has a page of its own: the approval of a sheet that only reads a column the move adds.
 /// </summary>
 [Collection("SqlServer")]
-public sealed class MovedColumnReadersTests(SqlServerFixture sql)
+public sealed class MovedColumnApprovalTests(SqlServerFixture sql)
 {
     private const int OpenMonth = 209903;
     private const int ApprovedMonth = 209904;

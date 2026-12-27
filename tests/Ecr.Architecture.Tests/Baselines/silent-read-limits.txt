@@ -102,6 +102,7 @@ told|src/Ecr.Application/Registries/Deletion/RegistryDeletionHandler.cs|Take(10)
 told|src/Ecr.Application/Registries/GetRegistryEntryUsageHandler.cs|FindEntryDocumentsAsync(UsageResponse.PageSize)|1|the answer has a mark or the total
 told|src/Ecr.Application/Registries/GetRegistryUsageHandler.cs|FindDefinitionUsageAsync(UsageResponse.PageSize)|1|the answer has a mark or the total
 told|src/Ecr.Application/Registries/Retirement/GetRegistryValueReadersHandler.cs|Take(UsageResponse.PageSize)|1|the answer has the total
+told|src/Ecr.Application/Registries/Retirement/LibraryImporterCheck.cs|Take(MaxListed)|1|one more line says how many remarks are not listed
 told|src/Ecr.Application/Registries/Impact/RegistryImpactHandlers.cs|ListImpactedAsync(IRegistryImpactStore.MaxRows)|1|the answer has a mark or the total
 told|src/Ecr.Application/Registries/Keys/CheckRegistryKeyHandler.cs|Take(SampleLimit)|1|the count stands beside the examples
 told|src/Ecr.Application/Registries/Keys/RegistryKeyEmptyParts.cs|Take(SampleLimit)|1|the count stands beside the examples
@@ -203,6 +204,7 @@ bounded|src/Ecr.Application/Permits/Import/PermitImportLookupHandler.cs|loop<64|
 bounded|src/Ecr.Application/Projects/Archive/ArchiveTransferManualRun.cs|ListRecentAsync(ListJobsHandler.MaxLimit)|1|unfinished jobs of one kind, picked by the query
 bounded|src/Ecr.Application/Registries/Hierarchy/RegistryHierarchyRules.cs|loop<64|1|guard against a cycle, far above the deepest tree
 bounded|src/Ecr.Application/Registries/Nae/NaeTreeNodePolicy.cs|loop<64|1|guard against a cycle, far above the deepest tree
+bounded|src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs|TOP(1000)|1|the sources of one data set, of which the publication accepts a dozen; the limit only lets the subquery keep the order of the locks
 bounded|src/Ecr.Application/Templates/Package/Import/TemplateImportRegistryWriter.cs|loop<64|1|guard against a cycle, far above the deepest tree
 bounded|src/Ecr.Domain/Services/CellWindowRule.cs|loop<MaxGap|1|months searched for the nearest window
 bounded|src/Ecr.Infrastructure/Jobs/DbJobQueue.cs|Take(60)|1|characters of a code
@@ -303,4 +305,5 @@ batch|src/Ecr.Infrastructure/Security/LoginAttemptRetention.cs|TOP(Batch)|1|a ba
 batch|src/Ecr.Infrastructure/Security/SessionRevocations.cs|TOP(500)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Startup/MetadataWarmup.cs|Take(MaxVersions)|1|warm-up of a cache; what is not warmed is read on demand
 told|src/Ecr.Application/Calculations/CompositionReads.cs|Take(MaxNamedPerTable)|1|the others are one more entry with their number
+told|src/Ecr.Application/Calculations/Subjects/CalcSubjectCompositions.cs|Take(CompositionRead.MaxNamedPerTable)|1|the others are one more entry with their number
 told|src/Ecr.Application/Documents/VersionMigration/VersionMoveRecord.cs|Take(MaxColumns)|1|the record keeps the whole count and the history says that others are not named; the security event of the move keeps all
