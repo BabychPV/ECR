@@ -179,6 +179,129 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>
+    /// The document moves to a version with a change on another sheet, so January may stay approved. The journal keeps the columns of the old
+    /// version: what it says about the total still holds. A total that counts the late row keeps its number with the mark, also when the present
+    /// version doesn't know the code of the old column; one that was calculated without the row goes on following October.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F13")]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    public async Task What_the_journal_says_about_a_late_row_holds_after_a_move_to_another_version(bool byFormula, bool counted, bool otherCode)
+    {
+        var (total, target, user) = (0, 0, string.Empty);
+        try
+        {
+            await OnYearlyPageAsync(
+                [1],
+                async (s, app, client, page) =>
+                {
+                    await ExpectAsync(app, HttpStatusCode.OK, page.PatchNewRowAsync(client, "LATER", ("M10", "3"))).ConfigureAwait(true);
+                    await QuietAsync(s).ConfigureAwait(true);
+                    if (counted)
+                    {
+                        await CountedWithLateRowAsync(s, total, 7m).ConfigureAwait(true);
+                        await AskForCalculationAsync(s, app, client, "button of the project").ConfigureAwait(true);
+                    }
+                    else
+                    {
+                        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, Oct, s.RowKey, ("M10", 7m))).ConfigureAwait(true);
+                        await UntilAsync(async () => await SumOfYearAsync(s, total).ConfigureAwait(false) == 7m).ConfigureAwait(true);
+                    }
+
+                    await QuietAsync(s).ConfigureAwait(true);
+                    Assert.Equal(7m, await SumOfYearAsync(s, total).ConfigureAwait(true));
+
+                    var (status, answer) = await MovedToAsync(app, client, page, user, target).ConfigureAwait(true);
+                    Assert.True(status == HttpStatusCode.OK, $"{(int)status}: {answer} {app.ErrorsText}");
+                    await QuietAsync(s).ConfigureAwait(true);
+                    await using var db = s.Builder.CreateContext();
+                    var moved = await ColumnOfVersionAsync(db, target, "SUMYEAR").ConfigureAwait(true);
+                    Assert.NotEqual(total, moved.Id);
+                    var afterMove = await SumOfYearAsync(s, moved.Id).ConfigureAwait(true);
+                    Assert.True(afterMove == 7m, $"The total of 7 is {afterMove} after the move. {await StateAsync(s).ConfigureAwait(true)}");
+                    if (otherCode)
+                    {
+                        await db.ColumnDefs.Where(c => c.Id == total).ExecuteUpdateAsync(u => u.SetProperty(c => c.Code, "SUMBEFORE")).ConfigureAwait(true);
+                    }
+
+                    await AskForCalculationAsync(s, app, client, "edit in October").ConfigureAwait(true);
+                    var expected = counted ? 7m : 300m;
+                    if (!counted)
+                    {
+                        await UntilAsync(async () => await SumOfYearAsync(s, moved.Id).ConfigureAwait(false) == expected).ConfigureAwait(true);
+                    }
+
+                    await QuietAsync(s).ConfigureAwait(true);
+                    var now = await SumOfYearAsync(s, moved.Id).ConfigureAwait(true);
+                    Assert.True(now == expected, $"October is 300: the total is {now}, not {expected}. {await StateAsync(s).ConfigureAwait(true)}");
+                    string[] marks = counted ? [Ecr.Domain.Entities.Calculations.FormulaError.YearApprovedCode] : [];
+                    Assert.Equal(
+                        marks,
+                        await db.FormulaErrors.Where(e => e.DocumentId == s.Doc.DocumentId && e.ColumnDefId == moved.Id)
+                            .Select(e => e.ErrorCode).ToListAsync().ConfigureAwait(true));
+                },
+                beforeStart: async s =>
+                {
+                    total = await AddSumOfYearAsync(s, "M10", byFormula).ConfigureAwait(true);
+                    await AddOpenSheetAsync(s).ConfigureAwait(true);
+                    (target, user) = await NextVersionAsync(
+                        s, [], "500", "500", 500m,
+                        (db, version) => version == s.Doc.TemplateVersionId
+                            ? Task.CompletedTask
+                            : ChangeOpenSheetAsync(db, s, version, byFormula ? "M10" : null)).ConfigureAwait(true);
+                }).ConfigureAwait(true);
+        }
+        finally
+        {
+            await ForgetYearAsync(target).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>The next version has one column more on the open sheet. A cloned formula gets what it reads when it is saved, so here by hand.</summary>
+    private static async Task ChangeOpenSheetAsync(Ecr.Infrastructure.Persistence.EcrDbContext db, Scenario s, int version, string? readBySum)
+    {
+        var note = await (
+            from t in db.TableDefs
+            join x in db.SheetDefs on t.SheetDefId equals x.Id
+            where x.TemplateVersionId == version && t.Code == "OPENT"
+            select t.Id).SingleAsync().ConfigureAwait(false);
+        db.ColumnDefs.Add(new ColumnDef(
+            note, EcrCode.Create("MORE"), new LocalizedText(new Dictionary<string, string> { ["en"] = "More" }), 95, CellDataType.Decimal));
+        if (readBySum is not null)
+        {
+            var sum = await ColumnOfVersionAsync(db, version, "SUMYEAR").ConfigureAwait(false);
+            var table = await TableCodeAsync(s).ConfigureAwait(false);
+            var code = s.ColumnCodes[readBySum];
+            var read = await (
+                from c in db.ColumnDefs
+                join t in db.TableDefs on c.TableDefId equals t.Id
+                join x in db.SheetDefs on t.SheetDefId equals x.Id
+                where x.TemplateVersionId == version && x.Code == s.Doc.SheetCode && t.Code == table && c.Code == code
+                select new { c.Id, c.TableDefId }).SingleAsync().ConfigureAwait(false);
+            var formula = await db.FormulaDefs.Where(f => f.ColumnDefId == sum.Id).Select(f => f.Id).SingleAsync().ConfigureAwait(false);
+            await db.FormulaDependencies.Where(d => d.FormulaDefId == formula).ExecuteDeleteAsync().ConfigureAwait(false);
+            db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+                formula, dependsOnKind: 0, read.TableDefId, rowKey: null, read.Id,
+                filterJson: JsonSerializer.Serialize(new { where = $"[{code}] >= 0" }), periodOffset: null, sortOrder: 0));
+        }
+
+        await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
+    private static Task<ColumnDef> ColumnOfVersionAsync(Ecr.Infrastructure.Persistence.EcrDbContext db, int version, string code)
+        => (from c in db.ColumnDefs.AsNoTracking()
+            join t in db.TableDefs on c.TableDefId equals t.Id
+            join x in db.SheetDefs on t.SheetDefId equals x.Id
+            where x.TemplateVersionId == version && c.Code == code
+            select c).SingleAsync();
+
+    /// <summary>
     /// The page of the year shows the late row, and its totals leave it out where January is approved: the stored total of the same column is 4, so
     /// 7 beside it would be a wrong number. The columns of the open months count the row. After the return of January every column does.
     /// </summary>
