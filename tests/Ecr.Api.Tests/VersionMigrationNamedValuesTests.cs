@@ -122,6 +122,7 @@ public sealed class VersionMigrationNamedValuesTests(SqlServerFixture sql)
 
         Assert.Equal((running, stopped), Default(report, "STATUS_" + s.Scenario.Tag));
         Assert.Equal((null, stopped), Default(report, "MORE_" + s.Scenario.Tag));
+        Assert.Equal((null, stopped), Default(report, "NEWT_" + s.Scenario.Tag));
         Assert.Equal((unitBefore, unitAfter), Default(report, "MEASURE_" + s.Scenario.Tag));
     }
 
@@ -133,15 +134,7 @@ public sealed class VersionMigrationNamedValuesTests(SqlServerFixture sql)
     public async Task The_preview_tells_nothing_of_a_registry_the_reader_is_denied()
     {
         var s = await ArrangeListsAsync(rowDefaults: true).ConfigureAwait(true);
-        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
-        {
-            var role = new Role(EcrCode.Create($"D{Guid.NewGuid():N}"[..12]), Name("Limits", "Ограничения"));
-            db.Roles.Add(role);
-            await db.SaveChangesAsync().ConfigureAwait(true);
-            db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Registry, s.RegistryId, GrantLevel.Read, isDeny: true));
-            db.RoleAssignments.Add(new RoleAssignment(role.Id, s.Scenario.UserId, null));
-            await db.SaveChangesAsync().ConfigureAwait(true);
-        }
+        await DenyAsync(sql, s.RegistryId, s.Scenario.UserId).ConfigureAwait(true);
 
         using var report = await PreviewAsync(s.Scenario, "en").ConfigureAwait(true);
 
@@ -156,10 +149,11 @@ public sealed class VersionMigrationNamedValuesTests(SqlServerFixture sql)
         Assert.Equal("Status: {noAccess} → {noAccess}", row.GetProperty("newValue").GetString());
         Assert.Equal(("{noAccess}", "{noAccess}"), Default(report, "STATUS_" + s.Scenario.Tag));
         Assert.Equal((null, "{noAccess}"), Default(report, "MORE_" + s.Scenario.Tag));
+        Assert.Equal((null, "{noAccess}"), Default(report, "NEWT_" + s.Scenario.Tag));
     }
 
     /// <summary>
-    /// A list column and a unit column with another default in the target, and a list column that is new there. The header field takes its values from
+    /// A list column and a unit column with another default in the target, and a list column and a table with one that are new there. The header field takes its values from
     /// the same registry in the source and from an open one in the target.
     /// </summary>
     private async Task<(DocumentVersionMigrationTests.Scenario Scenario, int RegistryId, string RegistryCode)> ArrangeListsAsync(bool rowDefaults)
@@ -196,6 +190,12 @@ public sealed class VersionMigrationNamedValuesTests(SqlServerFixture sql)
         }
 
         Column(s.TargetTableDefId, "MORE", Name("More", "Ещё"), 11, CellDataType.Lookup, "STOP_CODE");
+        var table = new TableDef(
+            s.TargetSheetDefId, EcrCode.Create($"NEWT_{s.Tag}"), Name("New table", "Новая таблица"), 9, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        db.TableDefs.Add(table);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        Column(table.Id, "KIND", Name("Kind", "Вид"), 1, CellDataType.Lookup, "STOP_CODE");
+        db.RowDefs.Add(new RowDef(table.Id, RowKey.Create("N1"), 1, Name("First", "Первая"), RowKind.Item));
         await db.SaveChangesAsync().ConfigureAwait(false);
         await PublishAsync(db, s.TargetVersionId).ConfigureAwait(false);
         return (s, states.Id, states.Code);
@@ -211,6 +211,18 @@ public sealed class VersionMigrationNamedValuesTests(SqlServerFixture sql)
             column.SetPresentation(value, displayFormat: null, styleId: null);
             db.ColumnDefs.Add(column);
         }
+    }
+
+    /// <summary>Gives the user one more role, which denies the registry.</summary>
+    internal static async Task DenyAsync(SqlServerFixture sql, int registryId, int userId)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var role = new Role(EcrCode.Create($"D{Guid.NewGuid():N}"[..12]), Name("Limits", "Ограничения"));
+        db.Roles.Add(role);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Registry, registryId, GrantLevel.Read, isDeny: true));
+        db.RoleAssignments.Add(new RoleAssignment(role.Id, userId, null));
+        await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
     private static (string? Before, string? After) Default(JsonDocument report, string column)
