@@ -292,6 +292,7 @@ batch|src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs|Take(GetSubmissionTarget
 batch|src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs|Take(MaxActorCandidates)|1|warm-up of a cache; what is not warmed is read on demand
 batch|src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs|Take(MaxWarmSlices)|1|warm-up of a cache; what is not warmed is read on demand
 batch|src/Ecr.Infrastructure/Jobs/DocumentRecalcMarkSweeper.cs|FindStaleAsync(BatchSize)|1|marks taken are removed; the pass of the next minute takes the others
+batch|src/Ecr.Infrastructure/Jobs/EmptiedWindowCells.cs|loop<MaxDraws|1|draws of one look, in random order; what is not drawn has its turn at the look of the next hour
 batch|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxExpiredDocumentReopens)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Jobs/ReportRetentionJob.cs|TOP(ValidationBatchSize)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Jobs/RowWindowRefetchJob.cs|Take(MaxInstances)|1|a batch; the next pass or chunk goes on
