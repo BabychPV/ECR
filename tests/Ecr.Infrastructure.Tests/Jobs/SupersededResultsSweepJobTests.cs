@@ -1060,25 +1060,26 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
     /// </summary>
     /// <remarks>Mutation: take one of the conditions out of <c>OfDeletedTablesSql</c> - the case of that month is red.</remarks>
     [Theory]
-    [InlineData(202611, "SELECT 1", 3)]
-    [InlineData(202612, "INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, SheetCopyId, Status, ApprovedAt) VALUES ({0}, {1}, {2}, NULL, 2, '2026-10-28')", 0)]
-    [InlineData(202701, "UPDATE doc.Project SET Status = 4 WHERE Id = {3}", 0)]
+    [InlineData(202611, "SELECT 1", 3, 0)]
+    [InlineData(202612, "INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, SheetCopyId, Status, ApprovedAt) VALUES ({0}, {1}, {2}, NULL, 2, '2026-10-28')", 0, 3)]
+    [InlineData(202701, "UPDATE doc.Project SET Status = 4 WHERE Id = {3}", 0, 0)]
     [InlineData(
         202702,
         "INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId) "
         + "SELECT PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId FROM doc.TableInstance WHERE PeriodKey = {2} AND DocumentId = {0}",
-        0)]
+        0, 0)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "I24")]
-    public async Task Numbers_of_deleted_tables_go_in_portions_and_only_in_open_months(int period, string state, int expected)
+    public async Task Numbers_of_deleted_tables_go_in_portions_and_only_in_open_months(int period, string state, int expected, int kept)
     {
+        var keptBefore = KeptOfDeletedTables(await RunAsync(PurgeKit.On() with { DeleteEnabled = false }));
         var (stand, run) = await ArrangeDeletedTableAsync(period);
         await ExecuteAsync(string.Format(
             System.Globalization.CultureInfo.InvariantCulture, state, stand.Document.DocumentId, stand.Document.SheetDefId, period, stand.Document.ProjectId));
 
         var counted = await RunAsync(PurgeKit.On(batch: 2) with { DeleteEnabled = false });
-        Assert.Equal(expected, OfDeletedTables(counted));
+        Assert.Equal((expected, keptBefore + kept), (OfDeletedTables(counted), KeptOfDeletedTables(counted)));
         Assert.Equal(5, await ResultsOfAsync(stand, run));
 
         var first = await RunAsync(PurgeKit.On(batch: 2));
@@ -1088,6 +1089,52 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
 
         var second = await RunAsync(PurgeKit.On(batch: 2));
         Assert.Equal((0, 0, true), (OfDeletedTables(second), second.Batches, second.Complete));
+        Assert.Equal(keptBefore + kept, KeptOfDeletedTables(second));
+    }
+
+    /// <summary>
+    /// Numbers that stay because a sheet of the month is approved are told: the result of the job says how many and what to do, its record in which
+    /// document and month. After the sheet is returned to work the next pass removes them and says nothing of them.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "I24")]
+    public async Task Numbers_kept_in_an_approved_month_are_told_until_the_sheet_is_returned()
+    {
+        const int period = 202704;
+        var keptBefore = KeptOfDeletedTables(await RunAsync(PurgeKit.On() with { DeleteEnabled = false }));
+        var (stand, run) = await ArrangeDeletedTableAsync(period);
+        await using var db = stand.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, SheetCopyId, Status, ApprovedAt)
+            VALUES ({stand.Document.DocumentId}, {stand.Document.SheetDefId}, {period}, NULL, 2, '2026-10-28')
+            """);
+
+        string? message = null;
+        var progress = Substitute.For<IJobProgress>();
+        _ = progress.ReportAsync(100, Arg.Do<string?>(m => message = m), Arg.Any<CancellationToken>());
+        var job = new SupersededResultsSweepJob(
+            db, new TestClock(LocalToUtc(T0.Date.AddDays(80).AddHours(3))), new ConfigurationBuilder().Build(),
+            NullLogger<SupersededResultsSweepJob>.Instance, _ => Task.FromResult<double?>(10), _ => Task.FromResult<string?>("NOTHING"));
+        await job.ExecuteAsync(null, progress, CancellationToken.None);
+
+        var said = JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
+            "jobs.supersededResultsSweep.kept",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["count"] = (keptBefore + 3).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            }));
+        Assert.Equal(said, message);
+        var details = await db.MaintenanceRuns.AsNoTracking()
+            .Where(r => r.JobCode == SupersededResultsSweepJob.Code).OrderByDescending(r => r.Id).Select(r => r.DetailsJson).FirstAsync();
+        Assert.Contains($"{{\"documentId\":{stand.Document.DocumentId},\"periodKey\":{period},\"results\":3}}", details, StringComparison.Ordinal);
+        Assert.Equal(5, await ResultsOfAsync(stand, run));
+
+        await db.Database.ExecuteSqlAsync($"UPDATE wf.ApprovalState SET Status = 0, ApprovedAt = NULL WHERE DocumentId = {stand.Document.DocumentId}");
+        var next = await RunAsync(PurgeKit.On());
+        Assert.Equal((3, keptBefore), (OfDeletedTables(next), KeptOfDeletedTables(next)));
+        Assert.Equal(2, await ResultsOfAsync(stand, run));
     }
 
     /// <summary>The month is approved while the pass is going on: the deletion waits for the approval and then leaves the month as it is.</summary>
@@ -1131,10 +1178,15 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
     }
 
     /// <summary>What the pass says about them in the record of the job.</summary>
-    private static int OfDeletedTables(SupersededSweepOutcome outcome)
+    private static int OfDeletedTables(SupersededSweepOutcome outcome) => NumberOf(outcome, "resultsOfDeletedTables");
+
+    /// <summary>Those the pass leaves because a sheet of the month is approved; other tests of the class leave some, so it is compared.</summary>
+    private static int KeptOfDeletedTables(SupersededSweepOutcome outcome) => NumberOf(outcome, "resultsOfDeletedTablesKept");
+
+    private static int NumberOf(SupersededSweepOutcome outcome, string property)
     {
         using var details = System.Text.Json.JsonDocument.Parse(outcome.ToJson());
-        return details.RootElement.TryGetProperty("resultsOfDeletedTables", out var count) ? count.GetInt32() : -1;
+        return details.RootElement.TryGetProperty(property, out var count) ? count.GetInt32() : -1;
     }
 
     private static async Task<int> ResultsOfAsync(PurgeStand stand, long run)

@@ -992,7 +992,9 @@ Server Agent немає — завдання обслуговування НЕ �
   точки). `RebuildAfter` без права `ALTER` — пропуск з `rebuildSkipped=true`; перебудову виконує DBA.
 - `MaintenanceRun` `superseded-results-sweep`, `DetailsJson`: `mode` (`delete`/`dryRun`/`disabled`/`aborted`),
   `deleteDeferred`, `statusHistogram`, `runCandidates`, `candidates` (dry-run) / `deleted` (за таблицями й
-  `calc.CalculationRun`), `batches`, `complete`, `stopReason` (`maxBatches`/`windowEnd`/`logFull`/`logBackupRequired`/`logUnknown`/`submissionGoingOn` — один із прогонів саме потрібен поданню, що триває; решту прибрано),
+  `calc.CalculationRun`), `resultsOfDeletedTables` (прибрані числа видалених копій листів), `resultsOfDeletedTablesKept` і `keptIn`
+  (такі самі числа, що лишились, бо в їхньому місяці є затверджений аркуш; перші 20 «документ × місяць»: повернути аркуші місяця в роботу —
+  наступна ніч їх прибере), `batches`, `complete`, `stopReason` (`maxBatches`/`windowEnd`/`logFull`/`logBackupRequired`/`logUnknown`/`submissionGoingOn` — один із прогонів саме потрібен поданню, що триває; решту прибрано),
   `elapsedSeconds`, `recoveryModel`, `runIndexes`, `checkpointSkipped`, `rebuildSkipped`. Журнал Api: прогін прибрано
   (Information), підсумок проходу (Warning).
 - `runIndexes=false` — у базі немає індексів `*_Run` (не виконано `07-partition-tables.sql` цієї версії): прохід
