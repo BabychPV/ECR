@@ -401,6 +401,7 @@ internal sealed partial class DocumentSourceIssues
     /// last: only the small sides are kept in memory. A look-up of the page, the row and the run for each result was most of the time (144,000
     /// results: 1,240,782 -> 458,576 pages, 7.1 -> 4.7 s). The runs are those the results name, so each is looked up once. The stamps of
     /// the rows are read as in <see cref="SourceTokenSql"/>.
+    /// Every period and every table of a document is asked once (<see cref="CurrentStatesAsync"/> makes them distinct): one given twice would count its results twice.
     /// </remarks>
     internal const string SourceFingerprintSql =
         SourcesCte + "\n" +
