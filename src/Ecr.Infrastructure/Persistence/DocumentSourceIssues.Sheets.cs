@@ -306,16 +306,16 @@ internal sealed partial class DocumentSourceIssues
 
     /// <summary>The approval a changed source is newer than.</summary>
     /// <param name="ApprovedAt">The earliest one.</param>
-    /// <param name="SheetDefIds">The approved sheets that hold the older numbers; <c>null</c> - the month as a whole.</param>
-    private sealed record StaleApproval(DateTime ApprovedAt, IReadOnlyList<int>? SheetDefIds);
+    /// <param name="Sheets">The approved sheets that hold the older numbers, copies apart; <c>null</c> - the month as a whole.</param>
+    private sealed record StaleApproval(DateTime ApprovedAt, IReadOnlyList<(int SheetDefId, long? CopyId)>? Sheets);
 
     /// <summary>The sheets several findings are about; <c>null</c> - one of them is about the month as a whole.</summary>
-    internal static IReadOnlyList<int>? SheetsOf(IEnumerable<SourceIssueFinding> findings)
+    internal static IReadOnlyList<(int SheetDefId, long? CopyId)>? SheetsOf(IEnumerable<SourceIssueFinding> findings)
     {
-        var sheets = new SortedSet<int>();
+        var sheets = new SortedSet<(int SheetDefId, long? CopyId)>();
         foreach (var finding in findings)
         {
-            if (finding.SheetDefIds is not { } own)
+            if (finding.Sheets is not { } own)
             {
                 return null;
             }
@@ -332,13 +332,13 @@ internal sealed partial class DocumentSourceIssues
         var all = findings.ToList();
         return all.Count == 1
             ? all[0]
-            : all[0] with { Row = SourceIssueRow.Join([.. all.Select(f => f.Row)]), SheetDefIds = SheetsOf(all), PerSource = all };
+            : all[0] with { Row = SourceIssueRow.Join([.. all.Select(f => f.Row)]), Sheets = SheetsOf(all), PerSource = all };
     }
 
     /// <summary>These sheets, or <c>null</c> when none of them has a moment of approval.</summary>
     private static StaleApproval? StaleOf(List<SheetApproval> sheets, bool wholeMonth)
         => EarliestApproval(sheets) is { } at
-            ? new StaleApproval(at, wholeMonth ? null : [.. sheets.Select(s => s.SheetDefId).Distinct().Order()])
+            ? new StaleApproval(at, wholeMonth ? null : [.. sheets.Select(s => (s.SheetDefId, s.CopyId)).Distinct().Order()])
             : null;
 
     /// <summary>

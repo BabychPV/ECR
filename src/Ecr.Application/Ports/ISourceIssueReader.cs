@@ -65,7 +65,7 @@ public sealed record SourceIssueRow(
                 ApprovedAt = rows.Min(r => r.ApprovedAt),
                 ApprovedSheets = rows.Any(r => r.ApprovedSheets is null)
                     ? null
-                    : [.. rows.SelectMany(r => r.ApprovedSheets!).DistinctBy(s => s.SheetDefId)],
+                    : [.. rows.SelectMany(r => r.ApprovedSheets!).DistinctBy(s => (s.SheetDefId, s.SheetCopyId))],
                 PerSource = rows,
             };
     }
@@ -73,8 +73,9 @@ public sealed record SourceIssueRow(
 
 /// <summary>An approved sheet whose source changed since.</summary>
 /// <param name="SheetDefId">Sheet (visibility).</param>
-/// <param name="NameL10n">Its name.</param>
-public sealed record SourceIssueSheet(int SheetDefId, Ecr.Domain.ValueObjects.LocalizedText NameL10n);
+/// <param name="NameL10n">Its name in the document; with its number when the sheet has copies.</param>
+/// <param name="SheetCopyId">The copy; <c>null</c> - the original.</param>
+public sealed record SourceIssueSheet(int SheetDefId, Ecr.Domain.ValueObjects.LocalizedText NameL10n, long? SheetCopyId = null);
 
 /// <summary>A period of a document whose source changed after an approval, for the document list.</summary>
 /// <param name="PeriodKey">Period of the document.</param>

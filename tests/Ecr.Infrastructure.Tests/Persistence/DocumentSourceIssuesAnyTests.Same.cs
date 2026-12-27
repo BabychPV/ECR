@@ -109,7 +109,7 @@ public sealed partial class DocumentSourceIssuesAnyTests
             {
                 foreach (var finding in await issues.ListAsync(document, [March], CancellationToken.None))
                 {
-                    sheets.Add(name, finding.SheetDefIds);
+                    sheets.Add(name, finding.Sheets?.Select(s => s.SheetDefId).ToList());
                 }
             }
 

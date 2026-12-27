@@ -194,7 +194,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                                     ISourceIssueReader.SourceChangedAfterApproval, periodKey, month, (year * 100) + month, vanished,
                                     gone.ProjectCode, gone.DocumentKey, null, older.ApprovedAt, null) { DataChanged = true },
                                 ReasonChanged,
-                                stateId) { SheetDefIds = older.SheetDefIds }));
+                                stateId) { Sheets = older.Sheets }));
                     }
 
                     continue;
@@ -254,7 +254,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                             kind, periodKey, month, (year * 100) + month, source.DocumentId, facts.ProjectCode,
                             facts.DocumentKey, sourceApprovedAt, stale?.ApprovedAt ?? approvedAt, changedAt) { DataChanged = reason == ReasonChanged },
                         reason,
-                        stateId) { SheetDefIds = stale?.SheetDefIds });
+                        stateId) { Sheets = stale?.Sheets });
                 }
             }
         }
@@ -891,8 +891,8 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
 /// <param name="StateId">Найменший id стану оригіналу аркуша споживача за період (сутність знахідки); <c>null</c> — станів немає.</param>
 internal sealed record SourceIssueFinding(SourceIssueRow Row, string? Reason, long? StateId)
 {
-    /// <summary>The approved sheets that hold the older numbers; <c>null</c> - the row is about the month as a whole.</summary>
-    public IReadOnlyList<int>? SheetDefIds { get; init; }
+    /// <summary>The approved sheets that hold the older numbers, copies apart; <c>null</c> - the row is about the month as a whole.</summary>
+    public IReadOnlyList<(int SheetDefId, long? CopyId)>? Sheets { get; init; }
 
     /// <summary>The findings of several sources this one was joined from; <c>null</c> - there is one source.</summary>
     public IReadOnlyList<SourceIssueFinding>? PerSource { get; init; }
