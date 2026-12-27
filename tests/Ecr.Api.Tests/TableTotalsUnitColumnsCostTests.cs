@@ -1,0 +1,205 @@
+using System.Data.Common;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// F11: a table of twelve pairs "number column, unit column" asks the database for its totals as often as a table of one pair, and every
+/// pair keeps the unit and the defaults of its own. Synthetic data only.
+/// </summary>
+/// <remarks>
+/// MUTATIONS (each turns a test here red): the unit of the first pair for all of them; the default unit of another pair; the rows of a unit
+/// counted over all pairs; one statement for each pair.
+/// </remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage3)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+public sealed class TableTotalsUnitColumnsCostTests(PagingDatabase database) : IClassFixture<PagingDatabase>
+{
+    private const int Rows = 6;
+    private const int RowWithoutNumber = 4;
+    private const int RowWithoutUnit = 5;
+    private const int RowWithEmptyUnit = 6;
+    private const decimal DefaultNumber = 7m;
+
+    private static readonly AsyncLocal<StrongBox<bool>?> Measuring = new();
+
+    private readonly SqlServerFixture sql = database.Sql;
+
+    [Fact]
+    public async Task Twelve_unit_columns_cost_as_many_commands_as_one()
+    {
+        var one = await TotalsAsync(pairs: 1).ConfigureAwait(true);
+        var twelve = await TotalsAsync(pairs: 12).ConfigureAwait(true);
+
+        Assert.True(
+            one.Commands.Count == twelve.Commands.Count,
+            $"1 pair: {one.Commands.Count}, 12 pairs: {twelve.Commands.Count}\n" + string.Join("\n---\n", twelve.Commands));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(12)]
+    public async Task Every_pair_keeps_its_own_unit_and_its_own_defaults(int pairs)
+    {
+        var read = await TotalsAsync(pairs).ConfigureAwait(true);
+
+        for (var pair = 1; pair <= pairs; pair++)
+        {
+            Assert.Equal(Expected(pair, read.Units), read.Totals[pair - 1]);
+        }
+    }
+
+    /// <summary>Every second pair has a number by default, every third a unit by default.</summary>
+    private static bool HasDefaultNumber(int pair) => pair % 2 == 1;
+
+    private static bool HasDefaultUnit(int pair) => pair % 3 == 0;
+
+    private static decimal NumberOf(int pair, int row) => (row * 100m) + pair;
+
+    private static int UnitOf(int pair, int row, int[] units) => units[(row + pair) % 3];
+
+    private static int DefaultUnitOf(int pair, int[] units) => units[pair % 2];
+
+    /// <summary>What the page shows, row by row: units in the order they first appear.</summary>
+    private static (int? Unit, decimal Sum, int Count)[] Expected(int pair, int[] units)
+    {
+        var result = new List<(int? Unit, decimal Sum, int Count)>();
+        for (var row = 1; row <= Rows; row++)
+        {
+            if (row == RowWithoutNumber && !HasDefaultNumber(pair))
+            {
+                continue;
+            }
+
+            var number = row == RowWithoutNumber ? DefaultNumber : NumberOf(pair, row);
+            int? unit = row switch
+            {
+                RowWithEmptyUnit => null,
+                RowWithoutUnit => HasDefaultUnit(pair) ? DefaultUnitOf(pair, units) : null,
+                _ => UnitOf(pair, row, units),
+            };
+            var at = result.FindIndex(r => r.Unit == unit);
+            if (at < 0)
+            {
+                result.Add((unit, number, 1));
+            }
+            else
+            {
+                result[at] = (unit, result[at].Sum + number, result[at].Count + 1);
+            }
+        }
+
+        return [.. result];
+    }
+
+    /// <summary>The totals of a new table and the commands of the second of two equal requests: the structure and the rights are in memory then.</summary>
+    private async Task<(List<string> Commands, List<(int? Unit, decimal Sum, int Count)[]> Totals, int[] Units)> TotalsAsync(int pairs)
+    {
+        var (doc, units) = await ArrangeAsync(pairs).ConfigureAwait(false);
+        var (user, _) = await TableRowsPagingApiTests.ReaderAsync(sql, doc, denyColumn: false).ConfigureAwait(false);
+        var codes = await TableRowsPagingApiTests.CodesAsync(sql, doc).ConfigureAwait(false);
+        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300);
+        app.Server.PreserveExecutionContext = true;
+        using var client = await TableRowsPagingApiTests.SignInAsync(app, user).ConfigureAwait(false);
+        var url = string.Create(CultureInfo.InvariantCulture, $"/api/v1/documents/{doc.DocumentId}/tables/{doc.TableInstanceId}/totals");
+        using (await TableRowsPagingApiTests.GetAsync(client, url).ConfigureAwait(false))
+        {
+        }
+
+        // Only what asks for this table counts: a reading of settings or of rights that comes in between is not the subject.
+        var commands = new List<string>();
+        using var counter = new SqlClientCommandCounter(new CommandTally(), command =>
+        {
+            if (Measuring.Value is not { Value: true } || !AsksForTheTable(command, doc.TableInstanceId))
+            {
+                return false;
+            }
+
+            lock (commands)
+            {
+                commands.Add(command.CommandText);
+            }
+
+            return true;
+        });
+        Measuring.Value = new StrongBox<bool>(true);
+        List<(int? Unit, decimal Sum, int Count)[]> totals = [];
+        try
+        {
+            using var body = await TableRowsPagingApiTests.GetAsync(client, url).ConfigureAwait(false);
+            var columns = body.RootElement.GetProperty("columns");
+            for (var pair = 1; pair <= pairs; pair++)
+            {
+                totals.Add([.. columns.GetProperty(codes[doc.ColumnDefIds[AmountAt(pair)]]).GetProperty("units").EnumerateArray().Select(u => (
+                    u.GetProperty("unitId").ValueKind == JsonValueKind.Null ? (int?)null : u.GetProperty("unitId").GetInt32(),
+                    decimal.Parse(u.GetProperty("sum").ToString(), CultureInfo.InvariantCulture),
+                    u.GetProperty("count").GetInt32()))]);
+            }
+        }
+        finally
+        {
+            Measuring.Value = null;
+        }
+
+        Assert.NotEmpty(commands);
+        return (commands, totals, units);
+    }
+
+    private static bool AsksForTheTable(DbCommand command, long tableInstanceId)
+        => command.Parameters.Cast<DbParameter>().Any(p => p.Value switch
+        {
+            long id => id == tableInstanceId,
+            string ids => ids == string.Create(CultureInfo.InvariantCulture, $"[{tableInstanceId}]"),
+            _ => false,
+        });
+
+    private static int AmountAt(int pair) => (pair * 2) - 1;
+
+    private static int UnitAt(int pair) => pair * 2;
+
+    private async Task<(TestDocument Doc, int[] Units)> ArrangeAsync(int pairs)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(202601, columnCount: 1 + (pairs * 2), rowCount: Rows).ConfigureAwait(false);
+        await using var db = builder.CreateContext();
+        var units = (await db.Database.SqlQuery<int>($"SELECT TOP (3) Id AS Value FROM uom.Unit ORDER BY Id").ToListAsync().ConfigureAwait(false)).ToArray();
+        for (var pair = 1; pair <= pairs; pair++)
+        {
+            var (amount, unit) = (doc.ColumnDefIds[AmountAt(pair)], doc.ColumnDefIds[UnitAt(pair)]);
+            var number = HasDefaultNumber(pair) ? DefaultNumber.ToString(CultureInfo.InvariantCulture) : null;
+            var ofUnit = HasDefaultUnit(pair) ? DefaultUnitOf(pair, units).ToString(CultureInfo.InvariantCulture) : null;
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                UPDATE cfg.ColumnDef SET DefaultValue = {number} WHERE Id = {amount};
+                UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Unit}, DefaultValue = {ofUnit} WHERE Id = {unit};
+                """).ConfigureAwait(false);
+            for (var row = 1; row <= Rows; row++)
+            {
+                if (row != RowWithoutNumber)
+                {
+                    Add(row, amount, new CellValueData { ValueNumeric = NumberOf(pair, row) });
+                }
+
+                if (row != RowWithoutUnit)
+                {
+                    Add(row, unit, row == RowWithEmptyUnit ? new CellValueData { IsEmpty = true } : new CellValueData { ValueUnitId = UnitOf(pair, row, units) });
+                }
+            }
+        }
+
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return (doc, units);
+
+        void Add(int row, int column, CellValueData value)
+            => db.CellValues.Add(new CellValue(new CellAddress(doc.PeriodKey, doc.RowIds[row - 1], column), doc.TableDefId, value));
+    }
+}
