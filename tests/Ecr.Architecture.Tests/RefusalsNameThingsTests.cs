@@ -89,6 +89,22 @@ public sealed class RefusalsNameThingsTests
         }
     }
 
+    /// <summary>The mail to the owner of the project: the way out, no number of an error of the server.</summary>
+    [Theory]
+    [Trait("Finding", "H03")]
+    [InlineData("notifications.archiveTransfer.failedInUse.body")]
+    [InlineData("notifications.archiveTransfer.failedLostKey.body")]
+    public void The_mail_about_a_failed_move_has_words_in_each_language(string key)
+    {
+        foreach (var language in RefusalSentences.Languages)
+        {
+            Assert.True(RefusalSentences.Catalog(language).Strings.TryGetValue(key, out var text), $"{key} ({language}) is not in the seed.");
+            Assert.Contains("{projects}", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("{reason}", text, StringComparison.Ordinal);
+            Assert.Contains(Administrator(language), text, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     private static string Text(string language, string key) => RefusalSentences.Catalog(language).Strings[key];
 
     private static string Administrator(string language) => language switch

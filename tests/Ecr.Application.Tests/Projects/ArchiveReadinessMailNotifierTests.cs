@@ -312,6 +312,28 @@ public sealed class ArchiveReadinessMailNotifierTests
             _queued.Select(m => (m.To!, m.Body)).OrderBy(m => m.Item1));
     }
 
+    /// <summary>H03: a move that a person can help says why and what to do; the number of the server stays for the reasons without a text.</summary>
+    [Theory]
+    [Trait("Finding", "H03")]
+    [InlineData("SQL 50022", "busy: P70 2060")]
+    [InlineData("SQL 50023", "no key: P70 2060")]
+    [InlineData("SQL 50010", "failed: SQL 50010")]
+    public async Task A_failed_move_tells_its_reason_in_words(string reason, string body)
+    {
+        _catalog.Add("en", "notifications.archiveTransfer.failed.subject", "Year {year} failed")
+            .Add("en", "notifications.archiveTransfer.failed.body", "failed: {reason}")
+            .Add("en", "notifications.archiveTransfer.failedInUse.body", "busy: {projects} {year}")
+            .Add("en", "notifications.archiveTransfer.failedLostKey.body", "no key: {projects} {year}");
+
+        await Notifier().TransferAsync(
+            ArchiveTransferMail.Failed, [ProjectId],
+            new Dictionary<string, string> { ["year"] = "2060", ["projects"] = "P70", ["reason"] = reason },
+            CancellationToken.None);
+
+        var mail = Assert.Single(_queued);
+        Assert.Equal(("archive.transfer.failed", "Year 2060 failed", body), (mail.Code, mail.Subject, mail.Body));
+    }
+
     /// <summary>
     /// ✎ restore-tails: лист ночі повернення — тому, хто просив (навіть без керування проєктом), і власнику; кожному його
     /// мовою; той, хто просив, і є власником — один лист.
