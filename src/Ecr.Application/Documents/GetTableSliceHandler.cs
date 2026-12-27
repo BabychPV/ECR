@@ -636,6 +636,7 @@ public sealed class GetTableSliceHandler(
                 AddedAfterApprovalOf = approvedWithout.GetValueOrDefault(c.Id),
                 IsLeftOut = lateCells.LeftOut.Contains(c.Id),
                 ShowTotal = c.ShowsTotal,
+                UnitColumnCode = RowUnits.UnitColumnOf(table, c, readable.CanReadColumn)?.Code,
             })
             .ToList();
 
@@ -754,7 +755,8 @@ public sealed class GetTableSliceHandler(
                 IsOrphaned: orphans.TryGetValue(r.RowId, out var orph) && orph,
                 Style: StyleOf(styleById, r.Def?.StyleId),
                 Defaults: RowDefaults(r.Def, visibleColumnCodes),
-                ParentRowKey: r.Def?.ParentRowDefId is { } parentId ? rowKeyByDefId.GetValueOrDefault(parentId) : null))
+                ParentRowKey: r.Def?.ParentRowDefId is { } parentId ? rowKeyByDefId.GetValueOrDefault(parentId) : null,
+                UnitId: r.Def?.UnitId))
             .ToList();
 
         // 5. Компактні мапи: grid має одразу знати, що сіре і чому (заборони),

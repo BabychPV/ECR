@@ -153,7 +153,7 @@ describe('F193: the total of a column is switched off in the template', () => {
     const result = { matched: 2, total: 2 } as unknown as Parameters<typeof ShownSum>[0]['result'];
     render(
       <MantineProvider>
-        <ShownSum view={view} query={query} result={result} totals={null} overlay={{}} />
+        <ShownSum view={view} query={query} result={result} totals={null} overlay={{}} unitName={String} />
       </MantineProvider>,
     );
 
