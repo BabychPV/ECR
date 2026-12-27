@@ -67,6 +67,10 @@ function watch(page: Page): { readonly same: () => Promise<boolean>; readonly lo
   };
 }
 
+/** Reads the stand page had no answer for. Each load of the page keeps its own list, so it is asked before the page is loaded again. */
+const unansweredOf = (page: Page): Promise<string[]> =>
+  page.evaluate(() => (window as unknown as { __standUnanswered?: string[] }).__standUnanswered ?? []);
+
 async function click(page: Page, row: number): Promise<void> {
   const box = await cell(page, row).boundingBox();
   if (box === null) throw new Error(`row ${String(row)} is not on the screen`);
@@ -85,11 +89,13 @@ for (const kind of kinds) {
     }
     const seen: Record<string, number> = {};
     const lost: string[] = [];
+    const unanswered = new Set<string>();
     const watched = watch(page);
     let used = kind.rows;
     for (const pause of PausesMs) {
       for (let round = 0; round < (kind.hidden === true ? Math.ceil(Rounds / 2) : Rounds); round += 1) {
         if (used >= kind.rows) {
+          for (const read of await unansweredOf(page)) unanswered.add(read);
           await page.goto(`${Stand}${kind.query}`);
           await expect(cell(page, 1)).toBeVisible({ timeout: 60_000 });
           if (kind.slower !== undefined) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: kind.slower });
@@ -134,8 +140,8 @@ for (const kind of kinds) {
       }
     }
     console.log(`[enterThenType] ${kind.name}: ${JSON.stringify(seen)}`);
-    const unanswered = await page.evaluate(() => (window as unknown as { __standUnanswered?: string[] }).__standUnanswered ?? []);
-    expect(unanswered, 'reads the stand page does not answer').toEqual([]);
+    for (const read of await unansweredOf(page)) unanswered.add(read);
+    expect([...unanswered], 'reads the stand page does not answer').toEqual([]);
     expect(lost, lost.join('\n')).toEqual([]);
   });
 }
