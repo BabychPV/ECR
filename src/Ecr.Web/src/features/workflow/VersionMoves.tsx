@@ -1,13 +1,15 @@
 import type { JSX } from 'react';
 import { Alert, Group, List, Stack, Text, Title } from '@mantine/core';
 import { useVersionMoves, type VersionMove } from '@/features/workflow/api';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { Timestamp } from '@/shared/ui/Timestamp';
 
 /** One move, and what has to be done about the numbers people typed. */
 function MoveRow({ move }: { readonly move: VersionMove }): JSX.Element {
+  const periodName = usePeriodName();
+
   return (
     <Stack gap={4} role="listitem" data-testid="document-version-move">
       <Group gap="xs">
@@ -18,7 +20,7 @@ function MoveRow({ move }: { readonly move: VersionMove }): JSX.Element {
         <Text size="sm" c="dimmed">
           {move.fromPeriodKey === null
             ? t('workflow.versionMoveWhole')
-            : t('workflow.versionMoveFrom', { period: formatPeriodKey(move.fromPeriodKey) || String(move.fromPeriodKey) })}
+            : t('workflow.versionMoveFrom', { period: periodName(move.fromPeriodKey) })}
         </Text>
         <Text size="sm">{move.byDisplayName}</Text>
       </Group>

@@ -1,7 +1,7 @@
 import type { DocumentTableDto } from '@/api/types';
 import { waitingCellKey, waitingTableKey, type WaitingMarks } from '@/features/grid/waitingMarks';
 import { rowKeyText } from '@/features/grid/rowKeyText';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { periodNameOf, type PeriodName } from '../documentPeriod';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { sheetTabKey } from '../sheetCopies/sheetCopyTypes';
@@ -27,15 +27,13 @@ export function distinctWaiting(lists: readonly (readonly WaitingIssue[] | null 
   return [...seen.values()];
 }
 
-export const waitingMonth = (periodKey: number): string => formatPeriodKey(periodKey) || String(periodKey);
-
 /** Months that hold the values back, as the person knows them: «Limits: February 2025, March 2025»; one sheet needs no name. */
-export function waitingMonths(issue: WaitingIssue, tables: readonly DocumentTableDto[]): string {
+export function waitingMonths(issue: WaitingIssue, tables: readonly DocumentTableDto[], nameOf: PeriodName = periodNameOf): string {
   const sheets = new Map<string, { readonly name: string; readonly months: string[] }>();
   for (const held of issue.blocking) {
     const key = sheetTabKey(held.sheetCode ?? '', held.sheetCopyId ?? null);
     const sheet = sheets.get(key) ?? { name: sheetNameOf(held.sheetCode, held.sheetCopyId ?? null, tables), months: [] };
-    sheet.months.push(waitingMonth(held.periodKey));
+    sheet.months.push(nameOf(held.periodKey));
     sheets.set(key, sheet);
   }
   const lists = [...sheets.values()];
@@ -82,7 +80,7 @@ export const waitingSheetKeys = (issue: WaitingIssue): readonly string[] => shee
 export const waitingSheetName = (issue: WaitingIssue, tables: readonly DocumentTableDto[]): string =>
   sheetsOf(issue).map((sheet) => sheetNameOf(sheet.code, sheet.copy, tables)).join(', ');
 
-function problemOf(issue: WaitingIssue): string {
+function problemOf(issue: WaitingIssue, nameOf: PeriodName): string {
   switch (issue.state) {
     case 'BeingWritten':
       return t('issues.waiting.titleBeingWritten', { count: issue.count });
@@ -94,7 +92,7 @@ function problemOf(issue: WaitingIssue): string {
       if (months.length === 0) return t('issues.waiting.titleOtherSheet', { count: issue.count });
 
       return months.length === 1
-        ? t('issues.waiting.title', { month: waitingMonth(months[0]!), count: issue.count })
+        ? t('issues.waiting.title', { month: nameOf(months[0]!), count: issue.count })
         : t('issues.waiting.titleSeveral', { months: months.length, count: issue.count });
     }
   }
@@ -120,7 +118,7 @@ export function waitingMarksOf(items: readonly IssueItem[]): Omit<WaitingMarks, 
 }
 
 /** Items of the list; one for all values that the same approved months hold back. */
-export function waitingShown(waiting: readonly WaitingIssue[], tables: readonly DocumentTableDto[]): WaitingShown {
+export function waitingShown(waiting: readonly WaitingIssue[], tables: readonly DocumentTableDto[], nameOf: PeriodName = periodNameOf): WaitingShown {
   const items = waiting
     .filter((issue) => !issue.left)
     .map((issue): IssueItem => {
@@ -133,7 +131,7 @@ export function waitingShown(waiting: readonly WaitingIssue[], tables: readonly 
         sheetName: waitingSheetName(issue, tables),
         kind: 'waiting',
         severity: 'warning',
-        problem: problemOf(issue),
+        problem: problemOf(issue, nameOf),
         where: '',
         why: null,
         // Nothing to do while the values are being written: named, not counted.

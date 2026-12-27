@@ -1,5 +1,5 @@
 import { formatMonthName } from '@/shared/format';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { periodNameOf, type PeriodName } from '@/features/documents/documentPeriod';
 import { t } from '@/shared/i18n';
 import type { AssignmentLevel, AssignmentSlice, EditAssignment, MyEditAssignmentsView } from './types';
 
@@ -41,11 +41,11 @@ export function sameSlice(a: AssignmentSlice, b: AssignmentSlice): boolean {
 }
 
 /** Slice label: «January», «January · sheet AIR», «Whole document». */
-export function sliceLabel(slice: AssignmentSlice): string {
+export function sliceLabel(slice: AssignmentSlice, nameOf: PeriodName = periodNameOf): string {
   const parts: string[] = [];
 
   if (slice.monthNumber != null) parts.push(formatMonthName(slice.monthNumber));
-  if (slice.periodKey != null) parts.push(formatPeriodKey(slice.periodKey) || String(slice.periodKey));
+  if (slice.periodKey != null) parts.push(nameOf(slice.periodKey));
   if (slice.sheetCode != null) parts.push(t('editAssign.sliceSheet', { sheet: slice.sheetCode }));
   if (slice.tableCode != null) parts.push(t('editAssign.sliceTable', { table: slice.tableCode }));
 

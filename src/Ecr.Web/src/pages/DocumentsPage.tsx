@@ -695,7 +695,7 @@ export function DocumentsPage(): JSX.Element {
                                 {document.hasLateEdits && <LateEditsMark />}
                                 {/* ✎ F5-R (D-570): джерело змінено після затвердження місяця. */}
                                 {document.sourceChangedPeriods !== undefined && document.sourceChangedPeriods !== null && (
-                                  <SourceChangedMark periods={document.sourceChangedPeriods} />
+                                  <SourceChangedMark periods={document.sourceChangedPeriods} kind={document.periodKind} />
                                 )}
                                 {/* RC14-D: результати методологій застаріли (лише `true`; `null` — доступ звужено). */}
                                 {document.resultsStale === true && (

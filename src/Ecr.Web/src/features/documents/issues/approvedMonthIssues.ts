@@ -1,4 +1,4 @@
-import { formatPeriodKey } from '@/shared/format';
+import { periodNameOf, type PeriodName } from '../documentPeriod';
 import { approvedMonthNotes } from '../calcStatus/approvedMonthNotes';
 import type { DocumentCalcStatus } from '../calcStatus/calcStatusModel';
 import type { IssueItem } from './documentIssuesModel';
@@ -8,12 +8,12 @@ import type { IssueItem } from './documentIssuesModel';
  * header, so both say the same; months with another cause (F12) are an entry of their own.
  * ⚠ A month that is also closed is named by the server as closed, and is not here.
  */
-export function approvedMonthIssues(status: DocumentCalcStatus | undefined): readonly IssueItem[] {
+export function approvedMonthIssues(status: DocumentCalcStatus | undefined, nameOf: PeriodName = periodNameOf): readonly IssueItem[] {
   // An answer without the expected shape names nothing, as in the header.
   const stale = status?.staleMonths;
   const approved = (Array.isArray(stale) ? stale : []).filter((month) => month.lockedReason === 'approved');
 
-  return approvedMonthNotes(approved, formatPeriodKey).map(
+  return approvedMonthNotes(approved, nameOf).map(
     ({ months, text, hint }, index): IssueItem => ({
       id: index === 0 ? 'approved-months' : `approved-months-${months.join('-')}`,
       sheetKey: null,

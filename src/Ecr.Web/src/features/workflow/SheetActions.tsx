@@ -55,7 +55,7 @@ import { editsDeferToServer, isEditable } from './sheetEditability';
 import { GrantOrder, meetsGrant, type GrantLevelName } from './grantLevels';
 import { roleGrantsApply } from '@/features/documents/projectGrant';
 import { t } from '@/shared/i18n';
-import { formatPeriodKey } from '@/shared/format';
+import { periodNameOf, usePeriodName, type PeriodName } from '@/features/documents/documentPeriod';
 import { DisabledReason } from '@/features/common/DisabledReason';
 import {
   guardSubmitNeedsInput,
@@ -318,6 +318,7 @@ const RequiredGrant: Readonly<Record<'submit' | 'approve' | 'reject', GrantLevel
  */
 export function SheetActions(props: SheetActionsProps): JSX.Element {
   const actions = useSheetActions(props);
+  const periodLabel = usePeriodName();
   const { recalculate, submit, approve, reject, reopen, recall } = actions;
   const hasAnyAction =
     recalculate !== null || submit !== null || approve !== null || reject !== null || reopen !== null || recall.length > 0;
@@ -380,7 +381,7 @@ export function SheetActions(props: SheetActionsProps): JSX.Element {
             aria-disabled={submit.checking || submit.blockedReason !== null || undefined}
             aria-busy={submit.checking || undefined}
           >
-            {submitLabel(submit.periodKey)}
+            {submitLabel(submit.periodKey, periodLabel)}
           </Button>
         </Hint>
       )}
@@ -405,7 +406,7 @@ export function SheetActions(props: SheetActionsProps): JSX.Element {
             {...staleProps}
             {...(approve.blockedReason !== null ? { 'data-disabled': true, 'aria-disabled': true } : {})}
           >
-            {decisionLabel('approve', approve.periodKey)}
+            {decisionLabel('approve', approve.periodKey, periodLabel)}
           </Button>
         </Hint>
       )}
@@ -415,7 +416,7 @@ export function SheetActions(props: SheetActionsProps): JSX.Element {
           next to outlined ones read as a button of a different size. */}
       {reject !== null && (
         <Button color="statusError" variant="outline" onClick={reject.ask} {...staleProps}>
-          {decisionLabel('reject', reject.periodKey)}
+          {decisionLabel('reject', reject.periodKey, periodLabel)}
         </Button>
       )}
 
@@ -427,7 +428,7 @@ export function SheetActions(props: SheetActionsProps): JSX.Element {
 
       {recall.map((item) => (
         <Button key={String(item.periodKey ?? 'sheet')} variant="default" onClick={item.ask} {...staleProps}>
-          {decisionLabel('recall', item.periodKey)}
+          {decisionLabel('recall', item.periodKey, periodLabel)}
         </Button>
       ))}
 
@@ -471,14 +472,9 @@ export function RecalculateKbd(): JSX.Element {
   );
 }
 
-/** The period name for the button and the warning; an unknown key - the key itself. */
-export function periodLabel(periodKey: number): string {
-  return formatPeriodKey(periodKey) || String(periodKey);
-}
-
 /** ✎ D-441: "Submit: <period>" - the button names the period it will submit. */
-export function submitLabel(periodKey: number): string {
-  return t('workflow.submitPeriod', { period: periodLabel(periodKey) });
+export function submitLabel(periodKey: number, nameOf: PeriodName): string {
+  return t('workflow.submitPeriod', { period: nameOf(periodKey) });
 }
 
 /** ✎ D-6: the month of the decision target, the list of months to choose from and the choice itself (yearly layout). */
@@ -590,7 +586,7 @@ function chooseMonth(options: readonly number[], picked: number | null, preferre
 }
 
 /** ✎ D-6: the decision label with the month - "Approve: April 2026"; without a month (not a yearly layout) - as before. */
-export function decisionLabel(action: 'approve' | 'reject' | 'reopen' | 'recall', periodKey: number | null): string {
+export function decisionLabel(action: 'approve' | 'reject' | 'reopen' | 'recall', periodKey: number | null, nameOf: PeriodName): string {
   if (periodKey === null) {
     return action === 'approve'
       ? t('workflow.approve')
@@ -601,7 +597,7 @@ export function decisionLabel(action: 'approve' | 'reject' | 'reopen' | 'recall'
           : t('workflow.recall');
   }
 
-  const period = periodLabel(periodKey);
+  const period = nameOf(periodKey);
 
   return action === 'approve'
     ? t('workflow.approvePeriod', { period })
@@ -798,6 +794,9 @@ export function useSheetActions({
 }: SheetActionsProps): SheetActionsModel {
   const queryClient = useQueryClient();
   const session = useSession();
+  const periodLabel = usePeriodName();
+  // The source can belong to another project; only the same period is known to be of the same kind.
+  const sourceLabel = (source: number, own: number): string => (source === own ? periodLabel(source) : periodNameOf(source));
 
   // A snapshot of this render's address: what the operator sees at the moment of the click (N3-01).
   const here: ActionTarget = { sheetDefId, periodKey, sheetName, sheetCopyId };
@@ -1738,7 +1737,7 @@ export function useSheetActions({
     approveTargetPeriod === null
       ? null
       : approveSource !== null
-        ? t('workflow.approveSourceNotApproved', { period: periodLabel(approveTargetPeriod), source: periodLabel(approveSource) })
+        ? t('workflow.approveSourceNotApproved', { period: periodLabel(approveTargetPeriod), source: sourceLabel(approveSource, approveTargetPeriod) })
         : (refreshReason ?? recalcWaitReason(approveTargetPeriod));
 
   // ⛔ Stage 3 audit, lane "Documents core" (`lane3-workflow-buttons-not-grouped`,
@@ -1784,7 +1783,7 @@ export function useSheetActions({
     recalcBlock === 'sheetApproved'
       ? t('workflow.recalculateSheetApproved', { sheet: sheetName ?? String(sheetDefId) })
       : recalcBlock === 'allApproved'
-        ? t('workflow.recalculateAllApproved', { period: formatPeriodKey(periodKey) || String(periodKey) })
+        ? t('workflow.recalculateAllApproved', { period: periodLabel(periodKey) })
         : recalcBlock === 'locked'
           ? t('workflow.recalculateLocked')
           : null;
@@ -1828,7 +1827,7 @@ export function useSheetActions({
     submitPeriod === null
       ? null
       : unapprovedSource !== null
-        ? t('workflow.submitSourceNotApproved', { period: periodLabel(submitPeriod), source: periodLabel(unapprovedSource) })
+        ? t('workflow.submitSourceNotApproved', { period: periodLabel(submitPeriod), source: sourceLabel(unapprovedSource, submitPeriod) })
         : (refreshReason ?? recalcWaitReason(submitPeriod) ?? numbersReasonOf(target?.periods.find((period) => period.periodKey === submitPeriod)));
   const waitsOnlyForCalculation = unapprovedSource === null && refreshReason === null && !waitsForNumbers;
   const waitsForFirstCalculation = neverCalculated && waitsOnlyForCalculation;

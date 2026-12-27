@@ -11,7 +11,8 @@ import { t } from '@/shared/i18n';
 import type { IssueNames, IssueTarget } from './documentIssuesModel';
 import type { IssueReopenAction } from './issueReopenAction';
 import { sheetTabKey } from '../sheetCopies/sheetCopyTypes';
-import { tableOfWaiting, waitingCellName, waitingMonth, waitingMonths } from './waitingIssues';
+import { usePeriodName, type PeriodName } from '../documentPeriod';
+import { tableOfWaiting, waitingCellName, waitingMonths } from './waitingIssues';
 import { decideWaitingValues, getWaitingValues, type WaitingIssue, type WaitingIssueValue } from './waitingValuesApi';
 
 /** Values shown before "Show all". */
@@ -157,7 +158,7 @@ function useDecision(documentId: number, issue: WaitingIssue): { readonly decide
 }
 
 /** Why the values wait and what to do, in the order a person asks. */
-function hintsOf(issue: WaitingIssue, tables: readonly DocumentTableDto[], canDecide: boolean, closed: boolean): string[] {
+function hintsOf(issue: WaitingIssue, tables: readonly DocumentTableDto[], canDecide: boolean, closed: boolean, nameOf: PeriodName): string[] {
   if (issue.state === 'BeingWritten') return [t('issues.waiting.beingWrittenHint')];
   if (issue.state === 'Stuck') {
     const sources = [...new Set(issue.values.map((value) => value.sourceName).filter((name): name is string => name !== null))];
@@ -166,7 +167,7 @@ function hintsOf(issue: WaitingIssue, tables: readonly DocumentTableDto[], canDe
   }
   if (issue.blocking.length === 0) return [t('issues.waiting.otherSheetHint')];
 
-  const months = waitingMonths(issue, tables);
+  const months = waitingMonths(issue, tables, nameOf);
   const hints = [
     issue.blocking.length > 1
       ? t('issues.waiting.whyAll', { months })
@@ -186,6 +187,7 @@ function hintsOf(issue: WaitingIssue, tables: readonly DocumentTableDto[], canDe
 /** One issue "values of the source wait for an approved month": the numbers, why, and both answers side by side. */
 export function WaitingIssueRow({ issue, problem, sheetName, documentId, periodKey, tables, names, activeSheet, reopen, onGo, onGoSheet }: WaitingIssueRowProps): JSX.Element {
   const { decide, pending } = useDecision(documentId, issue);
+  const periodName = usePeriodName();
   const canDecide = issue.blocking.some((held) => held.canDecide);
   const here = issue.blocking.filter((held) => held.canDecide && held.sheetCode !== null && sheetTabKey(held.sheetCode, held.sheetCopyId ?? null) === activeSheet);
   const reopenable = here.filter((held) => reopen !== null && reopen.months.includes(held.periodKey));
@@ -207,7 +209,7 @@ export function WaitingIssueRow({ issue, problem, sheetName, documentId, periodK
           {t('issues.waiting.since', { sheet: sheetName, date: formatDateTime(issue.since) })}
         </Text>
         <ValuesTable key={issue.stamp} issue={issue} documentId={documentId} periodKey={periodKey} tables={tables} names={names} />
-        {hintsOf(issue, tables, canDecide, here.length > 0 && reopenable.length === 0).map((hint) => (
+        {hintsOf(issue, tables, canDecide, here.length > 0 && reopenable.length === 0, periodName).map((hint) => (
           <Text key={hint} size="xs" data-issue-why="">
             {hint}
           </Text>
@@ -215,7 +217,7 @@ export function WaitingIssueRow({ issue, problem, sheetName, documentId, periodK
         <Group gap="xs" mt="xs" wrap="wrap" className="ecr-issue-actions">
           {reopenable.slice(0, ReopenButtons).map((held) => (
             <Button key={held.periodKey} size="xs" variant="default" onClick={() => reopen?.ask(held.periodKey)} data-waiting-reopen={held.periodKey}>
-              {t('issues.waiting.reopen', { month: waitingMonth(held.periodKey) })}
+              {t('issues.waiting.reopen', { month: periodName(held.periodKey) })}
             </Button>
           ))}
           {canDecide && (
@@ -246,11 +248,12 @@ export function WaitingIssueRow({ issue, problem, sheetName, documentId, periodK
 
 function LeftGroup({ issue, sheetName, documentId, periodKey, tables, names }: WaitingContext & { readonly issue: WaitingIssue; readonly sheetName: string }): JSX.Element {
   const { decide, pending } = useDecision(documentId, issue);
+  const periodName = usePeriodName();
 
   return (
     <div className="ecr-waiting-left-group" data-waiting-left={issue.blocking.map((held) => held.periodKey).join(' ')}>
       <Text size="sm" fw={500}>
-        {waitingMonths(issue, tables)}
+        {waitingMonths(issue, tables, periodName)}
       </Text>
       <Text size="xs" c="dimmed">
         {t('issues.waiting.leftBy', { sheet: sheetName, name: issue.leftBy ?? '—', date: issue.leftAt === null ? '—' : formatDateTime(issue.leftAt) })}

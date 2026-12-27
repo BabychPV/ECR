@@ -1,5 +1,6 @@
-import { useId, useState, type JSX } from 'react';
+import { useContext, useId, useState, type JSX } from 'react';
 import { Badge, Button, Popover, Stack, Text } from '@mantine/core';
+import { DocumentPeriodContext } from '@/features/documents/documentPeriod';
 import { formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { badgeLook } from '@/shared/ui/StatusBadge';
@@ -26,15 +27,16 @@ export interface ReopenedMonthsChipProps {
 export function ReopenedMonthsChip({ periods, timeZoneId }: ReopenedMonthsChipProps): JSX.Element | null {
   const summaryId = useId();
   const [months, setMonths] = useState(false);
+  const kind = useContext(DocumentPeriodContext)?.kind;
   if (periods.length === 0) return null;
 
   const until = (openUntil: string): string => untilTextInZone(openUntil, timeZoneId);
-  const ranges = reopenedRanges(periods, until);
+  const ranges = reopenedRanges(periods, until, kind);
   const rangeTexts = ranges.map((range) => t('document.notices.reopenedRange', { months: range.months, until: range.until }));
   const label = t('document.notices.reopened', { ranges: rangeTexts.join('; ') });
   const lines = [...periods]
     .sort((a, b) => a.periodKey - b.periodKey)
-    .map((period) => ({ key: period.periodKey, text: t('document.reopen.done', { period: formatPeriodKey(period.periodKey), until: until(period.openUntil) }) }));
+    .map((period) => ({ key: period.periodKey, text: t('document.reopen.done', { period: formatPeriodKey(period.periodKey, kind), until: until(period.openUntil) }) }));
   const look = badgeLook('info');
 
   return (

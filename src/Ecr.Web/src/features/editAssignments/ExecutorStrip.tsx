@@ -1,3 +1,4 @@
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { NoticeSlot } from '@/features/documents/notices/NoticeSlot';
 import { useRef, useState, type JSX } from 'react';
 import { Button, Group, Paper, Popover, Stack, Text } from '@mantine/core';
@@ -32,6 +33,7 @@ interface ExecutorStripProps {
  */
 export function ExecutorStrip({ documentId, periodKey }: ExecutorStripProps): JSX.Element | null {
   const mine = useMyEditAssignments();
+  const periodName = usePeriodName();
   // «View only» simulation: «Filled» is an action on behalf of the executor, in simulation mode it is absent (as in the EditAssignmentsAction menu).
   const simulating = useSession().data?.isSimulation === true;
   const fill = useFillEditAssignment(documentId, periodKey);
@@ -84,7 +86,7 @@ export function ExecutorStrip({ documentId, periodKey }: ExecutorStripProps): JS
     >
       <Stack gap="xs">
         {items.map((item) => {
-          const label = sliceLabel(item.slice);
+          const label = sliceLabel(item.slice, periodName);
           const canFill = item.status !== 'Filled' && !simulating;
           const canRecall = item.status === 'Filled' && !simulating;
 

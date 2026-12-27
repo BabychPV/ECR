@@ -1,8 +1,8 @@
 import type { JSX } from 'react';
 import { Alert, Group } from '@mantine/core';
-import { formatPeriodKey } from '@/shared/format/periodKey';
 import { t } from '@/shared/i18n';
 import type { DocumentLock } from './documentLock';
+import { usePeriodName, type PeriodName } from './documentPeriod';
 import { yearLabel } from './yearLayout';
 
 /** Banner properties. */
@@ -38,20 +38,21 @@ export function DocumentLockBanner({
   periodAction = null,
   yearLayout = false,
 }: DocumentLockBannerProps): JSX.Element | null {
+  const nameOf = usePeriodName();
   if (lock === null) return null;
 
   return (
     <Alert color="statusWarning" variant="light" role="status" data-document-lock={lock}>
-      {textOf(lock, periodKey, yearLayout)}
+      {textOf(lock, periodKey, yearLayout, nameOf)}
       {lock === 'periodClosed' && periodAction !== null && <Group mt="xs">{periodAction}</Group>}
     </Alert>
   );
 }
 
-function textOf(lock: DocumentLock, periodKey: number, yearLayout: boolean): string {
+function textOf(lock: DocumentLock, periodKey: number, yearLayout: boolean, nameOf: PeriodName): string {
   // ✎ UAT 08.11 (F13-p209 P2-1): the period — by name («January 2026»), not by the raw key 202601.
   // ✎ LAND-YEAR L7a: a «year» document — «Year 2026».
-  const period = yearLayout ? yearLabel(periodKey) : formatPeriodKey(periodKey) || String(periodKey);
+  const period = yearLayout ? yearLabel(periodKey) : nameOf(periodKey);
 
   switch (lock) {
     case 'projectArchived':

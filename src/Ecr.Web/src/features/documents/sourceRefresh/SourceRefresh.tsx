@@ -5,7 +5,7 @@ import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { invalidateSlicesForPeriods } from '@/features/grid/sliceCache';
-import { formatPeriodKey } from '@/shared/format';
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { formatDateTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
@@ -46,6 +46,7 @@ function useStart({ documentId, sheetDefId, sheetCopyId, periodKey, statusPeriod
 /** Item of «More»: what it does, how old the values are, or why it is not possible. */
 export function SourceRefreshItem(props: SourceRefreshProps): JSX.Element {
   const { documentId, sheetDefId, sheetCopyId, periodKey } = props;
+  const periodName = usePeriodName();
   const running = refreshRuns(useRefreshState(props));
   const start = useStart(props);
   const option = useQuery({
@@ -58,7 +59,7 @@ export function SourceRefreshItem(props: SourceRefreshProps): JSX.Element {
   });
   const denied = option.data?.deniedKey ?? null;
   const blocked = denied !== null || running || start.isPending;
-  const month = formatPeriodKey(periodKey);
+  const month = periodName(periodKey);
   const hint = running
     ? t('workflow.sourceRefresh.holds')
     : denied !== null

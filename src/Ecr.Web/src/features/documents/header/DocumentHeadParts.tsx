@@ -1,10 +1,10 @@
 import type { CSSProperties, JSX, ReactNode } from 'react';
 import { UnstyledButton } from '@mantine/core';
-import { periodLabel } from '@/features/workflow/SheetActions';
 import { formatDate } from '@/shared/format/datetime';
 import { formatMonthName } from '@/shared/format/period';
 import { t } from '@/shared/i18n';
 import { stripCellLabel } from '../DocumentYearStrip';
+import { usePeriodName } from '../documentPeriod';
 import { stripCell } from '../yearStripModel';
 import { stateWord } from '../YearMonthsStatus';
 import { stripGlyphOf, type HeadDue, type HeadPeriod, type RoleLine } from './headModel';
@@ -42,6 +42,7 @@ export function MonthHead({
    */
   readonly sheetName?: string;
 }): JSX.Element {
+  const periodLabel = usePeriodName();
   const cell = monthCellOf(status);
   const named = sheetName !== undefined && sheetName.length > 0;
 
@@ -121,6 +122,7 @@ export function MonthStrip({
   /** Approved months whose calculations may use data that was changed after the approval: the numbers stay, the month says so. */
   readonly changedLater?: ReadonlySet<number>;
 }): JSX.Element | null {
+  const periodLabel = usePeriodName();
   if (months.length === 0) return null;
   const year = Math.trunc(months[0]!.periodKey / 100);
   const periodState = new Map(periods.map((period) => [period.periodKey, period.state]));

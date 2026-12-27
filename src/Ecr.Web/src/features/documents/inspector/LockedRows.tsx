@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useState, type JSX } from 'react';
+import { Fragment, lazy, Suspense, useContext, useState, type JSX } from 'react';
 import { Button, Group, Text } from '@mantine/core';
 import { useQueries } from '@tanstack/react-query';
 import type { ValidationFindingDto } from '@/api/types';
@@ -6,6 +6,7 @@ import type { LockedRowItem } from '@/features/grid/rowAttentionStore';
 import { getDocumentPeriodReopen, periodReopenKey } from '@/features/documents/periodReopen/api';
 import { isOpaqueRowKey, rowKeyText } from '@/features/grid/rowKeyText';
 import { formatMonthName } from '@/shared/format/period';
+import { DocumentPeriodContext } from '@/features/documents/documentPeriod';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { language, t } from '@/shared/i18n';
 
@@ -69,12 +70,12 @@ export function lockedRowSentence(item: LockedRowItem): string {
 
 /**
  * «Reopen January 2026 for this document…» / «Открыть январь 2026 для этого документа…». A month that STARTS the sentence
- * (kz «{period} осы құжат үшін ашу…») keeps the capital letter.
+ * (kz «{period} осы құжат үшін ашу…») keeps the capital letter. `kind` - of a period that is not a month: its name ("Q2 2026") stays as it is.
  */
-export function reopenLabel(periodKey: number): string {
+export function reopenLabel(periodKey: number, kind?: string): string {
   const Probe = '\u0000';
-  const period = formatPeriodKey(periodKey);
-  const leading = t('document.reopen.action', { period: Probe }).startsWith(Probe);
+  const period = formatPeriodKey(periodKey, kind);
+  const leading = kind !== undefined || t('document.reopen.action', { period: Probe }).startsWith(Probe);
 
   return t('document.reopen.action', { period: leading ? period : inSentence(period) });
 }
@@ -93,6 +94,7 @@ export interface LockedRowsProps {
  * banner). Without the right — a sentence about who can (`document.reopen.noPermission`).
  */
 export function LockedRows({ documentId, tableDefId, rows, onSelect }: LockedRowsProps): JSX.Element | null {
+  const kind = useContext(DocumentPeriodContext)?.kind;
   const [reopening, setReopening] = useState<{ periodKey: number; defaultOpenUntil: string } | null>(null);
   const periodKeys = [...new Set(rows.flatMap((row) => row.periodKeys))].sort((a, b) => a - b);
   const states = useQueries({
@@ -162,7 +164,7 @@ export function LockedRows({ documentId, tableDefId, rows, onSelect }: LockedRow
               data-inspector-reopen={month.periodKey}
               onClick={() => setReopening(month)}
             >
-              {reopenLabel(month.periodKey)}
+              {reopenLabel(month.periodKey, kind)}
             </Button>
           ))}
         </Group>
