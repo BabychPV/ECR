@@ -130,6 +130,17 @@ public sealed class RegistryAsOfEngineTests(ITestOutputHelper output)
         Assert.Equal(expected, found ? $"{miss.GetProperty("registry").GetString()}|{miss.GetProperty("value").GetString()}" : null);
     }
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "trace-dependencies")]
+    public void A_snapshot_names_the_registry_of_an_entry()
+    {
+        var snapshot = GasSource(new DateOnly(2099, 1, 15)).Build(new DateOnly(2099, 1, 31));
+
+        Assert.Equal("GAS", snapshot.RegistryOf(5002));
+        Assert.Null(snapshot.RegistryOf(1));
+    }
+
     /// <summary>A step records the registries its value rests on, so that the panel follows the rights of the reader.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]

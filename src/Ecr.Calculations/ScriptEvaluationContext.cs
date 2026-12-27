@@ -90,7 +90,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
         _recordsDetail = trace.RecordsFailures && !input.OmitTraceDetail;
         _arguments = arguments;
         _instance = instance;
-        _registries = binding.Registries;
+        _registries = Tracked(binding.Registries);
         _sourceDocuments = binding.SourceDocuments;
         _referenceStreams = binding.ReferenceStreams;
         Period = binding.Period;
@@ -146,8 +146,11 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
     internal void UseRegistriesAsOf(DateOnly date, IRegistrySnapshot snapshot)
     {
         _asOf = date;
-        _registries = snapshot;
+        _registries = Tracked(snapshot);
     }
+
+    private IRegistrySnapshot? Tracked(IRegistrySnapshot? snapshot)
+        => snapshot is not null && _recordsDetail ? new TrackedRegistries(snapshot, this) : snapshot;
 
     /// <summary>Таблиці-псевдоніми скрипта для поточного екземпляра.</summary>
     internal void SetAliasRows(CompiledScript script, string alias, IReadOnlyList<AliasRow> rows, IReadOnlyList<InstanceData> tables)
@@ -1004,7 +1007,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
         try
         {
             var detail = _tableReads.AddTo(DescribeCore(expression, unitCode));
-            if (!_recordsDetail || !(TableReadShape.TellsMore(expression) || (_applies is not null && TableReadShape.TellsMore(_applies))))
+            if (!_recordsDetail)
             {
                 return detail;
             }
@@ -1012,6 +1015,12 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             var all = new StepDependencies();
             all.Add(_dependencies);
             _conditions.ForEach(all.Add);
+            detail = detail with { Registries = all.ToRegistryRecord() };
+            if (!(TableReadShape.TellsMore(expression) || (_applies is not null && TableReadShape.TellsMore(_applies))))
+            {
+                return detail;
+            }
+
             return detail with { Depends = all.ToRecord() };
         }
         finally
@@ -1068,7 +1077,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
                         && function.Arguments[0] is LiteralNode { Value: string field })
                     {
                         var column = function.Name == "$month" ? MonthColumnOf(field, function) : null;
-                        AddArgument(inputs, seen, column ?? field, function, shownOnly: column is not null);
+                        AddArgument(inputs, seen, column ?? field, function, shownOnly: function.Name == "$month");
                     }
                     else if (function.Name == "$lookup" && function.Arguments.Count > 0
                              && function.Arguments[0] is LiteralNode { Value: string map }
@@ -1143,6 +1152,43 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             ExpressionValueType.Date => ((DateTime)value.Value!).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             _ => value.Value as string,
         };
+
+    /// <summary>The registries; every read is noted for the step being worked out.</summary>
+    private sealed class TrackedRegistries(IRegistrySnapshot inner, ScriptEvaluationContext owner) : IRegistrySnapshot
+    {
+        public IReadOnlyList<long>? GetEntries(string registryCode)
+        {
+            owner._dependencies.AddRegistry(registryCode);
+            return inner.GetEntries(registryCode);
+        }
+
+        public IReadOnlyList<long>? FindByPrimaryKey(string registryCode, IReadOnlyList<ExpressionValue> keyParts)
+        {
+            owner._dependencies.AddRegistry(registryCode);
+            return inner.FindByPrimaryKey(registryCode, keyParts);
+        }
+
+        public IReadOnlyList<long>? FindReferencing(string registryCode, string lookupFieldCode, long targetEntryId)
+        {
+            owner._dependencies.AddRegistry(registryCode);
+            return inner.FindReferencing(registryCode, lookupFieldCode, targetEntryId);
+        }
+
+        public IReadOnlyList<long>? FindReferencingBoth(
+            string registryCode, string firstLookupFieldCode, long firstTarget, string secondLookupFieldCode, long secondTarget)
+        {
+            owner._dependencies.AddRegistry(registryCode);
+            return inner.FindReferencingBoth(registryCode, firstLookupFieldCode, firstTarget, secondLookupFieldCode, secondTarget);
+        }
+
+        public ExpressionValue GetField(long entryId, string fieldCode)
+        {
+            owner._dependencies.AddRegistry(inner.RegistryOf(entryId));
+            return inner.GetField(entryId, fieldCode);
+        }
+
+        public string? RegistryOf(long entryId) => inner.RegistryOf(entryId);
+    }
 
     private sealed record Frame(CompiledScript Script, LibraryProgram? Library, Dictionary<string, ExpressionValue>? Parameters);
 

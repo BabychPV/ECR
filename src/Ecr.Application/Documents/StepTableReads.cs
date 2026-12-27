@@ -90,6 +90,36 @@ internal sealed class StepTableReads
         }
     }
 
+    /// <summary>The registries a step rests on.</summary>
+    /// <param name="Recorded">The step says something of them; otherwise it was recorded before.</param>
+    /// <param name="Codes">Their codes; <c>null</c> - not all of them are known.</param>
+    internal sealed record RecordedRegistries(bool Recorded, IReadOnlyList<string>? Codes)
+    {
+        public static readonly RecordedRegistries Unknown = new(false, null);
+    }
+
+    /// <summary>The registries the step recorded.</summary>
+    /// <param name="step">Recorded step.</param>
+    public static RecordedRegistries RegistriesOf(CalculationStepRecord step)
+    {
+        if (step.TraceJson is not { } json || !json.Contains("\"registries\":", StringComparison.Ordinal))
+        {
+            return RecordedRegistries.Unknown;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("registries", out var registries)
+                ? new RecordedRegistries(true, registries.ValueKind == JsonValueKind.Array ? Codes(registries) : null)
+                : RecordedRegistries.Unknown;
+        }
+        catch (JsonException)
+        {
+            return RecordedRegistries.Unknown;
+        }
+    }
+
     private static Recorded Read(JsonElement read)
         => new(
             [.. read.GetProperty("tables").EnumerateArray().Select(t => t.GetInt64())],

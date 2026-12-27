@@ -249,9 +249,14 @@ public sealed record TraceSource(string Methodology, int VersionId);
 /// <param name="Reads">What the step read from other tables; <c>null</c> - nothing.</param>
 /// <param name="ReadsLeftOut">The step read more than its record keeps.</param>
 /// <param name="Depends">What the value rests on; <c>null</c> - a step of plain inputs, which stand in <paramref name="Inputs"/>.</param>
+/// <param name="Registries">Registries the value rests on; <c>null</c> - the module does not record them.</param>
 public sealed record TraceDetail(
     string? UnitCode, IReadOnlyList<TraceInput> Inputs, RegistryMiss? Miss = null, IReadOnlyList<TraceTableRead>? Reads = null,
-    bool ReadsLeftOut = false, TraceDependencies? Depends = null);
+    bool ReadsLeftOut = false, TraceDependencies? Depends = null, TraceRegistries? Registries = null);
+
+/// <summary>The registries the value of a step rests on.</summary>
+/// <param name="Codes">Their codes; <c>null</c> - not all of them are known.</param>
+public sealed record TraceRegistries(IReadOnlyList<string>? Codes);
 
 /// <summary>What the value of a step rests on.</summary>
 /// <param name="Tables">Tables with their columns; <c>null</c> - not all of it can be named.</param>
@@ -378,7 +383,7 @@ public static class TraceJson
     public static string? Format(decimal? value)
         => value?.ToString(CultureInfo.InvariantCulture);
 
-    // Only for a step that read another table: the record of every other step stays as it was.
+    // What a step says beyond its plain inputs.
     private static void WriteReads(Utf8JsonWriter json, TraceDetail? detail)
     {
         if (detail?.Reads is { Count: > 0 } reads)
@@ -415,6 +420,19 @@ public static class TraceJson
         if (detail?.Depends is { } depends)
         {
             WriteDependencies(json, depends);
+        }
+
+        if (detail?.Registries is { } registries)
+        {
+            // Also when there are none: a step without this part was recorded before, and nothing is known of it.
+            if (registries.Codes is { } codes)
+            {
+                WriteCodes(json, "registries", codes);
+            }
+            else
+            {
+                json.WriteNull("registries");
+            }
         }
     }
 

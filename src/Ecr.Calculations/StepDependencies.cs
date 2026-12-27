@@ -2,7 +2,7 @@
 namespace Ecr.Calculations;
 
 /// <summary>
-/// The tables and columns a value rests on. A step records them, so that whoever shows it can follow the rights of the reader.
+/// The tables, columns and registries a value rests on. A step records them, so that whoever shows it can follow the rights of the reader.
 /// </summary>
 internal sealed class StepDependencies
 {
@@ -10,6 +10,10 @@ internal sealed class StepDependencies
     internal const int MaxColumns = 300;
 
     private readonly Dictionary<long, HashSet<string>> _tables = [];
+
+    private readonly HashSet<string> _registries = new(StringComparer.OrdinalIgnoreCase);
+    private string? _lastRegistry;
+    private bool _registriesIncomplete;
 
     // Something that is not a column of this document.
     private bool _incomplete;
@@ -28,9 +32,27 @@ internal sealed class StepDependencies
     public void Add(StepDependencies other)
     {
         _incomplete |= other._incomplete;
+        _registriesIncomplete |= other._registriesIncomplete;
+        _registries.UnionWith(other._registries);
         foreach (var (table, columns) in other._tables)
         {
             ColumnsOf(table).UnionWith(columns);
+        }
+    }
+
+    /// <summary>A registry was read.</summary>
+    /// <param name="code">Its code; <c>null</c> - not known.</param>
+    public void AddRegistry(string? code)
+    {
+        if (string.IsNullOrEmpty(code))
+        {
+            _registriesIncomplete = true;
+        }
+        else if (!ReferenceEquals(code, _lastRegistry))
+        {
+            // Many reads of one registry follow each other.
+            _lastRegistry = code;
+            _registries.Add(code);
         }
     }
 
@@ -41,6 +63,9 @@ internal sealed class StepDependencies
     public void Clear()
     {
         _tables.Clear();
+        _registries.Clear();
+        _lastRegistry = null;
+        _registriesIncomplete = false;
         _incomplete = false;
     }
 
@@ -51,6 +76,11 @@ internal sealed class StepDependencies
             ? new TraceDependencies(null)
             : new TraceDependencies(
                 [.. _tables.OrderBy(t => t.Key).Select(t => new TraceDependency(t.Key, [.. t.Value.Order(StringComparer.OrdinalIgnoreCase)]))]);
+
+    /// <summary>The registries for the record of a step.</summary>
+    /// <returns>Codes; without a list - not all of them are known.</returns>
+    public TraceRegistries ToRegistryRecord()
+        => new(_registriesIncomplete || _registries.Count > MaxColumns ? null : [.. _registries.Order(StringComparer.OrdinalIgnoreCase)]);
 
     private HashSet<string> ColumnsOf(long table)
     {

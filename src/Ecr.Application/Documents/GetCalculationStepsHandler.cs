@@ -86,10 +86,15 @@ public sealed class GetCalculationStepsHandler(
         // What was looked for comes from the inputs: a reader whose inputs are hidden gets neither.
         var shown = steps.Take(MaxSteps).Select(s => (Step: s, Search: scope is null ? StepTraceJson.Search(s) : null)).ToList();
         var misses = new Registries.RegistryMissTexts(registries);
-        int? projectId = shown.Exists(s => s.Search is not null)
+
+        // Who may read every registry is asked nothing more.
+        var registryLimits = Registries.RegistryAccess.HasLimits(profile);
+        var ofRegistries = registryLimits ? shown.ConvertAll(s => StepTableReads.RegistriesOf(s.Step)) : [];
+        int? projectId = registryLimits || shown.Exists(s => s.Search is not null)
             ? (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).ProjectId
             : null;
-        await misses.LoadAsync(shown.Select(s => s.Search?.Registry).OfType<string>(), ct).ConfigureAwait(false);
+        await misses
+            .LoadAsync(shown.Select(s => s.Search?.Registry).OfType<string>().Concat(ofRegistries.SelectMany(r => r.Codes ?? [])), ct).ConfigureAwait(false);
 
         var recorded = shown.ConvertAll(s => StepTableReads.Of(s.Step));
         var reads = new StepTableReads();
@@ -104,6 +109,13 @@ public sealed class GetCalculationStepsHandler(
                 .ConfigureAwait(false)
             : scope;
 
+        // The registries are common to all documents: they are asked for every reader, also for who sees the whole document.
+        bool WithoutRegistry(int step)
+            => registryLimits && projectId is { } project
+               && (ofRegistries[step].Recorded
+                   ? ofRegistries[step].Codes is not { } codes || codes.Any(c => !misses.MayRead(c, profile, project))
+                   : Registries.RegistryAccess.IsDeniedAny(profile, project));
+
         return new CalculationStepsDto(
             run.RunId,
             fact is null ? null : [.. fact.Recorded.Order()],
@@ -112,8 +124,10 @@ public sealed class GetCalculationStepsHandler(
                 .. shown.Select((s, i) =>
                 {
                     // One rule for all a step tells beyond its plain inputs: all of it, or only that a part is not shown.
-                    var hidden = recorded[i].TellsMore && !reads.MayRead(recorded[i], readable);
-                    return StepTraceJson.Describe(s.Step, hideArgumentValues: scope is not null, plainInputsOnly: hidden) with
+                    var withoutRegistry = WithoutRegistry(i);
+                    var hidden = withoutRegistry || (recorded[i].TellsMore && !reads.MayRead(recorded[i], readable));
+                    return StepTraceJson.Describe(
+                        s.Step, hideArgumentValues: scope is not null, plainInputsOnly: hidden, hideWorkedOut: withoutRegistry) with
                     {
                         Miss = misses.Of(s.Search, profile, projectId, currentUser.Language),
                         Reads = hidden ? null : reads.Named(recorded[i], currentUser.Language),
@@ -220,7 +234,9 @@ internal static class StepTraceJson
     /// <param name="step">Записаний крок.</param>
     /// <param name="hideArgumentValues">Не віддавати значення аргументів-комірок (читач з обмеженнями).</param>
     /// <param name="plainInputsOnly">Leave out the inputs read by month.</param>
-    public static CalculationStepDto Describe(CalculationStepRecord step, bool hideArgumentValues, bool plainInputsOnly = false)
+    /// <param name="hideWorkedOut">Leave out what was worked out: the value of the step and of its variables and constants.</param>
+    public static CalculationStepDto Describe(
+        CalculationStepRecord step, bool hideArgumentValues, bool plainInputsOnly = false, bool hideWorkedOut = false)
     {
         string? error = null;
         var inputs = new List<CalculationStepInputDto>();
@@ -245,7 +261,7 @@ internal static class StepTraceJson
 
                             var kind = Text(input, "kind") ?? "?";
                             var code = Text(input, "code") ?? Text(input, "prop") ?? "?";
-                            var value = hideArgumentValues && kind == "arg" ? null : Text(input, "value");
+                            var value = (hideArgumentValues && kind == "arg") || (hideWorkedOut && kind is not ("arg" or "period")) ? null : Text(input, "value");
                             inputs.Add(new CalculationStepInputDto(kind, code, value, Text(input, "unit")));
                         }
                     }
@@ -267,10 +283,10 @@ internal static class StepTraceJson
             step.StepOrder,
             step.StepCode,
             step.Expression,
-            step.Value?.ToString(CultureInfo.InvariantCulture),
+            hideWorkedOut ? null : step.Value?.ToString(CultureInfo.InvariantCulture),
             error,
             Failed: error is not null && !string.Equals(error, "#NULL", StringComparison.Ordinal),
-            step.Masked == Domain.Enums.MaskedZeroReason.None ? null : step.Masked.ToString(),
+            hideWorkedOut || step.Masked == Domain.Enums.MaskedZeroReason.None ? null : step.Masked.ToString(),
             step.SubstanceEntryId,
             inputs);
     }
