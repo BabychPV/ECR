@@ -10,8 +10,12 @@ import { catalogMonthName } from '@/shared/format/monthName';
  * properties from the server's source and is red for one without a text.
  */
 export function migrationChangeText(field: string, oldValue: string | null | undefined, newValue: string | null | undefined): string {
+  // The server says these itself, "column: was → becomes" one after another.
+  if (field === 'RowDefaults') return `${fieldLabel(field)}: ${valueText(field, newValue)}`;
   return `${fieldLabel(field)}: ${valueText(field, oldValue)} → ${valueText(field, newValue)}`;
 }
+
+const NAMED_FIELDS: ReadonlySet<string> = new Set(['DefaultValue', 'RowDefaults', 'LookupRegistryDefId']);
 
 function fieldLabel(field: string): string {
   switch (field) {
@@ -46,6 +50,7 @@ function fieldLabel(field: string): string {
     case 'DisplayFormat':
       return t('columns.displayFormat');
     case 'DefaultValue':
+    case 'RowDefaults':
       return t('columns.defaultValue');
     case 'Precision':
       return t('columns.precision');
@@ -68,6 +73,8 @@ function fieldLabel(field: string): string {
 
 function valueText(field: string, value: string | null | undefined): string {
   if (value === null || value === undefined || value === '') return '—';
+  // A registry the reader may not see: the server sends this word in place of its name and of the names of its entries (`VersionMigrationItemNames`).
+  if (NAMED_FIELDS.has(field)) return value.replaceAll('{noAccess}', () => t('campaign.att.noAccess'));
   switch (field) {
     case 'DataType':
     case 'IsRequired':

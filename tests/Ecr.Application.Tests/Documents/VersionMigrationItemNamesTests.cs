@@ -13,7 +13,7 @@ namespace Ecr.Application.Tests.Documents;
 /// <summary>J01: units and registries in the preview of a move have names, each catalogue is read once.</summary>
 /// <remarks>
 /// Mutations: look a unit up only by its id - the declared relabel is red; leave out <c>FindDefinitionByIdAsync</c> - the switched off
-/// registry is red; take the first name instead of the reader's language - ru is red.
+/// registry is red; leave out <c>isHidden</c> - the hidden one is red; leave out the members of a group - the group with a hidden one is red; take the first name instead of the reader's language - ru is red.
 /// </remarks>
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 public sealed class VersionMigrationItemNamesTests
@@ -66,8 +66,54 @@ public sealed class VersionMigrationItemNamesTests
         await _registries.Received(1).FindDefinitionByIdAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>A registry the reader may not see has neither a name nor an id here, whether it is in use, switched off or gone.</summary>
+    [Theory]
+    [InlineData("5")]
+    [InlineData("7")]
+    [InlineData("404")]
+    public async Task A_hidden_registry_is_not_told(string id)
+    {
+        var item = Assert.Single(await VersionMigrationItemNames.ResolveAsync(
+            [Item("LookupRegistryDefId", id, "6")], _units, _registries, i => i != 6, "en", CancellationToken.None));
+
+        Assert.Equal(("{noAccess}", "NAMELESS"), (item.OldValue, item.NewValue));
+        await _registries.DidNotReceive().FindDefinitionByIdAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>The map of a header field: the ids of the entries of a registry the reader may not see are left out, the numbers stay.</summary>
+    [Theory]
+    [InlineData(0, 2, false, 1, null)]
+    [InlineData(5, 0, true, 1, null)]
+    [InlineData(6, 2, false, 0, 1)]
+    [InlineData(52, 0, true, 1, null)]
+    [InlineData(62, 2, false, 0, 1)]
+    [InlineData(99, 2, false, 1, null)]
+    public void The_entries_of_a_hidden_registry_are_only_counted(int hidden, int unmapped, bool truncated, int notUsable, int? notUsableTotal)
+    {
+        var item = new LookupRemapReportItem(
+            new VersionMigrationLookupTarget("header", "PLACE"), Applied: true, MappedValues: 3, UnmappedValues: 7, MappedEntries: 1, UnmappedEntries: 2,
+            UnmappedEntryIds: [101, 102], UnmappedTruncated: false, TargetNotUsable: [new LookupRemapNotUsable(201, "inactive")]);
+
+        // Both fields point to a group of two registries.
+        var groups = new FakePermitGroupResolver().WithGroup(5, [51, 52]).WithGroup(6, [61, 62]);
+
+        var seen = Assert.Single(VersionMigrationItemNames.LookupReportFor([item], Version(1, 5), Version(2, 6), groups, id => id == hidden));
+
+        Assert.Equal((unmapped, truncated, notUsable, notUsableTotal), (
+            seen.UnmappedEntryIds.Count, seen.UnmappedTruncated, seen.TargetNotUsable.Count, seen.TargetNotUsablePart?.Total));
+        Assert.Equal((3L, 7L, 1, 2), (seen.MappedValues, seen.UnmappedValues, seen.MappedEntries, seen.UnmappedEntries));
+
+        static TemplateVersionSnapshot Version(int id, int registry)
+        {
+            var field = new HeaderFieldDef(
+                id, EcrCode.Create("PLACE"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Place" }), 0, CellDataType.Lookup);
+            field.SetLookup(registry);
+            return new TemplateBuilder { TemplateVersionId = id }.Build() with { HeaderFields = [field] };
+        }
+    }
+
     private Task<IReadOnlyList<VersionMigrationItem>> NamedAsync(string language, params VersionMigrationItem[] items)
-        => VersionMigrationItemNames.ResolveAsync(items, _units, _registries, language, CancellationToken.None);
+        => VersionMigrationItemNames.ResolveAsync(items, _units, _registries, _ => false, language, CancellationToken.None);
 
     private static VersionMigrationItem Item(string field, string? old, string? next)
         => new("S.T.C", "Modified", ChangeClass.Guarded, 1, field, old, next);

@@ -10,7 +10,7 @@ namespace Ecr.Architecture.Tests;
 /// bindings or the approved sets directly is listed here with its class (who goes through <c>ResultBindings</c> is safe already); a new one is red until somebody has decided about it.
 /// </summary>
 /// <remarks>Mutation: add <c>db.CalculationBindings</c> to any other file, or remove a line of the list - red.</remarks>
-public sealed partial class ApprovedBindingReadersGuardTests
+public sealed class ApprovedBindingReadersGuardTests
 {
     /// <summary>What a place has to do with an approved month.</summary>
     private enum Use
@@ -168,7 +168,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         => text.Split('\n')
             .Select(l => l.Trim())
             .Where(l => !l.StartsWith("//", StringComparison.Ordinal) && !l.StartsWith("--", StringComparison.Ordinal))
-            .Sum(l => Read().Count(Tail().Replace(l, string.Empty)));
+            .Sum(l => Read.Count(Tail.Replace(l, string.Empty)));
 
     private static string Root()
     {
@@ -181,11 +181,12 @@ public sealed partial class ApprovedBindingReadersGuardTests
         return directory?.FullName ?? throw new InvalidOperationException("Ecr.sln was not found.");
     }
 
-    [GeneratedRegex(
+    // No match limit: it is wall-clock time, so a paused thread fails the guard. NonBacktracking is linear without one.
+    private static readonly Regex Read = new(
         @"\bdb\.(?:CalculationBindings|ApprovedBindingSets|ApprovedBindingSetItems)\b|\.GetColumnResultBindingsAsync\(|\.GetMethodologyIdsBound\w*Async\(|\.GetColumnBindingsOfTableAsync\(|\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:cfg\.(?:CalculationBinding|ApprovedBindingSet(?:Item)?|v_YearResultBinding)|arc\.(?:v_CalcBindingEff|CalcSnapshotBinding))\b|N'cfg\.CalculationBinding'\)|\bApprovedRowMark\b",
-        RegexOptions.None, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex Read();
+        RegexOptions.NonBacktracking);
 
-    [GeneratedRegex(@"\s(?://|--).*$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex Tail();
+    private static readonly Regex Tail = new(
+        @"\s(?://|--).*$",
+        RegexOptions.NonBacktracking);
 }
