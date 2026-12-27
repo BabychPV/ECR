@@ -117,9 +117,9 @@ public sealed partial class MethodologyScriptEndToEndTests
 
     /// <summary>
     /// The first calculation of a month goes on while the next version of the methodology is published: it has read the version from before. The month
-    /// has no numbers yet, so it is not among the calculated ones, and nothing said that what it ends with is out of date.
+    /// has no numbers yet, so it is not among the calculated ones: nothing said that what it ends with is out of date, and nobody calculated it again.
     /// </summary>
-    /// <remarks>Mutation: list only the calculated months in the publication - red.</remarks>
+    /// <remarks>Mutation: list only the calculated months in the publication, or mark the month without queueing it - red.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -156,12 +156,8 @@ public sealed partial class MethodologyScriptEndToEndTests
             .ToListAsync().ConfigureAwait(true);
         Assert.True(Assert.Single(marks) > run.StartedAt, "the mark is older than the run");
 
-        run.Complete("Succeeded", DateTime.UtcNow, profileJson: null, errorMessage: null);
-        run.MakeCurrent();
-        await db.SaveChangesAsync().ConfigureAwait(true);
-
-        Assert.True(await CascadePendingAsync(app, s, periodKey).ConfigureAwait(true), "the month was calculated with the version from before the publication");
-        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        // Nobody presses: the publication has queued the month although it had no numbers yet.
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
         Assert.False(await CascadePendingAsync(app, s, periodKey).ConfigureAwait(true), "submit gate not released after the calculation");
         Assert.Equal(30m, await SliceValueAsync(u.Worker, s, 0, "OUT_A").ConfigureAwait(true));
     }

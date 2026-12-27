@@ -2,6 +2,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Documents;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -137,9 +138,9 @@ public sealed partial class MethodologyScriptEndToEndTests
 
     /// <summary>
     /// The first calculation of a month goes on while the version is published: it has read the bindings from before, so it ends without the new column.
-    /// The month has no numbers yet, so it is not among the calculated ones, and nothing said that its column is empty.
+    /// The month has no numbers yet, so it is not among the calculated ones: nothing said that its column is empty, and nobody calculated it again.
     /// </summary>
-    /// <remarks>Mutation: remove the look for running calculations after the commit of the publication - red.</remarks>
+    /// <remarks>Mutation: mark the month without queueing it - red.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -163,12 +164,15 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.False(await CascadePendingAsync(app, s, periodKey).ConfigureAwait(true), "nothing is published yet");
 
         await PublishTemplateAsync(app, builder, s.Document.TemplateVersionId).ConfigureAwait(true);
-        run.Complete("Succeeded", DateTime.UtcNow, profileJson: null, errorMessage: null);
-        run.MakeCurrent();
-        await db.SaveChangesAsync().ConfigureAwait(true);
 
-        Assert.True(await CascadePendingAsync(app, s, periodKey).ConfigureAwait(true), "the month was calculated with the bindings from before the publication");
-        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        // The mark itself: the queued calculation holds the month too, but it may fail.
+        var marks = await db.Database
+            .SqlQuery<DateTime>($"SELECT ChangedAt AS Value FROM aud.RowChange WHERE DocumentId = {s.Document.DocumentId} AND PeriodKey = {periodKey} AND TableRowId = 0 AND Origin = {CellChangeOrigins.CalculationSettings}")
+            .ToListAsync().ConfigureAwait(true);
+        Assert.Contains(marks, m => m > run.StartedAt);
+
+        // Nobody presses: the publication has queued the month although it had no numbers yet.
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
         Assert.False(await CascadePendingAsync(app, s, periodKey).ConfigureAwait(true), "submit gate not released after the calculation");
         Assert.Equal(30m, await SliceValueAsync(u.Worker, s, 0, "OUT_B").ConfigureAwait(true));
     }
