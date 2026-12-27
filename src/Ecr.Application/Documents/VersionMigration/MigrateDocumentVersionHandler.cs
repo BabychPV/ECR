@@ -1268,13 +1268,6 @@ public sealed class MigrateDocumentVersionHandler(
                     formulaTables = Math.Max(formulaTables, 1);
                 }
 
-                // Point 61: what reads these numbers has to be worked out again without them. Before the marks are taken off
-                // below: a cell whose mark goes counts as calculated again, and a number a person typed must not be taken for one of a formula.
-                if (await TakeNumbersWithoutFormulaAsync(projectId, current, target.Id, plan, profile.UserId, innerCt).ConfigureAwait(false))
-                {
-                    formulaTables = Math.Max(formulaTables, 1);
-                }
-
                 // ✎ D-461: позначки вже переїхали за колонками (діапазони); ті, яких цільова формула не дозволяє, —
                 // знімаються, комірка знову обчислена (перерахунок проєкту нижче), журнал — FormulaRestored.
                 var released = await ReleaseLostOverridesAsync(projectId, target.Id, profile.UserId, plan.FromPeriodKey, innerCt).ConfigureAwait(false);
@@ -1570,50 +1563,6 @@ public sealed class MigrateDocumentVersionHandler(
             ct).ConfigureAwait(false);
 
         return lost.Count;
-    }
-
-    /// <summary>How many numbers of removed formulas are taken away and journalled at one go.</summary>
-    private const int NumbersWithoutFormulaPortion = 10_000;
-
-    /// <summary>
-    /// Point 61: takes the numbers of formulas that the new version does not have out of the computed columns, with an entry in the journal for each. In
-    /// portions, so the memory does not grow with the project. Without such a column nothing is asked of the database.
-    /// </summary>
-    /// <returns>Whether there was one.</returns>
-    private async Task<bool> TakeNumbersWithoutFormulaAsync(
-        int projectId, int sourceVersionId, int targetVersionId, VersionMigrationPlan plan, int userId, CancellationToken ct)
-    {
-        var to = await metadata.GetAsync(targetVersionId, ct).ConfigureAwait(false);
-        var columns = ColumnsWithoutFormula.Of(await metadata.GetAsync(sourceVersionId, ct).ConfigureAwait(false), to, plan);
-        if (columns.Count == 0 || (columns = await store.WithoutRollupTargetsAsync(columns, ct).ConfigureAwait(false)).Count == 0)
-        {
-            return false;
-        }
-
-        var any = false;
-        IReadOnlyList<NumberWithoutFormula> taken;
-        do
-        {
-            taken = await store
-                .TakeNumbersWithoutFormulaAsync(projectId, plan.FromPeriodKey, columns, NumbersWithoutFormulaPortion, ct)
-                .ConfigureAwait(false);
-            if (taken.Count > 0)
-            {
-                any = true;
-                var now = clock.UtcNow;
-                await audit.WriteCellChangesAsync(
-                    [
-                        .. taken.Select(n => new CellChangeRecord(
-                            now, new CellAddress(new Domain.ValueObjects.PeriodKey(n.PeriodKey), n.TableRowId, n.ColumnDefId), n.DocumentId, n.RowKey,
-                            OldValue: n.ValueNumeric?.ToString(CultureInfo.InvariantCulture) ?? n.ValueString, NewValue: null, userId,
-                            CellChangeOrigins.Recalculation, IsLateEdit: false, CorrelationId: null, Reason: FormulaOverrideMigration.UnformulatedReason)),
-                    ],
-                    ct).ConfigureAwait(false);
-            }
-        }
-        while (taken.Count == NumbersWithoutFormulaPortion);
-
-        return any;
     }
 
     /// <summary>
@@ -2063,15 +2012,6 @@ public sealed class MigrateDocumentVersionHandler(
         if (lostOverrides.Count > 0)
         {
             plan = plan with { Items = [.. plan.Items, .. FormulaOverrideMigration.Items(lostOverrides, from)] };
-        }
-
-        // Point 61: the numbers that go with their formulas are named before the person confirms. Nothing is asked without such a column.
-        var withoutFormula = ColumnsWithoutFormula.Of(from, to, plan);
-        if (withoutFormula.Count > 0
-            && (withoutFormula = await store.WithoutRollupTargetsAsync(withoutFormula, ct).ConfigureAwait(false)).Count > 0)
-        {
-            var numbers = await store.CountNumbersWithoutFormulaAsync(projectId, range.FromPeriodKey, withoutFormula, ct).ConfigureAwait(false);
-            plan = plan with { Items = [.. plan.Items, .. ColumnsWithoutFormula.Items(numbers, from)] };
         }
 
         // ACC-OW: прапор знімає guardedWithData лише для нової комірочної формули на комірці зі значенням.

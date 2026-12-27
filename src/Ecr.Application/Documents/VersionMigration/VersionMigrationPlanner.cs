@@ -33,8 +33,7 @@ public sealed record VersionMigrationCellUsage(int ColumnDefId, int? RowDefId, l
 /// <c>Added</c> — нове в цільовій версії; <c>Removed</c> — зникає без даних;
 /// <c>Lost</c> — зникає разом із введеними значеннями; <c>Modified</c> —
 /// змінюється тлумачення (тип, одиниця, довідник, обов'язковість);
-/// <c>Presentation</c> — лише вигляд; <c>NumberWithoutFormula</c> — calculated numbers that go with their formula
-/// (<paramref name="Values"/> of them, <paramref name="NewValue"/> names the months).
+/// <c>Presentation</c> — лише вигляд.
 /// </param>
 /// <param name="ChangeClass">Клас зміни (ФВ-7.3).</param>
 /// <param name="Values">Скільки введених значень зачіпає відмінність.</param>
