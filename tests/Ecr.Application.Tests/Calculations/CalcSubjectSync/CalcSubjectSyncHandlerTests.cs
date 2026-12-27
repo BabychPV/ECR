@@ -266,6 +266,26 @@ public sealed partial class CalcSubjectSyncHandlerTests
              new("EndTime", new DateTime(2026, 1, 1, 21, 0, 0)), new("Midnight", new DateTime(2026, 3, 5))])), row.PreviousFormHash);
     }
 
+    /// <summary>F248: what the sync hands over to be stored can be read back, whatever text the source sends: the views and the calculation open it.</summary>
+    /// <remarks>Mutation: cut the text of the values in <c>CalcSubjectSyncHandler.Unpack</c> as the row key is cut - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "F248")]
+    public async Task The_values_handed_over_to_be_stored_are_always_json()
+    {
+        string[] texts = ["plain", "a\udc00b", "\0\u001f", "\"\\", "}{][", new string('x', 9000) + "\""];
+        var (handler, store, source, _) = Create(links: [Project2026]);
+        source.Columns = ["EventId", "StartTime", "Modified", "Value", "Note"];
+        source.Rows = [.. texts.Select((t, i) => new object?[] { $"E{i}", new DateTime(2026, 1, 5), null, 7m, t })];
+        var writes = Capture(store);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        var upserts = writes.SelectMany(w => w.Upserts).ToList();
+        Assert.Equal(texts.Length, upserts.Count);
+        Assert.All(upserts, u => Assert.Equal(7m, CalcSubjectValues.FromJson(u.ValuesJson).Single(v => v.Key == "Value").Value));
+    }
+
     /// <summary>Пояс клієнта драйвера: +2 (листопад на клієнті FLE).</summary>
     private static readonly TimeZoneInfo Client = TimeZoneInfo.CreateCustomTimeZone("Test +2", TimeSpan.FromHours(2), "Test +2", "Test +2");
 

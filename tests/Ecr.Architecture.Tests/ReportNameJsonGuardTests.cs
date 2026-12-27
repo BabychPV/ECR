@@ -16,7 +16,7 @@ public sealed partial class ReportNameJsonGuardTests
     {
         ["rpt.v_DocumentCells gsn.NameOverride"] = "the subquery gsn gives only a text that is JSON",
         ["rpt.v_CalcSubjectIssue run.ModulesProfileJson"] = "the CASE around it asks for JSON",
-        ["rpt.v_CalcSubjectRow r.ValuesJson"] = "the values of a row, no name",
+        ["rpt.v_CalcSubjectRow r.ValuesJson"] = "only the sync writes the values of a row, with a JSON writer: The_values_of_a_stream_row_have_one_writer",
     };
 
     /// <summary>In every script, the texts of the generators too: whoever writes a name into a view asks there.</summary>
@@ -48,6 +48,29 @@ public sealed partial class ReportNameJsonGuardTests
         Assert.Empty(Exceptions.Keys.Except(found));
     }
 
+    /// <summary>
+    /// The views and the calculation open the values of a stream row without a question, because one place writes them, with a JSON writer. A second
+    /// writer has to do the same, or the views have to ask.
+    /// </summary>
+    /// <remarks>Mutation: a second <c>new CalcSubjectRowWrite(</c>, or a script that updates <c>calc.CalcSubjectSourceRow</c> - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "F248")]
+    public void The_values_of_a_stream_row_have_one_writer()
+    {
+        var separator = Path.DirectorySeparatorChar;
+        var writers = Directory.EnumerateDirectories(Path.Combine(SourceTree.Root, "src"))
+            .Where(d => Path.GetFileName(d) != "Ecr.Web")
+            .SelectMany(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories))
+            .Where(f => f.EndsWith(".sql", StringComparison.Ordinal) || (f.EndsWith(".cs", StringComparison.Ordinal) && !f.EndsWith(".Designer.cs", StringComparison.Ordinal)))
+            .Where(f => !f.Contains($"{separator}obj{separator}", StringComparison.Ordinal) && !f.Contains($"{separator}bin{separator}", StringComparison.Ordinal))
+            .SelectMany(f => RowWriter().Matches(File.ReadAllText(f)).Select(m => $"{Path.GetFileName(f)}: {m.Value}"))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        Assert.Equal(["CalcSubjectSyncHandler.cs: new CalcSubjectRowWrite(", "CalcSubjectSyncStore.cs: new CalcSubjectSourceRow("], writers);
+    }
+
     private static List<(string File, string Text)> Scripts()
         => [.. Directory.EnumerateFiles(Path.Combine(SourceTree.Root, "src", "Ecr.Infrastructure", "Persistence", "Sql"), "*.sql")
             .Order(StringComparer.Ordinal)
@@ -65,6 +88,9 @@ public sealed partial class ReportNameJsonGuardTests
 
     [GeneratedRegex(@"^\s*CREATE (?:OR ALTER )?VIEW\s+([\w.]+)", RegexOptions.Multiline)]
     private static partial Regex View();
+
+    [GeneratedRegex(@"\bnew CalcSubject(?:RowWrite|SourceRow)\(|\b(?:INSERT(?:\s+INTO)?|UPDATE|MERGE(?:\s+INTO)?)\s+\[?calc\]?\.\[?CalcSubjectSourceRow\b", RegexOptions.IgnoreCase)]
+    private static partial Regex RowWriter();
 
     [GeneratedRegex(@"^GO[ \t]*$", RegexOptions.Multiline)]
     private static partial Regex Batch();
