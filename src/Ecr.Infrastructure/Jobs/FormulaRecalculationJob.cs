@@ -302,6 +302,24 @@ public sealed partial class FormulaRecalculationJob(
                     await TellCommittedAsync().ConfigureAwait(false);
                     continue;
                 }
+                catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
+                {
+                    // Any other error (a deadlock, a copy that can't be written) may come after the original was committed too: that is told, the job fails.
+                    db.ChangeTracker.Clear();
+                    try
+                    {
+                        await TellCommittedAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception untold) when (untold is not OperationCanceledException)
+                    {
+                        if (logger is not null)
+                        {
+                            LogNotTold(logger, untold, documentId);
+                        }
+                    }
+
+                    throw;
+                }
 
                 written += periodWritten;
                 passedPeriods.Add(slot);
@@ -320,14 +338,14 @@ public sealed partial class FormulaRecalculationJob(
                 periodColumns.UnionWith(changed.Select(c => c.ColumnDefId));
                 periodColumns.UnionWith(item.Dirty.Seeds.Select(s => s.ColumnDefId));
 
-                // ✎ recalc-window (план §6 п. 4): чернетки місяця, закритого для вводу, чиї числа змінив каскад.
-                await SubmittedSheetRecalcLog
-                    .WriteInputClosedAsync(
-                        db, audit, clock, documentId, slot, [.. changed.Where(c => inputClosedTables.Contains(c.TableDefId))],
-                        item.Sources.Select(s => (slot / 100 * 100) + s.SourceSequence).Distinct().ToList() is [var cause] && cause != slot ? cause : null, ct)
-                    .ConfigureAwait(false);
-
                 await TellAsync(changed, submittedWritten, submittedYearWritten).ConfigureAwait(false);
+
+                // ✎ recalc-window (план §6 п. 4): чернетки місяця, закритого для вводу, чиї числа змінив каскад.
+                await TwiceAsync(() => SubmittedSheetRecalcLog
+                        .WriteInputClosedAsync(
+                            db, audit, clock, documentId, slot, [.. changed.Where(c => inputClosedTables.Contains(c.TableDefId))],
+                            item.Sources.Select(s => (slot / 100 * 100) + s.SourceSequence).Distinct().ToList() is [var cause] && cause != slot ? cause : null, ct))
+                    .ConfigureAwait(false);
 
                 // fx-copy-reads-edited-sheet: what changed in an original is read by the copies of other sheets too. The original is committed and a
                 // job that starts again finds it unchanged, so the other months and the approvers have heard of it before the first copy is written.
@@ -385,7 +403,12 @@ public sealed partial class FormulaRecalculationJob(
 
                 // What the pass has committed is told: the marks of submitted sheets and the readers in other months, by a formula or by a script. Told
                 // for the copies and for a month that is put off as well: the next run finds their numbers unchanged and marks nobody.
-                async Task TellAsync(
+                Task TellAsync(
+                    HashSet<(int TableDefId, int ColumnDefId)> columns, HashSet<(int SheetDefId, long? CopyId)> submitted,
+                    HashSet<(int PeriodKey, int SheetDefId)> submittedYear)
+                    => TwiceAsync(() => TellOnceAsync(columns, submitted, submittedYear));
+
+                async Task TellOnceAsync(
                     HashSet<(int TableDefId, int ColumnDefId)> columns, HashSet<(int SheetDefId, long? CopyId)> submitted,
                     HashSet<(int PeriodKey, int SheetDefId)> submittedYear)
                 {
@@ -526,6 +549,26 @@ public sealed partial class FormulaRecalculationJob(
 
             db.ChangeTracker.Clear();
             return 0;
+        }
+
+        // The numbers are committed and the next run finds them unchanged, so what is told about them has no other chance: a deadlock or another passing
+        // error gets a second try at once. Told twice, a sheet has two records of the same recalculation.
+        async Task TwiceAsync(Func<Task> tell)
+        {
+            try
+            {
+                await tell().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                if (logger is not null)
+                {
+                    LogNotTold(logger, ex, documentId);
+                }
+
+                db.ChangeTracker.Clear();
+                await tell().ConfigureAwait(false);
+            }
         }
 
         // Tells the dependents of a source document about changed months; the numbers are committed by then.
@@ -706,6 +749,11 @@ public sealed partial class FormulaRecalculationJob(
         Level = LogLevel.Warning,
         Message = "formula-recalc: не вдалося поставити в чергу читачів після збою проходу, документ {DocumentId}.")]
     private static partial void LogRequeueFailed(ILogger logger, Exception exception, long documentId);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "formula-recalc: the marks and the reader months of a written month were not told, document {DocumentId}.")]
+    private static partial void LogNotTold(ILogger logger, Exception exception, long documentId);
 
     /// <summary>Стеля проходів одного запуску: (ланки ланцюжка + 1) × періоди року + запас; страховка від циклу.</summary>
     internal const int MaxPasses = (CrossPeriodFanOut.MaxHops + 1) * 13;
