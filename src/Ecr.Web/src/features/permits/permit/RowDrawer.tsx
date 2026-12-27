@@ -111,6 +111,14 @@ export function RowDrawer({
     () => registerUnsavedSource(`permit-row-${registryCode}-${String(permit.id)}`, { hasUnsaved: () => dirtyRef.current }),
     [registryCode, permit.id],
   );
+  // A reload or a closed tab: the browser's own question, as in the document header.
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const onUnload = (event: BeforeUnloadEvent): void => event.preventDefault();
+    window.addEventListener('beforeunload', onUnload);
+
+    return () => window.removeEventListener('beforeunload', onUnload);
+  }, [dirty]);
 
   /** The "Add a value…" action for a field: only a shared list and a list of this type, and only when the server says `editable`. */
   function addValueFor(field: PermitField): (() => void) | null {
