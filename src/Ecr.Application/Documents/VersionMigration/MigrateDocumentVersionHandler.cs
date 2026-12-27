@@ -1586,10 +1586,10 @@ public sealed class MigrateDocumentVersionHandler(
     /// Point 61: takes the numbers of formulas that the new version does not have out of the computed columns, with an entry in the journal for each that was
     /// not empty. In portions, so the memory does not grow with the project. Without such a column nothing is asked of the database.
     /// </summary>
-    /// <param name="ofResults">
-    /// The columns that a methodology fills now, whose cell nobody writes any more; <c>false</c> - those that nothing fills. A rollup writes over the number, so
-    /// it stays until then.
-    /// </param>
+    /// <remarks>
+    /// <c>ofResults</c>: the columns that a methodology fills now, whose cell nobody writes any more; <c>false</c> - those that nothing fills. A rollup writes
+    /// over the number, so it stays until then.
+    /// </remarks>
     /// <returns>Whether there was one.</returns>
     private async Task<bool> TakeNumbersWithoutFormulaAsync(
         int projectId, int sourceVersionId, int targetVersionId, VersionMigrationPlan plan, bool ofResults, int userId, CancellationToken ct)
