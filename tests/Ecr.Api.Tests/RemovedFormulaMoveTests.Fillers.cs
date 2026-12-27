@@ -1,4 +1,5 @@
 // tests/Ecr.Api.Tests/RemovedFormulaMoveTests.Fillers.cs
+using Ecr.Application.Documents;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
