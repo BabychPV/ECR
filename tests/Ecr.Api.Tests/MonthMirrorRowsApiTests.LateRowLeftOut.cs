@@ -125,21 +125,34 @@ public sealed partial class MonthMirrorRowsApiTests
 
     /// <summary>
     /// A total that was never calculated with the late row follows the input of the open months, as without such a row (owner, 22.12): after the
-    /// row was added, and again after the total was calculated beside it. An edit of the late row changes nothing.
+    /// row was added, and again after the total was calculated beside it. An edit of the late row changes nothing. Nor does a late row of another
+    /// table that was there first: the total was calculated after it, but doesn't read it.
     /// </summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "F13")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task A_total_calculated_without_the_late_row_goes_on_following_the_open_months(bool byFormula)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task A_total_calculated_without_the_late_row_goes_on_following_the_open_months(bool byFormula, bool afterLateRowElsewhere)
     {
+        var elsewhere = 0;
         var total = 0;
         return OnYearlyPageAsync(
             [1],
             async (s, app, client, page) =>
             {
+                if (afterLateRowElsewhere)
+                {
+                    await AddLateRowAsync(s, elsewhere).ConfigureAwait(true);
+                    await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, Oct, s.RowKey, ("M10", 299m))).ConfigureAwait(true);
+                    await UntilAsync(async () => await SumOfYearAsync(s, total).ConfigureAwait(false) == 299m).ConfigureAwait(true);
+                    await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                    Assert.Equal(299m, await SumOfYearAsync(s, total).ConfigureAwait(true));
+                }
+
                 await ExpectAsync(app, HttpStatusCode.OK, page.PatchNewRowAsync(client, "LATER", ("M10", "3"))).ConfigureAwait(true);
                 foreach (var october in OctoberValues)
                 {
@@ -159,6 +172,7 @@ public sealed partial class MonthMirrorRowsApiTests
             },
             beforeStart: async s =>
             {
+                elsewhere = await AddTableAsync(s, s.Doc.SheetDefId, "ELSEWHERE", "NOTE", CellDataType.Decimal, [("ELSEROW", null)]).ConfigureAwait(true);
                 total = await AddSumOfYearAsync(s, "M10", byFormula).ConfigureAwait(true);
                 await AddOpenSheetAsync(s).ConfigureAwait(true);
             });
@@ -361,6 +375,22 @@ public sealed partial class MonthMirrorRowsApiTests
         await using var db = s.Builder.CreateContext();
         return await db.CellValues.AsNoTracking().Where(c => c.ColumnDefId == column && c.PeriodKeyValue == Jan)
             .Select(c => c.ValueNumeric).SingleOrDefaultAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>A row in January's table of a column, added now, with its record in the journal.</summary>
+    private async Task AddLateRowAsync(Scenario s, int column)
+    {
+        await using var db = s.Builder.CreateContext();
+        var table = await db.ColumnDefs.Where(c => c.Id == column).Select(c => c.TableDefId).SingleAsync().ConfigureAwait(false);
+        var instance = await db.TableInstances.Where(i => i.DocumentId == s.Doc.DocumentId && i.TableDefId == table && i.PeriodKeyValue == Jan)
+            .Select(i => i.Id).SingleAsync().ConfigureAwait(false);
+        var id = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None).ConfigureAwait(false);
+        db.TableRows.Add(new TableRow(new PeriodKey(Jan), id, instance, RowKey.Create("LATEELSE"), 90, Now));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+            VALUES (SYSUTCDATETIME(), {s.Doc.DocumentId}, {Jan}, {instance}, {table}, {id}, N'LATEELSE', 1, 1, N'UserEdit')
+            """).ConfigureAwait(false);
     }
 
     /// <summary>
