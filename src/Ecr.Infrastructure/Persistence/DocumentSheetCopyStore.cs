@@ -274,6 +274,11 @@ public sealed class DocumentSheetCopyStore(EcrDbContext db) : IDocumentSheetCopy
             await db.WaitingCellValues
                 .Where(v => v.PeriodKey == key && instances.Any(i => i.Id == v.TableInstanceId))
                 .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+
+            // I24: the calculated numbers of the copy have no key to its instances either; left behind, the reports would add them up without a sheet.
+            await db.CalculationResults
+                .Where(r => r.PeriodKey == key && r.DocumentId == documentId && instances.Any(i => i.Id == r.TableInstanceId))
+                .ExecuteDeleteAsync(ct).ConfigureAwait(false);
             await rows.ExecuteDeleteAsync(ct).ConfigureAwait(false);
             await instances.ExecuteDeleteAsync(ct).ConfigureAwait(false);
         }

@@ -129,7 +129,7 @@ public interface IDocumentSheetCopyStore
     public Task<SheetCopyWorkflowBlock?> FindBlockingStateAsync(long documentId, long sheetCopyId, CancellationToken ct);
 
     /// <summary>
-    /// Deletes a copy: instances, rows and cells in every period, states and event log, the composition row itself — and
+    /// Deletes a copy: instances, rows, cells and calculated numbers in every period, states and event log, the composition row itself — and
     /// renumbers the remaining copies of the group (3→2). Submission snapshots (<c>calc.SubmissionSnapshot</c>) remain.
     /// </summary>
     /// <param name="documentId">Документ.</param>
