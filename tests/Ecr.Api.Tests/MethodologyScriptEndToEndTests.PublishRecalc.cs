@@ -156,6 +156,11 @@ public sealed partial class MethodologyScriptEndToEndTests
             .ToListAsync().ConfigureAwait(true);
         Assert.True(Assert.Single(marks) > run.StartedAt, "the mark is older than the run");
 
+        // The publication says when it ended: a late retry does not take later calculations for ones that went on.
+        Assert.Equal(1, await db.Database
+            .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM itg.RecalcOutbox WHERE Id = (SELECT MAX(Id) FROM itg.RecalcOutbox WHERE Kind = N'MethodologyPublished') AND JSON_VALUE(PayloadJson, '$.stored') IS NOT NULL")
+            .SingleAsync().ConfigureAwait(true));
+
         // Nobody presses: the publication has queued the month although it had no numbers yet.
         await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
         Assert.False(await CascadePendingAsync(app, s, periodKey).ConfigureAwait(true), "submit gate not released after the calculation");
