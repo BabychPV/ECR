@@ -177,7 +177,10 @@ public sealed partial class MonthMirrorRowsApiTests
                                  && c.Parameters.Cast<System.Data.Common.DbParameter>()
                                      .Any(p => p.Value is string v && v.Contains(ofMonths, StringComparison.Ordinal))
                             ? 1 : 0;
-                        if (c.CommandText.Contains("[ApprovalState]", StringComparison.Ordinal))
+
+                        // F216: the command that reads the state of the month asks in passing whether anything is approved; it is no command more.
+                        if (c.CommandText.Contains("[ApprovalState]", StringComparison.Ordinal)
+                            && !c.CommandText.Contains("[WindowOffsetDays]", StringComparison.Ordinal))
                         {
                             states.Add(c.CommandText);
                         }
