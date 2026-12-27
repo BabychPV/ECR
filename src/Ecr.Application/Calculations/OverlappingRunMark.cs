@@ -9,9 +9,8 @@ namespace Ecr.Application.Calculations;
 /// methodology, was being saved may have read the old settings and still look newer than the change. Its months are marked again, later than the run.
 /// </summary>
 /// <remarks>
-/// ⚠ Limits. The second mark is written after the commit of the change. Of a published methodology its stored intent writes it
-/// (<see cref="MethodologyPublishedIntentHandler"/>) and is repeated until it succeeds; of a change of a binding or a filter it is lost if the process stops
-/// in between. The run may also have read the new settings: then the month is calculated once more. The calculations that a change sees going on are marked
+/// ⚠ Limits. The second mark is written after the commit of the change, by its stored intent (<see cref="MethodologyPublishedIntentHandler"/>,
+/// <see cref="ChangedSettingsIntentHandler"/>), which is repeated until it succeeds. The run may also have read the new settings: then the month is calculated once more. The calculations that a change sees going on are marked
 /// before it commits (<see cref="ListReachedAsync"/>), so only one that began after that can lose its mark.
 /// </remarks>
 internal static class OverlappingRunMark

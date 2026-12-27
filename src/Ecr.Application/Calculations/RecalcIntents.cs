@@ -44,6 +44,12 @@ public static class RecalcIntents
     /// </summary>
     public const string SourceState = "SourceState";
 
+    /// <summary>A binding or a row filter has changed: the calculations that ran meanwhile (<see cref="ChangedSettingsIntentHandler"/>).</summary>
+    public const string ChangedSettings = "ChangedSettings";
+
+    /// <summary>A template version has connected columns: the calculations that ran meanwhile (<see cref="Templates.TemplateConnectedIntentHandler"/>).</summary>
+    public const string TemplateConnected = "TemplateConnected";
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>A1 intent.</summary>
@@ -144,6 +150,18 @@ public static class RecalcIntents
     public static RecalcIntent ForSourceState(string target, RegistryImpactRecalculationRequest request, int userId)
         => Create(SourceState, target, new SourceStatePayload(target, request, userId));
 
+    /// <summary>Intent of <see cref="ChangedSettings"/>.</summary>
+    /// <remarks>The moment is in the key: a later change must not take away the look for the calculations of an earlier one.</remarks>
+    /// <param name="change">What was changed, with its identifier.</param>
+    /// <param name="payload">The change.</param>
+    internal static RecalcIntent ForChangedSettings(string change, ChangedSettingsPayload payload)
+        => Create(ChangedSettings, Invariant($"{change}:{payload.At.Ticks}"), payload);
+
+    /// <summary>Intent of <see cref="TemplateConnected"/>.</summary>
+    /// <param name="payload">What was connected.</param>
+    internal static RecalcIntent ForTemplateConnected(TemplateConnectedPayload payload)
+        => Create(TemplateConnected, Invariant($"version{payload.TemplateVersionId}:{payload.Since.Ticks}"), payload);
+
     /// <summary>Reads a payload.</summary>
     /// <typeparam name="T">Payload type of the kind.</typeparam>
     /// <param name="json">Stored payload.</param>
@@ -185,6 +203,23 @@ public static class RecalcIntents
 
     /// <summary>Payload of <see cref="SourceState"/>.</summary>
     public sealed record SourceStatePayload(string Target, RegistryImpactRecalculationRequest Request, int UserId);
+
+    /// <summary>Payload of <see cref="ChangedSettings"/>.</summary>
+    /// <param name="MethodologyId">Methodology of the binding or the filter.</param>
+    /// <param name="Tables">Tables whose numbers the change can alter.</param>
+    /// <param name="At">Moment of the change, before its months were listed.</param>
+    /// <param name="Marked">The change has marked months itself.</param>
+    /// <param name="FormulasOnly">Only months of a version with the <c>Formulas</c> engine: a row filter reaches no other.</param>
+    public sealed record ChangedSettingsPayload(int MethodologyId, IReadOnlyList<int> Tables, DateTime At, bool Marked, bool FormulasOnly = false);
+
+    /// <summary>Payload of <see cref="TemplateConnected"/>.</summary>
+    /// <param name="TemplateVersionId">The published version.</param>
+    /// <param name="Tables">Tables with the connected columns.</param>
+    /// <param name="Methodologies">Methodologies whose results the columns take.</param>
+    /// <param name="Since">Before the calculated months were listed.</param>
+    /// <param name="Stored">When the intent was stored, right before the commit.</param>
+    public sealed record TemplateConnectedPayload(
+        int TemplateVersionId, IReadOnlyList<int> Tables, IReadOnlyList<int> Methodologies, DateTime Since, DateTime Stored);
 
     /// <summary>Payload of <see cref="DocumentPeriods"/>.</summary>
     public sealed record DocumentPeriodsPayload(
