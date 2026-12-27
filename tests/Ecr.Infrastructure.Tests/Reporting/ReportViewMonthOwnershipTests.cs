@@ -707,9 +707,18 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
             """);
         Assert.Equal((40L, 12L, 480L), (shown, instances, owners));
 
-        // OFF reads the cells of the shown rows exactly once, so it gives the price of a row. ON may read a shown row twice (its own copy
-        // and its own calculated cells) and an owner row once.
-        long CellLimit(Measure off) => off.CellReads * ((2 * shown) + owners) / shown;
+        // ON may read a shown row twice (its own copy and its own calculated cells): OFF reads the shown rows exactly once, so it gives their price.
+        // And it may read each owner row once, by its key (F252). That price is measured, not taken from the shown rows: the tree of one month can be
+        // deeper than that of another and its rows lie on more pages (the same 40 rows of 2 months: 112 and 275 pages).
+        var year = await MeasureAsync($"""
+            SELECT COUNT_BIG(x.ValueNumeric)
+              FROM doc.TableInstance AS oi
+             INNER LOOP JOIN doc.TableRow AS ow WITH (FORCESEEK) ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id
+             INNER LOOP JOIN doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId))) ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id
+             WHERE oi.DocumentId = {f.Doc.DocumentId} AND oi.TableDefId = {f.Doc.TableDefId}
+            """);
+        Assert.True(year.CellReads >= owners, $"the year is not read: {year}");
+        long CellLimit(Measure off) => (2 * off.CellReads) + year.CellReads;
 
         // Everything else is keys: the document of a shown row; the instance, document, year and rows of an owner month. Three pages a key.
         long OtherLimit(Measure off) => Other(off) + (3 * (shown + (4 * instances)));
@@ -727,7 +736,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
 
         foreach (var (name, on, off) in new[] { ("8 columns", onEight, offEight), ("SELECT *", onStar, offStar) })
         {
-            var report = $"{name}: ON {on} OFF {off}; limits: cells {CellLimit(off)}, other {OtherLimit(off)}, fixed rows {fixedRowLimit}, worktable {worktableLimit}";
+            var report = $"{name}: ON {on} OFF {off}; limits: cells {CellLimit(off)} (the year once {year.CellReads}), other {OtherLimit(off)}, fixed rows {fixedRowLimit}, worktable {worktableLimit}";
             Assert.True(off.CellReads >= shown, report);
             Assert.True(on.CellReads <= CellLimit(off), report);
             Assert.True(Other(on) <= OtherLimit(off), report);
@@ -754,6 +763,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
     /// <summary>
     /// A report over a small table must not pay for what other projects keep in other tables. The server chose one scan of doc.CellValue and of
     /// doc.TableRow for the owner months as soon as the other tables had many rows an instance: it takes the average of the whole database for ours.
+    /// What still grows is one reading of the rows, not of the cells, of the shown month.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -802,14 +812,23 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         // Ten rows shown and 120 owner rows, each looked up by its key: four pages a lookup at most, two lookups for a shown row.
         const long cellLimit = 4 * ((2 * 10) + 120);
         // The rows of 12 owner instances and of the one shown, three pages a lookup, and the row of each shown one.
-        const long rowLimit = 4 * (12 + 1 + 10);
+        const long keyLimit = 4 * (12 + 1 + 10);
         foreach (var rows in new[] { 1_500, 43_500 })
         {
             await AddRowsAsync(other, rows);
+
+            // The shown rows (not the owner rows, which F252 looks up by key) may be found by reading the rows of the shown month once: the server does so
+            // where a month has few tables and one of them is large. Measured with 45,000 rows: 550 pages, by key 76, both 15 ms. A forced seek is not worth
+            // it: the whole view of the large table reads 138,663 pages of rows instead of 827 and takes 5.3 s of CPU instead of 4.9.
+            var monthPages = await CountAsync("""
+                SELECT SUM(used_page_count) FROM sys.dm_db_partition_stats
+                 WHERE object_id = OBJECT_ID(N'doc.TableRow') AND index_id = 1 AND partition_number = $PARTITION.pf_ByPeriodKey(202610)
+                """);
+            var rowLimit = keyLimit + monthPages;
             foreach (var slice in slices)
             {
                 var measured = await MeasureAsync(slice);
-                var report = $"{rows} rows more, {slice}: {measured}; limits: cells {cellLimit}, rows {rowLimit}";
+                var report = $"{rows} rows more, {slice}: {measured}; limits: cells {cellLimit}, rows {rowLimit} (the month once {monthPages})";
                 Assert.True(measured.CellReads > 0 && measured.CellReads <= cellLimit, report);
                 Assert.True(measured.RowReads > 0 && measured.RowReads <= rowLimit, report);
             }
