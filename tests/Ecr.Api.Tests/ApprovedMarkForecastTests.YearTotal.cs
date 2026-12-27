@@ -78,7 +78,7 @@ public sealed partial class ApprovedMarkForecastTests
         }
     }
 
-    private async Task AddYearTotalAsync(FromMonthWorld w, bool approveMain)
+    private async Task AddYearTotalAsync(FromMonthWorld w, bool approveMain, bool readerOfApril = false)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var shared = w.S.Doc.ColumnDefIds[1];
@@ -103,7 +103,10 @@ public sealed partial class ApprovedMarkForecastTests
         var document = await db.Documents.Include(d => d.Sheets).SingleAsync(d => d.Id == w.DocumentId).ConfigureAwait(false);
         document.IncludeSheet(source.Sheet);
         await db.SaveChangesAsync().ConfigureAwait(false);
-        await PutSharedAsync(db, w.DocumentId, source, January, [new SharedCell(January, ReaderRow, null, Calculated: 3m)]).ConfigureAwait(false);
+        await PutSharedAsync(db, w.DocumentId, source, January, [new SharedCell(January, ReaderRow, null, Calculated: readerOfApril ? null : 3m)]).ConfigureAwait(false);
+
+        // A month that was opened has its own table and rows. Without them April is no page of the sheet, and nothing marks its approval.
+        await PutSharedAsync(db, w.DocumentId, source, April, [new SharedCell(April, ReaderRow, null, Calculated: readerOfApril ? 3m : null)]).ConfigureAwait(false);
         if (approveMain)
         {
             Approve(db, w, w.S.Doc.SheetDefId, January);

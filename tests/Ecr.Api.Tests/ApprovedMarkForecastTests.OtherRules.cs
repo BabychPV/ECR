@@ -70,7 +70,7 @@ public sealed partial class ApprovedMarkForecastTests
                 BeforeMigrateAsync = async world =>
                 {
                     built = world;
-                    await AddYearTotalAsync(world, approveMain: false).ConfigureAwait(false);
+                    await AddYearTotalAsync(world, approveMain: false, readerOfApril: true).ConfigureAwait(false);
                     await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
 
                     // The reader fills a column of April: a number of no month would belong to no approval.

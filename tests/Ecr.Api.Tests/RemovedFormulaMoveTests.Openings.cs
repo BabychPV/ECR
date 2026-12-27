@@ -121,7 +121,7 @@ public sealed partial class RemovedFormulaMoveTests
 
     /// <summary>
     /// Opened again and submitted at once, before the queued calculation has run: the submission is refused, so the number that nothing gives does not go in
-    /// with it.
+    /// with it. After the calculation the same submission goes through.
     /// </summary>
     [Theory]
     [InlineData(Opening.OneDocument)]
@@ -145,28 +145,39 @@ public sealed partial class RemovedFormulaMoveTests
             var before = await db.RecalcOutbox.AsNoTracking().MaxAsync(i => (long?)i.Id).ConfigureAwait(true) ?? 0;
             Assert.Equal([s.Doc.PeriodKey.Value], await OpenAgainAsync(db, s, opening, s.Doc.PeriodKey.Value).ConfigureAwait(true));
 
-            // The queue of the opening only wrote the job down, so the work waits as it does when the queue is busy.
-            await db.Database.ExecuteSqlAsync($"UPDATE itg.RecalcOutbox SET DispatchedAt = NULL, AvailableAt = {DateTime.UtcNow.AddHours(1)} WHERE Id > {before}")
+            // The queue of the opening only wrote the job down, so the work waits as it does when the queue is busy. No attempt has failed: that has a text of
+            // its own.
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE itg.RecalcOutbox SET DispatchedAt = NULL, ClaimedUntil = NULL, Attempts = 0, AvailableAt = {DateTime.UtcNow.AddHours(1)} WHERE Id > {before}")
                 .ConfigureAwait(true);
             using var app = new EcrApiFactory(sql);
             using var client = await DocumentVersionMigrationTests.SignedInAsync(app, s.UserName).ConfigureAwait(true);
-            using var response = await client.PostAsJsonAsync(
-                new Uri(FormattableString.Invariant($"/api/v1/documents/{s.Doc.DocumentId}/submit"), UriKind.Relative),
-                new { sheetDefId = s.TargetSheetDefId, periodKey = s.Doc.PeriodKey.Value, acknowledgeWarnings = true }).ConfigureAwait(true);
-            var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+            var (status, body) = await SubmitAsync(client, s).ConfigureAwait(true);
             await db.Database.ExecuteSqlAsync($"UPDATE itg.RecalcOutbox SET DispatchedAt = SYSUTCDATETIME() WHERE Id > {before} AND DispatchedAt IS NULL")
                 .ConfigureAwait(true);
 
             Assert.True(
-                response.StatusCode == HttpStatusCode.UnprocessableEntity && body.Contains("ownRecalculationPending", StringComparison.Ordinal),
-                $"{response.StatusCode}: {body}");
+                status == HttpStatusCode.UnprocessableEntity && body.Contains("ownRecalculationPending", StringComparison.Ordinal), $"{status}: {body}");
             Assert.False(await db.ApprovalStates.AsNoTracking()
                 .AnyAsync(a => a.DocumentId == s.Doc.DocumentId && a.Status != DocumentStatus.Draft).ConfigureAwait(true));
+
+            await CalculateAsync(s).ConfigureAwait(true);
+            Assert.Equal((null, "No formula"), await NumberAsync(db, s).ConfigureAwait(true));
+            (status, body) = await SubmitAsync(client, s).ConfigureAwait(true);
+            Assert.True(status == HttpStatusCode.NoContent, $"{status}: {body}");
         }
         finally
         {
             await DocumentVersionMigrationTests.SupersedeRunsAsync(db, s).ConfigureAwait(true);
         }
+    }
+
+    private static async Task<(HttpStatusCode Status, string Body)> SubmitAsync(HttpClient client, DocumentVersionMigrationTests.Scenario s)
+    {
+        using var response = await client.PostAsJsonAsync(
+            new Uri(FormattableString.Invariant($"/api/v1/documents/{s.Doc.DocumentId}/submit"), UriKind.Relative),
+            new { sheetDefId = s.TargetSheetDefId, periodKey = s.Doc.PeriodKey.Value, acknowledgeWarnings = true }).ConfigureAwait(false);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
     }
 
     /// <summary>The project has moved while the month with the number was closed, the only closed month of the open project window.</summary>
