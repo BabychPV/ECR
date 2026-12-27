@@ -20,7 +20,8 @@ import {
   type CampaignGrouping,
   type SheetStage,
 } from '@/features/campaign/campaignView';
-import { formatDate, formatPeriodKey } from '@/shared/format';
+import { useProjectPeriodName } from '@/features/projects/projectPeriodName';
+import { formatDate } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
@@ -164,7 +165,7 @@ function ScopeNote({
   readonly project: CampaignProjectRow | undefined;
   readonly search: string;
 }): JSX.Element {
-  const period = formatPeriodKey(periodKey) || String(periodKey);
+  const period = useProjectPeriodName(project !== undefined)(periodKey, project ?? null);
   const filtered = project !== undefined || search.length > 0;
   const text =
     project === undefined

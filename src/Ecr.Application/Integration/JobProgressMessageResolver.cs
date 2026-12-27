@@ -34,9 +34,10 @@ public static class JobProgressMessageResolver
     /// <c>GET /api/v1/jobs/{jobId}</c>.
     /// </remarks>
     /// <param name="names">Names of the things the parameters name by number, as this reader may see them; <c>null</c> - the numbers stay.</param>
+    /// <param name="periodKind">Kind of the periods of the document of the job (<see cref="JobPeriodKinds"/>); <c>null</c> - they are months.</param>
     public static async Task<string?> ResolveAsync(
         IUiStringCatalog catalog, string languageCode, string? rawMessage, CancellationToken ct,
-        Func<IReadOnlyDictionary<string, string>, Task<IReadOnlyDictionary<string, string>>>? names = null)
+        Func<IReadOnlyDictionary<string, string>, Task<IReadOnlyDictionary<string, string>>>? names = null, string? periodKind = null)
     {
         ArgumentNullException.ThrowIfNull(catalog);
 
@@ -59,7 +60,7 @@ public static class JobProgressMessageResolver
                 };
             }
 
-            return Resolve(envelope, strings);
+            return Resolve(envelope, strings, periodKind);
         }
 #pragma warning disable CA1031 // Причина — у ⛔ вище: друга відмова тут гірша за сирий конверт.
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -75,8 +76,14 @@ public static class JobProgressMessageResolver
     /// коштував би з'єднання на рядок. Без жодного конверта каталог не
     /// вантажиться зовсім; збій каталогу — сирі рядки, як і в одиночній формі.
     /// </summary>
+    /// <param name="catalog">Catalog of texts.</param>
+    /// <param name="languageCode">Language of the reader.</param>
+    /// <param name="rawMessages">Stored messages.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <param name="periodKinds">Kind of the periods for each message, as in <see cref="ResolveAsync"/>; <c>null</c> - all are months.</param>
     public static async Task<IReadOnlyList<string?>> ResolveManyAsync(
-        IUiStringCatalog catalog, string languageCode, IReadOnlyList<string?> rawMessages, CancellationToken ct)
+        IUiStringCatalog catalog, string languageCode, IReadOnlyList<string?> rawMessages, CancellationToken ct,
+        IReadOnlyList<string?>? periodKinds = null)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(rawMessages);
@@ -95,7 +102,7 @@ public static class JobProgressMessageResolver
             {
                 strings ??= await catalog.GetScopedAsync(languageCode, UiStringScope.Private, ct)
                     .ConfigureAwait(false);
-                result[i] = Resolve(envelope, strings);
+                result[i] = Resolve(envelope, strings, periodKinds?[i]);
             }
 #pragma warning disable CA1031 // Той самий принцип, що в ResolveAsync: сирий конверт кращий за виняток.
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -111,8 +118,11 @@ public static class JobProgressMessageResolver
     /// <summary>Parameters whose value is a month key or a list of them (<c>202612</c>, <c>2026-12</c>, <c>202612,202701</c>).</summary>
     private static readonly string[] MonthParameters = ["period", "periodKey", "periods"];
 
+    /// <summary>The same where the periods are not months: <c>months</c> is written as <c>2026-02</c>, which is no quarter and no year.</summary>
+    private static readonly string[] LongPeriodParameters = [.. MonthParameters, "months"];
+
     /// <summary>Резолвить один рівень конверта, рекурсивно розгортаючи <see cref="JobProgressMessageEnvelope.Inner"/>.</summary>
-    private static string Resolve(JobProgressMessageEnvelope envelope, UiStringCatalog strings)
+    private static string Resolve(JobProgressMessageEnvelope envelope, UiStringCatalog strings, string? periodKind)
     {
         var template = UiStringResolver.Resolve(strings, envelope.Key);
 
@@ -124,16 +134,16 @@ public static class JobProgressMessageResolver
                     strings, MessageNames.ForSentence(MessageNames.FromStorage(envelope.Params, strings.LanguageCode))),
                 StringComparer.Ordinal);
 
-        // A month is named, not shown as its key: «202612» says nothing to a reader. A year («2026») is not a month and stays.
-        foreach (var name in MonthParameters)
+        // A period is named, not shown as its key: «202612» says nothing to a reader. A year («2026») is no key and stays.
+        var kind = parameters.GetValueOrDefault(UiStringResolver.PeriodKindDetail) ?? periodKind;
+        foreach (var name in (kind is null or nameof(Domain.Enums.PeriodKind.Monthly)) ? MonthParameters : LongPeriodParameters)
         {
             if (parameters.TryGetValue(name, out var raw))
             {
                 // A long list was cut to the length of the column, perhaps in the middle of a key: the last piece gives way to the mark of the cut.
                 parameters[name] = string.Join(
                     ", ",
-                    raw.Split(',').Select(p => p.EndsWith('…') ? "…"
-                        : p.Length >= 6 ? UiStringResolver.MonthName(strings, p.Trim()) ?? p : p));
+                    raw.Split(',').Select(p => p.EndsWith('…') ? "…" : UiStringResolver.PeriodName(strings, kind, p.Trim()) ?? p.Trim()));
             }
         }
 
@@ -144,7 +154,7 @@ public static class JobProgressMessageResolver
             // самим ім'ям у `envelope.Params` (якого в жодному наявному
             // ключі каталогу немає) був би тихо перезаписаний — прийнятний
             // компроміс заради простоти рекурсії без окремого механізму.
-            parameters["message"] = Resolve(envelope.Inner, strings);
+            parameters["message"] = Resolve(envelope.Inner, strings, periodKind);
         }
 
         // ✎ integ-row-label-messages: службовий ключ рядка (GUID) у текст журналу не потрапляє.

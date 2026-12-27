@@ -1,7 +1,7 @@
 import { parseDateOnly } from '@/shared/format/dateOnly';
 import { formatDate } from '@/shared/format/datetime';
 import { formatNumber } from '@/shared/format/number';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import type { ProjectPeriodName } from '@/features/projects/projectPeriodName';
 import { t } from '@/shared/i18n';
 import type { PermitUsage, PermitUsageItem } from '../api/usagesApi';
 import { localName } from '../permit/names';
@@ -105,19 +105,19 @@ export function fieldLabel(item: PermitUsageItem): string {
   return localName(item.fieldLabelL10n) || item.fieldCode;
 }
 
-/** Human name of a period; a key the formatter did not recognise (not a month) is shown as is. */
-export function periodLabel(periodKey: number): string {
-  return formatPeriodKey(periodKey) || String(periodKey);
-}
-
-/** Filter options: the periods present in the list of places, from newest to oldest. */
-export function periodOptions(items: readonly PermitUsageItem[]): { value: string; label: string }[] {
-  const keys = new Set<number>();
+/**
+ * Filter options: the periods present in the list of places, from newest to oldest. One key has several names when a permit is used in projects of
+ * months and of quarters: the option chooses all of them, so it says all of them.
+ */
+export function periodOptions(items: readonly PermitUsageItem[], nameOf: ProjectPeriodName): { value: string; label: string }[] {
+  const names = new Map<number, Set<string>>();
   for (const item of items) {
-    if (item.periodKey !== null) keys.add(item.periodKey);
+    if (item.periodKey === null) continue;
+    const known = names.get(item.periodKey) ?? new Set<string>();
+    names.set(item.periodKey, known.add(nameOf(item.periodKey, item)));
   }
 
-  return [...keys].sort((a, b) => b - a).map((key) => ({ value: String(key), label: periodLabel(key) }));
+  return [...names].sort(([a], [b]) => b - a).map(([key, labels]) => ({ value: String(key), label: [...labels].join(' / ') }));
 }
 
 /** Period from the address: only a whole `YYYYNN` (otherwise there is no filter, instead of a request with `NaN`). */

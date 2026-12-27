@@ -44,7 +44,7 @@ internal sealed class JobMonthsByRight(IAccessDecisionService access, AccessProf
         }
 
         var ids = jobs
-            .Where(j => j.DocumentId is not null && JobProgressMessageCodec.TryDecode(j.Message, out var envelope) && NamesMonths(envelope))
+            .Where(j => j.DocumentId is not null && NamesMonths(j.Message))
             .Select(j => j.DocumentId!.Value).Distinct().ToList();
         if (ids.Count == 0)
         {
@@ -66,6 +66,10 @@ internal sealed class JobMonthsByRight(IAccessDecisionService access, AccessProf
             }
         }
     }
+
+    /// <summary>Whether a stored message names a month or another period.</summary>
+    /// <param name="raw">Stored message (or stored error) of the job.</param>
+    internal static bool NamesMonths(string? raw) => JobProgressMessageCodec.TryDecode(raw, out var envelope) && NamesMonths(envelope);
 
     private static bool NamesMonths(JobProgressMessageEnvelope envelope)
         => envelope.Params?.Keys.Any(IsMonthParameter) == true || (envelope.Inner is not null && NamesMonths(envelope.Inner));

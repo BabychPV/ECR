@@ -2,7 +2,7 @@ import { useState, type JSX } from 'react';
 import { Anchor, Button, Card, Group, Stack, Text, UnstyledButton } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import { formatDateTime } from '@/shared/format/datetime';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { useProjectPeriodName } from '@/features/projects/projectPeriodName';
 import { formatCount } from '@/shared/format/plural';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
@@ -178,6 +178,8 @@ function ApprovalRow({
   readonly item: ApprovalQueueItem;
   readonly onNavigate: (() => void) | undefined;
 }): JSX.Element {
+  const periodName = useProjectPeriodName();
+
   return (
     <Card withBorder padding="xs" data-approval-document={item.documentId} data-approval-sheet={item.sheetCode}>
       <Stack gap="xs">
@@ -186,7 +188,7 @@ function ApprovalRow({
             {approvalItemTitle(item)}
           </Text>
           <Text size="xs" c="dimmed">
-            {item.projectCode} · {formatPeriodKey(item.periodKey) || String(item.periodKey)}
+            {item.projectCode} · {periodName(item.periodKey, item)}
           </Text>
           <Text size="xs" c="dimmed">
             {item.submittedByDisplayName === null

@@ -175,11 +175,13 @@ public sealed class DocumentSourceMonthGate(
                         from d in db.Documents.AsNoTracking()
                         where d.Id == chosen.DocumentId
                         join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                        select new { ProjectCode = p.Code, d.BusinessKey })
+                        select new { ProjectCode = p.Code, d.BusinessKey, p.PeriodKind })
                     .FirstAsync(ct).ConfigureAwait(false);
 
+                // The person approves a period of the source, not a month of it.
                 return new UnapprovedSourceMonth(
-                    chosen.DocumentId, (year * 100) + month, source.ProjectCode, source.BusinessKey);
+                    chosen.DocumentId, DocumentSourceIssues.OwnerPeriod(source.PeriodKind, year, month), source.ProjectCode, source.BusinessKey,
+                    SourcePeriodKind: source.PeriodKind);
             }
         }
 

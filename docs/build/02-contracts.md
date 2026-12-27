@@ -3465,6 +3465,8 @@ public interface IPeriodStore
     public Task<IReadOnlyList<PeriodStateRef>> GetPeriodStatesAsync(
     public Task<PeriodBounds?> FindPeriodBoundsAsync(
     public Task<PeriodKind?> FindPeriodKindAsync(long documentId, CancellationToken ct); // for the names of periods in a refusal (PeriodNames)
+    public Task<IReadOnlyDictionary<long, PeriodKind>> FindPeriodKindsAsync(
+        IReadOnlyCollection<long> documentIds, CancellationToken ct); // the same for a page of jobs (JobPeriodKinds)
 }
 ```
 
@@ -7987,8 +7989,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
 - ✎ B80 N2b — порт `ISourceMonthApprovalGate` (без нових ендпоінтів, полів і кодів): `POST /documents/{id}/submit` і
   `POST /documents/{id}/approve` (`approved: true`, будь-який крок маршруту, і оригінал, і копія аркуша) відмовляють
   422 `ECR-SUB-4221` з `messageKey` **`err.ECR-SUB-4221.sourceMonthNotApproved`** (деталі `sourceDocumentId`,
-  `sourcePeriodKey` `yyyyMM`, `sourceProjectCode`, `sourceDocumentKey`; for a reader who may not open the source document
-  `err.ECR-SUB-4221.sourceMonthNotApprovedHidden` with `sourcePeriodKey` only), коли водночас: шаблон документа є споживачем
+  `sourcePeriodKey` - the period of the source project, its month, quarter or year, with `periodKind` beside it, -
+  `sourceProjectCode`, `sourceDocumentKey`; for a reader who may not open the source document
+  `err.ECR-SUB-4221.sourceMonthNotApprovedHidden` with `sourcePeriodKey` and `periodKind` only), коли водночас: шаблон документа є споживачем
   зв'язки на `approvedOnly` і читання з документа діє (біт `readFromDocument` або ключ); документ-джерело року є (той
   самий вибір, що в завантажувачі); місяць джерела, яким володіє період аркуша (річний якір — кожен із 12), не має
   `Approved` на оригіналі аркуша. За `any`, без зв'язки, без документа-джерела року — як доти (один запит зв'язки).

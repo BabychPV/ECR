@@ -85,9 +85,18 @@ describe('usageModel', () => {
       cellItem({ periodKey: 202605 }),
       cellItem({ periodKey: 202606 }),
       cellItem({ periodKey: 202606, rowKey: 'R4' }),
-    ]);
+    ], (key) => `name of ${String(key)}`);
     expect(options.map((option) => option.value)).toEqual(['202606', '202605']);
     expect(options[0]?.label).toMatch(/2026/);
+  });
+
+  it('one key that is a month in one project and a quarter in another has both names, each once', () => {
+    const names: Record<string, string> = { MONTHS: 'February 2026', QUARTERS: 'Q2 2026' };
+    const options = periodOptions(
+      ['MONTHS', 'QUARTERS', 'MONTHS'].map((projectCode) => cellItem({ periodKey: 202602, projectCode })),
+      (_key, project) => (project !== null && 'projectCode' in project ? (names[project.projectCode as string] ?? '') : ''),
+    );
+    expect(options).toEqual([{ value: '202602', label: 'February 2026 / Q2 2026' }]);
   });
 
   it('період з адреси — лише ціле; інакше фільтра немає', () => {
