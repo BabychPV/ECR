@@ -50,6 +50,18 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
                 new ChangedCondition(Condition("gas"), Condition("coal")));
         }
 
+        // Calculated with that condition too. Otherwise the reader of the column still holds a number from the time without a condition, and the next
+        // calculation takes it off the page: a real change, but not the one that is asked about.
+        await using (var again = new Harness(sql.ConnectionString, Now.AddSeconds(30)))
+        {
+            await again.RefreshRegistryAsync();
+            for (var month = 1; month <= 3; month++)
+            {
+                await again.RunAsync(world, periodKey: Period(month));
+                await again.RunPassesAsync(world);
+            }
+        }
+
         await CloseFebruaryAsync(world, approved: false);
         if (quantityToo)
         {
