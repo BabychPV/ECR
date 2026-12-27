@@ -132,24 +132,31 @@ public sealed partial class DocumentVersionMigrationStore
         """;
 
     /// <summary>
-    /// The sheets that hold such a number in one of the opened months, or for a number of the year anywhere in the year of one, when no month holds it any longer.
+    /// The sheets that hold such a number in one of the opened months, or for a number of the year in the first month of it, when no month holds it any longer. The
+    /// period is locked meanwhile, so no other month is read, and a table is left at its first number.
     /// </summary>
     internal const string SheetsWithoutFormulaSql = WithoutFormulaColumnsSql + """
 
-        DECLARE @opened TABLE (PeriodKey int NOT NULL PRIMARY KEY);
-        INSERT INTO @opened (PeriodKey) SELECT DISTINCT CAST(j.[value] AS int) FROM OPENJSON(@openedMonths) AS j;
-        SELECT DISTINCT i.DocumentId, i.PeriodKey, k.SheetDefId, k.OnceForYear
+        DECLARE @asked TABLE (PeriodKey int NOT NULL PRIMARY KEY, IsOpened bit NOT NULL);
+        INSERT INTO @asked (PeriodKey, IsOpened) SELECT j.p, j.o FROM OPENJSON(@askedMonths) WITH (p int, o bit) AS j;
+        SELECT DISTINCT t.DocumentId, t.PeriodKey, q.SheetDefId, q.OnceForYear
+          FROM @asked AS n
+          JOIN doc.TableInstance AS t ON t.PeriodKey = n.PeriodKey
+          JOIN doc.Document AS o ON o.Id = t.DocumentId AND o.ProjectId = @projectId AND (@documentId IS NULL OR o.Id = @documentId)
+          JOIN @column AS q ON q.TableDefId = t.TableDefId AND (n.IsOpened = 1 OR q.OnceForYear = 1)
+         CROSS APPLY (SELECT TOP (1) 1 AS Found
 
         """ + WithoutFormulaNumbersSql + """
 
            AND h.Held = 0 AND r.IsDeleted = 0 AND v.IsEmpty = 0
-           AND EXISTS (SELECT 1 FROM @opened AS n WHERE n.PeriodKey = i.PeriodKey OR (k.OnceForYear = 1 AND n.PeriodKey / 100 = i.PeriodKey / 100))
+           AND i.PeriodKey = t.PeriodKey AND i.Id = t.Id AND d.Id = t.DocumentId AND k.N = q.N) AS x
         OPTION (RECOMPILE);
         """;
 
     /// <summary>Whether months that were opened again have something to empty (<see cref="SheetsWithoutFormulaSql"/>).</summary>
     internal static async Task<IReadOnlyList<SheetWithoutFormula>> SheetsWithoutFormulaAsync(
-        EcrDbContext db, int projectId, long? documentId, IReadOnlyCollection<int> opened, bool approvals, IReadOnlyList<ColumnWithoutFormula> columns,
+        EcrDbContext db, int projectId, long? documentId, IReadOnlyCollection<int> opened, IReadOnlyCollection<int> asked, bool approvals,
+        IReadOnlyList<ColumnWithoutFormula> columns,
         IReadOnlyCollection<CalculationTarget> closed, CancellationToken ct)
         => await db.Database
             .SqlQueryRaw<SheetWithoutFormula>(
@@ -159,11 +166,14 @@ public sealed partial class DocumentVersionMigrationStore
                     new SqlParameter("@approvals", approvals),
                     new SqlParameter("@documentId", System.Data.SqlDbType.BigInt) { Value = (object?)documentId ?? DBNull.Value },
                     new SqlParameter("@projectId", projectId),
-                    new SqlParameter("@fromPeriodKey", (opened.Min() / 100 * 100) + 1),
-                    new SqlParameter("@toPeriodKey", (opened.Max() / 100 * 100) + 12),
+                    new SqlParameter("@fromPeriodKey", asked.Min()),
+                    new SqlParameter("@toPeriodKey", asked.Max()),
                     new SqlParameter("@templateId", System.Data.SqlDbType.Int) { Value = DBNull.Value },
                     new SqlParameter("@isPrimary", false),
-                    new SqlParameter("@openedMonths", System.Data.SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(opened) },
+                    new SqlParameter("@askedMonths", System.Data.SqlDbType.NVarChar, -1)
+                    {
+                        Value = JsonSerializer.Serialize(asked.Select(p => new { p, o = opened.Contains(p) })),
+                    },
                 ])
             .ToListAsync(ct)
             .ConfigureAwait(false);

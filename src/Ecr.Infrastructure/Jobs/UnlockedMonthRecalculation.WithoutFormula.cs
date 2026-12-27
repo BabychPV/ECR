@@ -62,7 +62,7 @@ public sealed partial class UnlockedMonthRecalculation
         foreach (var part in columns.ToLookup(c => c.Approvals, c => c.Column))
         {
             foreach (var held in await DocumentVersionMigrationStore
-                         .SheetsWithoutFormulaAsync(db, scope.ProjectId, scope.DocumentId, opened, part.Key, [.. part], closed, ct).ConfigureAwait(false))
+                         .SheetsWithoutFormulaAsync(db, scope.ProjectId, scope.DocumentId, opened, asked, part.Key, [.. part], closed, ct).ConfigureAwait(false))
             {
                 // A number of the year is shown in the opened months too, and their formulas may read it.
                 sheets.AddRange((held.OnceForYear ? opened.Where(p => p / 100 == held.PeriodKey / 100) : [])
