@@ -1,5 +1,4 @@
 // src/Ecr.Application/Integration/TestDataSourceFormHandler.cs
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -44,24 +43,68 @@ public sealed class SourceTargetLockout
     /// <summary>Тривалість паузи.</summary>
     public static readonly TimeSpan Pause = TimeSpan.FromMinutes(15);
 
-    private readonly ConcurrentDictionary<string, (int Failures, DateTime? Until)> targets = new(StringComparer.Ordinal);
+    /// <summary>
+    /// I20: how many targets are kept. A full list forgets the one that failed longest ago and is not paused: its failures are counted anew. A paused
+    /// one stays until its pause is over; three failures for each and the limit of the checks keep their number small. Not <c>BoundedCache</c>: a
+    /// full one forgets everything, also the pauses.
+    /// </summary>
+    public const int MaxTargets = 1_000;
+
+    private readonly object gate = new();
+    private readonly Dictionary<string, (int Failures, DateTime? Until, DateTime At)> targets = new(StringComparer.Ordinal);
 
     /// <summary>How many targets it keeps now.</summary>
-    public int Count => targets.Count;
+    public int Count
+    {
+        get
+        {
+            lock (gate)
+            {
+                return targets.Count;
+            }
+        }
+    }
 
     /// <summary>Чи ціль зараз на паузі.</summary>
     public bool IsPaused(string target, DateTime utcNow)
-        => targets.TryGetValue(target, out var state) && state.Until is { } until && until > utcNow;
+    {
+        lock (gate)
+        {
+            return targets.TryGetValue(target, out var state) && state.Until is { } until && until > utcNow;
+        }
+    }
 
     /// <summary>Ще одна відмова входу; третя поспіль ставить паузу.</summary>
     public void RecordFailure(string target, DateTime utcNow)
-        => targets.AddOrUpdate(
-            target,
-            _ => (1, null),
-            (_, state) => state.Failures + 1 >= MaxConsecutiveFailures ? (0, utcNow + Pause) : (state.Failures + 1, state.Until));
+    {
+        lock (gate)
+        {
+            if (targets.TryGetValue(target, out var state))
+            {
+                targets[target] = state.Failures + 1 >= MaxConsecutiveFailures
+                    ? (0, utcNow + Pause, utcNow)
+                    : (state.Failures + 1, state.Until, utcNow);
+                return;
+            }
+
+            if (targets.Count >= MaxTargets
+                && targets.Where(t => t.Value.Until is not { } until || until <= utcNow).OrderBy(t => t.Value.At).Select(t => t.Key).FirstOrDefault() is { } oldest)
+            {
+                targets.Remove(oldest);
+            }
+
+            targets[target] = (1, null, utcNow);
+        }
+    }
 
     /// <summary>Успішний вхід обнуляє лічильник.</summary>
-    public void RecordSuccess(string target) => targets.TryRemove(target, out _);
+    public void RecordSuccess(string target)
+    {
+        lock (gate)
+        {
+            targets.Remove(target);
+        }
+    }
 }
 
 /// <summary>
