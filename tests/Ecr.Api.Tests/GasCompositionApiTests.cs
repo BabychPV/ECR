@@ -3,8 +3,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.GasComposition;
+using Ecr.Application.Registries;
 using Ecr.Application.Registries.Flert;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -234,19 +236,100 @@ public sealed class GasCompositionApiTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// The same moment for a list of the flares (locations, splits, columns): it is changed in the common editor of registries, and the
+    /// approved number was calculated with the old entry.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H06")]
+    public async Task A_flare_list_changed_while_a_month_that_reads_it_is_being_approved_is_refused()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var editor = await SignedInAsync(app, ["Registry.View", "Registry.EditData", "GasComposition.Edit"]);
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        await using var arrange = Context();
+        var list = new RegistryDef(EcrCode.Create($"FLR_{tag}"), Text("Flares"), isTemporal: false);
+        arrange.RegistryDefs.Add(list);
+        await arrange.SaveChangesAsync();
+        var entry = new RegistryEntry(list.Id, EcrCode.Create("HP"), Text("Before"), 1, DateTime.UtcNow);
+        arrange.RegistryEntries.Add(entry);
+        await arrange.SaveChangesAsync();
+
+        // One registry holds a role: the test takes it over and gives it back.
+        const string role = FlaringRegistryLock.LocationRole;
+        var previous = await arrange.RegistryDefs.Where(d => d.SystemRole == role).Select(d => (int?)d.Id).SingleOrDefaultAsync();
+        await SetRoleAsync(arrange, previous, null);
+        await SetRoleAsync(arrange, list.Id, role);
+        try
+        {
+            var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(rowCount: 1);
+            await ReaderAsync(doc, list.Id, "AF_NAME", submit: true);
+
+            await using var approving = Context();
+            await using var transaction = await approving.Database.BeginTransactionAsync();
+            await new SheetEditGate(approving).EnterSubmitAsync(doc.DocumentId, doc.SheetDefId, doc.PeriodKey, CancellationToken.None);
+            var sheet = await approving.ApprovalStates.SingleAsync(s => s.DocumentId == doc.DocumentId);
+            sheet.Approve(1, DateTime.UtcNow);
+            await approving.SaveChangesAsync();
+
+            var change = editor.PostAsJsonAsync(
+                new Uri($"/api/v1/registries/{list.Code}/entries", UriKind.Relative),
+                new
+                {
+                    id = entry.Id,
+                    registryDefId = list.Id,
+                    code = "HP",
+                    display = new { values = new Dictionary<string, string> { ["en"] = "After" } },
+                    parentEntryId = (long?)null,
+                    values = new Dictionary<string, object?>(),
+                });
+            await Task.WhenAny(change, Task.Delay(TimeSpan.FromSeconds(3)));
+            await transaction.CommitAsync();
+
+            using var answer = await change;
+            await AssertProblemAsync(answer, HttpStatusCode.Conflict, GasCompositionRules.LockedKey);
+            await using var db = Context();
+            Assert.Equal("Before", (await db.RegistryEntries.AsNoTracking().SingleAsync(e => e.Id == entry.Id)).DisplayL10n.Get("en"));
+        }
+        finally
+        {
+            await SetRoleAsync(arrange, list.Id, null);
+            await SetRoleAsync(arrange, previous, role);
+        }
+    }
+
+    private static Task<int> SetRoleAsync(EcrDbContext db, int? registryId, string? role)
+        => db.RegistryDefs.Where(d => d.Id == registryId).ExecuteUpdateAsync(set => set.SetProperty(d => d.SystemRole, role));
+
+    private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
     /// <summary>The sheet of the document has a formula that reads the composition, and is submitted.</summary>
-    private async Task<int> SubmittedReaderAsync(TestDocument doc)
+    private async Task<int> SubmittedReaderAsync(TestDocument doc) => await ReaderAsync(doc, await CompositionIdAsync(), "MOL_PCT", submit: true);
+
+    private async Task<int> CompositionIdAsync()
     {
         await using var db = Context();
-        var composition = await db.RegistryDefs.Where(d => d.SystemRole == FlertCompositionSchema.CompositionRole).Select(d => d.Id).SingleAsync();
+        return await db.RegistryDefs.Where(d => d.SystemRole == FlertCompositionSchema.CompositionRole).Select(d => d.Id).SingleAsync();
+    }
+
+    /// <summary>The sheet of the document has a formula that reads a field of the registry.</summary>
+    private async Task<int> ReaderAsync(TestDocument doc, int registryDefId, string field, bool submit)
+    {
+        await using var db = Context();
         var formula = new FormulaDef(doc.TableDefId, FormulaScope.Column, "1", ExpressionDialect.Template);
         formula.AssignColumn(doc.ColumnDefIds[1]);
         db.FormulaDefs.Add(formula);
         await db.SaveChangesAsync();
-        db.RegistryUses.Add(RegistryUse.ForTemplateFormula(formula.Id, composition, "MOL_PCT"));
-        var sheet = new ApprovalState(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value);
-        sheet.Submit(1, DateTime.UtcNow);
-        db.ApprovalStates.Add(sheet);
+        db.RegistryUses.Add(RegistryUse.ForTemplateFormula(formula.Id, registryDefId, field));
+        if (submit)
+        {
+            var sheet = new ApprovalState(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value);
+            sheet.Submit(1, DateTime.UtcNow);
+            db.ApprovalStates.Add(sheet);
+        }
+
         await db.SaveChangesAsync();
         return formula.Id;
     }
