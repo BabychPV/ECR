@@ -45,26 +45,57 @@ public sealed partial class FieldMapConversionStore(
     internal const string HumanCellsSql = $"""
         SET NOCOUNT ON;
         DECLARE @asked TABLE (BindingId int NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL, RowKey nvarchar(100) NOT NULL,
-                              Code nvarchar(200) NOT NULL, IsMonth bit NOT NULL, MonthNumber int NULL, KeptOnce bit NOT NULL,
-                              INDEX IX_asked CLUSTERED (TableDefId, RowKey));
-        INSERT @asked (BindingId, TableDefId, ColumnDefId, RowKey, Code, IsMonth, MonthNumber, KeptOnce)
-        SELECT s.b, s.t, s.c, s.r, cd.Code, cd.IsMonthColumn, cd.MonthNumber,
+                              INDEX IX_asked CLUSTERED (TableDefId, ColumnDefId));
+        INSERT @asked (BindingId, TableDefId, ColumnDefId, RowKey)
+        SELECT s.b, s.t, s.c, s.r
+          FROM OPENJSON(@cells) WITH (b int '$.b', t int '$.t', c int '$.c', r nvarchar(100) '$.r') AS s;
+
+        -- What the version says of a column is read once for the column, not for each cell in it.
+        DECLARE @columns TABLE (TableDefId int NOT NULL, ColumnDefId int NOT NULL, Code nvarchar(200) NOT NULL, IsMonth bit NOT NULL, MonthNumber int NULL,
+                                KeptOnce bit NOT NULL, PRIMARY KEY (TableDefId, ColumnDefId));
+        INSERT @columns (TableDefId, ColumnDefId, Code, IsMonth, MonthNumber, KeptOnce)
+        SELECT s.TableDefId, s.ColumnDefId, cd.Code, cd.IsMonthColumn, cd.MonthNumber,
                -- TemplateLayout.YearWithMonthColumns = 1; TableLayoutKind.MonthsInColumns = 0, PerPeriodInstance = 3 (AnnualPeriodRule.IsKeptOnce).
                CASE WHEN (tv.Layout = 1 AND td.LayoutKind IN (0, 3)) OR (@allVersions = 1 AND td.LayoutKind = 0) THEN 1 ELSE 0 END
-          FROM OPENJSON(@cells) WITH (b int '$.b', t int '$.t', c int '$.c', r nvarchar(100) '$.r') AS s
-          JOIN cfg.ColumnDef AS cd ON cd.Id = s.c
-          JOIN cfg.TableDef AS td ON td.Id = s.t
+          FROM (SELECT DISTINCT TableDefId, ColumnDefId FROM @asked) AS s
+          JOIN cfg.ColumnDef AS cd ON cd.Id = s.ColumnDefId
+          JOIN cfg.TableDef AS td ON td.Id = s.TableDefId
           JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
           JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId;
 
-        -- The first month of each year, for projects that go by months (PeriodKind.Monthly = 0).
-        DECLARE @years TABLE (ProjectId int NOT NULL, Yr int NOT NULL, FirstKey int NOT NULL, PRIMARY KEY (ProjectId, Yr));
-        IF EXISTS (SELECT 1 FROM @asked WHERE KeptOnce = 1)
-            INSERT @years (ProjectId, Yr, FirstKey)
-            SELECT p.ProjectId, p.PeriodKey / 100, MIN(p.PeriodKey)
+        -- The first month of each year and all its months (one bit each), for projects that go by months (PeriodKind.Monthly = 0).
+        DECLARE @years TABLE (ProjectId int NOT NULL, Yr int NOT NULL, FirstKey int NOT NULL, Months int NOT NULL, PRIMARY KEY (ProjectId, Yr));
+        IF EXISTS (SELECT 1 FROM @columns WHERE KeptOnce = 1)
+            INSERT @years (ProjectId, Yr, FirstKey, Months)
+            SELECT p.ProjectId, p.PeriodKey / 100, MIN(p.PeriodKey), SUM(DISTINCT POWER(2, CASE WHEN p.PeriodKey % 100 <= 12 THEN p.PeriodKey % 100 ELSE 0 END))
               FROM doc.Period AS p
               JOIN doc.Project AS j ON j.Id = p.ProjectId AND j.PeriodKind = 0
-             GROUP BY p.ProjectId, p.PeriodKey / 100;
+             WHERE @ofProject IS NULL OR p.ProjectId = @ofProject
+             GROUP BY p.ProjectId, p.PeriodKey / 100
+            OPTION (RECOMPILE);
+
+        -- Where the numbers of each column stand: looked for by column, before the cells, whose rows would all be read in every month of the year otherwise.
+        DECLARE @places TABLE (TableDefId int NOT NULL, ColumnDefId int NOT NULL, Code nvarchar(200) NOT NULL, IsMonth bit NOT NULL,
+                               PeriodKey int NOT NULL, TableInstanceId bigint NOT NULL,
+                               DocumentId bigint NOT NULL, ProjectId int NOT NULL, FromKey int NOT NULL, ToKey int NOT NULL,
+                               INDEX IX_places CLUSTERED (TableDefId, ColumnDefId));
+        INSERT @places (TableDefId, ColumnDefId, Code, IsMonth, PeriodKey, TableInstanceId, DocumentId, ProjectId, FromKey, ToKey)
+        SELECT a.TableDefId, a.ColumnDefId, a.Code, a.IsMonth, i.PeriodKey, i.Id, i.DocumentId, d.ProjectId,
+               CASE WHEN y.Yr IS NULL OR a.IsMonth = 1 THEN i.PeriodKey ELSE y.Yr * 100 + 1 END,
+               CASE WHEN y.Yr IS NULL OR a.IsMonth = 1 THEN i.PeriodKey ELSE y.Yr * 100 + 99 END
+          FROM @columns AS a
+          JOIN doc.TableInstance AS i
+            ON i.TableDefId = a.TableDefId AND i.SheetCopyId IS NULL
+          JOIN doc.Document AS d ON d.Id = i.DocumentId
+          LEFT JOIN @years AS y ON a.KeptOnce = 1 AND y.ProjectId = d.ProjectId AND y.Yr = i.PeriodKey / 100
+         WHERE (@fromPeriod IS NULL OR i.PeriodKey BETWEEN @fromPeriod AND @toPeriod)
+           AND (@ofProject IS NULL OR d.ProjectId = @ofProject)
+           AND (y.Yr IS NULL
+                OR (a.IsMonth = 0 AND i.PeriodKey = y.FirstKey)
+                OR (a.IsMonth = 1 AND (i.PeriodKey % 100 = a.MonthNumber
+                                       OR a.MonthNumber IS NULL
+                                       OR y.Months & POWER(2, a.MonthNumber) = 0)))
+        OPTION (RECOMPILE);
 
         -- The former columns of each project whose code does not say which column they are today (EntriesUnderCodesOfToday).
         DECLARE @name TABLE (ProjectId int NOT NULL, ColumnDefId int NOT NULL, Code nvarchar(200) NULL, Doubt bit NOT NULL, [Month] int NULL,
@@ -76,32 +107,23 @@ public sealed partial class FieldMapConversionStore(
 
         DECLARE @found TABLE (BindingId int NOT NULL, ColumnDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, Code nvarchar(200) NOT NULL,
                               PeriodKey int NOT NULL, TableRowId bigint NOT NULL, TableInstanceId bigint NOT NULL,
-                              DocumentId bigint NOT NULL, TableDefId int NOT NULL, FromKey int NOT NULL, ToKey int NOT NULL, Marked bit NOT NULL, IsMonth bit NOT NULL,
+                              DocumentId bigint NOT NULL, ProjectId int NOT NULL, TableDefId int NOT NULL, FromKey int NOT NULL, ToKey int NOT NULL,
+                              Marked bit NOT NULL, IsMonth bit NOT NULL,
                               INDEX IX_found CLUSTERED (DocumentId, TableDefId, RowKey, FromKey));
-        INSERT @found (BindingId, ColumnDefId, RowKey, Code, PeriodKey, TableRowId, TableInstanceId, DocumentId, TableDefId, FromKey, ToKey, Marked, IsMonth)
-        SELECT a.BindingId, a.ColumnDefId, a.RowKey, a.Code, r.PeriodKey, r.Id, i.Id, i.DocumentId, i.TableDefId,
-               CASE WHEN y.Yr IS NULL OR a.IsMonth = 1 THEN i.PeriodKey ELSE y.Yr * 100 + 1 END,
-               CASE WHEN y.Yr IS NULL OR a.IsMonth = 1 THEN i.PeriodKey ELSE y.Yr * 100 + 99 END,
-               CASE WHEN o.TableRowId IS NULL THEN 0 ELSE 1 END, a.IsMonth
-          FROM @asked AS a
-          JOIN doc.TableInstance AS i
-            ON i.TableDefId = a.TableDefId AND i.SheetCopyId IS NULL
-          LEFT JOIN doc.Document AS d ON a.KeptOnce = 1 AND d.Id = i.DocumentId
-          LEFT JOIN @years AS y ON y.ProjectId = d.ProjectId AND y.Yr = i.PeriodKey / 100
-          JOIN doc.TableRow AS r
-            ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = a.RowKey AND r.IsDeleted = 0
-          JOIN doc.CellValue AS v
+        INSERT @found (BindingId, ColumnDefId, RowKey, Code, PeriodKey, TableRowId, TableInstanceId, DocumentId, ProjectId, TableDefId, FromKey, ToKey, Marked, IsMonth)
+        SELECT a.BindingId, a.ColumnDefId, a.RowKey, p.Code, r.PeriodKey, r.Id, p.TableInstanceId, p.DocumentId, p.ProjectId, p.TableDefId,
+               p.FromKey, p.ToKey, CASE WHEN o.TableRowId IS NULL THEN 0 ELSE 1 END, p.IsMonth
+          FROM @places AS p
+          -- In this order and each by its whole key: with a wrong guess of the rows the server went through all cells of the month for each asked cell.
+         INNER LOOP JOIN @asked AS a
+            ON a.TableDefId = p.TableDefId AND a.ColumnDefId = p.ColumnDefId
+         INNER LOOP JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
+            ON r.PeriodKey = p.PeriodKey AND r.TableInstanceId = p.TableInstanceId AND r.RowKey = a.RowKey AND r.IsDeleted = 0
+         INNER LOOP JOIN doc.CellValue AS v
             ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = a.ColumnDefId
            AND v.IsEmpty = 0 AND v.IsCalculated = 0
           LEFT JOIN doc.CellFormulaOverride AS o
             ON o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = a.ColumnDefId
-         WHERE (@fromPeriod IS NULL OR i.PeriodKey BETWEEN @fromPeriod AND @toPeriod)
-           AND (@ofProject IS NULL OR EXISTS (SELECT 1 FROM doc.Document AS po WHERE po.Id = i.DocumentId AND po.ProjectId = @ofProject))
-           AND (y.Yr IS NULL
-                OR (a.IsMonth = 0 AND i.PeriodKey = y.FirstKey)
-                OR (a.IsMonth = 1 AND (i.PeriodKey % 100 = a.MonthNumber
-                                       OR NOT EXISTS (SELECT 1 FROM doc.Period AS m
-                                                       WHERE m.ProjectId = d.ProjectId AND m.PeriodKey = y.Yr * 100 + a.MonthNumber))))
         OPTION (RECOMPILE);
 
         DECLARE @typed TABLE (DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, FromKey int NOT NULL,
@@ -117,7 +139,7 @@ public sealed partial class FieldMapConversionStore(
                                                        CASE WHEN nm.Doubt = 1 THEN c.ColumnDefId END, CASE WHEN nm.Doubt = 1 THEN b.Visit END ORDER BY c.Id DESC) AS Nth,
                        SUM(CASE WHEN nm.Doubt = 0 THEN 1 ELSE 0 END) OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, nm.Code, r.PeriodKey
                                                                                 ORDER BY c.Id DESC ROWS UNBOUNDED PRECEDING) AS CertainSince
-                  FROM (SELECT DISTINCT DocumentId, TableDefId, RowKey, FromKey, ToKey FROM @found WHERE Marked = 0) AS f
+                  FROM (SELECT DISTINCT DocumentId, ProjectId, TableDefId, RowKey, FromKey, ToKey FROM @found WHERE Marked = 0) AS f
                   JOIN doc.TableInstance AS i
                     ON i.DocumentId = f.DocumentId AND i.TableDefId = f.TableDefId AND i.SheetCopyId IS NULL
                    AND i.PeriodKey BETWEEN f.FromKey AND f.ToKey
@@ -125,9 +147,8 @@ public sealed partial class FieldMapConversionStore(
                     ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = f.RowKey
                   JOIN aud.CellChange AS c ON c.DocumentId = f.DocumentId AND c.TableRowId = r.Id
                   JOIN cfg.ColumnDef AS known ON known.Id = c.ColumnDefId
-                  JOIN doc.Document AS od ON od.Id = f.DocumentId
                   LEFT JOIN @name AS b
-                    ON b.ProjectId = od.ProjectId AND {EntriesUnderCodesOfToday.CoversSql} AND (b.[Month] IS NULL OR b.[Month] = r.PeriodKey % 100)
+                    ON b.ProjectId = f.ProjectId AND {EntriesUnderCodesOfToday.CoversSql} AND (b.[Month] IS NULL OR b.[Month] = r.PeriodKey % 100)
                  CROSS APPLY (SELECT known.Code, 0 AS Doubt WHERE b.ColumnDefId IS NULL
                               UNION ALL
                               SELECT b.Code, CAST(b.Doubt AS int) WHERE b.Code IS NOT NULL) AS nm
@@ -341,8 +362,15 @@ public sealed partial class FieldMapConversionStore(
             originals = originals.Where(i => db.Documents.Any(d => d.Id == i.DocumentId && d.ProjectId == project));
         }
 
+        var tables = await originals.Select(i => i.TableDefId).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        if (tables.Count == 0)
+        {
+            return;
+        }
+
+        var ofOtherMonths = await ColumnsOfOtherMonthsAsync(projectId, fromPeriodKey, toPeriodKey, tables, ct).ConfigureAwait(false);
         var cells = await db.CellSourceBindings.AsNoTracking()
-            .Where(b => b.IsActive && originals.Any(i => i.TableDefId == b.TableDefId))
+            .Where(b => b.IsActive && tables.Contains(b.TableDefId) && !ofOtherMonths.Contains(b.ColumnDefId))
             .Select(b => new ConvertedCellTarget(b.Id, b.TableDefId, b.ColumnDefId, b.RowKey))
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -367,6 +395,51 @@ public sealed partial class FieldMapConversionStore(
         {
             db.Database.SetCommandTimeout(previousTimeout);
         }
+    }
+
+    /// <summary>
+    /// The month columns whose numbers stand in a month outside of the range, so none of their cells is looked for: a return that goes month by month
+    /// would otherwise send every bound cell of the year twelve times. The rule is that of <see cref="HumanCellsSql"/>: the table is kept once a
+    /// year, and the calendar of the project has the month of the column.
+    /// </summary>
+    private async Task<List<int>> ColumnsOfOtherMonthsAsync(
+        int? projectId, int fromPeriodKey, int toPeriodKey, List<int> tables, CancellationToken ct)
+    {
+        var year = fromPeriodKey / 100;
+        if (projectId is not { } project || toPeriodKey / 100 != year)
+        {
+            return [];
+        }
+
+        var first = (year * 100) + 1;
+        var last = (year * 100) + 12;
+        var others = await (
+                from p in db.Periods.AsNoTracking()
+                where p.ProjectId == project && p.PeriodKeyValue >= first && p.PeriodKeyValue <= last
+                      && (p.PeriodKeyValue < fromPeriodKey || p.PeriodKeyValue > toPeriodKey)
+                join j in db.Projects.AsNoTracking() on p.ProjectId equals j.Id
+                where j.PeriodKind == PeriodKind.Monthly
+                select p.PeriodKeyValue % 100)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (others.Count == 0)
+        {
+            return [];
+        }
+
+        var allVersions = months?.AllVersions ?? false;
+        return await (
+                from c in db.ColumnDefs.AsNoTracking()
+                where tables.Contains(c.TableDefId) && c.IsMonthColumn && c.MonthNumber != null && others.Contains(c.MonthNumber.Value)
+                join t in db.TableDefs.AsNoTracking() on c.TableDefId equals t.Id
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                where (v.Layout == TemplateLayout.YearWithMonthColumns
+                       && (t.LayoutKind == TableLayoutKind.MonthsInColumns || t.LayoutKind == TableLayoutKind.PerPeriodInstance))
+                      || (allVersions && t.LayoutKind == TableLayoutKind.MonthsInColumns)
+                select c.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />
