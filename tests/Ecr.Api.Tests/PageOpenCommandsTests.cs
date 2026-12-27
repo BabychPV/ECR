@@ -120,7 +120,7 @@ public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
             ("/api/v1/jobs?mine=true&hideRoutine=true&hideChildren=true&limit=21", 2),
 
             // Start page: the tasks of the person.
-            ("/api/v1/me/approval-queue", 5),
+            ("/api/v1/me/approval-queue", 4), // nothing is waiting here: no route of approval is read, whoever has made one
             ("/api/v1/me/returned-sheets", 3),
             ("/api/v1/me/project-tasks", 2),
             ("/api/v1/me/table-discussion-mentions?limit=20", 2),
