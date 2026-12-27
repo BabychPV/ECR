@@ -299,12 +299,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
         await SetInputAsync(world, month: 2, 30m);
         await JournalAsync(world, month: 2, "10", "30", minutes: 1);
-        await ChangeCategoryAsync(world, category, "gas", "oil", minutes: 1);
-        await using (var db = world.Builder.CreateContext())
-        {
-            Assert.Equal(1, await db.Database.ExecuteSqlAsync(
-                $"UPDATE aud.CellChange SET ColumnDefId = {left} WHERE DocumentId = {world.Doc.DocumentId} AND ColumnDefId = {category}"));
-        }
+        await ChangeCategoryAsync(world, category, "gas", "oil", minutes: 1, journaled: left);
 
         await PressFebruaryAsync(world);
 
@@ -410,7 +405,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         return column.Id;
     }
 
-    private static async Task ChangeCategoryAsync(World world, int column, string was, string isNow, int minutes)
+    private static async Task ChangeCategoryAsync(World world, int column, string was, string isNow, int minutes, int? journaled = null)
     {
         await using var db = world.Builder.CreateContext();
         var row = world.Rows[1];
@@ -420,7 +415,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await db.Database.ExecuteSqlAsync(
             $"""
              INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
-             VALUES ({Now.AddMinutes(minutes)}, {Period(1)}, {world.Doc.DocumentId}, {row}, N'r', {column}, {was}, {isNow}, 7, N'UserEdit')
+             VALUES ({Now.AddMinutes(minutes)}, {Period(1)}, {world.Doc.DocumentId}, {row}, N'r', {journaled ?? column}, {was}, {isNow}, 7, N'UserEdit')
              """);
     }
 
