@@ -86,10 +86,14 @@ public sealed partial class PermitBindingService
             return [];
         }
 
-        var copies = await db.DocumentSheets
-            .AsNoTracking()
-            .Where(s => s.DocumentId == documentId && s.CopyOfId != null && s.IsIncluded && readers.Contains(s.SheetDefId))
-            .Select(s => new { s.SheetDefId, s.Id })
+        // B14: after a move from a later year the document names the sheets of the new version; the code tells the copy there (MonthColumnReads.CopiedSheets).
+        var copies = await (
+                from copy in db.DocumentSheets.AsNoTracking()
+                where copy.DocumentId == documentId && copy.CopyOfId != null && copy.IsIncluded
+                join named in db.SheetDefs.AsNoTracking() on copy.SheetDefId equals named.Id
+                join sheet in db.SheetDefs.AsNoTracking() on named.Code equals sheet.Code
+                where readers.Contains(sheet.Id)
+                select new { SheetDefId = sheet.Id, copy.Id })
             .ToListAsync(ct)
             .ConfigureAwait(false);
         return [.. readers.Select(r => (r, (long?)null)).Concat(copies.Select(c => (c.SheetDefId, (long?)c.Id)))];
