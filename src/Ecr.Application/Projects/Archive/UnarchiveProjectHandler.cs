@@ -558,9 +558,9 @@ public sealed class UnarchiveProjectHandler(
         if (report is null && jobs is not null && transferred.Count == 0 && typedNumbers is not null
             && await queue.IsReturnUnfinishedAsync(year, ct).ConfigureAwait(false))
         {
-            var jobId = await StartReturnAsync(
+            var started = await StartReturnAsync(
                 jobs, new UnarchiveProjectTask(projectId, reason, request.WindowOffsetDays, ActorOf(profile)), profile.UserId, ct).ConfigureAwait(false);
-            return (new UnarchiveProjectResult(projectId, ReturningState, year, null, plan.Proposed, jobId), project.Code);
+            return (new UnarchiveProjectResult(projectId, ReturningState, year, null, plan.Proposed, started), project.Code);
         }
 
         // The year is hot already: never transferred, or a return whose last step failed. Manual marks of an older version may
