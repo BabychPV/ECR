@@ -6,9 +6,11 @@ using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
 using Xunit;
@@ -204,11 +206,12 @@ public sealed partial class ReaderMonthMarksTests
         return s;
     }
 
-    /// <summary>The job ended without its result; it may never have run.</summary>
+    /// <summary>The job ended without its result; it may never have run. The versions are read from the database: the months may stand on two.</summary>
     private static async Task LoseAsync(Scenario s, FormulaRecalculationRequest edit)
     {
         await using var db = s.Builder.CreateContext();
-        await new FailedFormulaJobMarks(db, Marks(db, s, DateTime.UtcNow, metadata: await MetadataAsync(s)))
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        await new FailedFormulaJobMarks(db, Marks(db, s, DateTime.UtcNow, metadata: new MetadataCache(memory, db)))
             .OnNotDoneAsync("lost", JsonSerializer.Serialize(edit), CancellationToken.None);
     }
 

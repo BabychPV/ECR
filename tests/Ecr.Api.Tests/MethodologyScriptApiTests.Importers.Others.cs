@@ -34,8 +34,8 @@ public sealed partial class MethodologyScriptApiTests
         var (administrator, _) = await SignInAsync(app, RegistryAdministrator).ConfigureAwait(true);
         var (publisher, _) = await SignInAsync(app, ["Calculation.View", "Calculation.Publish"]).ConfigureAwait(true);
 
-        // A year of its own: a month of any project that is not approved counts, and other tests leave such months in 2099.
-        const int year = 2096;
+        // A year of its own for each case: a month of any project that is not approved counts, other tests leave such months in 2099 and each case leaves one.
+        var year = own ? 2096 : 2094;
         var seeded = await SeedImporterAsync(year).ConfigureAwait(true);
         await SeedLaterImporterVersionAsync(seeded, year).ConfigureAwait(true);
         var document = await ApprovedMonthAsync((year * 100) + 4).ConfigureAwait(true);
