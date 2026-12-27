@@ -83,8 +83,11 @@ public sealed class ProjectMonthsRecalculationJobTests
 
         Assert.False(JobRetryPolicy.IsWorthRetrying(error));
 
-        // J16: the reason names the documents, the server log is closed to the person who reads it.
-        Assert.Equal("1", error.Details!.GetValueOrDefault("documentIds"));
+        // J16: whoever may open the job reads the count; which documents, only in the whole reason, which follows the rights of its reader.
+        Assert.True(JobProgressMessageCodec.TryDecode(JobFailureText.ForStored(error, "c-1"), out var reason));
+        Assert.Equal(["documents", "projectId"], reason.Params!.Keys.Order(StringComparer.Ordinal));
+        Assert.True(JobProgressMessageCodec.TryDecode(JobFailureText.DetailsForStored(error), out var whole));
+        Assert.Equal("1", whole.Params!.GetValueOrDefault("documentIds"));
         Assert.Equal([30.0, 60.0, 120.0], world.Jobs.Select(j => j.Delay.TotalSeconds));
         Assert.Equal([1, 2, 3], world.Jobs.Select(j => j.Request.Attempt));
         Assert.All(world.Jobs, j => Assert.Equal([1L], j.Request.Documents.Select(d => d.Document)));
