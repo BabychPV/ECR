@@ -50,8 +50,8 @@ public sealed partial class PageOpenCommandsTests
         }
         finally
         {
-            db.ApprovalRoutes.Remove(route);
-            await db.SaveChangesAsync().ConfigureAwait(true);
+            await db.ApprovalSteps.Where(s => s.ApprovalRouteId == route.Id).ExecuteDeleteAsync().ConfigureAwait(true);
+            await db.ApprovalRoutes.Where(r => r.Id == route.Id).ExecuteDeleteAsync().ConfigureAwait(true);
         }
     }
 }
