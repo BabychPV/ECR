@@ -161,9 +161,10 @@ internal sealed class CalculationConsistencyChecks(
         return outcomes;
     }
 
-    /// <summary>Months whose results are read from the archive.</summary>
-    private Task<List<int>> SnapshotPeriodsAsync(CancellationToken ct)
-        => db.Database.SqlQueryRaw<int>("SELECT PeriodKey AS Value FROM arc.CalcSnapshotPeriod").ToListAsync(ct);
+    /// <summary>Runs whose results are read from the archive (part of a query): their live rows are gone or wait for their removal.</summary>
+    private IQueryable<long> ArchivedRuns()
+        => db.Database.SqlQueryRaw<long>(
+            "SELECT s.Id AS Value FROM arc.CalcSnapshotRun AS s JOIN arc.CalcSnapshotPeriod AS m ON m.PeriodKey = s.PeriodKey");
 
     /// <summary>
     /// R1: група результатів актуального прогону (документ × період × версія), чия версія — не чинна для періоду.
@@ -178,8 +179,7 @@ internal sealed class CalculationConsistencyChecks(
     {
         var context = await ContextAsync(ct).ConfigureAwait(false);
 
-        var archived = db.Database.SqlQueryRaw<long>(
-            "SELECT s.Id AS Value FROM arc.CalcSnapshotRun AS s JOIN arc.CalcSnapshotPeriod AS m ON m.PeriodKey = s.PeriodKey");
+        var archived = ArchivedRuns();
         var groups = await (
                 from result in db.CalculationResults.AsNoTracking()
                 join run in db.CalculationRuns.AsNoTracking() on result.CalculationRunId equals run.Id
@@ -302,11 +302,11 @@ internal sealed class CalculationConsistencyChecks(
 
         // ⛔ F-11: результати прогону документа в періоді зі знімком перенесення прибрало в arc.CalculationResult —
         // «без жодного результату» в calc.* там норма, а не мовчання (і без фільтра такі прогони з'їдали б стелю вибірки).
-        var snapshotPeriods = await SnapshotPeriodsAsync(ct).ConfigureAwait(false);
+        var archived = ArchivedRuns();
 
         var silent = await db.CalculationRuns.AsNoTracking()
             .Where(r => r.Status == CalculationRun.CurrentStatus && r.PeriodKey != null
-                        && (r.ProjectId == null || !snapshotPeriods.Contains(r.PeriodKey.Value))
+                        && !archived.Contains(r.Id)
                         && !db.CalculationResults.Any(x => x.CalculationRunId == r.Id)
                         && !db.CalculationIssues.Any(i => i.CalculationRunId == r.Id
                                                           && i.Kind != Application.Ports.ICalculationIssueStore.CompositionSum))

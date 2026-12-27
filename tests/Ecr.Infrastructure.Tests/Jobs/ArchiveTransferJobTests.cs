@@ -309,7 +309,7 @@ public sealed class ArchiveTransferJobTests(SqlServerFixture sql)
     public async Task A_night_without_a_transfer_goes_on_with_the_removal_that_was_stopped()
     {
         const int leftYear = 2040;
-        const int emptyYear = 2048;
+        const int emptyYear = 2059;
         await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(leftYear), Key(leftYear));
         var doc = await ReadyProjectAsync(leftYear, 3m);
         var seed = await CalcSnapshotSeed.CreateAsync(sql, doc);

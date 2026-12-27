@@ -273,7 +273,7 @@ public sealed class ArchivePortionedRemovalTests(SqlServerFixture sql)
 
                 transfer = ArchiveAsync(doc.ProjectId, FirstRunPeriod);
                 while (!transfer.IsCompleted && await ScalarAsync<int>(
-                    "SELECT COUNT(*) FROM sys.dm_tran_locks WHERE resource_type = 'APPLICATION' AND request_status = 'WAIT' AND resource_description LIKE '%h04.pause%'") == 0)
+                    "SELECT COUNT(*) FROM sys.dm_tran_locks WHERE resource_database_id = DB_ID() AND resource_type = 'APPLICATION' AND request_status = 'WAIT' AND resource_description LIKE '%h04.pause%'") == 0)
                 {
                     await Task.Delay(100);
                 }
