@@ -46906,7 +46906,7 @@ export interface components {
             /** @description False: the template switched the total of the column off, the page leaves the place under it empty. */
             showTotal?: boolean;
             style?: null | components["schemas"]["CellStyleDto"];
-            /** @description E06: the column beside it with the unit of each row for these numbers; null - none, or not visible to the reader. */
+            /** @description E06: the unit column after the whole group of number columns this one stands in: the unit of each row for these numbers; null - none, or not visible to the reader. */
             unitColumnCode?: null | string;
             /** Format: int32 */
             unitId: null | number;

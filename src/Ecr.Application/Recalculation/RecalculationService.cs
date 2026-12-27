@@ -225,6 +225,9 @@ public sealed partial class RecalculationService(
     public IDisposable? BeginMultiPeriodOwnerSession()
         => (cellStore as IOwnerReadSession)?.BeginOwnerReadSession(prefetchYear: true);
 
+    /// <summary>C05: what the open session has read of the owners is read again; see <see cref="IOwnerReadSession.ForgetOwnerReads"/>.</summary>
+    public void ForgetOwnerReads() => (cellStore as IOwnerReadSession)?.ForgetOwnerReads();
+
     /// <summary>
     /// Перераховує залежне піддерево і записує результати.
     /// </summary>

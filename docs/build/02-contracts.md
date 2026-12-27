@@ -4609,7 +4609,11 @@ Q-17.4: сесія читання власників на ОДНУ задачу 
 відкриває її на час прогону (поточний період + зсуви `[Period:-N]`/`[Period:#k]`);
 `MonthRoutedCellStore` у сесії читає введені комірки власників раз на ключ
 (документ × період-власник × таблиця), а не на кожен період читання. Перерахунок
-введених комірок власників НЕ пише, тому інвалідації немає; поза сесією кешу немає.
+введених комірок власників НЕ пише; обчислена комірка поверх введеної викидає ключ із кешу; поза сесією кешу немає.
+C05: натискання на весь документ відкриває одну сесію на захоплення задачі, а не на кожен місяць. Лок документа між
+місяцями вільний, тож правка за цей час у сесії не видна: межа входів захоплення старша за неї, правка має власний
+перерахунок (він закінчує захоплення) або позначку. Перерахунок, який це натискання бере на себе (паркує), кличе
+`ForgetOwnerReads`. Ціна: до `OwnerPrefetchMaxCells` комірок (100 000) у пам'яті до кінця захоплення, не місяця.
 Перерахунок читачів: `CrossPeriodReaders.ReaderSequences` — змінений ВВЕДЕНИЙ
 стовпець таблиці «місяці в колонках» робить читачами всі наявні періоди року,
 окрім періоду каскаду, де є залежність-комірка зі зсувом 0/null на цю колонку
@@ -4620,6 +4624,8 @@ Q-17.4: сесія читання власників на ОДНУ задачу 
 public interface IOwnerReadSession
 {
     public IDisposable BeginOwnerReadSession();
+    public IDisposable BeginOwnerReadSession(bool prefetchYear);
+    public void ForgetOwnerReads();
 }
 ```
 
@@ -9273,9 +9279,12 @@ reopened, or a person leaves the approved one.
   `RowUnits` is the only place that knows it. The page gets it as `ColumnDto.unitColumnCode` and `RowDto.unitId` (compact row: `u`).
 - `ColumnTotalDto.units: [{ unitId, sum, count }]` in `GET …/totals` and in the totals of `POST …/query`; absent when no row of the column has a unit
   of its own. `sum` and `count` stay over all rows and are not shown.
-- The database groups by column and unit: one statement for each unit column (one if only template rows have units), one more if an unfilled cell has
-  a number by default, one question about the archive for each; nothing for a table without such columns. One line for each column and unit comes
-  back, whatever the number of rows. Measured with 14,400 rows, warm: 1.3 s for one column, 2.3-4.3 s for 60 (the plain sum of 60 columns: 1.3 s), on a busy PC.
+- The database groups by column and unit: one statement for all unit columns, one more if an unfilled cell has a number by default, one question about
+  the archive; nothing for a table without such columns. One line for each column and unit comes back, whatever the number of rows. Measured with
+  14,400 rows (F11, SQL Server 2022 Developer, warm, a busy PC): 12 pairs "amount, unit" 128,000 pages and 2.1 s, one statement for each pair took
+  1,294,000 pages and 9.3 s; 60 number columns before one unit column 111,000 pages and 3 s, one pair 108,000 pages and 0.7 s, as before: the unit
+  is looked up once for each row and unit column, not for each number. A statement may take 3 % of the memory for queries (35 MB there, 14 MB used).
+  Each question makes its own plan (11-114 ms): the plan of a table of five rows took 24.6 s for 14,400 rows on 2019 Express, its own 2.4 s.
   Read cell by cell as before: methodology numbers, month columns of another period, columns with row defaults, cells with text, the archive.
 - With rows added after the approval of the first month (F13) the late rows are taken off the total of their unit; a unit that had only them is gone.
 - The sum and the average of cells or whole columns that a person selects follow the same rule: one for each unit, also when the columns have
