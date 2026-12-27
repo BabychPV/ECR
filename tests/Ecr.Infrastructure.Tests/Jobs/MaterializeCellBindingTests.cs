@@ -103,7 +103,7 @@ public sealed partial class MaterializeCellBindingTests(SqlServerFixture sql)
         await stand.PointsAsync(Local2026, 31 * 24, _ => 1m);
 
         // The mark alone decides once the binding has settled; for the first minutes see TypedBeforeBinding.
-        await stand.Db.CellSourceBindings.Where(b => b.Id == binding.Id).ExecuteUpdateAsync(s => s.SetProperty(b => b.CreatedAt, AfterAll.AddHours(-1)));
+        await stand.Db.CellSourceBindings.Where(b => b.Id == binding.Id).ExecuteUpdateAsync(s => s.SetProperty(b => b.CreatedAt, DateTime.UtcNow.AddHours(-1)));
         stand.Db.ChangeTracker.Clear();
 
         // ⚠ svc-integration пише без грантів (контекст задачі інтеграції, P0); людина — сирим записом (див. SetManualAsync).
