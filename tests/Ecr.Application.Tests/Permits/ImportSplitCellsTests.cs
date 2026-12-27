@@ -126,16 +126,20 @@ public sealed class ImportSplitCellsTests
     /// </summary>
     /// <param name="rowMonth">The month of the row.</param>
     /// <param name="hasEarlierMonth">The year has months before September; else September itself keeps the table.</param>
+    /// <param name="kind">Periods of the project: only one of months keeps a number for the others.</param>
     /// <param name="divided">Whether the number is set aside.</param>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage2)]
     [Trait("Finding", "F05")]
-    [InlineData(null, true, false)]
-    [InlineData(4, true, false)]
-    [InlineData(9, true, true)]
-    [InlineData(null, false, true)]
-    public async Task A_number_kept_once_a_year_is_set_aside_only_in_the_month_of_its_row(int? rowMonth, bool hasEarlierMonth, bool divided)
+    [InlineData(null, true, PeriodKind.Monthly, false)]
+    [InlineData(4, true, PeriodKind.Monthly, false)]
+    [InlineData(9, true, PeriodKind.Monthly, true)]
+    [InlineData(null, false, PeriodKind.Monthly, true)]
+    [InlineData(null, true, PeriodKind.Custom, true)]
+    public async Task A_number_kept_once_a_year_is_set_aside_only_in_the_month_of_its_row(
+        int? rowMonth, bool hasEarlierMonth, PeriodKind kind, bool divided)
     {
+        _periods.FindPeriodKindAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(kind);
         Shares(copy: null, "R1", new DateOnly(2026, 9, 15));
         _periods.FindPeriodBoundsAsync(DocumentId, 202609, Arg.Any<CancellationToken>())
             .Returns(new PeriodBounds(new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 30)));

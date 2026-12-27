@@ -17,7 +17,7 @@ internal sealed class YearNumbers
 
     private YearNumbers(TemplateVersionSnapshot snapshot, int laterMonth) => (_snapshot, _laterMonth) = (snapshot, laterMonth);
 
-    /// <summary>Asks whether the month is a later one of its year: one command, and only for a year sheet that has such a table.</summary>
+    /// <summary>Asks whether the month is a later one of its year: two commands, and only for a year sheet that has such a table.</summary>
     /// <param name="periods">Periods; <c>null</c> - tests.</param>
     /// <param name="snapshot">Version of the month.</param>
     /// <param name="documentId">Document.</param>
@@ -37,7 +37,11 @@ internal sealed class YearNumbers
         var earlier = await periods
             .FindPeriodStatesAsync(documentId, [.. Enumerable.Range(first, period.Value - first)], ct)
             .ConfigureAwait(false);
-        return new YearNumbers(snapshot, earlier.Values.Any(state => state is not null) ? month : 0);
+
+        // A project of its own periods may have one of a single month: it keeps its numbers itself.
+        var isLater = earlier.Values.Any(state => state is not null)
+            && await periods.FindPeriodKindAsync(documentId, ct).ConfigureAwait(false) is null or PeriodKind.Monthly;
+        return new YearNumbers(snapshot, isLater ? month : 0);
     }
 
     /// <summary>Whether the numbers of the row, shown in this month, belong to another month or to the year.</summary>
