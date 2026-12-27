@@ -44,7 +44,7 @@ told|src/Ecr.Web/src/features/projects/rollover/RolloverRecipientsEditor.tsx|Use
 told|src/Ecr.Web/src/features/recalc/RecalcFailedDocuments.tsx|FailedListLimit|1|ListPartNote under the list
 told|src/Ecr.Web/src/features/rowLocks/RowLockDialog.tsx|ListedRows|1|the number of the others stands below
 told|src/Ecr.Web/src/features/search/DataSearchPalette.tsx|SearchShown|1|ListPartNote under the matches
-told|src/Ecr.Web/src/features/templates/TemplateConnections.tsx|LinesShown|2|the number of the others stands below
+told|src/Ecr.Web/src/features/templates/TemplateConnections.tsx|LinesShown|3|the number of the others stands below
 told|src/Ecr.Web/src/features/templates/tablePreviewModel.ts|MaxPreviewRows|1|the preview names the number of the rows left out
 told|src/Ecr.Web/src/features/workflow/SourceImpactModal.tsx|MAX_SHEET_BADGES|1|the number of the others stands after the sheets
 bounded|src/Ecr.Web/src/shared/ui/ComparedValue.tsx|LongFrom|1|a text, not a list; it ends with "..." and opens in full
