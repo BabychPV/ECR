@@ -17,7 +17,8 @@ import { testTheme } from '@/test/render';
  *
  * Mutations: `anchorPending = false` in `DocumentPage` — "nothing but the card and the table list" is red;
  * `enabled: panelsReady` of the check removed — "once" is red; the menu badge not waiting for the slice — the first test is red;
- * one `setQueryData` of the gate removed, or its `gcTime` — the test of a link without a month is red.
+ * one part of the opening not put into the cache — the test of a link without a month is red; put without a look at the time of what is
+ * there — the test of a late answer is red.
  */
 vi.mock('@/features/methodologies/CalculationResultsPanel', () => ({ CalculationResultsPanel: (): JSX.Element => <div /> }));
 vi.mock('@revolist/react-datagrid', () => ({ RevoGrid: (): JSX.Element => <div /> }));
@@ -56,6 +57,10 @@ function tablesOf(periodKey: number, count: number): unknown[] {
 /** The month the server opens a link without a month on. */
 const opensOn = (layout: string): number => (layout === 'YearWithMonthColumns' ? Anchor : Month);
 let openingStatus = 200;
+let openingDelayMs = 0;
+let openingHasMonth = true;
+let cardStatus = 200;
+let openingAnswered = false;
 
 const calendarOf = (current: number | null): unknown => ({
   projectId: 1, periodKind: 'Monthly', currentPeriodMode: 'Auto', timeZoneId: 'UTC', policy: {},
@@ -65,8 +70,8 @@ const calendarOf = (current: number | null): unknown => ({
   })),
 });
 
-const cardOf = (layout: string): unknown => ({
-  businessKey: 'DOC-0001', createdAt: '2099-01-01T00:00:00Z', id: 1, nameL10n: { values: {} }, projectId: 1, sheetCount: 5,
+const cardOf = (layout: string, businessKey = 'DOC-0001'): unknown => ({
+  businessKey, createdAt: '2099-01-01T00:00:00Z', id: 1, nameL10n: { values: {} }, projectId: 1, sheetCount: 5,
   sheetStates: { S0: 'Draft', S1: 'Draft', S2: 'Draft', S3: 'Draft', S4: 'Draft' }, hasLateEdits: false, templateLayout: layout,
 });
 
@@ -83,7 +88,9 @@ function answer(url: string, layout: string, tableCount: number): Response {
     const opened = opensOn(layout);
 
     return openingStatus === 200
-      ? json({ periodKey: opened, calendar: calendarOf(Month), document: cardOf(layout), tables: tablesOf(opened, tableCount) })
+      ? json(openingHasMonth
+        ? { periodKey: opened, calendar: calendarOf(Month), document: cardOf(layout, 'DOC-OF-OPENING'), tables: tablesOf(opened, tableCount) }
+        : { periodKey: null, calendar: calendarOf(null), document: null, tables: [] })
       : json({ status: openingStatus, code: 'ECR-SYS-0500', title: 'x' }, openingStatus);
   }
   if (url.includes('/validation')) return json({ documentId: 1, periodKey, messages: [], validated: true });
@@ -98,7 +105,9 @@ function answer(url: string, layout: string, tableCount: number): Response {
   if (/\/tables\?/.test(url)) return json(tablesOf(periodKey, tableCount));
   const slice = /\/tables\/(\d+)\/compact/.exec(url);
   if (slice !== null) return json(compactSlice(sliceOf(Number(slice[1]))));
-  if (/\/documents\/1(\?|$)/.test(url)) return json(cardOf(layout));
+  if (/\/documents\/1(\?|$)/.test(url)) {
+    return cardStatus === 200 ? json(cardOf(layout)) : json({ status: cardStatus, errorCode: 'ECR-DOC-0404', title: 'x' }, cardStatus);
+  }
 
   return json(null);
 }
@@ -119,6 +128,11 @@ async function open(search: string, layout: string, tableCount = 5): Promise<rea
     // The calendar comes after the card and the tables, as on the live system: until then the anchor month is not known.
     if (url.includes('/periods')) await new Promise((resolve) => setTimeout(resolve, 400));
 
+    if (url.endsWith('/opening') && openingDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, openingDelayMs));
+      openingAnswered = true;
+    }
+
     return answer(url, layout, tableCount);
   }));
   const client = createQueryClient();
@@ -134,7 +148,11 @@ async function open(search: string, layout: string, tableCount = 5): Promise<rea
       </MemoryRouter>
     </MantineProvider>,
   );
-  await waitFor(() => expect(requested.some((url) => url.endsWith('/compact') || url.includes('/compact?rows'))).toBe(true), { timeout: 30_000 });
+  await waitFor(() => expect(
+    cardStatus === 200
+      ? requested.some((url) => url.endsWith('/compact') || url.includes('/compact?rows'))
+      : document.querySelector('[role="alert"], h1') !== null,
+  ).toBe(true), { timeout: 30_000 });
   let seen = -1;
   for (let turn = 0; turn < 8 && seen !== requested.length; turn += 1) {
     seen = requested.length;
@@ -150,6 +168,10 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   openingStatus = 200;
+  openingDelayMs = 0;
+  openingHasMonth = true;
+  cardStatus = 200;
+  openingAnswered = false;
 });
 
 describe('opening a document: which requests go', () => {
@@ -195,6 +217,32 @@ describe('opening a document: which requests go', () => {
 
     expect(urls).toContain(`documents/1/tables?periodKey=${String(Month)}`);
     expect(urls.filter((url) => url.endsWith('/opening'))).toHaveLength(1);
+  }, SlowEnvTimeout);
+
+  it('C06: a late answer does not put older parts over what the page has read meanwhile', async () => {
+    openingDelayMs = 12_000;
+    await open('', 'PerMonthCopies');
+    await waitFor(() => expect(openingAnswered).toBe(true), { timeout: 30_000 });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(document.body.textContent).toContain('DOC-0001');
+    expect(document.body.textContent).not.toContain('DOC-OF-OPENING');
+  }, SlowEnvTimeout);
+
+  it('C06: no current month: the calendar that came is not asked for again', async () => {
+    openingHasMonth = false;
+    const urls = await open('', 'PerMonthCopies');
+
+    expect(urls.filter((url) => url.startsWith('projects/1/periods'))).toEqual([]);
+  }, SlowEnvTimeout);
+
+  it('C06: a document that is not there: the person sees the refusal, not the grey field of a page that waits', async () => {
+    openingStatus = 404;
+    cardStatus = 404;
+    await open('', 'PerMonthCopies');
+
+    expect(document.querySelector('[data-document-period-pending]')).toBeNull();
+    expect(document.querySelector('[role="alert"], h1')).not.toBeNull();
   }, SlowEnvTimeout);
 
   it('the number of requests does not grow with the number of tables', async () => {
