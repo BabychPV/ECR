@@ -98,6 +98,26 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
         Assert.Equal(takenForFew, takenForMany);
         Assert.InRange(takenForMonth, 1, await world.RowsKeptAsync());
     }
+
+    /// <summary>
+    /// F229: the archive changes no number and no permit. Tables of a layout by month and of a year layout, months in columns or one per period, the permit
+    /// column with a month of its own or without; forty rows each, the permits differ from month to month, some are missing, some rows are deleted.
+    /// </summary>
+    /// <param name="view">View: every column is compared but the one that says where the month lies.</param>
+    [Theory]
+    [Trait("Requirement", "F229")]
+    [InlineData("rpt.v_DocumentCellsByPermit")]
+    [InlineData("rpt.v_DocumentNumbersByPermit")]
+    [InlineData("rpt.v_CalculationResult")]
+    [InlineData("rpt.v_CalculationResultByPermit")]
+    public async Task An_archived_year_shows_the_numbers_and_permits_it_showed_before(string view)
+    {
+        var (live, permits, lost, added) = await world.ArchivedAsync(view);
+
+        output.WriteLine($"{live} lines, {permits} with a permit");
+        Assert.True(permits > 1000 && permits < live, $"{permits} of {live} lines have a permit: the comparison would show little.");
+        Assert.Equal((0, 0), (lost, added));
+    }
 }
 
 /// <summary>
@@ -160,6 +180,108 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
                 : $"DBCC UPDATEUSAGE (0, N'{table}') WITH COUNT_ROWS, NO_INFOMSGS; UPDATE STATISTICS {table} WITH FULLSCAN;";
             await command.ExecuteNonQueryAsync();
         }
+    }
+
+    /// <summary>A view of tables of many kinds, live and then archived: lines, lines with a permit, lines only live, lines only archived. Nothing of it stays.</summary>
+    internal async Task<(int Live, int Permits, int Lost, int Added)> ArchivedAsync(string view)
+    {
+        await using var connection = await OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = $$"""
+            SET NOCOUNT ON; SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            DECLARE @t datetime2 = '2026-01-10', @reg int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'ARCPERMIT'), @layout tinyint = 0, @p int, @v int, @s int, @mv int;
+            SELECT No INTO #n FROM (SELECT TOP (100) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS No FROM sys.all_columns) AS x;
+            CREATE TABLE #tab (TableDefId int NOT NULL, DocumentId bigint NOT NULL, Q int NOT NULL, Permit int NOT NULL, Kind int NOT NULL);
+            INSERT INTO calc.Methodology (Code, NameL10n) VALUES (N'ARCSAME', N'{}');
+            INSERT INTO calc.MethodologyVersion (MethodologyId, Version, Level, Status, CreatedAt, CreatedByUserId) VALUES (SCOPE_IDENTITY(), N'1', 0, 0, @t, 1);
+            SET @mv = SCOPE_IDENTITY();
+            WHILE @layout <= 1
+            BEGIN
+                DECLARE @name nvarchar(20) = CONCAT(N'ARCSAME', @layout), @doc bigint, @kind int = 0;
+                INSERT INTO cfg.Template (Code, NameL10n, CreatedAt, CreatedByUserId) VALUES (@name, N'{}', @t, 1);
+                INSERT INTO cfg.TemplateVersion (TemplateId, Version, Status, CreatedAt, CreatedByUserId, Layout) VALUES (SCOPE_IDENTITY(), N'1', 0, @t, 1, @layout);
+                SET @v = SCOPE_IDENTITY();
+                INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal) VALUES (@v, N'S', N'{}', 1);
+                SET @s = SCOPE_IDENTITY();
+                INSERT INTO doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, TemplateVersionId, PeriodKind, PeriodPolicyId, TimeZoneId, Status)
+                VALUES (@name, N'{}', '20260101', '20261231', @v, 0, (SELECT MIN(Id) FROM doc.PeriodPolicy), N'Asia/Atyrau', 1);
+                SET @p = SCOPE_IDENTITY();
+                INSERT INTO doc.Period (ProjectId, PeriodKey, Sequence, PeriodStart, PeriodEnd, State, ComputedOpenAt, ComputedGraceAt, ComputedCloseAt, StateChangedAt)
+                SELECT @p, 202600 + No, No, DATEFROMPARTS(2026, No, 1), EOMONTH(DATEFROMPARTS(2026, No, 1)), 0, @t, @t, @t, @t FROM #n WHERE No <= {{Months}};
+                INSERT INTO doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId) VALUES (@p, @name, @t, 1, @t, 1);
+                SET @doc = SCOPE_IDENTITY();
+                WHILE @kind < 6  -- the layouts 0, 1 and 3; the permit column with March as its month, or without a month
+                BEGIN
+                    DECLARE @td int, @q int, @c int;
+                    INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode)
+                    VALUES (@s, CONCAT(N'T', @kind), N'{}', @kind + 1, CHOOSE(@kind / 2 + 1, 0, 1, 3), 0);
+                    SET @td = SCOPE_IDENTITY();
+                    INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType) VALUES (@td, N'Q', N'{}', 1, {{(int)CellDataType.Decimal}});
+                    SET @q = SCOPE_IDENTITY();
+                    INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType, IsMonthColumn, MonthNumber)
+                    SELECT @td, CONCAT(N'M', No), N'{}', 1 + No, {{(int)CellDataType.Decimal}}, 1, No FROM #n WHERE No <= {{Months}} AND @kind / 2 <> 1;
+                    INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType, LookupRegistryDefId, IsMonthColumn, MonthNumber)
+                    VALUES (@td, N'PERMIT', N'{}', 20, {{(int)CellDataType.Lookup}}, @reg, @kind % 2, CASE @kind % 2 WHEN 1 THEN 3 END);
+                    SET @c = SCOPE_IDENTITY();
+                    INSERT INTO #tab (TableDefId, DocumentId, Q, Permit, Kind) VALUES (@td, @doc, @q, @c, @kind);
+                    SET @kind += 1;
+                END;
+                UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = @t, PublishedByUserId = 1 WHERE Id = @v;
+                SET @layout += 1;
+            END;
+
+            SELECT NEXT VALUE FOR doc.TableInstanceSeq AS Id, 202600 + m.No AS PeriodKey, m.No AS Mo, t.* INTO #i FROM #tab AS t JOIN #n AS m ON m.No <= {{Months}};
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt) SELECT PeriodKey, Id, DocumentId, TableDefId, @t, @t FROM #i;
+            SELECT NEXT VALUE FOR doc.TableRowSeq AS Id, i.Id AS InstanceId, i.PeriodKey, i.Mo, i.DocumentId, i.TableDefId, i.Q, i.Permit, n.No,
+                   (n.No * 7 + i.Mo * 5 + i.Kind + n.No / i.Mo) % 9 AS Pick INTO #r
+              FROM #i AS i JOIN #n AS n ON n.No <= 40 AND (n.No + i.Mo) % 11 <> 0;  -- a row is missing in some months
+            INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, ModifiedAt)
+            SELECT PeriodKey, Id, InstanceId, CONCAT(N'R', No), No, CASE WHEN (No + Mo) % 13 = 0 THEN 1 ELSE 0 END, @t FROM #r;
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric)
+            SELECT PeriodKey, Id, Q, TableDefId, No * 100 + Mo FROM #r
+            UNION ALL
+            SELECT r.PeriodKey, r.Id, c.Id, r.TableDefId, r.No * 100 + r.Mo + 0.5 FROM #r AS r JOIN cfg.ColumnDef AS c ON c.TableDefId = r.TableDefId AND c.MonthNumber = r.Mo AND c.Id <> r.Permit;
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId)
+            SELECT r.PeriodKey, r.Id, r.Permit, r.TableDefId, e.Id FROM #r AS r  -- A to D, or none; every fifth row has none in the whole year
+              JOIN dic.RegistryEntry AS e ON e.RegistryDefId = @reg AND e.Code = CHOOSE(r.Pick + 1, N'A', N'B', N'C', N'D') WHERE r.No % 5 <> 0;
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+            SELECT d.ProjectId, 202600 + n.No, d.Id, N'Current', @t, @t FROM doc.Document AS d JOIN #n AS n ON n.No <= {{Months}} WHERE d.BusinessKey LIKE N'ARCSAME_';
+            INSERT INTO calc.CalculationResult (Id, PeriodKey, CalculationRunId, MethodologyVersionId, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId)
+            SELECT NEXT VALUE FOR calc.CalculationResultSeq, r.PeriodKey, u.Id, @mv, r.DocumentId, r.InstanceId, CONCAT(N'R', r.No), N'OUT', r.No, (SELECT MIN(Id) FROM uom.Unit)
+              FROM #r AS r JOIN calc.CalculationRun AS u ON u.DocumentId = r.DocumentId AND u.PeriodKey = r.PeriodKey;
+
+            UPDATE STATISTICS doc.TableInstance; UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.CellValue; UPDATE STATISTICS calc.CalculationResult;
+            SELECT * INTO #live FROM {{view}} WHERE DocumentId IN (SELECT DocumentId FROM #tab);
+            INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+            SELECT PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt FROM doc.TableInstance WHERE Id IN (SELECT Id FROM #i);
+            INSERT INTO arc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, ModifiedAt)
+            SELECT PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, ModifiedAt FROM doc.TableRow WHERE Id IN (SELECT Id FROM #r);
+            INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, ValueRegistryEntryId, IsCalculated, IsEmpty)
+            SELECT PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, ValueRegistryEntryId, IsCalculated, IsEmpty FROM doc.CellValue WHERE TableRowId IN (SELECT Id FROM #r);
+            DELETE doc.CellValue WHERE TableRowId IN (SELECT Id FROM #r);
+            DELETE doc.TableRow WHERE Id IN (SELECT Id FROM #r);
+            DELETE doc.TableInstance WHERE Id IN (SELECT Id FROM #i);
+            UPDATE STATISTICS arc.TableInstance; UPDATE STATISTICS arc.TableRow; UPDATE STATISTICS arc.CellValue;
+            SELECT * INTO #archived FROM {{view}} WHERE DocumentId IN (SELECT DocumentId FROM #tab);
+            IF EXISTS (SELECT 1 FROM #archived WHERE IsArchived = 0) OR EXISTS (SELECT 1 FROM #live WHERE IsArchived = 1) THROW 50000, N'A line was read from the wrong place.', 1;
+            ALTER TABLE #live DROP COLUMN IsArchived;
+            ALTER TABLE #archived DROP COLUMN IsArchived;
+            SELECT (SELECT COUNT(*) FROM #live), (SELECT COUNT(*) FROM #live WHERE PermitId IS NOT NULL),
+                   (SELECT COUNT(*) FROM (SELECT * FROM #live EXCEPT SELECT * FROM #archived) AS x), (SELECT COUNT(*) FROM (SELECT * FROM #archived EXCEPT SELECT * FROM #live) AS x)
+                 + ABS((SELECT COUNT(*) FROM #live) - (SELECT COUNT(*) FROM #archived));  -- EXCEPT does not see a line twice
+            ROLLBACK;
+            """;
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        var answer = (reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3));
+        while (await reader.NextResultAsync())
+        {
+            // to the end: an error of the ROLLBACK must not be lost
+        }
+
+        return answer;
     }
 
     /// <summary>All rows of the three tables.</summary>
