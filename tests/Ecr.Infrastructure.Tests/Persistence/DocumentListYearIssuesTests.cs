@@ -362,6 +362,56 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
     }
 
     /// <summary>
+    /// The months of a year stand on two versions of the template after a move in the middle of it: the sheet has another id there, and the shared
+    /// number is still one number. The same from the saved counts and from the findings.
+    /// </summary>
+    /// <remarks>Mutation: add the numbers of a sheet up by its id - 2.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Requirement", "F03")]
+    public async Task Number_shared_by_the_year_is_counted_once_when_the_months_have_two_versions(bool withCounts)
+    {
+        const int first = 202601;
+        const int second = 202602;
+        var f = await ArrangeAsync(first, yearLayout: true);
+        await f.Builder.AddPeriodAsync(f.Document, new PeriodKey(second));
+        await using var db = f.Builder.CreateContext();
+        var next = await new TemplateVersionStore(db).CloneAsync(
+            f.Document.TemplateVersionId, $"8.{Guid.NewGuid().GetHashCode() & 0xFFF}.0.1", 1, T0, CancellationToken.None);
+        var nextTable = await (
+            from t in db.TableDefs
+            join s in db.SheetDefs on t.SheetDefId equals s.Id
+            where s.TemplateVersionId == next && db.TableDefs.Any(o => o.Id == f.Document.TableDefId && o.Code == t.Code)
+            select new { t.Id, t.SheetDefId }).SingleAsync();
+        Assert.NotEqual(f.Document.SheetDefId, nextTable.SheetDefId);
+
+        var store = new ValidationResultStore(db);
+        foreach (var (month, table, sheet) in new[] { (first, f.Document.TableDefId, f.Document.SheetDefId), (second, nextTable.Id, nextTable.SheetDefId) })
+        {
+            List<ValidationMessage> findings =
+            [
+                Finding(f, UnitLimitIssues.RuleCode, "ALWAYS") with
+                {
+                    TableDefId = table,
+                    Params = new Dictionary<string, string>
+                    {
+                        [UnitLimitIssues.SharedParameter] = sheet.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    },
+                },
+            ];
+            var counts = CheckIssueCounts.Of(findings, new Dictionary<int, int> { [table] = sheet });
+            await store.SaveAsync(
+                new ValidationSummary(f.Document.DocumentId, month, T0, 1, 0, 0, JsonSerializer.Serialize(findings)) { IssueCounts = withCounts ? counts : null },
+                CancellationToken.None);
+        }
+
+        await db.SaveChangesAsync();
+        Assert.Equal((1, 0), await RowAsync(f, new PeriodKeyFilter(second)));
+        Assert.Equal((1, 0), await RowAsync(f, year: 2026));
+    }
+
+    /// <summary>
     /// F12: the line "and 37 more numbers are not listed" is 37 issues of the list, from the saved counts and from the findings alike.
     /// Another finding with a word in its "count" is one.
     /// </summary>
