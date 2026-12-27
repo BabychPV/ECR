@@ -611,7 +611,7 @@ export type CreateUnitRequest = Schemas['CreateUnitRequest'];
 export type ConvertUnitResponse = Schemas['ConvertUnitResponse'];
 
 /** Сторінка журналу змін. */
-export type CellChangePage = Schemas['PagedResultOfCellChangeView'];
+export type CellChangePage = Schemas['CellChangePage'];
 
 /**
  * Знахідка перевірки узгодженості (`aud.ConsistencyIssue`).

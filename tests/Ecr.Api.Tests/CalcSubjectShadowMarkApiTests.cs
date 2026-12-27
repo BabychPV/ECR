@@ -1,4 +1,5 @@
 // tests/Ecr.Api.Tests/CalcSubjectShadowMarkApiTests.cs
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -15,6 +16,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
@@ -87,6 +89,42 @@ public sealed class CalcSubjectShadowMarkApiTests(SqlServerFixture sql)
 
         await SavedAsync(kit, second, body);
         Assert.Equal(first, (await BodyAsync(kit, second))["shadowOfId"]!.GetValue<int>());
+    }
+
+    /// <summary>H11: a dataset is being published at the moment of the mark. The mark waits for it and is refused, or the dataset would lose its source.</summary>
+    [Fact]
+    public async Task A_stream_whose_dataset_is_being_published_is_not_marked()
+    {
+        await using var kit = await StartAsync();
+        var first = await CreateAsync(kit, "BASE", null);
+        var second = await CreateAsync(kit, "READ", null);
+        var datasetId = await DatasetAsync(kit, $"Meanwhile_{kit.Tag}", $"READ_{kit.Tag}", publish: false);
+        var body = Marked(await BodyAsync(kit, second), first);
+
+        var gate = new CommitGate();
+        await using var publishing = sql.CreateContext(gate);
+        var rowVersion = await publishing.ReportDatasetRevisions.Where(r => r.DatasetId == datasetId).Select(r => r.RowVersion).SingleAsync();
+        var publication = new ReportDatasetStore(publishing)
+            .PublishDraftAsync(datasetId, rowVersion, kit.UserId, "test", DateTime.UtcNow, CancellationToken.None);
+        Task<HttpResponseMessage> mark;
+        try
+        {
+            await gate.Reached.WaitAsync(TimeSpan.FromMinutes(1));
+            mark = kit.Client.PutAsJsonAsync(Stream(second), body);
+            await Task.WhenAny(mark, Task.Delay(TimeSpan.FromSeconds(3)));
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        Assert.NotNull(await publication);
+        using var response = await mark;
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{(int)response.StatusCode}: {text}\n{kit.App.ErrorsText}");
+        Assert.Contains("err.ECR-CALC-0422.calcSubjectShadowInDataset", text, StringComparison.Ordinal);
+        Assert.Contains($"Meanwhile_{kit.Tag}", text, StringComparison.Ordinal);
+        Assert.Null((await BodyAsync(kit, second))["shadowOfId"]);
     }
 
     /// <summary>Approved months do not leave the reports without a word; those of an earlier year count too.</summary>
@@ -348,6 +386,25 @@ public sealed class CalcSubjectShadowMarkApiTests(SqlServerFixture sql)
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
 
     private sealed record Scenario(int UserId, string UserName, string Tag);
+
+    /// <summary>Holds the first commit until it is released.</summary>
+    private sealed class CommitGate : DbTransactionInterceptor
+    {
+        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Reached => _reached.Task;
+
+        public void Release() => _released.TrySetResult();
+
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            _reached.TrySetResult();
+            await _released.Task.WaitAsync(TimeSpan.FromMinutes(2), cancellationToken).ConfigureAwait(false);
+            return result;
+        }
+    }
 
     /// <summary>PI view stand-in: the first rows of every source are just its column names (no rows).</summary>
     private sealed class FakeView : IExternalTableSource, IExternalEventIdSource

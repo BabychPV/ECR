@@ -850,7 +850,7 @@ public sealed partial class JobWorker(
         using var interrupted = new OffThreadCancellation(claim.JobId, logger, stopping);
         var jobCancel = interrupted.Source;
         using var renewStop = new CancellationTokenSource();
-        var renew = RenewLoopAsync(claim, lease, jobCancel, renewStop.Token);
+        var renew = RenewLoopAsync(claim, lease, interrupted, renewStop.Token);
 
         // ⛔ I1: межа тривалості — скасуванням токена задачі, як і запит скасування.
         // Процес живе далі й бере наступну задачу; оренда без межі подовжувалася б
@@ -859,7 +859,7 @@ public sealed partial class JobWorker(
         using var overtimeHook = overtime.Token.Register(() =>
         {
             lease.TimedOut = true;
-            jobCancel.Cancel();
+            interrupted.Cancel();
         });
         if (options.MaxDuration is { } maxDuration)
         {
@@ -1088,9 +1088,13 @@ public sealed partial class JobWorker(
     /// Подовжує оренду, поки задача виконується; запит скасування чи втрата
     /// оренди скасовують токен задачі.
     /// </summary>
-    /// <remarks>⚠ Не кидає: його дочікуються у <c>finally</c>, і виняток підмінив би причину провалу задачі.</remarks>
+    /// <remarks>
+    /// ⚠ Не кидає: його дочікуються у <c>finally</c>, і виняток підмінив би причину провалу задачі.
+    /// ⛔ The cancellation is not awaited: its callbacks last as long as the statement being run, and a lease that is not renewed meanwhile
+    /// lets the clean-up close the row as cancelled while the job still works.
+    /// </remarks>
     private async Task RenewLoopAsync(
-        JobClaimToken claim, LeaseWatch lease, CancellationTokenSource jobCancel, CancellationToken ct)
+        JobClaimToken claim, LeaseWatch lease, OffThreadCancellation interrupted, CancellationToken ct)
     {
         using var timer = new PeriodicTimer(options.RenewInterval);
         using var stop = ct.Register(timer.Dispose);
@@ -1112,7 +1116,7 @@ public sealed partial class JobWorker(
                 if (state == LeaseState.Lost)
                 {
                     lease.Lost = true;
-                    await jobCancel.CancelAsync().ConfigureAwait(false);
+                    interrupted.Cancel();
                     return;
                 }
 
@@ -1121,7 +1125,7 @@ public sealed partial class JobWorker(
                     // Скасування з будь-якого хоста: позначка в рядку, токен — тут.
                     lease.CancelRequested = true;
                     LogCancelRequested(logger, claim.JobId);
-                    await jobCancel.CancelAsync().ConfigureAwait(false);
+                    interrupted.Cancel();
                 }
             }
 #pragma warning disable CA1031 // Пропущене подовження — не втрата: оренда вчетверо довша за інтервал.

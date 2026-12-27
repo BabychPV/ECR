@@ -67,8 +67,7 @@ public sealed class AuditController(
     /// <param name="sort">Порядок: <c>ChangedAtDesc</c> (типово, найновіші першими), <c>ChangedAtAsc</c>, <c>UserAsc</c>, <c>UserDesc</c>; курсор прив'язаний до порядку.</param>
     /// <param name="ct">Токен скасування.</param>
     [HttpGet("cells")]
-    [ProducesResponseType<Ecr.Application.Common.PagedResult<Ecr.Application.Ports.CellChangeView>>(
-        StatusCodes.Status200OK)]
+    [ProducesResponseType<Ecr.Application.Audit.CellChangePage>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
 
@@ -106,7 +105,7 @@ public sealed class AuditController(
         // The window, its width, the page size and both access levels
         // are checked in the handler: the rule "without a window the query scans all
         // partitions" must hold regardless of where it was called from.
-        return Ok(await cellChanges.HandleAsync(filter, page, ct).ConfigureAwait(false));
+        return Ok(await cellChanges.PageAsync(filter, page, ct).ConfigureAwait(false));
     }
 
     /// <summary>

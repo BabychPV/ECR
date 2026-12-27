@@ -266,6 +266,7 @@ public sealed class RunCalcSubjectHandler(
         var outputs = new List<CalculationOutput>();
         var withoutVersion = 0;
         var withErrors = 0;
+        var compositions = new List<CalcSubjectComposition>();
         foreach (var (methodologyId, indexes) in groups.OrderBy(g => g.Key))
         {
             var groupRows = indexes.Select(i => rows[i]).ToList();
@@ -275,6 +276,7 @@ public sealed class RunCalcSubjectHandler(
             outputs.AddRange(evaluation.Outputs);
             withoutVersion += evaluation.RowsWithoutVersion;
             withErrors += evaluation.RowsWithErrors;
+            compositions.AddRange(evaluation.Compositions);
             rejections.AddRange(evaluation.Rejections.Select(r => r.RowNumber is > 0 and var n && n <= indexes.Count
                 ? r with { RowNumber = indexes[n - 1] + 1 }
                 : r));
@@ -283,6 +285,7 @@ public sealed class RunCalcSubjectHandler(
         return (rows, new CalcSubjectEvaluation(outputs, withoutVersion, withErrors)
         {
             Rejections = [.. rejections.OrderBy(r => r.RowNumber)],
+            Compositions = [.. compositions.DistinctBy(c => c.CaseEntryId)],
         });
     }
 
@@ -551,6 +554,7 @@ public sealed class RunCalcSubjectHandler(
                 rowsRejected = evaluation.RowsRejected,
                 issues = evaluation.Rejections.Take(MaxReportedRejections)
                     .Select(r => new { kind = "CategoryRuleRejected", rowKey = r.RowKey, reason = r.Reason }),
+                compositions = CalcSubjectCompositions.ToStore(evaluation.Compositions),
             },
         });
 

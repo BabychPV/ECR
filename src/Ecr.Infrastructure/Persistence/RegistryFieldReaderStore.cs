@@ -130,12 +130,34 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                     && (EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(version.ScriptText), Binary), "%REGFIELD%")
                         || EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(version.ScriptText), Binary), "%ROW[^A-Z0-9_]%")
                         || EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(version.ScriptText), Binary), "%IMPORT%")),
-                    version.Status == TemplateVersionStatus.Published))
+                    version.Status == TemplateVersionStatus.Published,
+                    owner.Kind == MethodologyKind.Library))
             .ToListAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc />
     public async Task<IReadOnlySet<int>> ListImporterVersionsAsync(int libraryMethodologyId, CancellationToken ct)
         => (await RegistryUseStore.ImportersOfAsync(db, libraryMethodologyId, ct).ConfigureAwait(false)).Keys.ToHashSet();
+
+    /// <inheritdoc />
+    public async Task<ILookup<int, int>> ListImportsAsync(CancellationToken ct)
+        => (await (
+                from import in db.MethodologyImports.AsNoTracking()
+                join version in db.MethodologyVersions.AsNoTracking() on import.MethodologyVersionId equals version.Id
+                where version.Status != TemplateVersionStatus.Draft
+                select new { import.MethodologyVersionId, import.ImportedMethodologyId })
+            .ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(i => i.MethodologyVersionId, i => i.ImportedMethodologyId);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FormulaText>> ListFormulaTextsAsync(
+        IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct)
+        => await IdPortions.ReadAsync(
+            methodologyVersionIds,
+            portion => db.MethodologyFormulas.AsNoTracking()
+                .Where(f => portion.Contains(f.MethodologyVersionId))
+                .OrderBy(f => f.Id)
+                .Select(f => new FormulaText(f.Id, f.MethodologyVersionId, f.Code, f.Expression)),
+            ct).ConfigureAwait(false);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ScriptSource>> ListScriptSourcesAsync(

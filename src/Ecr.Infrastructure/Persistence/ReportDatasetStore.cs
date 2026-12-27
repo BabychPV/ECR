@@ -290,6 +290,11 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
                 return null;
             }
 
+            if (await ReadsShadowAsync(draft.Id, ct).ConfigureAwait(false))
+            {
+                return null;
+            }
+
             // ⛔ Спершу попередню — заміненою, окремим записом: діюча редакція одна (унікальний фільтрований індекс), і
             // два оновлення в одному SaveChanges могли б піти в порядку «нова діюча раніше, ніж стара замінена».
             var previous = await db.ReportDatasetRevisions
@@ -318,6 +323,23 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             return null;
         }
     }
+
+    /// <summary>
+    /// Whether a stream of the revision has become a shadow since the check of the request. The calculations are locked first and in the order
+    /// of their id, as the mark "Shadow of" does (<see cref="CalcSubjectStreamAdminStore"/>): whichever of the two comes second sees the other.
+    /// </summary>
+    private async Task<bool> ReadsShadowAsync(int revisionId, CancellationToken ct)
+        => await db.Database
+            .SqlQuery<int>($"""
+                SELECT COUNT(s.ShadowOfId) AS Value
+                  FROM (SELECT DISTINCT TOP (1000) c.Id
+                          FROM cfg.ReportDatasetSource AS r
+                          JOIN calc.CalcSubject AS c ON c.Code = r.CalcSubjectCode
+                         WHERE r.RevisionId = {revisionId}
+                         ORDER BY c.Id) AS wanted
+                 INNER LOOP JOIN calc.CalcSubject AS s WITH (UPDLOCK, HOLDLOCK) ON s.Id = wanted.Id
+                """)
+            .SingleAsync(ct).ConfigureAwait(false) > 0;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ReportDatasetRevisionInfo>> ListRevisionsAsync(int datasetId, CancellationToken ct)

@@ -2558,9 +2558,11 @@ public sealed class MigrateDocumentVersionHandler(
                 .Concat(otherBindings.Where(shared.Contains)).ToHashSet(),
         };
 
-        // The graph is needed only where the recalculation or the first month can change a shared value.
+        // The graph is needed where the recalculation or the first month can change a shared value, and in every layout to know which other
+        // sheets read a late column.
         var yearTarget = target.Layout == TemplateLayout.YearWithMonthColumns;
-        var needsGraph = yearTarget && (plan.SharedFormulaColumnIds.Count > 0 || fill.LockedChanges.Count > 0 || plan.LateColumns.Count > 0);
+        var needsGraph = plan.LateColumns.Count > 0
+                         || (yearTarget && (plan.SharedFormulaColumnIds.Count > 0 || fill.LockedChanges.Count > 0));
         IReadOnlyList<FormulaDependency> dependencies = [];
         SharedColumnMethodologies? methodologies = null;
         if (needsGraph)
@@ -2569,7 +2571,7 @@ public sealed class MigrateDocumentVersionHandler(
             var tables = to.Sheets.Where(s => !s.IsDeleted).SelectMany(s => s.Tables).Where(t => !t.IsDeleted).ToList();
             var outputs = tables.SelectMany(t => t.Columns)
                 .Where(c => !c.IsDeleted && !c.IsMonthColumn && c.DataType == CellDataType.Calculated).Select(c => c.Id).ToHashSet();
-            if (outputs.Count > 0 && scripts is not null)
+            if (yearTarget && outputs.Count > 0 && scripts is not null)
             {
                 methodologies = new SharedColumnMethodologies(
                     await scripts.GetReadersOfTablesAsync([.. tables.Select(t => t.Code).Distinct(StringComparer.OrdinalIgnoreCase)], ct)

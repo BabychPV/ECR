@@ -559,6 +559,7 @@ public sealed class CalcSubjectStore(
             Cause = r.Failure,
             OutsideProjects = r.OutsideProjects,
             OutdatedReason = r.OutdatedReason,
+            Compositions = CalcSubjectCompositions.Read(r.Compositions),
         })];
 
     /// <summary>
@@ -572,10 +573,13 @@ public sealed class CalcSubjectStore(
                    r.FinishedAt, j.Failure,
                    COALESCE(j.RowsRejected, (SELECT COUNT(*) FROM calc.CalculationIssue AS i
                                               WHERE i.CalculationRunId = r.Id AND i.CalcSubjectId = {subjectId} AND i.Kind = N'CategoryRuleRejected')) AS RowsRejected,
-                   ms.IsOutside AS OutsideProjects, ms.OutdatedReason
+                   ms.IsOutside AS OutsideProjects, ms.OutdatedReason,
+                   CASE WHEN ISJSON(shown.ModulesProfileJson) = 1
+                        THEN JSON_QUERY(shown.ModulesProfileJson, N'$.calcSubject.compositions') END AS Compositions
               FROM rpt.fn_CalcSubjectMonthState() AS ms
               JOIN calc.CalculationRun AS r
                 ON r.Id = CASE WHEN ms.FailedRunId > ISNULL(ms.CurrentRunId, 0) THEN ms.FailedRunId ELSE ms.CurrentRunId END
+              LEFT JOIN calc.CalculationRun AS shown ON shown.Id = ms.CurrentRunId
              CROSS APPLY (SELECT CASE WHEN ISJSON(r.ModulesProfileJson) = 1 THEN JSON_VALUE(r.ModulesProfileJson, N'$.calcSubject.failure') END AS Failure,
                                  CASE WHEN ISJSON(r.ModulesProfileJson) = 1
                                       THEN TRY_CAST(JSON_VALUE(r.ModulesProfileJson, N'$.calcSubject.rowsRejected') AS int) END AS RowsRejected) AS j
@@ -584,7 +588,8 @@ public sealed class CalcSubjectStore(
             """).ToListAsync(ct).ConfigureAwait(false)).Select(r => r with { FinishedAt = DateTime.SpecifyKind(r.FinishedAt, DateTimeKind.Utc) })];
 
     private sealed record AttemptRun(
-        long RunId, int PeriodKey, bool Failed, DateTime FinishedAt, string? Failure, int RowsRejected, bool OutsideProjects, string? OutdatedReason);
+        long RunId, int PeriodKey, bool Failed, DateTime FinishedAt, string? Failure, int RowsRejected, bool OutsideProjects, string? OutdatedReason,
+        string? Compositions);
 
     /// <inheritdoc />
     public async Task<CalcSubjectAttemptRejections?> LastAttemptRejectionsAsync(

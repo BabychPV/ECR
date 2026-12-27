@@ -1,5 +1,6 @@
 // src/Ecr.Application/Calculations/Subjects/CalcSubjectService.cs
 using System.Globalization;
+using Ecr.Application.Calculations.Dto;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
@@ -26,7 +27,8 @@ public sealed partial class CalcSubjectService(
     IClock clock,
     ICalcSubjectSyncStore streamLinks,
     IUnitOfWork? uow = null,
-    IAuditWriter? audit = null)
+    IAuditWriter? audit = null,
+    IGasCompositionStore? compositions = null)
 {
     /// <summary>Право перегляду.</summary>
     public const string ViewPermission = "Calculation.View";
@@ -78,7 +80,7 @@ public sealed partial class CalcSubjectService(
     /// <param name="ct">Скасування.</param>
     public async Task<IReadOnlyList<CalcSubjectPeriodDto>> ListPeriodsAsync(int subjectId, CancellationToken ct)
     {
-        _ = await PermissionCheck.RequireAsync(access, currentUser, ViewPermission, ct).ConfigureAwait(false);
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, ViewPermission, ct).ConfigureAwait(false);
         _ = await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? throw RunCalcSubjectHandler.NotFound(subjectId);
         var periods = await store.ListPeriodsAsync(subjectId, ct).ConfigureAwait(false);
         var stamps = periods.Count == 0
@@ -92,6 +94,11 @@ public sealed partial class CalcSubjectService(
         var known = periods.Select(p => p.PeriodKey).ToHashSet();
         var neverCalculated = attempts.Values.Where(a => !known.Contains(a.PeriodKey))
             .Select(a => new CalcSubjectPeriodInfo(a.PeriodKey, CalcSubjectPeriodStatus.Open, null, 0, 0, null, null, null, null));
+        // Without a wrong composition there is nothing to name and no command.
+        var wrong = await CompositionIssues
+            .NamedAsync(compositions, profile, CalcSubjectCompositions.OfMonths(attempts.Values), ct)
+            .ConfigureAwait(false);
+        var wrongOf = (wrong ?? []).ToLookup(c => c.PeriodKey);
         return [.. periods.Concat(neverCalculated)
             .OrderByDescending(p => p.PeriodKey)
             .Select(p => (Period: p, Attempt: attempts.GetValueOrDefault(p.PeriodKey)))
@@ -100,6 +107,7 @@ public sealed partial class CalcSubjectService(
                 LastAttempt = Attempt(x.Attempt),
                 OutsideProjects = x.Attempt?.OutsideProjects ?? false,
                 OutdatedReason = x.Attempt?.OutdatedReason,
+                Compositions = wrongOf.Contains(x.Period.PeriodKey) ? [.. wrongOf[x.Period.PeriodKey]] : null,
             })];
     }
 
@@ -421,6 +429,12 @@ public sealed record CalcSubjectPeriodDto(
     /// no linked project), <c>LastRunFailed</c> or <c>ChangeNotCalculated</c>; <c>null</c> — they are not. While it is set, approval is refused.
     /// </summary>
     public string? OutdatedReason { get; init; }
+
+    /// <summary>
+    /// Gas compositions the shown numbers were calculated with although their components do not add up to 100 %: 20 at most are named and one
+    /// more entry counts the others; <c>null</c> — none.
+    /// </summary>
+    public IReadOnlyList<CompositionIssueDto>? Compositions { get; init; }
 }
 
 /// <summary>✎ sync-months-outside-project (AC-D): the last finished run of a month.</summary>

@@ -28,7 +28,8 @@ function nameOf(issue: CompositionIssue): string {
     .join(' · ');
 }
 
-function problemOf(issue: CompositionIssue): string {
+/** Which composition it is and what it adds up to. */
+export function compositionProblem(issue: CompositionIssue): string {
   if (issue.caseEntryId === null) return t('inspector.issues.composition.more', { count: issue.count });
 
   const name = nameOf(issue);
@@ -59,7 +60,7 @@ export function compositionIssues(found: readonly CompositionIssue[], yearLayout
       sheetKeys: [],
       kind: 'source',
       severity: 'warning',
-      problem: problemOf(months[0]!),
+      problem: compositionProblem(months[0]!),
       where: yearLayout ? periods.map((period) => formatPeriodKey(period)).join(', ') : '',
       why: t(mayOpen ? 'inspector.issues.composition.correct' : 'inspector.issues.composition.ask'),
       count: periods.length,

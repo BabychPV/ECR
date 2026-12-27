@@ -505,6 +505,21 @@ describe('інспектор документа (UI-25)', () => {
     expect(document.body.textContent).not.toContain('inspector.history.ownerPeriodNote');
   });
 
+  it('F183L1: the history of a cell says that some entries may be missing, also when it lists none', async () => {
+    const inDoubt = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).includes('/api/v1/audit/cells')
+        ? jsonResponse({ items: [], nextCursor: null, totalCount: 0, mayMissEntries: true })
+        : fetchMock(input));
+    vi.stubGlobal('fetch', inDoubt);
+    render(<Harness entry="/documents/1?panel=history" />);
+    act(() => publishInspectedCell(Cell));
+    const cellRadio = screen.getByRole('radio', { name: '⟦inspector.history.modeCell⟧' }) as HTMLInputElement;
+    await waitFor(() => expect(cellRadio.disabled).toBe(false));
+    fireEvent.click(cellRadio);
+
+    expect(await screen.findByText('⟦inspector.history.mayMissEntries⟧')).toBeTruthy();
+  });
+
   it('Q-17: зміни з періоду перегляду — без примітки про власника', async () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<Harness entry="/documents/1?panel=history" />);
