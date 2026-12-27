@@ -456,6 +456,10 @@ public sealed partial class ReaderMonthMarks(
     /// Every recalculation that calculates names one of them (in its row, its payload or its target).
     /// Every other waiting job once made each edit write all its marks again.
     /// </para>
+    /// <para>
+    /// After a move "from month" the tables are those of two versions, and a month stands on one of them: it is asked for the sheets of that version only.
+    /// A mark on the sheet of the other one would name a sheet the month doesn't have, beside the right one or where nothing reads the change.
+    /// </para>
     /// </remarks>
     private async Task<List<ReaderSheet>> ReaderSheetsAsync(
         long documentId, int from, int to, IReadOnlySet<int> except, IReadOnlySet<int> tableDefIds, CancellationToken ct)
@@ -483,10 +487,17 @@ public sealed partial class ReaderMonthMarks(
                                                         OR TRY_CAST(CASE WHEN ISJSON(w.Payload) = 1 THEN JSON_VALUE(w.Payload, '$.projectId') END AS int)
                                                            = own.ProjectId))))) AS jobs
                  CROSS JOIN Months AS m
+                 OUTER APPLY (SELECT TOP (1) os.TemplateVersionId
+                                FROM doc.TableInstance AS oi WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                JOIN cfg.TableDef AS ot ON ot.Id = oi.TableDefId
+                                JOIN cfg.SheetDef AS os ON os.Id = ot.SheetDefId
+                               WHERE oi.PeriodKey = m.PeriodKey AND oi.DocumentId = {2}) AS stands
                  CROSS APPLY (SELECT k.SheetDefId, MAX(k.Marked) AS Marked
                                 FROM (SELECT t.SheetDefId, 1 AS Asked, 0 AS Marked
                                         FROM OPENJSON({4}) AS j
                                         JOIN cfg.TableDef AS t ON t.Id = CAST(j.[value] AS int)
+                                        JOIN cfg.SheetDef AS sd ON sd.Id = t.SheetDefId
+                                       WHERE sd.TemplateVersionId = ISNULL(stands.TemplateVersionId, sd.TemplateVersionId)
                                       UNION ALL
                                       SELECT t.SheetDefId, 0, 1
                                         FROM aud.RowChange AS rc
