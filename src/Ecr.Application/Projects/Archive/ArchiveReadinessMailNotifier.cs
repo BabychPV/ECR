@@ -76,16 +76,18 @@ public sealed class ArchiveReadinessMailNotifier(
     /// <summary>Key of the text for the arguments of the mail: a failure that a person can help has a text of its own (why, what to do).</summary>
     /// <param name="kind">Kind.</param>
     /// <param name="args">Arguments of the mail.</param>
-    /// <remarks>The numbers are those <c>arc.usp_ArchiveYear</c> throws: 50022 - the tables were in use, 50023 - a foreign key is missing.</remarks>
+    /// <remarks>
+    /// The numbers are those the procedures of the archive throw: 50022 - the tables were in use, 50023 - a foreign key is missing, 50025 - another
+    /// session holds the archive.
+    /// </remarks>
     private static string TransferBodyKey(ArchiveTransferMail kind, IReadOnlyDictionary<string, string> args)
-        => kind != ArchiveTransferMail.Failed
-            ? TransferBodyKey(kind)
-            : args.GetValueOrDefault("reason") switch
-            {
-                "SQL 50022" => "notifications.archiveTransfer.failedInUse.body",
-                "SQL 50023" => "notifications.archiveTransfer.failedLostKey.body",
-                _ => TransferBodyKey(kind),
-            };
+        => (kind, args.GetValueOrDefault("reason")) switch
+        {
+            (ArchiveTransferMail.Failed, "SQL 50022") => "notifications.archiveTransfer.failedInUse.body",
+            (ArchiveTransferMail.Failed, "SQL 50023") => "notifications.archiveTransfer.failedLostKey.body",
+            (ArchiveTransferMail.RestoreDeferred, "SQL 50025") => "notifications.archiveTransfer.restoreDeferredHeld.body",
+            _ => TransferBodyKey(kind),
+        };
 
     /// <summary>Ключі шаблону «не готовий».</summary>
     public const string NotReadySubjectKey = "notifications.projectArchiveNotReady.subject";
@@ -297,7 +299,7 @@ public sealed class ArchiveReadinessMailNotifier(
         var users = new SortedSet<int>(recipients.Users.Where(u => u.Email).Select(u => u.UserId)) { requestedBy };
         _ = await ProjectMailQueue
             .EnqueueAsync(
-                mailboxes, catalog, outbox, TransferEventCode(kind), TransferSubjectKey(kind), TransferBodyKey(kind), users,
+                mailboxes, catalog, outbox, TransferEventCode(kind), TransferSubjectKey(kind), TransferBodyKey(kind, args), users,
                 _ => new Dictionary<string, string>(args, StringComparer.Ordinal), ct)
             .ConfigureAwait(false);
     }

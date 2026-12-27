@@ -1126,6 +1126,19 @@ BEGIN
 
         EXEC arc.usp_PurgeArchivedCalcResults @FromPeriodKey = @FromPeriodKey, @ToPeriodKey = @ToPeriodKey, @CheckOnly = 1;
 
+        -- The rows are counted (and compared above) before the lock: the range it takes can reach the first month of the next project, whose
+        -- calculation must not wait for the reading of a year. The results of a finished run do not change, only a new run brings others.
+        IF (SELECT COUNT_BIG(*)
+              FROM arc.CalculationResult AS a
+              JOIN arc.CalcSnapshotPeriod AS m ON m.PeriodKey = a.PeriodKey AND m.ArchiveRunId = @firstRun
+             WHERE a.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey)
+           <> (SELECT COUNT_BIG(*)
+                 FROM calc.CalculationResult AS cr
+                 JOIN arc.CalcSnapshotRun AS s ON s.PeriodKey = cr.PeriodKey AND s.Id = cr.CalculationRunId
+                 JOIN arc.CalcSnapshotPeriod AS m ON m.PeriodKey = cr.PeriodKey AND m.ArchiveRunId = @firstRun
+                WHERE cr.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey AND cr.DocumentId IS NOT NULL)
+            THROW 50019, N'The calculation results changed after they were copied to the archive. Nothing was taken out of the documents. Start the transfer again.', 1;
+
         IF EXISTS (SELECT 1
                      FROM arc.CalcSnapshotPeriod AS m
                     CROSS JOIN doc.Project AS p
@@ -1138,15 +1151,6 @@ BEGIN
                         JOIN arc.CalcSnapshotPeriod AS m ON m.PeriodKey = s.PeriodKey AND m.ArchiveRunId = @firstRun
                        WHERE s.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
                          AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS r WITH (HOLDLOCK, FORCESEEK) WHERE r.Id = s.Id AND r.Status = N'Current'))
-           OR (SELECT COUNT_BIG(*)
-                 FROM arc.CalculationResult AS a
-                 JOIN arc.CalcSnapshotPeriod AS m ON m.PeriodKey = a.PeriodKey AND m.ArchiveRunId = @firstRun
-                WHERE a.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey)
-              <> (SELECT COUNT_BIG(*)
-                    FROM calc.CalculationResult AS cr
-                    JOIN arc.CalcSnapshotRun AS s ON s.PeriodKey = cr.PeriodKey AND s.Id = cr.CalculationRunId
-                    JOIN arc.CalcSnapshotPeriod AS m ON m.PeriodKey = cr.PeriodKey AND m.ArchiveRunId = @firstRun
-                   WHERE cr.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey AND cr.DocumentId IS NOT NULL)
             THROW 50019, N'The calculation results changed after they were copied to the archive. Nothing was taken out of the documents. Start the transfer again.', 1;
 
         -- In the same commit as the data: readers of cells take the side that the last `Completed` run names. A stop between the two would leave

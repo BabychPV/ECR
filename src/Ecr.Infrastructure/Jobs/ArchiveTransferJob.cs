@@ -216,6 +216,11 @@ public sealed partial class ArchiveTransferJob(
             // ✎ restore-tails: і ніч лише з поверненнями оголошується листом — тому, хто просив, і власнику (ролям з керуванням).
             foreach (var request in pending)
             {
+                if (await ToldOfHeldArchiveAsync(request.Id, ct).ConfigureAwait(false))
+                {
+                    continue; // H04: that mail said that every night tries again
+                }
+
                 await RestoreMailAsync(ArchiveTransferMail.RestoreAnnounced, request, new() { ["startsAt"] = Utc(startsAt) }, ct)
                     .ConfigureAwait(false);
             }
@@ -514,9 +519,12 @@ public sealed partial class ArchiveTransferJob(
             // H04: nothing is wrong with the request. It stays in the queue as it is, no attempt is counted, the night goes on.
             LogRestoreBusy(log, request.Year, ex);
             db.ChangeTracker.Clear();
-            await StepAsync("restoreDeferred", DeferredStatus, new { requestId = request.Id, year = request.Year, errorNumber = ex.Number }, CancellationToken.None)
-                .ConfigureAwait(false);
-            await RestoreMailAsync(ArchiveTransferMail.RestoreDeferred, request, new() { ["reason"] = Sql(ex.Number) }, CancellationToken.None)
+            // One mail for a series of such nights, before the step that remembers it: a stop between the two costs a second mail, not the only one.
+            var told = await ToldOfHeldArchiveAsync(request.Id, CancellationToken.None).ConfigureAwait(false)
+                       || await RestoreMailAsync(
+                               ArchiveTransferMail.RestoreDeferred, request, new() { ["reason"] = Sql(ex.Number) }, CancellationToken.None)
+                           .ConfigureAwait(false);
+            await StepAsync("restoreDeferred", DeferredStatus, new { requestId = request.Id, year = request.Year, errorNumber = ex.Number, told }, CancellationToken.None)
                 .ConfigureAwait(false);
             return true;
         }
@@ -680,7 +688,8 @@ public sealed partial class ArchiveTransferJob(
     /// ✎ restore-tails: лист про нічне повернення (оголошено / відкладено) — тому, хто просив, і власнику проєкту (ролям з
     /// керуванням). Збій листа ніч не зупиняє: крок уже в журналі обслуговування.
     /// </summary>
-    private async Task RestoreMailAsync(
+    /// <returns>Whether the mail is in the queue.</returns>
+    private async Task<bool> RestoreMailAsync(
         ArchiveTransferMail kind, ArchiveRestoreRequest request, Dictionary<string, string> args, CancellationToken ct)
     {
         try
@@ -697,12 +706,33 @@ public sealed partial class ArchiveTransferJob(
 
             await notifier.RestoreAsync(kind, request.ProjectId, request.RequestedBy, args, ct).ConfigureAwait(false);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             db.ChangeTracker.Clear();
             LogMailFailed(log, kind, request.Year, ex);
+            return false;
         }
+    }
+
+    /// <summary>
+    /// H04: the last thing that happened to this request was a night on which another session held the archive (50025), and the requester knows it.
+    /// Any other outcome in between ends the series.
+    /// </summary>
+    private async Task<bool> ToldOfHeldArchiveAsync(long requestId, CancellationToken ct)
+    {
+        var code = Code;
+        var mark = string.Create(CultureInfo.InvariantCulture, $"\"requestId\":{requestId},");
+        var last = await db.MaintenanceRuns.AsNoTracking()
+            .Where(r => r.JobCode == code && r.DetailsJson != null && r.DetailsJson.Contains(mark))
+            .OrderByDescending(r => r.Id)
+            .Select(r => r.DetailsJson!)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        return last is not null
+               && last.Contains("\"step\":\"restoreDeferred\"", StringComparison.Ordinal)
+               && last.Contains("\"told\":true", StringComparison.Ordinal);
     }
 
     private static object Describe(ArchiveTransferYearPlan year)
