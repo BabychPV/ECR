@@ -79,6 +79,49 @@ public sealed class ScriptSourceDocumentDependentsTests(SqlServerFixture sql)
         await ExpectAsync(app, s, s.First, "TOT", 0.95m).ConfigureAwait(true);
     }
 
+    /// <summary>
+    /// The setting of the source document changes, not its number: "approved only" hides an unapproved source from the script, "any" shows it.
+    /// The switch itself puts the open months of the readers into the queue, a script the same as a formula of a template.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_changed_setting_of_the_source_document_is_applied_to_the_results_of_a_script()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            await db.Templates.Where(t => t.Id == s.Source.TemplateId)
+                .ExecuteUpdateAsync(x => x.SetProperty(t => t.SourceState, DocumentSourceState.ApprovedOnly)).ConfigureAwait(true);
+            var roleId = await db.RoleAssignments
+                .Where(a => db.Users.Any(u => u.Id == a.UserId && u.UserName == s.UserName))
+                .Select(a => a.RoleId).SingleAsync().ConfigureAwait(true);
+            db.RolePermissions.Add(new RolePermission(roleId, "Calculation.ManageSourceBinding"));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        await PatchAsync(app, client, s, 0.81m).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            var before = await new CalculationResultStore(db, new TestClock(DateTime.UtcNow))
+                .ReadCurrentAsync(s.First.DocumentId, PeriodKeyValue, CancellationToken.None).ConfigureAwait(true);
+            Assert.DoesNotContain(before, r => r.OutputCode == "DENS" && r.Value == 0.81m);
+        }
+
+        var answer = await SendAsync(
+                app, HttpStatusCode.OK,
+                client.PutAsJsonAsync(
+                    new Uri($"/api/v1/document-sources/{s.Source.TemplateId}/source-state", UriKind.Relative), new { sourceState = "any" }))
+            .ConfigureAwait(true);
+        Assert.Contains(
+            Year, JsonDocument.Parse(answer).RootElement.GetProperty("queuedYears").EnumerateArray().Select(y => y.GetInt32()));
+
+        await ExpectAsync(app, s, s.First, "DENS", 0.81m).ConfigureAwait(true);
+        await ExpectAsync(app, s, s.First, "TOT", 0.81m).ConfigureAwait(true);
+    }
+
     private async Task<Scenario> ArrangeAsync()
     {
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();

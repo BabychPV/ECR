@@ -3,11 +3,13 @@ using Ecr.Application;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries.Flert;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
+using Ecr.Scripting;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -186,6 +188,55 @@ public sealed class FlertRegistryProvisionerTests(SqlServerFixture sql)
         Assert.Empty(first.Problems);
         Assert.Contains($"Argon_{_tag}", first.ComponentsAdded);
         Assert.Equal(FlertCompositionSchema.Components.Count + 1, first.ComponentsAdded.Count);
+    }
+
+    /// <summary>
+    /// A script that works its path out was published before the registries came. The reference fields the provisioning gives them are ways
+    /// for that path, so the registries behind them are its uses: a change there marks its results the same day.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Reference_fields_of_the_provisioning_are_uses_of_a_script_that_works_its_path_out()
+    {
+        var ofCase = await PublishScriptAsync("C", Codes.Case);
+        var ofComposition = await PublishScriptAsync("R", Codes.Composition);
+
+        await using var provider = BuildProvider();
+        var set = await EnsureAsync(provider);
+
+        Assert.Equal(new[] { set.Case!.Id, set.Stream!.Id }.Order(), await RegistriesOfAsync(ofCase));
+        Assert.Equal(
+            new[] { set.Composition!.Id, set.Case.Id, set.Component!.Id, set.Stream.Id }.Order(), await RegistriesOfAsync(ofComposition));
+    }
+
+    private async Task<int> PublishScriptAsync(string suffix, string registryCode)
+    {
+        await using var db = Context();
+        var methodology = new Methodology(EcrCode.Create($"MP{_tag}{suffix}"), Text("m"));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+        var version = new MethodologyVersion(
+            methodology.Id, "1.0", CalculationLevel.Configuration, 1, DateTime.UtcNow, MethodologyEngine.Script);
+        version.SetModes(NumericMode.Strict, CalendarMode.Actual, TraceLevel.Off);
+        var text = $"var x = REGFIELD(REGFIND('{registryCode}', 'K'), 'NAME' + part);";
+        version.SetScript(text, ScriptCompiler.Hash(text));
+        db.MethodologyVersions.Add(version);
+        await db.SaveChangesAsync();
+        version.Publish(2, "test", new DateOnly(2026, 1, 1), testsPassed: true, DateTime.UtcNow);
+        await db.SaveChangesAsync();
+        return version.Id;
+    }
+
+    private async Task<List<int>> RegistriesOfAsync(int versionId)
+    {
+        await using var db = Context();
+        return await db.RegistryUses.AsNoTracking()
+            .Where(u => u.SourceKind == RegistryUse.MethodologyVersionSource && u.SourceId == versionId)
+            .Select(u => u.RegistryDefId)
+            .Distinct()
+            .OrderBy(id => id)
+            .ToListAsync();
     }
 
     /// <summary>Виклик як у задачі: власна область від <c>svc-integration</c>, одна транзакція.</summary>
