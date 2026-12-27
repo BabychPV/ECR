@@ -87,6 +87,14 @@ public interface IMaterializationScheduler
     /// <see cref="EnqueueAfterTransitionAsync"/>: after the commit, or last in the transaction (<see cref="EnlistsInCallerTransaction"/>).
     /// </remarks>
     public Task EnqueueAfterBindingChangeAsync(IReadOnlyCollection<int> bindingIds, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
+    /// A person declared another unit of the source for a field mapping: the same for every open month it writes into, by itself or
+    /// through its cell bindings.
+    /// </summary>
+    /// <param name="fieldMapId">Mapping, already saved.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task EnqueueAfterUnitDeclaredAsync(int fieldMapId, CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>

@@ -200,6 +200,19 @@ public sealed partial class MaterializationScheduler(
         await MaterializationTargets.EnqueueAsync(jobs, targets, range: null, ct).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    public async Task EnqueueAfterUnitDeclaredAsync(int fieldMapId, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is not null && !EnlistsInCallerTransaction)
+        {
+            throw new InvalidOperationException(
+                "Materialization after a declared unit is enqueued only after the change commits: the transaction is still open.");
+        }
+
+        var targets = await MaterializationTargets.FindOpenOfFieldMapAsync(db, fieldMapId, ct).ConfigureAwait(false);
+        await MaterializationTargets.EnqueueAsync(jobs, targets, range: null, ct).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// The year sheets into which a write may have been held back because of a month of <paramref name="sheetDefId"/>: the sheet
     /// itself and the sheets whose columns its formulas read.

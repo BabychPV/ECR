@@ -256,6 +256,7 @@ internal static class MaterializationTargets
     /// <param name="periodStartNotAfter">Грубий фільтр: період починається не пізніше цієї дати.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="documentId">Only this document; its cell bindings too.</param>
+    /// <param name="fieldMapId">Only what this mapping writes itself, without cell bindings.</param>
     public static async Task<List<MaterializationTarget>> FindAsync(
         EcrDbContext db,
         int? sourceEntityId,
@@ -264,9 +265,16 @@ internal static class MaterializationTargets
         DateOnly? periodEndNotBefore,
         DateOnly? periodStartNotAfter,
         CancellationToken ct,
-        long? documentId = null)
+        long? documentId = null,
+        int? fieldMapId = null)
     {
         ArgumentNullException.ThrowIfNull(db);
+
+        var maps = db.EntityFieldMaps.AsNoTracking();
+        if (fieldMapId is { } onlyMap)
+        {
+            maps = maps.Where(m => m.Id == onlyMap);
+        }
 
         // ⚠ Мапінги без `TargetRowKey` не матеріалізуються — і це легальний
         // стан (`D-118`): тег може збиратися для звірки, а не для форми.
@@ -275,7 +283,7 @@ internal static class MaterializationTargets
         // екземпляр» існує, лише коли сутність має мапінг саме в таблицю
         // екземпляра.
         var direct =
-            from m in db.EntityFieldMaps.AsNoTracking()
+            from m in maps
             from c in db.ColumnDefs.AsNoTracking()
             where m.IsActive
                   && m.TargetRowKey != null
@@ -306,7 +314,7 @@ internal static class MaterializationTargets
         // у шкалі проєкту якого версія мапінгу починається ПІЗНІШЕ за період екземпляра. Тією самою командою (UNION ALL);
         // проєкт без переносу цією гілкою нічого не отримує. Колонку версії екземпляра знаходить задача матеріалізації.
         var foreign =
-            from m in db.EntityFieldMaps.AsNoTracking()
+            from m in maps
             from c in db.ColumnDefs.AsNoTracking()
             where m.IsActive
                   && m.TargetRowKey != null
@@ -385,6 +393,10 @@ internal static class MaterializationTargets
                 x.SourceEntityId, x.ProjectId, x.DocumentId, x.TableInstanceId,
                 x.PeriodKeyValue, x.PeriodStart, x.PeriodEnd, x.TimeZoneId, x.State, x.TableDefId))
             .ToList();
+        if (fieldMapId is not null)
+        {
+            return targets;
+        }
 
         await AddBindingTargetsAsync(
                 db, targets, sourceEntityId, projectId, periodKeys, periodEndNotBefore, periodStartNotAfter, documentId, ct)
@@ -550,6 +562,30 @@ internal static class MaterializationTargets
             .Where(t => t.State is PeriodState.Open or PeriodState.Grace
                         && months.Exists(m => CellWindowRule.Resolve(t.PeriodStart, t.PeriodEnd, m, spec: null, TimeZoneInfo.Utc) is not null))
             .OrderByDescending(t => t.PeriodKey)];
+    }
+
+    /// <summary>The open months into which a field mapping writes, by itself or through its cell bindings, the newest first.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="fieldMapId">Mapping.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<List<MaterializationTarget>> FindOpenOfFieldMapAsync(EcrDbContext db, int fieldMapId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+
+        var found = (await FindAsync(db, null, null, null, null, null, ct, fieldMapId: fieldMapId).ConfigureAwait(false))
+            .FindAll(t => t.State is PeriodState.Open or PeriodState.Grace);
+        var bindingIds = await db.CellSourceBindings
+            .AsNoTracking()
+            .Where(b => b.EntityFieldMapId == fieldMapId && b.IsActive)
+            .Select(b => b.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (bindingIds.Count > 0)
+        {
+            found.AddRange(await FindOpenOfBindingsAsync(db, bindingIds, ct).ConfigureAwait(false));
+        }
+
+        return [.. found.OrderByDescending(t => t.PeriodKey)];
     }
 
     /// <summary>
