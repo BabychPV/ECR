@@ -52,6 +52,36 @@ public sealed partial class OtherPeoplesDataCostTests
         ];
     }
 
+    /// <summary>The seek that spares a small project the results of others costs three pages a row: a project with many results is not read by it.</summary>
+    [Theory]
+    [InlineData(DataIntegrityInvariantChecks.DuplicateCurrentResultRule)]
+    [InlineData(DataIntegrityInvariantChecks.PeriodMixedRunsRule)]
+    [InlineData(DataIntegrityInvariantChecks.OrphanCurrentResultRule)]
+    [Trait("Finding", "G01-C6")]
+    public async Task An_integrity_rule_for_a_project_with_many_results_does_not_fetch_them_one_by_one(string rule)
+    {
+        const int Own = 12_000;
+        await using var w = await WorldAsync();
+        await w.ReadableAsync();
+        var version = await OwnProjectRunAsync(w);
+        await w.Db.Database.ExecuteSqlAsync($"""
+            DECLARE @run bigint = (SELECT MAX(Id) FROM calc.CalculationRun WHERE ProjectId = {w.Doc.ProjectId} AND Status = N'Current');
+            INSERT calc.CalculationResult (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId, TableInstanceId)
+            SELECT NEXT VALUE FOR calc.CalculationResultSeq, @run, {version}, {w.Doc.PeriodKey.Value}, {w.Doc.DocumentId}, CONCAT(N'many', n.N), N'OUT', 1, 1, {w.Doc.TableInstanceId}
+              FROM (SELECT TOP ({Own}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
+            UPDATE STATISTICS calc.CalculationRun;
+            UPDATE STATISTICS calc.CalculationResult;
+            """);
+
+        SqlParameter[] asked =
+        [
+            new("@ProjectId", w.Doc.ProjectId), new("@CalcSubjectId", SqlDbType.Int) { Value = DBNull.Value },
+            new("@GraceBefore", SqlDbType.DateTime2) { Value = DateTime.UtcNow }, new("@Limit", SqlDbType.Int) { Value = 100 },
+        ];
+        var pages = await PagesOfTableAsync(w.Db, "CalculationResult", DataIntegrityInvariantChecks.SqlOf(rule), asked);
+        Assert.True(pages is > 0 and < Own, $"{pages} pages for {Own} results of the project");
+    }
+
     /// <summary>The state of a source as v1 recorded it, asked for an approved month that carries one.</summary>
     [Theory]
     [InlineData("CalculationRun")]
