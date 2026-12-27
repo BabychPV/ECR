@@ -33,7 +33,7 @@ public sealed partial class MaterializeCellBindingTests
     [Trait("Finding", "binding-look")]
     public async Task A_number_whose_save_ends_after_the_look_of_the_first_fold_stays(bool ofYear, bool afterPlan)
     {
-        var stand = ofYear ? await RowOfMarchAsync(documents: 1) : await YearLayoutStandAsync(yearLayout: false, documents: 1, months: 3);
+        var stand = ofYear ? await RowOfMarchAsync(documents: 1) : await YearLayoutStandAsync(yearLayout: false, documents: 1, months: 3, TableLayoutKind.PerPeriodInstance);
         await using var cleanup = stand;
         var column = stand.Chain.ColumnDefIds[1];
         var kept = ofYear ? 1 : 3;
@@ -71,7 +71,7 @@ public sealed partial class MaterializeCellBindingTests
     [Trait("Finding", "binding-look")]
     public async Task A_cell_emptied_before_it_was_bound_is_filled_by_the_first_fold()
     {
-        var stand = await YearLayoutStandAsync(yearLayout: false, documents: 1, months: 3);
+        var stand = await YearLayoutStandAsync(yearLayout: false, documents: 1, months: 3, TableLayoutKind.PerPeriodInstance);
         await using var cleanup = stand;
         var column = stand.Chain.ColumnDefIds[1];
         await EnterAsync(stand, column, 5m, month: 3);

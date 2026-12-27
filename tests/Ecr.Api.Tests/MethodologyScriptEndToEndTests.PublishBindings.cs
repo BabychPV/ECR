@@ -58,6 +58,35 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.True(await CascadePendingAsync(app, s, s.PeriodKey).ConfigureAwait(true), "the calculated month must be queued for the new version");
     }
 
+    /// <summary>
+    /// Point 41: a year layout keeps a column without a month once, so the result of a month has no place there. Publishing the template and saving a
+    /// binding refuse such a pair; publishing the methodology must not make it either: with one approved month it holds back the number of the year.
+    /// </summary>
+    [Theory]
+    [InlineData(209913, true)]
+    [InlineData(209914, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "P41")]
+    public async Task Publishing_a_methodology_binds_no_column_kept_once_for_the_year(int periodKey, bool yearLayout)
+    {
+        var s = await ArrangeAsync(periodKey, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            await db.TemplateVersions.Where(v => v.Id == s.Document.TemplateVersionId)
+                .ExecuteUpdateAsync(v => v.SetProperty(
+                    x => x.Layout,
+                    yearLayout ? Ecr.Domain.Enums.TemplateLayout.YearWithMonthColumns : Ecr.Domain.Enums.TemplateLayout.PerMonthCopies))
+                .ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+        var m = await PublishedAsync(u, s, "Y", ["OUT_A"]).ConfigureAwait(true);
+
+        Assert.Equal(yearLayout ? 0 : 1, (await ActiveBindingsAsync(s, m.MethodologyId).ConfigureAwait(true)).Count);
+    }
+
     /// <summary>A binding a person switched off keeps its key: the publish neither collides with it nor switches it on.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
