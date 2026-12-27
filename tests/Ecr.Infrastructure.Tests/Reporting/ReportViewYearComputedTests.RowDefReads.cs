@@ -30,9 +30,31 @@ public sealed partial class ReportViewYearComputedTests
         }
         finally
         {
+            // The counts set for the plans stay with the tables: the next plans in this database would be made for them.
+            await ExecuteAsync(TrueCounts);
             await CleanupAsync();
         }
     }
+
+    private const string TrueCounts = """
+        DBCC UPDATEUSAGE (0, N'doc.TableRow') WITH COUNT_ROWS, NO_INFOMSGS;
+        DBCC UPDATEUSAGE (0, N'cfg.RowDef') WITH COUNT_ROWS, NO_INFOMSGS;
+        UPDATE STATISTICS doc.TableRow WITH FULLSCAN;
+        UPDATE STATISTICS cfg.RowDef WITH FULLSCAN;
+        ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;
+        """;
+
+    /// <summary>What the server expects to find. After a load it still knows the time before it, and then it chooses to go through a set again for each row.</summary>
+    private static readonly (string Name, string Counts)[] Expectations =
+    [
+        ("true counts", string.Empty),
+        ("a row expected", "UPDATE STATISTICS doc.TableRow WITH ROWCOUNT = 1, PAGECOUNT = 1; ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;"),
+        ("a row and a definition expected", """
+            UPDATE STATISTICS doc.TableRow WITH ROWCOUNT = 1, PAGECOUNT = 1;
+            UPDATE STATISTICS cfg.RowDef WITH ROWCOUNT = 1, PAGECOUNT = 1;
+            ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;
+            """),
+    ];
 
     /// <summary>Rows of cfg.RowDef read by a report of the whole table, those taken out of a spool again included.</summary>
     private async Task<List<(string View, long Read, string Steps)>> DefinitionsReadAsync(int added)
@@ -42,11 +64,12 @@ public sealed partial class ReportViewYearComputedTests
         var doc = await NewDocumentAsync(version.VersionId, PeriodKind.Monthly);
         await NamedInstanceAsync(doc, 209905, version, [.. NamedRows.Select(r => r.Key), .. Enumerable.Range(1, added).Select(n => $"X{n}")]);
         await GenerateAsync(version.VersionId, routing: false);
-        await ExecuteAsync("UPDATE STATISTICS cfg.RowDef; UPDATE STATISTICS doc.TableRow;");
 
         var result = new List<(string, long, string)>();
-        foreach (var (kind, view) in new[] { ("version", $"v_{tpl}_S_T_v1"), ("stable", $"v_{tpl}_S_T") })
+        foreach (var ((expected, counts), (kind, view)) in Expectations.SelectMany(
+                     _ => new[] { ("version", $"v_{tpl}_S_T_v1"), ("stable", $"v_{tpl}_S_T") }, (e, v) => (e, v)))
         {
+            await ExecuteAsync(TrueCounts + counts);
             var (plan, rows) = await PlanOfAsync($"SELECT * INTO #read FROM rpt.[{Sanitize(view)}] WHERE _DocumentId = {doc}");
             Assert.Equal(added + NamedRows.Length, rows);
             XNamespace sp = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
@@ -59,7 +82,7 @@ public sealed partial class ReportViewYearComputedTests
                         .Sum(c => Math.Max((long)c.Attribute("ActualRows")!, (long?)c.Attribute("ActualRowsRead") ?? 0))))
                 .ToList();
             Assert.Contains(steps, s => s.Name.StartsWith('['));
-            result.Add((kind, steps.Sum(s => s.Read), string.Join(", ", steps.Where(s => s.Read > 0).Select(s => $"{s.Name} {s.Read}"))));
+            result.Add(($"{kind}, {expected}", steps.Sum(s => s.Read), string.Join(", ", steps.Where(s => s.Read > 0).Select(s => $"{s.Name} {s.Read}"))));
         }
 
         return result;
