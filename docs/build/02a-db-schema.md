@@ -2173,7 +2173,7 @@ CREATE INDEX IX_CalcSubjectSourceRow_AsOf   ON calc.CalcSubjectSourceRow (CalcSu
 > конструктора звітів і зрізів у застосунку більше немає. Схема `rpt` містить лише **вʼюхи** сирого шару для SSRS
 > (`src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql`): комірки документів (`rpt.v_DocumentCells`, широкі
 > `rpt.v_<Шаблон>_…`), дозволи, розшифровки Id і — з 24.11 — результати й проблеми розрахунку, методології, проєкти,
-> періоди й документи (`rpt.v_CalculationResult`, `rpt.v_CalculationIssue`, `rpt.v_MethodologyVersion`,
+> періоди й документи (`rpt.v_CalculationResult`, `rpt.v_CalculationResultByPermit`, `rpt.v_CalculationIssue`, `rpt.v_MethodologyVersion`,
 > `rpt.v_MethodologyOutput`, `rpt.v_Project`, `rpt.v_Period`, `rpt.v_Document`). Таблиць у схемі `rpt` немає.
 
 ---

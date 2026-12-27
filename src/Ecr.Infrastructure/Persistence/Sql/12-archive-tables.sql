@@ -101,8 +101,21 @@ CREATE TABLE arc.CellPermitPart
     DayFrom         date           NOT NULL,
     DayTo           date           NOT NULL,
     ValueNumeric    decimal(34,16) NULL,
+    MethodologyId    int           NULL,   -- F200 (PP01): the result a part divides; NULL - a typed number or that of a formula
+    OutputCode       nvarchar(64)  NULL,
+    SubstanceEntryId int           NULL,
     INDEX CCI_arc_CellPermitPart CLUSTERED COLUMNSTORE
 ) ON [DATA_ARCHIVE];
+GO
+IF COL_LENGTH(N'arc.CellPermitPart', N'MethodologyId') IS NULL
+    ALTER TABLE arc.CellPermitPart ADD MethodologyId int NULL, OutputCode nvarchar(64) NULL, SubstanceEntryId int NULL;
+GO
+-- F200: as doc.IX_CellPermitPart_Result: a report by permit searches the parts of each result, in a columnstore every search would be a scan. Only the parts
+-- of results stand in it, so it is empty until a year with such parts is archived.
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'arc.CellPermitPart') AND name = N'IX_arc_CellPermitPart_Result')
+    CREATE NONCLUSTERED INDEX IX_arc_CellPermitPart_Result ON arc.CellPermitPart (DocumentId, RowKey, PeriodKey)
+        INCLUDE (TableDefId, SheetCopyId, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric, MethodologyId, OutputCode, SubstanceEntryId)
+        WHERE MethodologyId IS NOT NULL ON [DATA_ARCHIVE];
 GO
 
 -- Debt «ar»: user cell styles (doc.CellStyle) and manual formula overrides (doc.CellFormulaOverride) are partitioned
@@ -717,7 +730,18 @@ SELECT CAST(11 AS tinyint),
        CAST(SUBSTRING(HASHBYTES('SHA2_256', CONCAT(
            o.TableRowId, N'|', o.ColumnDefId, N'|', o.SourceKind, N'|',
            ISNULL(CONVERT(nvarchar(12), o.BindingId), N'~'))), 1, 8) AS bigint)
-  FROM arc.CellFormulaOverride AS o;
+  FROM arc.CellFormulaOverride AS o
+-- F200: the result a part divides, a kind of its own over the same rows of arc.CellPermitPart. Not in kind 4: its references lie in live databases, and the
+-- older version, after a way back, would find a change nobody made. A reference without kind 12 is compared without it.
+UNION ALL
+SELECT CAST(12 AS tinyint),
+       pn.PeriodKey,
+       CAST(SUBSTRING(HASHBYTES('SHA2_256', CONCAT(
+           pn.Id, N'|', pn.MethodologyId, N'|',
+           DATALENGTH(pn.OutputCode), N':', pn.OutputCode, N'|',
+           ISNULL(CONVERT(nvarchar(12), pn.SubstanceEntryId), N'~'))), 1, 8) AS bigint)
+  FROM arc.CellPermitPart AS pn
+ WHERE pn.MethodologyId IS NOT NULL;
 GO
 
 -- R-1 (audit 2026-11, D-498): the SSRS views (05-rpt-views.sql) read archived years from arc.* with the same per-row

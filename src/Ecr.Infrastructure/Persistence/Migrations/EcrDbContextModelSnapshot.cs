@@ -4290,6 +4290,13 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<long>("DocumentId")
                         .HasColumnType("bigint");
 
+                    b.Property<int?>("MethodologyId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("OutputCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<byte>("PartNo")
                         .HasColumnType("tinyint");
 
@@ -4304,6 +4311,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<long?>("SheetCopyId")
                         .HasColumnType("bigint");
 
+                    b.Property<int?>("SubstanceEntryId")
+                        .HasColumnType("int");
+
                     b.Property<int>("TableDefId")
                         .HasColumnType("int");
 
@@ -4313,6 +4323,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("PeriodKeyValue", "Id")
                         .HasName("PK_CellPermitPart");
+
+                    b.HasIndex("DocumentId", "RowKey", "PeriodKeyValue")
+                        .HasDatabaseName("IX_CellPermitPart_Result")
+                        .HasFilter("[MethodologyId] IS NOT NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId", "RowKey", "PeriodKeyValue"), new[] { "TableDefId", "SheetCopyId", "ColumnDefId", "PartNo", "RegistryEntryId", "DayFrom", "DayTo", "ValueNumeric", "MethodologyId", "OutputCode", "SubstanceEntryId" });
 
                     b.HasIndex("PeriodKeyValue", "DocumentId", "TableDefId", "SheetCopyId", "RowKey", "ColumnDefId", "PartNo")
                         .IsUnique()

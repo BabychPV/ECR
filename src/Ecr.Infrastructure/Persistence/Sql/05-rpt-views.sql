@@ -5860,6 +5860,22 @@ GO
 -- звірки зі знімком), тож джерело — «чинні» arc.v_CalcResultEff / arc.v_CalcRunEff (12-archive-tables.sql): період із маркером
 -- знімка — arc.*, інакше живі calc.*, як і в архівних гілках згенерованих вʼюх. Колонки й рядки живого періоду ті самі;
 -- RunFinishedAt — з calc.CalculationRun (прогони не переносяться).
+-- F05, F200: the month a result of a row belongs to where a year layout keeps the table once (as in rpt.v_DocumentNumbersByPermit; YearNumbers in C#): the
+-- month of the row. There it is divided, and the last day of that month says whose it is. No row: the month of the result.
+CREATE OR ALTER FUNCTION rpt.fn_MonthOfRow (
+    @YearLayoutKind tinyint, @PeriodKind tinyint, @SheetCopyId bigint, @ProjectId int, @TableDefId int, @RowKey nvarchar(100), @PeriodKey int)
+RETURNS TABLE
+AS
+RETURN
+SELECT ofr.PeriodKey, ofr.PeriodStart, ofr.PeriodEnd
+  FROM cfg.RowDef AS mr
+ CROSS APPLY (SELECT CASE WHEN mr.MonthNumber IS NOT NULL OR mr.ParentRowDefId IS NULL THEN mr.MonthNumber
+                          ELSE (SELECT rmo.MonthNumber FROM rpt.fn_MonthUnder(mr.ParentRowDefId) AS rmo) END AS MonthNumber) AS mu
+  JOIN doc.Period AS ofr ON ofr.ProjectId = @ProjectId AND ofr.PeriodKey = @PeriodKey / 100 * 100 + mu.MonthNumber
+ WHERE @YearLayoutKind = 3 AND @PeriodKind = 0 AND @SheetCopyId IS NULL
+   AND mr.TableDefId = @TableDefId AND mr.RowKey = @RowKey AND mr.IsDeleted = 0;
+GO
+
 -- F171: the permit a result of a row belongs to: the one in force on the last day of the period, by the rule of rpt.v_DocumentNumbersByPermit for a
 -- column without a month. The permit column of the row, else (a table without one) the permit field of the header; the latest change up to that day,
 -- else the permit written in the row, else the one the row has in another month of the year. One row at most. This function gives the changes, the
@@ -5878,8 +5894,10 @@ RETURNS TABLE
 AS
 RETURN
 SELECT TOP (1) CASE WHEN sg.RegistryEntryId IS NOT NULL THEN sg.RegistryEntryId WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryId ELSE bo.ValueRegistryEntryId END AS PermitId,
-       CAST(CASE WHEN rp.ColumnDefId IS NOT NULL THEN N'row' ELSE N'header' END AS nvarchar(6)) AS PermitSource, rp.ColumnDefId, om.MonthKey AS OwnerMonth
-  FROM (SELECT COALESCE((SELECT per.PeriodEnd FROM doc.Period AS per WHERE per.ProjectId = @ProjectId AND per.PeriodKey = @PeriodKey),
+       CAST(CASE WHEN rp.ColumnDefId IS NOT NULL THEN N'row' ELSE N'header' END AS nvarchar(6)) AS PermitSource, rp.ColumnDefId, om.MonthKey AS OwnerMonth,
+       rp.NowTableId, rp.NowColumnId, hp.HeaderFieldDefId   -- where the changes of the permit lie, for rpt.fn_PartsOfResult
+  FROM (SELECT COALESCE((SELECT ofr.PeriodEnd FROM rpt.fn_MonthOfRow(@YearLayoutKind, @PeriodKind, @SheetCopyId, @ProjectId, @TableDefId, @RowKey, @PeriodKey) AS ofr),
+                        (SELECT per.PeriodEnd FROM doc.Period AS per WHERE per.ProjectId = @ProjectId AND per.PeriodKey = @PeriodKey),
                         CASE WHEN @PeriodKey % 100 BETWEEN 1 AND 12 THEN EOMONTH(DATEFROMPARTS(@PeriodKey / 100, @PeriodKey % 100, 1)) END) AS AsOf) AS dt
  OUTER APPLY (SELECT TOP (1) pc.Id AS ColumnDefId, nc.Id AS NowColumnId, nc.TableDefId AS NowTableId, pc.IsMonthColumn, pc.MonthNumber
                 FROM cfg.ColumnDef AS pc
@@ -5967,7 +5985,8 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
        CAST(CASE WHEN EXISTS (SELECT 1 FROM rpt.fn_ArchivedMonths() AS am WHERE am.ProjectId = run.ProjectId AND am.PeriodKey = cr.PeriodKey)
                  THEN 1 ELSE 0 END AS bit) AS IsArchived,
        tv.WorkflowMode AS _WorkflowMode,   -- 1: a template without approval, its Status stays 0 (as in rpt.v_DocumentCells)
-       pm.PermitId, pe.Code AS PermitEntryCode, COALESCE((SELECT pno.PermitNumber FROM rpt.fn_PermitNumber(pe.Id) AS pno), pe.Code) AS PermitNumber, pm.PermitSource
+       pm.PermitId, pe.Code AS PermitEntryCode, COALESCE((SELECT pno.PermitNumber FROM rpt.fn_PermitNumber(pe.Id) AS pno), pe.Code) AS PermitNumber, pm.PermitSource,
+       td.Id AS _TableDefId, COALESCE(ti.SheetCopyId, ta.SheetCopyId) AS _SheetCopyId   -- the place of the result, for rpt.v_CalculationResultByPermit
   FROM arc.v_CalcResultEff     AS cr
   JOIN arc.v_CalcRunEff        AS run ON run.Id = cr.CalculationRunId AND run.Status = N'Current'
   LEFT JOIN calc.CalculationRun AS hr ON hr.Id = cr.CalculationRunId
@@ -6027,6 +6046,108 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
  -- R4: a row hidden in an approved month is no part of it, and neither are its numbers; shown again, it has them back.
  WHERE NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
                     WHERE h.PeriodKey = cr.PeriodKey AND h.TableInstanceId = cr.TableInstanceId AND h.RowKey = cr.SourceRowKey);
+GO
+
+-- F200: the parts of the numbers methodologies give. A result is asked for its parts, never the parts of the whole database gathered: a report of one month
+-- reads what divides its own results, however many cells other documents have divided. IX_CellPermitPart_Result has only the parts that name a
+-- methodology, in doc.* and in arc.*: with nothing divided it is empty and costs nothing. FORCESEEK: with old statistics the parts of all documents were
+-- read. Both places are looked in, because a transfer takes the months of the periods: the parts of a month column in a project of quarters or of years lie
+-- under the month of the column, and may stay in doc.* when the instance is in the archive. Place keeps apart the copies of a transfer under way.
+CREATE OR ALTER FUNCTION rpt.fn_StoredParts (
+    @DocumentId bigint, @TableDefId int, @SheetCopyId bigint, @RowKey nvarchar(100), @PeriodKey int, @MethodologyId int, @OutputCode nvarchar(64), @SubstanceEntryId int)
+RETURNS TABLE
+AS
+RETURN
+SELECT CAST(0 AS tinyint) AS Place, q.PeriodKey, q.ColumnDefId, q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric
+  FROM doc.CellPermitPart AS q WITH (FORCESEEK (IX_CellPermitPart_Result (DocumentId, RowKey)))
+ WHERE q.DocumentId = @DocumentId AND q.RowKey = @RowKey AND q.PeriodKey BETWEEN @PeriodKey / 100 * 100 AND @PeriodKey / 100 * 100 + 99
+   AND q.TableDefId = @TableDefId AND EXISTS (SELECT q.SheetCopyId INTERSECT SELECT @SheetCopyId)
+   AND q.MethodologyId = @MethodologyId AND q.OutputCode = @OutputCode AND EXISTS (SELECT q.SubstanceEntryId INTERSECT SELECT @SubstanceEntryId)
+   AND q.MethodologyId IS NOT NULL AND q.ValueNumeric IS NOT NULL
+UNION ALL
+SELECT CAST(1 AS tinyint) AS Place, q.PeriodKey, q.ColumnDefId, q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric
+  FROM arc.CellPermitPart AS q WITH (FORCESEEK (IX_arc_CellPermitPart_Result (DocumentId, RowKey)))
+ WHERE q.DocumentId = @DocumentId AND q.RowKey = @RowKey AND q.PeriodKey BETWEEN @PeriodKey / 100 * 100 AND @PeriodKey / 100 * 100 + 99
+   AND q.TableDefId = @TableDefId AND EXISTS (SELECT q.SheetCopyId INTERSECT SELECT @SheetCopyId)
+   AND q.MethodologyId = @MethodologyId AND q.OutputCode = @OutputCode AND EXISTS (SELECT q.SubstanceEntryId INTERSECT SELECT @SubstanceEntryId)
+   AND q.MethodologyId IS NOT NULL AND q.ValueNumeric IS NOT NULL;
+GO
+
+-- The parts of one result. The parts of a cell count only when there is one for each permit of its days (the month of the column, else the period) as the
+-- changes lie now, as on the page (PermitHistoryReader.IsDivided), and only while they give the result. A month column stands in every month of a layout
+-- that keeps it there, so the whole year is searched; in a year layout only its own month has it (rpt.fn_OtherMonthOwns). Two columns may show one result and divide it differently: the
+-- first whose parts give it counts, and no result is counted twice. No row: nothing was divided. PartNo 0: parts there are, but they do not give the result.
+CREATE OR ALTER FUNCTION rpt.fn_PartsOfResult (
+    @ProjectId int, @DocumentId bigint, @TableDefId int, @SheetCopyId bigint, @TableInstanceId bigint, @RowKey nvarchar(100), @PeriodKey int,
+    @MethodologyId int, @OutputCode nvarchar(64), @SubstanceEntryId int, @Value decimal(34,16))
+RETURNS TABLE
+AS
+RETURN
+SELECT TOP (1) WITH TIES CASE WHEN v.IsValid = 1 THEN v.PartNo ELSE CAST(0 AS tinyint) END AS PartNo, v.RegistryEntryId, v.DayFrom, v.DayTo, v.ValueNumeric
+  FROM (SELECT q.Place, q.PeriodKey, q.ColumnDefId
+          FROM rpt.fn_StoredParts(@DocumentId, @TableDefId, @SheetCopyId, @RowKey, @PeriodKey, @MethodologyId, @OutputCode, @SubstanceEntryId) AS q
+         GROUP BY q.Place, q.PeriodKey, q.ColumnDefId) AS e
+ -- TOP (1), one row there is: it keeps the server from reading the table and the project of every result before it knows of any part.
+ CROSS APPLY (SELECT TOP (1) p.PeriodKind, COALESCE(pt.CurrentTemplateVersionId, p.TemplateVersionId) AS NowVersionId, tv.Id AS VersionId, tv.Layout,
+                     td.LayoutKind, sd.Code AS SheetCode, td.Code AS TableCode, cd.IsMonthColumn, cd.MonthNumber,
+                     COALESCE(DATEFROMPARTS(YEAR(per.PeriodStart), MONTH(per.PeriodStart), 1), mo.MonthStart) AS UnitStart,
+                     EOMONTH(COALESCE(per.PeriodEnd, mo.MonthStart)) AS UnitEnd
+                FROM cfg.ColumnDef       AS cd
+               CROSS APPLY (SELECT CASE WHEN e.PeriodKey % 100 BETWEEN 1 AND 12 THEN DATEFROMPARTS(e.PeriodKey / 100, e.PeriodKey % 100, 1) END AS MonthStart) AS mo
+                JOIN cfg.TableDef        AS td ON td.Id = @TableDefId
+                JOIN cfg.SheetDef        AS sd ON sd.Id = td.SheetDefId
+                JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
+                JOIN doc.Document        AS d  ON d.Id = @DocumentId
+                JOIN doc.Project         AS p  ON p.Id = @ProjectId
+                LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = p.Id AND pt.TemplateId = d.TemplateId
+                -- F05: the parts of a number a year layout keeps once lie under the month of its row, and its days are the ones divided.
+               OUTER APPLY rpt.fn_MonthOfRow(CASE WHEN tv.Layout = 1 AND cd.MonthNumber IS NULL THEN td.LayoutKind END, p.PeriodKind, @SheetCopyId, @ProjectId,
+                                             @TableDefId, @RowKey, @PeriodKey) AS rom
+                LEFT JOIN doc.Period     AS per ON cd.MonthNumber IS NULL AND per.ProjectId = @ProjectId AND per.PeriodKey = ISNULL(rom.PeriodKey, @PeriodKey)
+               WHERE cd.Id = e.ColumnDefId AND (cd.MonthNumber IS NOT NULL OR e.PeriodKey = ISNULL(rom.PeriodKey, @PeriodKey))) AS w
+ OUTER APPLY rpt.fn_TableNow(w.NowVersionId, w.VersionId, @TableDefId, w.SheetCode, w.TableCode) AS nt
+ CROSS APPLY rpt.fn_PermitOfRow(@ProjectId, @DocumentId, @TableDefId, @SheetCopyId, @TableInstanceId, @RowKey, @PeriodKey, nt.TableDefId,
+                                CASE WHEN w.Layout = 1 THEN w.LayoutKind END, w.PeriodKind) AS pw
+ CROSS APPLY (SELECT 1 + CASE WHEN pw.ColumnDefId IS NOT NULL
+                              THEN (SELECT COUNT(*) FROM doc.PermitSegment AS s WITH (FORCESEEK)
+                                     WHERE s.DocumentId = @DocumentId AND s.TableDefId = pw.NowTableId AND s.ColumnDefId = pw.NowColumnId AND s.RowKey = @RowKey
+                                       AND s.ValidFrom > w.UnitStart AND s.ValidFrom <= w.UnitEnd AND EXISTS (SELECT s.SheetCopyId INTERSECT SELECT @SheetCopyId))
+                              ELSE (SELECT COUNT(*) FROM doc.PermitSegment AS s WITH (FORCESEEK)
+                                     WHERE s.DocumentId = @DocumentId AND s.HeaderFieldDefId = pw.HeaderFieldDefId
+                                       AND s.ValidFrom > w.UnitStart AND s.ValidFrom <= w.UnitEnd) END AS Spans) AS sp
+ CROSS APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric, ROW_NUMBER() OVER (ORDER BY q.PartNo) AS No,
+                     CASE WHEN COUNT(*) OVER () = sp.Spans AND SUM(q.ValueNumeric) OVER () = @Value THEN 1 ELSE 0 END AS IsValid
+                FROM rpt.fn_StoredParts(@DocumentId, @TableDefId, @SheetCopyId, @RowKey, @PeriodKey, @MethodologyId, @OutputCode, @SubstanceEntryId) AS q
+               WHERE q.Place = e.Place AND q.PeriodKey = e.PeriodKey AND q.ColumnDefId = e.ColumnDefId AND q.PartNo <= sp.Spans) AS v
+ WHERE sp.Spans >= 2 AND (v.IsValid = 1 OR v.No = 1)
+   AND NOT (w.Layout = 1 AND CASE WHEN w.IsMonthColumn = 1 THEN ISNULL(w.MonthNumber, @PeriodKey % 100) ELSE 1 END <> @PeriodKey % 100
+            AND EXISTS (SELECT 1 FROM rpt.fn_OtherMonthOwns(w.LayoutKind, w.PeriodKind, @SheetCopyId, @ProjectId, @PeriodKey, w.IsMonthColumn, w.MonthNumber) AS own))
+ ORDER BY v.IsValid DESC, e.ColumnDefId, e.Place;
+GO
+
+-- F200: the results by permit, with the division a person made. The same columns as rpt.v_CalculationResult; a result divided between permits has a
+-- row for each part, with the value and the permit of the part (IsPart = 1), any other one its single row. WholeValue is always the result itself:
+-- never add it up over the parts. PartState as in rpt.v_DocumentNumbersByPermit: Valid, OutOfDate (the parts do not give the result any more, it is
+-- whole again), None. A result is found by what it is (methodology, output, substance, row) and by its number: rpt.fn_PartsOfResult.
+CREATE OR ALTER VIEW rpt.v_CalculationResultByPermit
+AS
+SELECT r.ResultId, r.ProjectId, r.ProjectCode, r.DocumentId, r.DocumentKey, r.PeriodKey, r.MethodologyId, r.MethodologyCode, r.MethodologyVersionId,
+       r.MethodologyVersion, r.OutputCode, r.SourceRowKey, r.SubstanceEntryId,
+       CASE WHEN pp.PartNo > 0 THEN pp.ValueNumeric ELSE r.Value END AS Value,
+       r.UnitId, r.UnitCode, r.Kind, r.KindName, r.CalculationRunId, r.RunFinishedAt, r.TableInstanceId, r.SheetCode, r.SheetNameL10n, r.TableCode,
+       r.TableNameL10n, r.SheetCopyOrdinal, r.Status, r.RowNameL10n, r.SubstanceCode, r.SubstanceNameL10n, r.IsArchived, r._WorkflowMode,
+       CASE WHEN pp.PartNo > 0 THEN pp.RegistryEntryId ELSE r.PermitId END AS PermitId,
+       CASE WHEN pp.PartNo > 0 THEN pe.Code ELSE r.PermitEntryCode END AS PermitEntryCode,
+       CASE WHEN pp.PartNo > 0 THEN COALESCE((SELECT pno.PermitNumber FROM rpt.fn_PermitNumber(pe.Id) AS pno), pe.Code) ELSE r.PermitNumber END AS PermitNumber,
+       r.PermitSource,
+       CAST(CASE WHEN pp.PartNo > 0 THEN 1 ELSE 0 END AS bit) AS IsPart, NULLIF(pp.PartNo, 0) AS PartNo,
+       CASE WHEN pp.PartNo > 0 THEN pp.DayFrom END AS DayFrom, CASE WHEN pp.PartNo > 0 THEN pp.DayTo END AS DayTo,
+       CASE WHEN pp.PartNo > 0 THEN N'Valid' WHEN pp.PartNo = 0 THEN N'OutOfDate' ELSE N'None' END AS PartState,
+       r.Value AS WholeValue
+  FROM rpt.v_CalculationResult AS r
+ OUTER APPLY rpt.fn_PartsOfResult(r.ProjectId, r.DocumentId, r._TableDefId, r._SheetCopyId, r.TableInstanceId, r.SourceRowKey, r.PeriodKey, r.MethodologyId,
+                                  r.OutputCode, r.SubstanceEntryId, r.Value) AS pp
+  LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN pp.PartNo > 0 THEN pp.RegistryEntryId END;
 GO
 -- ✎ integ-flert-ui (DESIGN-pi-composition-methodology §4.6): results of calculations WITHOUT a document (calc subjects,
 -- e.g. the flaring types FLERT_INT_SG…): one row per output of the subject's CURRENT run of the period. Document results

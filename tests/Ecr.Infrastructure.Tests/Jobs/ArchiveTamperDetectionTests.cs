@@ -193,6 +193,7 @@ public sealed class ArchiveTamperDetectionTests(SqlServerFixture sql)
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Plan", "B87")]
     [InlineData("arc.CellPermitPart", "UPDATE arc.CellPermitPart SET ValueNumeric = ValueNumeric + 1 WHERE PeriodKey = {0} AND DocumentId = {1} AND PartNo = 2;")]
+    [InlineData("arc.CellPermitPart", "UPDATE arc.CellPermitPart SET MethodologyId = 7, OutputCode = N'X' WHERE PeriodKey = {0} AND DocumentId = {1} AND PartNo = 2;")]
     [InlineData("arc.CellStyle", "UPDATE arc.CellStyle SET IsBold = 1 - IsBold WHERE PeriodKey = {0} AND TableRowId = {2};")]
     [InlineData("arc.CellFormulaOverride", "UPDATE arc.CellFormulaOverride SET Reason = Reason + N'!' WHERE PeriodKey = {0} AND TableRowId = {3};")]
     public async Task Пряма_правка_частин_стилів_і_перевизначень_архіву_дає_знахідку(string table, string tamper)
@@ -213,6 +214,57 @@ public sealed class ArchiveTamperDetectionTests(SqlServerFixture sql)
         finally
         {
             await RestoreAsync(doc.ProjectId);
+        }
+    }
+
+    /// <summary>
+    /// F200: kind 4 is the hash it was before a part could name a result, for every part, with a name or without: the reference of a year archived earlier stays
+    /// true, and so does that of a year archived now for the older version after a way back, which knows no kind 12. The names are kind 12.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F200")]
+    public async Task The_hash_of_a_part_does_not_depend_on_the_result_it_names()
+    {
+        var doc = await ArrangeArchivedAsync(withExtras: true);
+        try
+        {
+            Assert.Equal(0, await NamesAsync());
+            await ExecuteAsync($"UPDATE arc.CellPermitPart SET MethodologyId = 7, OutputCode = N'X' WHERE PeriodKey = {Period} AND DocumentId = {doc.DocumentId} AND PartNo = 2;");
+            Assert.Equal(1, await NamesAsync());
+
+            await using var connection = new SqlConnection(sql.ConnectionString);
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT COUNT(*), COUNT(x.Same) FROM arc.CellPermitPart AS pp
+                 OUTER APPLY (SELECT TOP (1) 1 AS Same FROM arc.ArchiveRowHash AS h WHERE h.Kind = 4 AND h.PeriodKey = pp.PeriodKey AND h.RowHash =
+                       CAST(SUBSTRING(HASHBYTES('SHA2_256', CONCAT(
+                           pp.Id, N'|', pp.DocumentId, N'|', pp.TableDefId, N'|', ISNULL(CONVERT(nvarchar(20), pp.SheetCopyId), N'~'), N'|',
+                           DATALENGTH(pp.RowKey), N':', pp.RowKey, N'|', pp.ColumnDefId, N'|', pp.PartNo, N'|', pp.RegistryEntryId, N'|',
+                           CONVERT(nvarchar(10), pp.DayFrom, 23), N'|', CONVERT(nvarchar(10), pp.DayTo, 23), N'|',
+                           ISNULL(CONVERT(nvarchar(60), pp.ValueNumeric), N'~'))), 1, 8) AS bigint)) AS x
+                 WHERE pp.PeriodKey = @period AND pp.DocumentId = @document;
+                """;
+            command.Parameters.AddWithValue("@period", Period);
+            command.Parameters.AddWithValue("@document", doc.DocumentId);
+            await using var reader = await command.ExecuteReaderAsync();
+            Assert.True(await reader.ReadAsync());
+            Assert.Equal((2, 2), (reader.GetInt32(0), reader.GetInt32(1)));
+        }
+        finally
+        {
+            await RestoreAsync(doc.ProjectId);
+        }
+
+        async Task<int> NamesAsync()
+        {
+            await using var connection = new SqlConnection(sql.ConnectionString);
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT COUNT(*) FROM arc.ArchiveRowHash WHERE Kind = 12 AND PeriodKey = {Period};";
+            return (int)(await command.ExecuteScalarAsync())!;
         }
     }
 

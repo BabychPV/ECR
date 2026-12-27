@@ -7617,6 +7617,13 @@
               "null",
               "string"
             ]
+          },
+          "wholeBecause": {
+            "description": "F200: why the number of a methodology cannot be divided: `severalResults`, `placeUnknown`; `null` - it can.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
