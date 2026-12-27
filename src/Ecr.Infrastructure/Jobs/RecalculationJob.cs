@@ -5133,7 +5133,8 @@ public sealed partial class RecalculationJob(
     /// S1 re-check (HIGH): submit-recalculation writes (<see cref="Application.Documents.CellChangeOrigins.SubmitRecalculationCorrelation"/>)
     /// run without the document lock, so their Id may be at or below the watermark of a run that finished in parallel. They
     /// block the mark by time instead — from the previous run's end minus
-    /// <see cref="NightlyInputChangeQuery.SubmitRecalculationMargin"/>, as in the planner.
+    /// <see cref="NightlyInputChangeQuery.SubmitRecalculationMargin"/>, as in the planner. The index does not have the correlation: three pages for each
+    /// entry of the month since then, most of them written by the previous run itself.
     /// </para>
     /// </remarks>
     private Task<int> MarkNumbersUnchangedAsync(long runId, long documentId, int period, CancellationToken ct)
@@ -5152,11 +5153,13 @@ public sealed partial class RecalculationJob(
                AND prev.CellChangeWatermark IS NOT NULL
                AND NOT EXISTS (SELECT 1 FROM aud.CellChange AS c
                                 WHERE c.DocumentId = {documentId} AND c.PeriodKey = {period}
-                                  AND c.ChangedAt >= DATEADD(second, -{Math.Max(CellChangeSkewSeconds, SubmitMarginSeconds)}, prev.Ended)
-                                  AND ((c.Id > prev.CellChangeWatermark
-                                        AND c.ChangedAt >= DATEADD(second, -{CellChangeSkewSeconds}, prev.Ended))
-                                       OR (c.Origin = {Application.Documents.CellChangeOrigins.SubmitRecalculationCorrelation}
-                                           AND c.ChangedAt >= DATEADD(second, -{SubmitMarginSeconds}, prev.Ended))))
+                                  AND c.ChangedAt >= DATEADD(second, -{CellChangeSkewSeconds}, prev.Ended)
+                                  AND c.Id > prev.CellChangeWatermark)
+               AND NOT EXISTS (SELECT 1
+                                 FROM aud.CellChange AS s WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
+                                WHERE s.DocumentId = {documentId} AND s.PeriodKey = {period}
+                                  AND s.ChangedAt >= DATEADD(second, -{SubmitMarginSeconds}, prev.Ended)
+                                  AND s.CorrelationId = {Application.Documents.CellChangeOrigins.SubmitRecalculationCorrelation})
             """,
             ct);
 
