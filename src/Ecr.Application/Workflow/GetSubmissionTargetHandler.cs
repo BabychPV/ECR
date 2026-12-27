@@ -525,8 +525,10 @@ public static class SubmissionSourceGate
                     ? m with { UnapprovedSourcePeriodKey = source.Key, UnapprovedSourcePeriodKind = source.Kind }
                     : m),
             ],
-            ofAnchor?.Key,
-            ofAnchor?.Kind);
+            ofAnchor?.Key)
+        {
+            AnchorUnapprovedSourcePeriodKind = ofAnchor?.Kind,
+        };
     }
 }
 
@@ -534,12 +536,14 @@ public static class SubmissionSourceGate
 /// <param name="Periods">Відкриті періоди з місяцем джерела для подання / затвердження.</param>
 /// <param name="Months">Місячні колонки з місяцем джерела для затвердження поданого місяця.</param>
 /// <param name="AnchorUnapprovedSourcePeriodKey">Місяць джерела для затвердження поданого аркуша за період запиту.</param>
-/// <param name="AnchorUnapprovedSourcePeriodKind">Name of the <c>PeriodKind</c> of its project.</param>
 public sealed record SourceGateResult(
     IReadOnlyList<SubmissionPeriodDto> Periods,
     IReadOnlyList<MonthColumnStatusDto> Months,
-    int? AnchorUnapprovedSourcePeriodKey,
-    string? AnchorUnapprovedSourcePeriodKind = null);
+    int? AnchorUnapprovedSourcePeriodKey)
+{
+    /// <summary>Name of the <c>PeriodKind</c> of the project of that source; <c>null</c> - no obstacle, or not known.</summary>
+    public string? AnchorUnapprovedSourcePeriodKind { get; init; }
+}
 
 /// <summary>
 /// ✎ perf-doc93: проблеми джерела з пам'яттю на один пакет цілей подання. Рядки — за періодом документа-споживача, від
