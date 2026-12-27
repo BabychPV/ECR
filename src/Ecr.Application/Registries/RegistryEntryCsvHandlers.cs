@@ -72,6 +72,9 @@ public sealed record RegistryEntryImportReport(
 
     /// <summary>Змін більше, ніж показано в <c>Changes</c> (Y5-07).</summary>
     public bool ChangesTruncated { get; init; }
+
+    /// <summary>Codes of every field the file changes in existing records, also of the changes not shown in <c>Changes</c>.</summary>
+    public IReadOnlyList<string> ChangedFields { get; init; } = [];
 }
 
 /// <summary>Зміна значення поля наявного запису довідника, яку приносить файл (Y5-07).</summary>
