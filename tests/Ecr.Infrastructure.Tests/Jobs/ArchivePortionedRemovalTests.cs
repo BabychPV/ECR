@@ -1,6 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/ArchivePortionedRemovalTests.cs
 using System.Diagnostics;
 using System.Globalization;
+using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Xunit;
