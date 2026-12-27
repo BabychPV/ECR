@@ -4,6 +4,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -39,6 +40,15 @@ public sealed partial class SourceImpactCascadeParityTests
 
         Assert.Single(await RowsAsync($"{nameof(IRecalculationJob)}~doc{source.DocumentId}-"));
         Assert.Equal(CascadePendingReason.SourceCascade, await HeldAsync(consumer));
+
+        // The same waiting job, but the only approved month is the one of its own page: no number of another approved month can change.
+        await using (var db = Sql.CreateContext())
+        {
+            await db.ApprovalStates.Where(s => s.DocumentId == source.DocumentId).ExecuteDeleteAsync();
+        }
+
+        await new SourceDependencyWorld(Sql).SetSheetAsync(source, 1, DocumentStatus.Approved);
+        Assert.Equal(state == DocumentSourceState.Any ? CascadePendingReason.SourceCascade : CascadePendingReason.None, await HeldAsync(consumer));
     }
 
     private async Task<CascadePendingReason> HeldAsync(TestDocument reader)
