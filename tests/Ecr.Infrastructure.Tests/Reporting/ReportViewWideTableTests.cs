@@ -685,6 +685,16 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
                     links * 2 * languages,
                     (int)(await QueryAsync($"SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') AND name LIKE N'[LU]00_[_]Name[_]%'"))[0][0]!);
 
+                if (suffix != "_m")
+                {
+                    // Both halves of the view look a name up by its key, also where the server expects few records: one lookup for links, one for units.
+                    var text = await DefinitionAsync(view);
+                    var archive = text.IndexOf("arc.TableInstance", StringComparison.Ordinal);
+                    Assert.True(archive > 0, $"{view}: no archive half");
+                    Assert.Equal(2, Regex.Count(text[..archive], @"\bnm WITH \(FORCESEEK\)"));
+                    Assert.Equal(2, Regex.Count(text[archive..], @"\bnm WITH \(FORCESEEK\)"));
+                }
+
                 // The view of months carries the names through its list of months: a report that asks for none must not look them up there either.
                 Assert.DoesNotMatch(NameLookup, await PlanAsync($"SELECT _RowKey, E001 FROM rpt.[{view}]"));
                 var plan = await PlanAsync($"SELECT * FROM rpt.[{view}]");

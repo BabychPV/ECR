@@ -962,10 +962,11 @@ RETURNS nvarchar(max)
 AS
 BEGIN
     -- Binary comparison: the marks are of one case. By the rules of the database the same replacements took ten times as long (template of 86 tables: 10 s, not 1).
+    -- A hint goes only where the source is another one in the archive: dic.RegistryEntry and uom.Unit (rpt.fn_NameColumnsSql) keep theirs.
     IF @Archive = 1
         RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text COLLATE Latin1_General_BIN2,
                    N' WITH (FORCESEEK (1 (PeriodKey, TableRowId)))', N''),
-                   N' WITH (FORCESEEK)', N''),
+                   N' AS ow WITH (FORCESEEK)', N' AS ow'),
                    N'rpt.fn_LateRow(0,', N'rpt.fn_LateRow(1,'),
                    N'doc.TableInstance', N'arc.TableInstance'),
                    N'doc.TableRow', N'arc.TableRow'),
