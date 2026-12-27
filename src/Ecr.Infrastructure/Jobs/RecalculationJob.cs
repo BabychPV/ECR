@@ -1611,6 +1611,7 @@ public sealed partial class RecalculationJob(
                         var presentStays = false;
                         var verdictsOfAttempt = new List<string>();
                         IReadOnlyList<RecalcIntentTicket> leftToDo = [];
+                        IReadOnlyList<(int SheetDefId, long? SheetCopyId, bool OnlyYearTotal)> closedOfFormulas = [];
                         await runs
                             .CompleteAsync(
                                 run.Id, profile, ct, carryOvers.GetValueOrDefault(period),
@@ -1622,6 +1623,7 @@ public sealed partial class RecalculationJob(
                                     presentStays = false;
                                     verdictsOfAttempt.Clear();
                                     leftToDo = [];
+                                    closedOfFormulas = [];
                                     var pendingFormulas = deferredFormulas?.HasPending(period) == true;
 
                                     // ⛔ Review MED-2 (AN-139, X6-02): the formulas take the document structure - first, while
@@ -1781,9 +1783,17 @@ public sealed partial class RecalculationJob(
                                             .ConfigureAwait(false);
                                     }
 
+                                    if (formulaOutputs is { ChangedColumns.Count: > 0 } written && submittedChanges.IsInputClosed(request.DocumentId, period))
+                                    {
+                                        closedOfFormulas = await SubmittedSheetRecalcLog
+                                            .InputClosedScopesAsync(db, request.DocumentId, period, written.ChangedColumns, token)
+                                            .ConfigureAwait(false);
+                                    }
+
                                     leftToDo = await StoreSwitchedMonthAsync(
                                             request, period, run.Id, previousRunIds.GetValueOrDefault(period),
-                                            mayBeRead && (!presentStays || formulaOutputs?.ChangedColumns.Count > 0), attemptChanges, formulaOutputs, token)
+                                            mayBeRead && (!presentStays || formulaOutputs?.ChangedColumns.Count > 0), attemptChanges, formulaOutputs,
+                                            closedOfFormulas, token)
                                         .ConfigureAwait(false);
                                 },
                                 purgeLater: supersededRuns)
@@ -1811,7 +1821,7 @@ public sealed partial class RecalculationJob(
                         if (formulaOutputs is not null)
                         {
                             deferredFormulas!.Committed(period);
-                            await FormulasWrittenAsync(request, period, formulaOutputs, submittedChanges, chain, yearVersions, ct)
+                            await FormulasWrittenAsync(request, period, formulaOutputs, submittedChanges, chain, yearVersions, ct, closedOfFormulas)
                                 .ConfigureAwait(false);
                         }
 
@@ -3651,9 +3661,10 @@ public sealed partial class RecalculationJob(
     /// </remarks>
     private async Task NoteInputClosedFormulaChangesAsync(
         long documentId, int period, HashSet<(int TableDefId, int ColumnDefId)> changed, SubmittedSheetChanges marks,
-        CancellationToken ct)
+        CancellationToken ct, IReadOnlyList<(int SheetDefId, long? SheetCopyId, bool OnlyYearTotal)>? known = null)
     {
-        foreach (var scope in await SubmittedSheetRecalcLog.InputClosedScopesAsync(db, documentId, period, changed, ct).ConfigureAwait(false))
+        foreach (var scope in known
+                     ?? await SubmittedSheetRecalcLog.InputClosedScopesAsync(db, documentId, period, changed, ct).ConfigureAwait(false))
         {
             marks.AddInputClosed(documentId, period, scope.SheetDefId, scope.SheetCopyId, scope.OnlyYearTotal);
         }
@@ -3680,25 +3691,10 @@ public sealed partial class RecalculationJob(
         foreach (var group in changes.InputClosedItems.GroupBy(c => (c.DocumentId, c.PeriodKey)))
         {
             var (documentId, periodKey) = group.Key;
-            var decided = (await db.ApprovalStates
-                    .AsNoTracking()
-                    .ExceptWorkflowNone(db)
-                    .Where(a => a.DocumentId == documentId && a.PeriodKey == periodKey
-                                && (a.Status == Domain.Enums.DocumentStatus.Approved
-                                    || a.Status == Domain.Enums.DocumentStatus.Submitted))
-                    .Select(a => new { a.SheetDefId, a.SheetCopyId })
-                    .OrderBy(s => s.SheetDefId).ThenBy(s => s.SheetCopyId)
-                    .ToListAsync(ct)
-                    .ConfigureAwait(false))
-                .Select(a => (a.SheetDefId, a.SheetCopyId))
-                .ToHashSet();
-
             written += await SubmittedSheetRecalcLog
-                .WriteAsync(
-                    db, audit, clock, documentId, periodKey,
-                    [.. group.Select(c => (c.SheetDefId, c.SheetCopyId)).Where(s => !decided.Contains(s))], ct,
-                    changedByUserId: request.TriggeredByUserId ?? 0, source: source, inputClosed: true,
-                    onlyYearTotal: group.Where(c => c.OnlyYearTotal).Select(c => (c.SheetDefId, c.SheetCopyId)).ToHashSet())
+                .WriteInputClosedSheetsAsync(
+                    db, audit, clock, documentId, periodKey, [.. group.Select(c => (c.SheetDefId, c.SheetCopyId, c.OnlyYearTotal))], ct,
+                    changedByUserId: request.TriggeredByUserId ?? 0, source: source, stored: _storedEntries)
                 .ConfigureAwait(false);
         }
 
@@ -3737,7 +3733,7 @@ public sealed partial class RecalculationJob(
     {
         if ((changes.Count == 0 && changes.InputClosedCount == 0) || audit is null)
         {
-            return changes.Count == 0;
+            return changes.Count == 0 && changes.InputClosedCount == 0;
         }
 
         try
@@ -3751,7 +3747,7 @@ public sealed partial class RecalculationJob(
                     .WriteAsync(
                         db, audit, clock, group.Key.DocumentId, group.Key.PeriodKey,
                         [.. group.Select(c => (c.SheetDefId, c.SheetCopyId))], deadline,
-                        changedByUserId: request.TriggeredByUserId ?? 0, source: "interruptedRun")
+                        changedByUserId: request.TriggeredByUserId ?? 0, source: "interruptedRun", stored: _storedEntries)
                     .ConfigureAwait(false);
             }
 
@@ -3927,9 +3923,9 @@ public sealed partial class RecalculationJob(
         // ✎ recalc-window (план §6 п. 4): чернетки, чиї числа прогін змінив у місяці, закритому для вводу.
         await InputClosedLogAsync(request, changes, "run", ct).ConfigureAwait(false);
 
-        if (audit is not null && entries.Count > 0)
+        if (audit is not null)
         {
-            await audit.WriteStructureChangesAsync(entries, ct).ConfigureAwait(false);
+            await SubmittedSheetRecalcLog.WriteEntriesAsync(db, audit, request.DocumentId, entries, _storedEntries, ct).ConfigureAwait(false);
         }
 
         return (skipped, recalculated);
@@ -4071,9 +4067,11 @@ public sealed partial class RecalculationJob(
     /// <param name="chain">The run is a chain step of the database queue.</param>
     /// <param name="yearVersions">What this job has read of the versions of its years.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="closed">The changed sheets of a month closed for input, when the switch has read them; <c>null</c> - they are read here.</param>
     private async Task FormulasWrittenAsync(
         RecalculationRequest request, int period, FormulaWriteOutputs outputs, SubmittedSheetChanges submittedChanges,
-        bool chain, Dictionary<ValueTuple<long, int>, IReadOnlyList<int?>> yearVersions, CancellationToken ct)
+        bool chain, Dictionary<ValueTuple<long, int>, IReadOnlyList<int?>> yearVersions, CancellationToken ct,
+        IReadOnlyList<(int SheetDefId, long? SheetCopyId, bool OnlyYearTotal)>? closed = null)
     {
         submittedChanges.AddRange(request.DocumentId, period, outputs.SubmittedWritten);
         foreach (var (month, sheetDefId) in outputs.SubmittedYearWritten)
@@ -4088,7 +4086,7 @@ public sealed partial class RecalculationJob(
 
         if (submittedChanges.IsInputClosed(request.DocumentId, period))
         {
-            await NoteInputClosedFormulaChangesAsync(request.DocumentId, period, outputs.ChangedColumns, submittedChanges, ct)
+            await NoteInputClosedFormulaChangesAsync(request.DocumentId, period, outputs.ChangedColumns, submittedChanges, ct, closed)
                 .ConfigureAwait(false);
         }
 

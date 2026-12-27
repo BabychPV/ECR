@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
@@ -49,7 +50,34 @@ internal static class SubmittedSheetRecalcLog
             return 0;
         }
 
-        var scopes = await InputClosedScopesAsync(db, documentId, periodKey, changed, ct).ConfigureAwait(false);
+        return await WriteInputClosedSheetsAsync(
+                db, audit, clock, documentId, periodKey,
+                await InputClosedScopesAsync(db, documentId, periodKey, changed, ct).ConfigureAwait(false), ct,
+                causePeriodKey: causePeriodKey)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The entries "recalculated after input closed" of these sheets, but for those submitted or approved by now: they have an entry of their own.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="audit">Journal.</param>
+    /// <param name="clock">Clock.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month closed for input.</param>
+    /// <param name="sheets">Its sheets with changed numbers.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="changedByUserId">Who asked for the calculation; 0 - the system.</param>
+    /// <param name="source">What writes the entry.</param>
+    /// <param name="causePeriodKey">The one other month whose change caused it.</param>
+    /// <param name="stored">See <see cref="WriteEntriesAsync"/>.</param>
+    /// <returns>How many entries were due.</returns>
+    public static async Task<int> WriteInputClosedSheetsAsync(
+        EcrDbContext db, IAuditWriter audit, IClock clock, long documentId, int periodKey,
+        IReadOnlyCollection<(int SheetDefId, long? SheetCopyId, bool OnlyYearTotal)> sheets, CancellationToken ct,
+        int changedByUserId = 0, string source = "cascade", int? causePeriodKey = null, IReadOnlyDictionary<string, DateTime>? stored = null)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(sheets);
+
         var decided = (await db.ApprovalStates
                 .AsNoTracking()
                 .ExceptWorkflowNone(db)
@@ -65,10 +93,13 @@ internal static class SubmittedSheetRecalcLog
 
         return await WriteAsync(
                 db, audit, clock, documentId, periodKey,
-                [.. scopes.Select(s => (s.SheetDefId, CopyId: s.SheetCopyId)).Where(s => !decided.Contains(s))], ct,
+                [.. sheets.Select(s => (s.SheetDefId, CopyId: s.SheetCopyId)).Where(s => !decided.Contains(s))], ct,
+                changedByUserId: changedByUserId,
+                source: source,
                 inputClosed: true,
-                onlyYearTotal: scopes.Where(s => s.OnlyYearTotal).Select(s => (s.SheetDefId, s.SheetCopyId)).ToHashSet(),
-                causePeriodKey: causePeriodKey)
+                onlyYearTotal: sheets.Where(s => s.OnlyYearTotal).Select(s => (s.SheetDefId, s.SheetCopyId)).ToHashSet(),
+                causePeriodKey: causePeriodKey,
+                stored: stored)
             .ConfigureAwait(false);
     }
 
@@ -130,12 +161,14 @@ internal static class SubmittedSheetRecalcLog
     /// </param>
     /// <param name="onlyYearTotal">Sheets of <paramref name="sheets"/> in which only figures of the year kept in this month (its total, for example) changed.</param>
     /// <param name="causePeriodKey">The one other month whose change caused it; <c>null</c>: not one, or not known (a run started for a month, a year or by night).</param>
+    /// <param name="stored">See <see cref="WriteEntriesAsync"/>.</param>
     /// <returns>Скільки записів зроблено.</returns>
     public static async Task<int> WriteAsync(
         EcrDbContext db, IAuditWriter? audit, IClock? clock, long documentId, int periodKey,
         IReadOnlyCollection<(int SheetDefId, long? CopyId)> sheets, CancellationToken ct,
         int changedByUserId = 0, string source = "cascade", bool inputClosed = false,
-        IReadOnlySet<(int SheetDefId, long? CopyId)>? onlyYearTotal = null, int? causePeriodKey = null)
+        IReadOnlySet<(int SheetDefId, long? CopyId)>? onlyYearTotal = null, int? causePeriodKey = null,
+        IReadOnlyDictionary<string, DateTime>? stored = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(sheets);
@@ -200,12 +233,96 @@ internal static class SubmittedSheetRecalcLog
             await RemoveRepeatedAsync(db, documentId, periodKey, sheets, entries, ct).ConfigureAwait(false);
         }
 
-        if (entries.Count > 0)
+        await WriteEntriesAsync(db, audit, documentId, entries, stored, ct).ConfigureAwait(false);
+        return entries.Count;
+    }
+
+    /// <summary>
+    /// Which of the entries the journal has since the switch that caused them, by their number. First the lock of the entries of the document, held to
+    /// the end of the transaction: who comes second sees what the first one has written.
+    /// </summary>
+    /// <remarks>Without the lock after ten seconds: one entry too many, never one that is missing.</remarks>
+    private const string ToldSql = """
+        EXEC sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+        SELECT e.O AS [Value]
+          FROM OPENJSON(@entries) WITH (O int, X nvarchar(64), P nvarchar(32), A datetime2(3)) AS e
+         WHERE EXISTS (SELECT 1 FROM aud.StructureChange AS c
+                        WHERE c.EntityType = @entityType AND c.Operation = e.P AND c.CorrelationId = e.X AND c.ChangedAt >= e.A);
+        """;
+
+    /// <summary>
+    /// Writes the entries. A sheet whose entry is stored for the dispatcher too (<see cref="RecalcIntents.MonthSwitched"/>) can get it from two sides, the
+    /// job when it is slow and the dispatcher after its minute: it gets one, from whoever comes first.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    /// <param name="audit">Journal.</param>
+    /// <param name="documentId">Document, of which the entries are.</param>
+    /// <param name="entries">Entries.</param>
+    /// <param name="stored">Moment of the last switch that has stored the entry of a sheet, by the correlation of the sheet and its month; others are just written.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task WriteEntriesAsync(
+        EcrDbContext db, IAuditWriter audit, long documentId, IReadOnlyList<StructureChangeRecord> entries,
+        IReadOnlyDictionary<string, DateTime>? stored, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(audit);
+        ArgumentNullException.ThrowIfNull(entries);
+
+        if (entries.Count == 0)
         {
-            await audit.WriteStructureChangesAsync(entries, ct).ConfigureAwait(false);
+            return;
         }
 
-        return entries.Count;
+        var twoSides = entries
+            .Select((e, i) => new { O = i, X = e.CorrelationId, P = e.Operation, A = SwitchedAt(e) })
+            .Where(e => e.A is not null)
+            .ToList();
+        if (twoSides.Count == 0)
+        {
+            await audit.WriteStructureChangesAsync(entries, ct).ConfigureAwait(false);
+            return;
+        }
+
+        string? SwitchedAt(StructureChangeRecord entry)
+            => entry.Operation is RecalculationSkips.AuditRecalculatedAfterSubmission or RecalculationSkips.AuditRecalculatedAfterInputClosed
+               && entry.CorrelationId is { } sheet && stored is not null && stored.TryGetValue(sheet, out var at)
+                ? at.ToString("yyyy-MM-dd'T'HH:mm:ss.fff", CultureInfo.InvariantCulture)
+                : null;
+
+        async Task WriteMissingAsync(CancellationToken token)
+        {
+            var told = (await db.Database
+                    .SqlQueryRaw<int>(
+                        ToldSql,
+                        new SqlParameter("@resource", FormattableString.Invariant($"ecr:sheet-recalc-entries:{documentId}")),
+                        new SqlParameter("@entries", JsonSerializer.Serialize(twoSides)),
+                        new SqlParameter("@entityType", System.Data.SqlDbType.NVarChar, 64) { Value = RecalculationSkips.AuditEntityType })
+                    .ToListAsync(token)
+                    .ConfigureAwait(false))
+                .ToHashSet();
+            List<StructureChangeRecord> missing = [.. entries.Where((_, i) => !told.Contains(i))];
+            if (missing.Count > 0)
+            {
+                await audit.WriteStructureChangesAsync(missing, token).ConfigureAwait(false);
+            }
+        }
+
+        if (db.Database.CurrentTransaction is not null)
+        {
+            await WriteMissingAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        await db.Database.CreateExecutionStrategy()
+            .ExecuteAsync(
+                async token =>
+                {
+                    await using var transaction = await db.Database.BeginTransactionAsync(token).ConfigureAwait(false);
+                    await WriteMissingAsync(token).ConfigureAwait(false);
+                    await transaction.CommitAsync(token).ConfigureAwait(false);
+                },
+                ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>

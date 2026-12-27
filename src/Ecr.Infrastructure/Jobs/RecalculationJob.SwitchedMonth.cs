@@ -11,11 +11,20 @@ namespace Ecr.Infrastructure.Jobs;
 /// takes both with it, and the next calculation can't see them: it compares with the new run. So the switch stores what is left to do
 /// (<see cref="RecalcIntents.MonthSwitched"/>), and the job closes it when it has done it itself.
 /// </summary>
-/// <remarks>Price: a month of a source, or one with a changed number in a submitted sheet, one command in the switch and one at the end. No other pays.</remarks>
+/// <remarks>
+/// Price: a month of a source, or one with a changed number in a submitted sheet or closed for input, one command in the switch and one at the end; the
+/// entries of its sheets are written after one more question, in a transaction of their own. No other month pays.
+/// </remarks>
 public sealed partial class RecalculationJob
 {
     /// <summary>The template of the document of this job, read with the question whether the document exists; <c>null</c> - not known.</summary>
     private int? _documentTemplateId;
+
+    /// <summary>
+    /// When the last switch has stored the entry of a sheet for the dispatcher as well, by the correlation of the sheet and its month
+    /// (<see cref="SubmittedSheetRecalcLog.WriteEntriesAsync"/>). At most the sheets of the document in the months of the job.
+    /// </summary>
+    private readonly Dictionary<string, DateTime> _storedEntries = new(StringComparer.Ordinal);
 
     /// <summary>Whether the document exists. Its template comes with the answer.</summary>
     private async Task<bool> DocumentExistsAsync(long documentId, CancellationToken ct)
@@ -60,11 +69,12 @@ public sealed partial class RecalculationJob
     /// <param name="tellReaders">The numbers of a source may have changed.</param>
     /// <param name="results">Submitted sheets with a changed result.</param>
     /// <param name="formulas">What the formulas have written.</param>
+    /// <param name="closedOfFormulas">Sheets with a number that the formulas have changed, when the month is closed for input.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>What the job closes when it has done it; empty - nothing is left to do.</returns>
     private async Task<IReadOnlyList<RecalcIntentTicket>> StoreSwitchedMonthAsync(
         RecalculationRequest request, int period, long runId, long? replacedRunId, bool tellReaders, SubmittedSheetChanges results,
-        FormulaWriteOutputs? formulas, CancellationToken ct)
+        FormulaWriteOutputs? formulas, IReadOnlyList<(int SheetDefId, long? SheetCopyId, bool OnlyYearTotal)> closedOfFormulas, CancellationToken ct)
     {
         if (outbox is null || request.DocumentId <= 0)
         {
@@ -82,22 +92,36 @@ public sealed partial class RecalculationJob
                 .Where(s => request.ApproverSheets?.Contains(s.SheetDefId) != true)
                 .Distinct(),
         ];
-        if (!tellReaders && sheets.Length == 0)
+        RecalcIntents.ClosedSheet[] closed =
+        [
+            .. results.InputClosedItems
+                .Where(s => s.DocumentId == request.DocumentId)
+                .Select(s => new RecalcIntents.ClosedSheet(s.SheetDefId, s.SheetCopyId, s.PeriodKey, s.OnlyYearTotal))
+                .Concat(closedOfFormulas.Select(s => new RecalcIntents.ClosedSheet(s.SheetDefId, s.SheetCopyId, period, s.OnlyYearTotal)))
+                .GroupBy(s => (s.PeriodKey, s.SheetDefId, s.SheetCopyId))
+                .Select(g => g.First() with { OnlyYearTotal = g.All(s => s.OnlyYearTotal) }),
+        ];
+        if (!tellReaders && sheets.Length == 0 && closed.Length == 0)
         {
             return [];
+        }
+
+        var at = clock.UtcNow;
+        foreach (var (sheetDefId, copyId, month) in sheets.Concat(
+                     closed.Select(s => new RecalcIntents.SwitchedSheet(s.SheetDefId, s.SheetCopyId, s.PeriodKey))))
+        {
+            _storedEntries[RecalculationSkips.AuditCorrelation(request.DocumentId, sheetDefId, month, copyId)] = at;
         }
 
         return await outbox
             .AddForCallerAsync(
                 RecalcIntents.MonthSwitched,
-                [
-                    RecalcIntents.ForSwitchedMonth(
-                        new RecalcIntents.MonthSwitchedPayload(
-                            request.DocumentId, period, runId, replacedRunId, clock.UtcNow, tellReaders, request.SourceHop,
-                            request.PersonEdit || _coversPersonEdit,
-                            [.. (request.SourceMonths ?? []).Where(m => m != SourceDocumentChangeHook.OtherMonths).Distinct().Order()],
-                            NobodySaysTheMonths(request), sheets, AllSubmitted: false, request.TriggeredByUserId)),
-                ],
+                RecalcIntents.ForSwitchedMonth(
+                    new RecalcIntents.MonthSwitchedPayload(
+                        request.DocumentId, period, runId, replacedRunId, at, tellReaders, request.SourceHop,
+                        request.PersonEdit || _coversPersonEdit,
+                        [.. (request.SourceMonths ?? []).Where(m => m != SourceDocumentChangeHook.OtherMonths).Distinct().Order()],
+                        NobodySaysTheMonths(request), sheets, AllSubmitted: false, request.TriggeredByUserId, closed)),
                 [], ct)
             .ConfigureAwait(false);
     }
