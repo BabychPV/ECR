@@ -47,6 +47,72 @@ public sealed partial class PermitRuntimeRowsTests
         Assert.True(crowded - alone <= 500, $"{alone} pages alone, {crowded} pages beside {ForeignRecords} records of others");
     }
 
+    /// <summary>
+    /// The statement gives what the plain one without named indexes gives, in both directions, with the archive and without it: entries of the same moment, a
+    /// newer one in the archive, of another month, another document, another table and a column of an older version with the same code.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "I07")]
+    public async Task The_origins_are_those_of_the_plain_statement(bool withArchive)
+    {
+        var scene = await ArrangeAsync();
+        await using var _ = scene.H;
+        await using var db = scene.NewContext();
+        await NewStore(db, permits: true).EnsureTableInstancesAsync(scene.DocumentId, January, default);
+        var instanceId = await scene.InstanceIdAsync();
+        var (key, limit, fact) = (scene.Sheet.Doc.ColumnDefIds[0], scene.Sheet.Doc.ColumnDefIds[1], scene.Sheet.Doc.ColumnDefIds[2]);
+        foreach (var journal in new[] { "aud.CellChange", "arc.AuditCellChange" })
+        {
+            await scene.ExecuteAsync(
+                $"""
+                 INSERT INTO {journal} (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+                 SELECT DATEADD(minute, (r.Id + n.N) % 3, '2026-02-18T00:0{(journal == "aud.CellChange" ? "0:00" : "1:30")}'),
+                        CASE WHEN n.N = 5 THEN {January.Value + 1} ELSE {January.Value} END,
+                        CASE WHEN n.N = 6 THEN {scene.DocumentId} + 1000000 ELSE {scene.DocumentId} END,
+                        r.Id, r.RowKey, CASE n.N % 3 WHEN 0 THEN {key} WHEN 1 THEN {limit} ELSE {fact} END, N'1', N'2', 1,
+                        CONCAT(N'{(journal == "aud.CellChange" ? "Hot" : "Old")}', n.N)
+                   FROM doc.TableRow AS r CROSS JOIN (VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8)) AS n (N)
+                  WHERE r.PeriodKey = {January.Value};
+                 """);
+        }
+
+        var asked = await db.Database
+            .SqlQueryRaw<string>(Compared(withArchive), Of("@document", scene.DocumentId), Of("@period", January.Value), Of("@instance", instanceId))
+            .ToListAsync();
+        Assert.True(asked.Count(a => a.StartsWith("same", StringComparison.Ordinal)) >= 6, string.Join("; ", asked));
+        Assert.DoesNotContain(asked, a => !a.StartsWith("same", StringComparison.Ordinal));
+
+        static Microsoft.Data.SqlClient.SqlParameter Of(string name, object value) => new(name, value);
+    }
+
+    /// <summary>The rows both statements give, and those only one of them gives.</summary>
+    private static string Compared(bool withArchive)
+    {
+        static string From(string journal) => $"SELECT Id, ChangedAt, TableRowId, ColumnDefId, Origin, DocumentId, PeriodKey FROM {journal}";
+        var all = withArchive ? $"{From("aud.CellChange")} UNION ALL {From("arc.AuditCellChange")}" : From("aud.CellChange");
+        return $"""
+            DECLARE @now TABLE (RowId bigint, Code nvarchar(128), Origin nvarchar(32));
+            DECLARE @plain TABLE (RowId bigint, Code nvarchar(128), Origin nvarchar(32));
+            INSERT INTO @now (RowId, Code, Origin) {PermitBindingService.LastOriginsSql(withArchive)};
+            INSERT INTO @plain (RowId, Code, Origin)
+            SELECT x.TableRowId, x.Code, x.Origin
+              FROM (SELECT c.TableRowId, d.Code, c.Origin,
+                           ROW_NUMBER() OVER (PARTITION BY c.TableRowId, d.Code ORDER BY c.ChangedAt DESC, c.Id DESC) AS Rn
+                      FROM ({all}) AS c
+                      JOIN cfg.ColumnDef AS d ON d.Id = c.ColumnDefId
+                     WHERE c.DocumentId = @document AND c.PeriodKey = @period
+                       AND c.TableRowId IN (SELECT r.Id FROM doc.TableRow AS r WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance)) AS x
+             WHERE x.Rn = 1;
+            SELECT CONCAT(N'same ', RowId, N' ', Code, N' ', Origin) AS Value FROM (SELECT * FROM @now INTERSECT SELECT * FROM @plain) AS a
+            UNION ALL SELECT CONCAT(N'only now ', RowId, N' ', Code, N' ', Origin) FROM (SELECT * FROM @now EXCEPT SELECT * FROM @plain) AS b
+            UNION ALL SELECT CONCAT(N'only plain ', RowId, N' ', Code, N' ', Origin) FROM (SELECT * FROM @plain EXCEPT SELECT * FROM @now) AS c;
+            """;
+    }
+
     private async Task<long> RefreshPagesAsync(Scene scene)
     {
         await using var db = scene.NewContext();
