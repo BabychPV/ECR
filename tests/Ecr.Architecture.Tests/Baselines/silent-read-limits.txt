@@ -66,6 +66,7 @@ told|src/Ecr.Application/Documents/PatchCellsHandler.MonthRouting.cs|Take(MaxCon
 told|src/Ecr.Application/Documents/PatchCellsHandler.PermitValidity.cs|Take(MaxConflictDetails)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/PatchCellsHandler.SeenValue.cs|Take(MaxConflictDetails)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/RowLocks/RowLockHandlers.cs|Take(10)|2|the number of the rest is named
+told|src/Ecr.Application/Documents/RowsLeftOut.cs|Take(MaxNamed)|1|the answer has the number of all rows; the message says how many more there are
 told|src/Ecr.Application/Documents/StepApproversResolver.cs|LoadAsync(MaxCandidates)|1|the answer has a mark or the total
 told|src/Ecr.Application/Documents/StepApproversResolver.cs|Take(MaxNames)|1|the answer has a mark or the total
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|ListForeignMethodologyKeysAsync(MaxMethodologyKeysListed)|1|examples in a refusal; the whole step is refused
