@@ -15,15 +15,59 @@ namespace Ecr.Application.Calculations;
 /// </remarks>
 internal static partial class BindingChangeRecalculation
 {
-    /// <summary>Queues one job per document and year.</summary>
+    /// <summary>What a change has stored for the dispatcher, in case nobody queues it.</summary>
+    /// <param name="Outbox">Outbox; <c>null</c> - nothing is stored (direct constructors in tests).</param>
+    /// <param name="Tickets">One for each document and year.</param>
+    internal sealed record Kept(IRecalcOutbox? Outbox, IReadOnlyList<RecalcIntentTicket> Tickets)
+    {
+        /// <summary>The recalculation is queued, or stored in another way.</summary>
+        /// <param name="failed">Documents and years that are still to be queued.</param>
+        public Task DoneAsync(IReadOnlySet<(long DocumentId, int Year)>? failed = null)
+            => Outbox is null || Tickets.Count == 0
+                ? Task.CompletedTask
+                : Outbox.DoneByCallerAsync(
+                    failed is null or { Count: 0 }
+                        ? Tickets
+                        : [.. Tickets.Where(t => RecalcIntents.Read<PublishRecalculationPart>(t.PayloadJson) is var part && !failed.Contains((part.DocumentId, part.Year)))],
+                    CancellationToken.None);
+    }
+
+    /// <summary>
+    /// In the transaction of the change: its months, for the dispatcher. It queues them when the process ends before <see cref="EnqueueAsync"/> or a job
+    /// cannot be queued. One statement, whatever the number of documents, and one more that closes them.
+    /// </summary>
+    /// <param name="outbox">Outbox; <c>null</c> - nothing is stored.</param>
+    /// <param name="methodologyId">The methodology of the change.</param>
+    /// <param name="months">Months the change can reach; the approved ones are left out.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<Kept> KeepAsync(
+        IRecalcOutbox? outbox, int methodologyId, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
+    {
+        RecalcIntent[] parts =
+        [
+            .. months.Where(m => !m.Approved)
+                .GroupBy(m => (m.DocumentId, Year: m.PeriodKey / 100))
+                .OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year)
+                .Select(g => RecalcIntents.ForMethodologyDocument(new PublishRecalculationPart(
+                    g.Key.DocumentId, g.Key.Year, [.. g.Select(m => m.PeriodKey).Order()], methodologyId))),
+        ];
+        return outbox is null || parts.Length == 0
+            ? new Kept(null, [])
+            : new Kept(outbox, await outbox.AddForCallerAsync(RecalcIntents.MethodologyDocument, parts, [], ct).ConfigureAwait(false));
+    }
+
+    /// <summary>Queues one job per document and year, and closes what was stored for those that are queued.</summary>
     /// <param name="trigger">Calculation trigger.</param>
     /// <param name="log">Logger; null - silent.</param>
     /// <param name="change">What was changed, for the log: "Binding 5".</param>
     /// <param name="months">Calculated months the change can reach, not approved.</param>
+    /// <param name="kept">What the change has stored for the dispatcher.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task EnqueueAsync(
-        ICalculationTrigger trigger, ILogger? log, string change, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
+        ICalculationTrigger trigger, ILogger? log, string change, IReadOnlyList<CalculatedTableMonth> months, Kept kept, CancellationToken ct)
     {
+        var failed = new HashSet<(long DocumentId, int Year)>();
+
         // Always SettingsChanged: a run that has begun read the old settings and must not take this work.
         var queued = (await SourceCascadeRequests
                 .RequestAsync(
@@ -33,6 +77,7 @@ internal static partial class BindingChangeRecalculation
                     MethodologyPublishRecalculation.SourceHop, CascadeOrigins.SettingsChanged,
                     (part, ex) =>
                     {
+                        failed.Add((part.DocumentId, part.Year));
                         if (log is not null)
                         {
                             LogDocumentFailed(log, ex, change, part.DocumentId, part.Year);
@@ -48,6 +93,7 @@ internal static partial class BindingChangeRecalculation
                     ct)
                 .ConfigureAwait(false))
             .Where(q => q.JobId is not null).ToList();
+        await kept.DoneAsync(failed).ConfigureAwait(false);
 
         if (log is not null && log.IsEnabled(LogLevel.Information))
         {

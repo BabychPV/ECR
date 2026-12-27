@@ -100,9 +100,10 @@ public sealed partial class RecalcOutbox(
 
     // The dispatcher and other changes write the same table meanwhile: the seek per key locks only the places of these parts.
     // The same part of an earlier publish still waits: it takes over the new payload. `changedAt` makes it different from the one a running
-    // recalculation has seen (RecalculationJob.WaitingParts), and the periods settled for the earlier publish are to be done again.
+    // recalculation has seen (RecalculationJob.WaitingParts), and the periods settled for the earlier publish are to be done again. A part that
+    // waited for its caller is due now: the caller does not close it any more.
     private const string AddDueSql = $"""
-        {TakeOverSetSql}
+        {TakeOverSetSql}, AvailableAt = CASE WHEN t.Attempts = 0 AND t.AvailableAt > @now THEN @now ELSE t.AvailableAt END
         {TakeOverFromSql}
         INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
         SELECT @kind, n.k, n.p, @now, @now, 0
