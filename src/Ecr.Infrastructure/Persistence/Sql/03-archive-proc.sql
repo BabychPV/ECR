@@ -1119,15 +1119,20 @@ BEGIN
 
         -- H04: from this commit on the archive is the answer, so it has to hold what is live now: the current runs of each month marked here and
         -- as many results as they have, and for every live row the identical one. Otherwise 50019: all of step 2 is undone, the run is `Failed`.
-        -- HOLDLOCK is only on the runs of the snapshot: none of them is replaced before the commit, and runs of other months are not waited for.
+        -- The current runs are locked until the commit, last of all and only by project and month: with HOLDLOCK also the places in
+        -- UX_CalculationRun_Current where a first one would go. So no run becomes current between this check and the mark. What comes after the
+        -- commit comes after the archiving: the archive does not change any more.
         DECLARE @firstRun bigint = (SELECT MIN(RunId) FROM @Runs WHERE ProjectId = @ProjectId);
 
-        IF EXISTS (SELECT m.PeriodKey, r.Id
+        EXEC arc.usp_PurgeArchivedCalcResults @FromPeriodKey = @FromPeriodKey, @ToPeriodKey = @ToPeriodKey, @CheckOnly = 1;
+
+        IF EXISTS (SELECT 1
                      FROM arc.CalcSnapshotPeriod AS m
-                     JOIN calc.CalculationRun AS r ON r.PeriodKey = m.PeriodKey AND r.Status = N'Current' AND r.ProjectId IS NOT NULL
+                    CROSS JOIN doc.Project AS p
+                    INNER LOOP JOIN calc.CalculationRun AS r WITH (HOLDLOCK, FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey)))
+                       ON r.ProjectId = p.Id AND r.PeriodKey = m.PeriodKey AND r.Status = N'Current'
                     WHERE m.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey AND m.ArchiveRunId = @firstRun
-                   EXCEPT
-                   SELECT s.PeriodKey, s.Id FROM arc.CalcSnapshotRun AS s WHERE s.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey)
+                      AND NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotRun AS s WHERE s.PeriodKey = m.PeriodKey AND s.Id = r.Id))
            OR EXISTS (SELECT s.PeriodKey, s.Id
                         FROM arc.CalcSnapshotRun AS s
                         JOIN arc.CalcSnapshotPeriod AS m ON m.PeriodKey = s.PeriodKey AND m.ArchiveRunId = @firstRun
@@ -1143,8 +1148,6 @@ BEGIN
                     JOIN arc.CalcSnapshotPeriod AS m ON m.PeriodKey = cr.PeriodKey AND m.ArchiveRunId = @firstRun
                    WHERE cr.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey AND cr.DocumentId IS NOT NULL)
             THROW 50019, N'The calculation results changed after they were copied to the archive. Nothing was taken out of the documents. Start the transfer again.', 1;
-
-        EXEC arc.usp_PurgeArchivedCalcResults @FromPeriodKey = @FromPeriodKey, @ToPeriodKey = @ToPeriodKey, @CheckOnly = 1;
 
         -- In the same commit as the data: readers of cells take the side that the last `Completed` run names. A stop between the two would leave
         -- them in the emptied tables. The mark gets the time of now, not of before the comparison (minutes in a big year): the removal counts from it.

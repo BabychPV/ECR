@@ -509,6 +509,17 @@ public sealed partial class ArchiveTransferJob(
                 .ConfigureAwait(false);
             return true;
         }
+        catch (SqlException ex) when (ex.Number == ArchiveRestoreExecutor.BusyErrorNumber)
+        {
+            // H04: nothing is wrong with the request. It stays in the queue as it is, no attempt is counted, the night goes on.
+            LogRestoreBusy(log, request.Year, ex);
+            db.ChangeTracker.Clear();
+            await StepAsync("restoreDeferred", DeferredStatus, new { requestId = request.Id, year = request.Year, errorNumber = ex.Number }, CancellationToken.None)
+                .ConfigureAwait(false);
+            await RestoreMailAsync(ArchiveTransferMail.RestoreDeferred, request, new() { ["reason"] = Sql(ex.Number) }, CancellationToken.None)
+                .ConfigureAwait(false);
+            return true;
+        }
         catch (SqlException ex) when (ArchiveRestoreExecutor.GuardErrorNumbers.Contains(ex.Number))
         {
             LogRestoreRefused(log, request.Year, ex.Number, ex);
@@ -782,6 +793,9 @@ public sealed partial class ArchiveTransferJob(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Archive restore: year {Year} - procedure safeguard refused (SQL {Number}); archive unchanged.")]
     private static partial void LogRestoreRefused(ILogger logger, int year, int number, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Archive restore: year {Year} - another session works on the archive; nothing changed, the request waits for the next night.")]
+    private static partial void LogRestoreBusy(ILogger logger, int year, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Archive restore: year {Year} (project {ProjectId}) - failure; the rest of the night is not executed.")]
     private static partial void LogRestoreFailed(ILogger logger, int year, int projectId, Exception? exception);
