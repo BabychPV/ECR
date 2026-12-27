@@ -140,6 +140,8 @@ public sealed class ChangedPeriodsDictionary : Dictionary<long, int[]>
 /// <para>
 /// ⚠ За <see cref="DocumentSourceState.ApprovedOnly"/> мовчить: споживачі читають лише затверджені місяці, а
 /// затверджений аркуш перерахунком не змінюється — тригер там Approve/Reopen/видалення (<see cref="SourceApprovalChangeTrigger"/>).
+/// One exception: a page of a month may hold a number of another month that is approved, and the readers take it while its own page has none. Such a
+/// change is told as in the other state, for these months only (<see cref="OtherApprovedMonthsAsync"/>).
 /// Читання з документа вимкнене (біт зв'язки <c>ReadFromDocument</c>; ключ конфігурації виведено, P-0118-31/33) —
 /// споживачі джерела не бачать, ставити нічого.
 /// </para>
@@ -269,7 +271,7 @@ public sealed partial class SourceDocumentChangeHook(
         var gate = gateCache is null
             ? await SourceBindingGate.LoadAsync(db, ct).ConfigureAwait(false)
             : await gateCache.GetAsync(db, ct).ConfigureAwait(false);
-        if (gateCache is not null && gate.Links.Count > 0 && versions is not null
+        if (gateCache is not null && gate.Links.Count + gate.ApprovedLinks.Count > 0 && versions is not null
             && versions.Any(v => v > gate.MaxVersionId))
         {
             // Нова версія шаблону після знімка (могла бути версією джерела) — перечитати один раз.
@@ -277,7 +279,7 @@ public sealed partial class SourceDocumentChangeHook(
         }
 
         // ✎ hse400-direct-ref P2: джерело — шаблон (пряме посилання DOCVALUE).
-        var links = gate.Links;
+        List<SourceLink> links = [.. gate.Links, .. gate.ApprovedLinks];
         if (links.Count == 0)
         {
             return;
@@ -322,11 +324,29 @@ public sealed partial class SourceDocumentChangeHook(
 
         var matched = found.Where(f => periodsByDocument[f.DocumentId].Contains(f.PeriodKeyValue)).ToList();
 
+        // A source of approved months only: just the pages that may hold a number of another month that is approved.
+        var approvedOnly = gate.ApprovedLinks.Select(l => l.SourceTemplateId).ToHashSet();
+        var otherApproved = await OtherApprovedMonthsAsync(
+                [
+                    .. matched.Where(f => approvedOnly.Contains(f.TemplateId) && HoldsOtherMonths(f.PeriodKind, f.Layout, f.MonthColumns))
+                        .Select(f => (f.DocumentId, f.PeriodKeyValue)).Distinct(),
+                ],
+                ct)
+            .ConfigureAwait(false);
+        matched.RemoveAll(f => approvedOnly.Contains(f.TemplateId) && !otherApproved.ContainsKey((f.DocumentId, f.PeriodKeyValue)));
+
         var changedColumns = (periodsByDocument as ChangedPeriodsDictionary)?.ChangedColumns;
         var pages = matched.Where(f => HoldsOtherMonths(f.PeriodKind, f.Layout, f.MonthColumns)).Select(f => (f.DocumentId, f.PeriodKeyValue)).Distinct().ToList();
         var pageEdits = cellsEdited || changedColumns is not null
             ? await PageEditsAsync(pages, changedColumns, versions, lastAttempt, ct).ConfigureAwait(false)
             : CompletedMonths(pages, periodsByDocument as ChangedPeriodsDictionary);
+
+        if (cellsEdited)
+        {
+            // An edit that has not touched an approved month concerns no reader of approved months.
+            matched.RemoveAll(f => otherApproved.TryGetValue((f.DocumentId, f.PeriodKeyValue), out var seen)
+                && !pageEdits[(f.DocumentId, f.PeriodKeyValue)].Any(m => m == OtherMonths || seen.Contains(m)));
+        }
 
         // B179 L2b: правка джерела — спершу ВЛАСНИЙ перерахунок документа за період (злита ціль), споживачі — після
         // його успіху. Лишаються лише періоди, де тригер відмовив (затверджено все, закритий, архів): там одразу як у L2.
@@ -390,6 +410,11 @@ public sealed partial class SourceDocumentChangeHook(
             int[] months = f.PeriodKind == PeriodKind.Monthly
                 ? pageMonths.GetValueOrDefault((f.DocumentId, f.PeriodKeyValue)) ?? [f.PeriodKeyValue % 100]
                 : OwnedProvenMonths(f.PeriodKind, f.PeriodKeyValue, provenMonths) ?? [0];
+            if (otherApproved.TryGetValue((f.DocumentId, f.PeriodKeyValue), out var approved))
+            {
+                months = months is [0] ? [.. approved] : [.. months.Where(approved.Contains)];
+            }
+
             foreach (var link in links.Where(l => l.SourceTemplateId == f.TemplateId))
             {
                 foreach (var month in months)
@@ -417,6 +442,35 @@ public sealed partial class SourceDocumentChangeHook(
                     createdByUserId: null)
                 .ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// The months of the same year, other than its own, in which a sheet of the document of a page is approved. A page without any is left out. The own month is
+    /// never one of them: what is written on an approved sheet comes with its approval. By document, not by sheet: with sheets approved apart a reader may
+    /// be calculated once too often. One command, and none without pages.
+    /// </summary>
+    private async Task<Dictionary<(long DocumentId, int PeriodKey), HashSet<int>>> OtherApprovedMonthsAsync(
+        List<(long DocumentId, int PeriodKey)> pages, CancellationToken ct)
+    {
+        if (pages.Count == 0)
+        {
+            return [];
+        }
+
+        var documents = pages.Select(p => p.DocumentId).Distinct().ToList();
+        var years = pages.Select(p => p.PeriodKey / 100).Distinct().ToList();
+        var approved = (await db.ApprovalStates.AsNoTracking()
+                .Where(s => documents.Contains(s.DocumentId) && years.Contains(s.PeriodKey / 100)
+                    && s.SheetCopyId == null && s.Status == DocumentStatus.Approved)
+                .Select(s => new { s.DocumentId, s.PeriodKey })
+                .Distinct()
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToLookup(s => (s.DocumentId, s.PeriodKey / 100), s => s.PeriodKey % 100);
+        return pages
+            .Select(p => (Page: p, Months: approved[(p.DocumentId, p.PeriodKey / 100)].Where(m => m != p.PeriodKey % 100).ToHashSet()))
+            .Where(p => p.Months.Count > 0)
+            .ToDictionary(p => p.Page, p => p.Months);
     }
 
     /// <summary>
