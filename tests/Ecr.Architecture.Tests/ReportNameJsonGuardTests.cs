@@ -19,7 +19,7 @@ public sealed partial class ReportNameJsonGuardTests
         ["rpt.v_CalcSubjectRow r.ValuesJson"] = "only the sync writes the values of a row, with a JSON writer: The_values_of_a_stream_row_have_one_writer",
     };
 
-    /// <summary>In every script, the texts of the generators too: whoever writes a name into a view asks there.</summary>
+    /// <summary>In every script, the texts of the generators too, and in every query of the code: whoever reads a name asks there.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Finding", "F248")]
@@ -28,7 +28,9 @@ public sealed partial class ReportNameJsonGuardTests
         var scripts = Scripts();
         Assert.True(scripts.Sum(s => GuardedRead().Count(s.Text)) > 5, "No name that is asked was found: the search is broken.");
 
-        Assert.Empty(scripts.SelectMany(s => NameRead().Matches(s.Text).Select(m => $"{s.File}: {m.Value}")).Distinct());
+        var texts = scripts.Concat(SourceTree.Production().Select(f => (File: f.Path, f.Text))).ToList();
+        Assert.Empty(texts.SelectMany(s => NameRead().Matches(s.Text).Select(m => $"{s.File}: {m.Value}")).Distinct());
+        Assert.Empty(texts.SelectMany(s => OtherTextRead().Matches(s.Text).Select(m => $"{s.File}: {m.Value}")).Distinct());
     }
 
     /// <summary>In a view every JSON text is asked, whatever its name is.</summary>
@@ -80,13 +82,18 @@ public sealed partial class ReportNameJsonGuardTests
     [GeneratedRegex(@"\b(?:JSON_VALUE|JSON_QUERY|OPENJSON)\(\s*CASE WHEN ISJSON\(([\w.]+)\) = 1 THEN \1 (?:ELSE N'\{\}' )?END")]
     private static partial Regex GuardedRead();
 
-    [GeneratedRegex(@"\b(?:JSON_VALUE|JSON_QUERY|OPENJSON)\(\s*[\w.]+L10n\b")]
+    /// <summary>A name read as it is, also in brackets, in lower case or inside a function (<c>CAST</c>, <c>COALESCE</c>).</summary>
+    [GeneratedRegex(@"\b(?:JSON_VALUE|JSON_QUERY|OPENJSON)\s*\(\s*(?:\w+\s*\(\s*)*[\w.\[\]]*L10n\b", RegexOptions.IgnoreCase)]
     private static partial Regex NameRead();
 
-    [GeneratedRegex(@"\b(?:JSON_VALUE|JSON_QUERY|OPENJSON)\(\s*([^,()]*)")]
+    /// <summary>One text is asked and another one is read.</summary>
+    [GeneratedRegex(@"\b(?:JSON_VALUE|JSON_QUERY|OPENJSON)\s*\(\s*CASE\s+WHEN\s+ISJSON\s*\(([^()]+)\)\s*=\s*1\s+THEN(?>\s+)(?!(?:JSON_QUERY\()?\1[\s,)])", RegexOptions.IgnoreCase)]
+    private static partial Regex OtherTextRead();
+
+    [GeneratedRegex(@"\b(?:JSON_VALUE|JSON_QUERY|OPENJSON)\s*\(\s*([^,()]*)", RegexOptions.IgnoreCase)]
     private static partial Regex Read();
 
-    [GeneratedRegex(@"^\s*CREATE (?:OR ALTER )?VIEW\s+([\w.]+)", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^\s*CREATE\s+(?:OR\s+ALTER\s+)?VIEW\s+([\w.\[\]]+)", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
     private static partial Regex View();
 
     [GeneratedRegex(@"\bnew CalcSubject(?:RowWrite|SourceRow)\(|\b(?:INSERT(?:\s+INTO)?|UPDATE|MERGE(?:\s+INTO)?)\s+\[?calc\]?\.\[?CalcSubjectSourceRow\b", RegexOptions.IgnoreCase)]
