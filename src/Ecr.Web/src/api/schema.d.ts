@@ -50927,7 +50927,7 @@ export interface components {
             setAt: string;
             /** @description Ім'я автора; `null` — користувача вже немає. */
             setBy: null | string;
-            /** @description ✎ D-603: що замінено — `"Formula"` чи `"Pi"`. */
+            /** @description ✎ D-603: що замінено — `"Formula"`, `"Pi"` чи `"None"`. */
             source?: string;
         };
         /** @description ✎ D-461: відповідь на зміну «Дозволити ручне значення». */

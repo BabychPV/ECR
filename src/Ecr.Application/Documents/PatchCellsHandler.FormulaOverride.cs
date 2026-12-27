@@ -53,6 +53,9 @@ public sealed partial class PatchCellsHandler
         /// <summary>Комірки, що повертаються до формули (позначка є, значення знімається).</summary>
         public HashSet<(string RowKey, int ColumnDefId)> Restores { get; } = [];
 
+        /// <summary>P61: cells of <see cref="Restores"/> whose formula is gone: nothing comes in the place of the number, so the journal has an ordinary entry.</summary>
+        public HashSet<(string RowKey, int ColumnDefId)> Cleared { get; } = [];
+
         /// <summary>✎ D-603: нові/змінені ручні значення замість PI → прив'язка (позначка з <c>SourceKind = Pi</c>).</summary>
         public Dictionary<(string RowKey, int ColumnDefId), int> SourceBindings { get; } = [];
 
@@ -127,7 +130,7 @@ public sealed partial class PatchCellsHandler
             // ⛔ Вимкнений прапорець: наявне ручне значення лишається (його можна повернути), нового — не можна.
             // ✎ D-603: для комірки, прив'язаної до PI, — прапорець прив'язки.
             var binding = sources.GetValueOrDefault(cell);
-            if (!(binding is null ? policy.Allows(cell.RowKey, column) : binding.AllowManualOverride))
+            if (!(binding is null ? policy.TakesTyped(cell.RowKey, column) : binding.AllowManualOverride))
             {
                 throw CalculatedCellRefusal();
             }
@@ -184,6 +187,13 @@ public sealed partial class PatchCellsHandler
                 if (markAt.TryGetValue(address, out var at) && existing.TryGetValue(at, out var mark))
                 {
                     plan.Restores.Add(cell);
+                    if (!sources.ContainsKey(cell) && policy.HasLostFormula(cell.RowKey, context.Snapshot.ColumnsById[address.ColumnDefId]))
+                    {
+                        plan.Cleared.Add(cell);
+                        deletes.Add(address);
+                        continue;
+                    }
+
                     if (mark.SourceKind == CellOverrideSourceKind.Pi && mark.BindingId is { } bindingId)
                     {
                         // ✎ D-603: повернення до PI — значення PI, а не перерахунок (нижче).
@@ -594,7 +604,7 @@ public sealed partial class PatchCellsHandler
 
         var restored = applied.Deletes
             .Concat(applied.Upserts.Select(u => u.Address))
-            .Where(a => KeyOf(applied, a) is { } key && plan.Restores.Contains(key))
+            .Where(a => KeyOf(applied, a) is { } key && plan.Restores.Contains(key) && !plan.Cleared.Contains(key))
             .ToHashSet();
 
         HashSet<CellAddress>? sourced = null;

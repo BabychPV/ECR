@@ -175,7 +175,10 @@ public sealed record FormulaManualCellDto(string Reason, string? SetBy, DateTime
     /// <summary>✎ D-603: ручне значення замінює значення PI (прив'язка комірки).</summary>
     public const string PiSource = "Pi";
 
-    /// <summary>✎ D-603: що замінено — <c>"Formula"</c> чи <c>"Pi"</c>.</summary>
+    /// <summary>P61: the typed number replaces nothing: the version has no formula for the cell any more. It can be corrected or cleared.</summary>
+    public const string NoSource = "None";
+
+    /// <summary>✎ D-603: що замінено — <c>"Formula"</c>, <c>"Pi"</c> чи <c>"None"</c>.</summary>
     public string Source { get; init; } = FormulaSource;
 
     /// <summary>✎ D-603: останнє значення PI, яке ручне значення замінює (повернення запише саме його); <c>null</c> — ще немає.</summary>

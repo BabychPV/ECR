@@ -30,7 +30,7 @@ internal sealed record FormulaOverrideFacts(
     public static readonly FormulaOverrideFacts None = new(FormulaOverridePolicy.None, NoCells, NoSources);
 
     /// <summary>Чи є в таблиці комірочні факти (формули колонки/комірки чи прив'язки до PI) — інакше мемо класу рядка.</summary>
-    public bool HasCellFacts => Policy.HasTargets || Sources.Count > 0;
+    public bool HasCellFacts => Policy.HasTargets || Sources.Count > 0 || Overridden.Count > 0;
 
     /// <summary>✎ D-603: комірку живить діюча прив'язка до PI.</summary>
     public bool IsSourced(string rowKey, int columnDefId)
@@ -50,9 +50,11 @@ internal sealed record FormulaOverrideFacts(
             return binding.AllowManualOverride || Overridden.Contains((rowKey, column.Id));
         }
 
-        return Policy.HasTargets
-               && Policy.FormulaOf(rowKey, column) is { } formula
-               && (formula.AllowManualOverride || Overridden.Contains((rowKey, column.Id)));
+        return Policy.FormulaOf(rowKey, column) is { } formula
+            ? formula.AllowManualOverride || Overridden.Contains((rowKey, column.Id))
+
+            // P61: the formula is gone with the version, the number a person typed is still there: only this cell is open.
+            : Overridden.Contains((rowKey, column.Id)) && Policy.HasLostFormula(rowKey, column);
     }
 
     /// <summary>
@@ -97,7 +99,7 @@ internal sealed record FormulaOverrideFacts(
 
             var policy = FormulaOverridePolicy.For(table);
             var sources = bindings?.ForTable(tableDefId) ?? NoSources;
-            if (policy.HasTargets || sources.Count > 0)
+            if (policy.CanHoldTyped || sources.Count > 0)
             {
                 policies[instanceId] = (policy, sources);
             }

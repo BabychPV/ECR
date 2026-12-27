@@ -17524,7 +17524,7 @@
             ]
           },
           "source": {
-            "description": "✎ D-603: що замінено — `\"Formula\"` чи `\"Pi\"`.",
+            "description": "✎ D-603: що замінено — `\"Formula\"`, `\"Pi\"` чи `\"None\"`.",
             "type": "string"
           }
         },
