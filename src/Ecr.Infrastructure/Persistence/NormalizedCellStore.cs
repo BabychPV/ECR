@@ -303,9 +303,11 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
 
         // The join hint also keeps the order as it is written: the asked tables, then their rows, then the cells (TablesByKey says why).
         var rows = await SliceRowsAsync(
-                db.TableInstances.FromSqlRaw(
-                    "SELECT y.* FROM (SELECT DISTINCT CAST(j.[value] AS bigint) AS Id FROM OPENJSON({0}) AS j) AS a INNER HASH JOIN doc.TableInstance AS y ON y.Id = a.Id",
-                    System.Text.Json.JsonSerializer.Serialize(tableInstanceIds)),
+                SliceQuery(
+                    db.TableInstances.FromSqlRaw(
+                        "SELECT y.* FROM (SELECT DISTINCT CAST(j.[value] AS bigint) AS Id FROM OPENJSON({0}) AS j) AS a INNER HASH JOIN doc.TableInstance AS y ON y.Id = a.Id",
+                        System.Text.Json.JsonSerializer.Serialize(tableInstanceIds)),
+                    RowsOfTheTables()),
                 byInstance: true, ct)
             .ConfigureAwait(false);
 
@@ -376,7 +378,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     /// </remarks>
     private Task<SliceRead> SliceRowsAsync(
         IQueryable<Domain.Entities.Documents.TableInstance> instances, bool byInstance, CancellationToken ct)
-        => SliceRowsAsync(SliceQuery(instances, RowsOfTheTables()), byInstance, ct);
+        => SliceRowsAsync(SliceQuery(instances, RowsOfTheTables(), CellsOfTheRows()), byInstance, ct);
 
     private Task<SliceRead> SliceRowsAsync(IQueryable<SliceRow> query, bool byInstance, CancellationToken ct)
     {
@@ -596,16 +598,27 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         => db.TableRows.FromSqlRaw(
             "SELECT x.* FROM doc.TableRow AS x WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId))) WHERE x.IsDeleted = 0");
 
+    /// <summary>The cells, found by their row and never by the month alone.</summary>
+    /// <remarks>
+    /// ⛔ F260: with a plan made for small tables the server began with the cells of ALL documents of the month and looked up the row of each: 60 pages
+    /// instead of 13 beside a few dozen cells, and it keeps that plan while the month fills. With true statistics the plan is the same as without the hint,
+    /// but for a very large table: 20,000 rows with 200,000 of the 600,000 cells of a month are 60,800 pages in 0.6 s instead of 2,100 in 0.9 s.
+    /// </remarks>
+    private IQueryable<Domain.Entities.Documents.CellValue> CellsOfTheRows()
+        => db.CellValues.FromSqlRaw("SELECT z.* FROM doc.CellValue AS z WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))");
+
     /// <summary>Запит зрізу — форма, з якої EF будує SQL (<see cref="SliceCommand"/>).</summary>
     /// <param name="instances">The table instances.</param>
     /// <param name="rows">Where their rows are read: <see cref="RowsOfTheTables"/>, or all rows when the caller filters them by their ids.</param>
+    /// <param name="cells">Where their cells are read: <see cref="CellsOfTheRows"/>; <c>null</c> - as the server chooses.</param>
     private IQueryable<SliceRow> SliceQuery(
-        IQueryable<Domain.Entities.Documents.TableInstance> instances, IQueryable<Domain.Entities.Documents.TableRow> rows)
+        IQueryable<Domain.Entities.Documents.TableInstance> instances, IQueryable<Domain.Entities.Documents.TableRow> rows,
+        IQueryable<Domain.Entities.Documents.CellValue>? cells = null)
         => from instance in instances
             join row in rows.AsNoTracking()
                 on new { P = instance.PeriodKeyValue, I = instance.Id }
                 equals new { P = row.PeriodKeyValue, I = row.TableInstanceId }
-            join cell in db.CellValues.AsNoTracking()
+            join cell in (cells ?? db.CellValues).AsNoTracking()
                 on new { P = row.PeriodKeyValue, R = row.Id }
                 equals new { P = cell.PeriodKeyValue, R = cell.TableRowId }
             where !row.IsDeleted
