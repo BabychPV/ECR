@@ -6,7 +6,6 @@ using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
-using Ecr.Scripting;
 
 namespace Ecr.Application.Registries.Retirement;
 
@@ -86,7 +85,7 @@ internal sealed class LibraryImporterCheck
         RegistryFieldReaders readers, IRegistryStore registries, int libraryId, string library, DateOnly from, CancellationToken ct)
     {
         var importers = await readers.ListImportersAsync(libraryId, from, ct).ConfigureAwait(false);
-        if (importers.Versions.Count == 0)
+        if (importers.Versions.Count == 0 && importers.Formulas.Count == 0)
         {
             return null;
         }
@@ -116,7 +115,8 @@ internal sealed class LibraryImporterCheck
         var remarks = new List<ImporterRemark>();
         var spoilt = new List<ImporterRemark>();
         var days = await _readers.ImporterDaysAsync(_importers, _shapes, _known, ct).ConfigureAwait(false);
-        foreach (var importer in days.GroupBy(d => d.Version.Id).OrderBy(g => g.First().Reader, StringComparer.Ordinal))
+        var formulas = await _readers.FormulaFaultsAsync(_importers, ct).ConfigureAwait(false);
+        foreach (var importer in days.Concat(formulas).GroupBy(d => d.Version.Id).OrderBy(g => g.First().Reader, StringComparer.Ordinal))
         {
             var reader = importer.First().Reader;
             foreach (var found in importer
@@ -168,7 +168,7 @@ internal sealed class LibraryImporterCheck
             return Text(strings, ReadRetiredBeforeKey, ReadRetiredBeforeText, values);
         }
 
-        values["reason"] = Reason(strings, fault.Diagnostic).TrimEnd('.');
+        values["reason"] = Reason(strings, fault).TrimEnd('.');
         if (fault.Library is not { } faulted)
         {
             return Text(strings, StoppedKey, StoppedText, values);
@@ -178,7 +178,7 @@ internal sealed class LibraryImporterCheck
         return Text(strings, StoppedByLibraryKey, StoppedByLibraryText, values);
     }
 
-    private static string Reason(UiStringCatalog? strings, ScriptDiagnostic fault)
+    private static string Reason(UiStringCatalog? strings, ImporterFault fault)
         => strings is not null && strings.Strings.ContainsKey(fault.MessageKey)
             ? UiStringResolver.Format(UiStringResolver.Resolve(strings, fault.MessageKey), fault.Params)
             : fault.Message;

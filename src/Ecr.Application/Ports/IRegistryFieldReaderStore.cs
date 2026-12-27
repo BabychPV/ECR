@@ -103,6 +103,15 @@ public interface IRegistryFieldReaderStore
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlySet<int>> ListImporterVersionsAsync(int libraryMethodologyId, CancellationToken ct);
 
+    /// <summary>What every published or deprecated version imports: methodologies by version, in one command.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<ILookup<int, int>> ListImportsAsync(CancellationToken ct);
+
+    /// <summary>The formulas of methodology versions; one command for each thousand versions.</summary>
+    /// <param name="methodologyVersionIds">Versions.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<FormulaText>> ListFormulaTextsAsync(IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct);
+
     /// <summary>Methodologies with a binding to a table of these template versions.</summary>
     /// <param name="templateVersionIds">Versions.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -231,5 +240,14 @@ public sealed record ScriptSource(
 /// <param name="IsScript">Calculated by a script.</param>
 /// <param name="MayReadField">A script that names a recorded registry and whose text can read a field.</param>
 /// <param name="IsPublished">Published, not deprecated.</param>
+/// <param name="IsLibrary">A version of a library: it has no months of its own.</param>
 public sealed record MethodologyReaderVersion(
-    int Id, int MethodologyId, string Code, string Version, DateOnly? EffectiveFrom, bool IsScript, bool MayReadField, bool IsPublished = true);
+    int Id, int MethodologyId, string Code, string Version, DateOnly? EffectiveFrom, bool IsScript, bool MayReadField, bool IsPublished = true,
+    bool IsLibrary = false);
+
+/// <summary>A formula of a methodology version.</summary>
+/// <param name="Id">Formula.</param>
+/// <param name="VersionId">Its version.</param>
+/// <param name="Code">Name that others read it by.</param>
+/// <param name="Expression">Text.</param>
+public sealed record FormulaText(int Id, int VersionId, string Code, string Expression);

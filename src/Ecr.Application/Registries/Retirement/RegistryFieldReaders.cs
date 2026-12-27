@@ -61,18 +61,31 @@ public sealed class ScriptReadSet
 /// <param name="Fault">What stops a calculation with it (a script with a fault can still have scopes); <c>null</c> - nothing.</param>
 internal sealed record CompiledReads(IReadOnlyList<RegistryReadScope>? Scopes, ImporterFault? Fault = null);
 
-/// <summary>Why a script cannot be calculated.</summary>
-/// <param name="Library">The library it reaches in which the fault is; <c>null</c> - the script itself.</param>
-/// <param name="Diagnostic">The first fault.</param>
-internal sealed record ImporterFault(string? Library, ScriptDiagnostic Diagnostic);
+/// <summary>Why an importer cannot be calculated: its first fault.</summary>
+/// <param name="Library">The library it reaches in which the fault is; <c>null</c> - the importer itself.</param>
+/// <param name="MessageKey">Key of the reason in the catalogue.</param>
+/// <param name="Params">Values of the reason.</param>
+/// <param name="Message">The reason in English, for a catalogue without the key.</param>
+internal sealed record ImporterFault(string? Library, string MessageKey, IReadOnlyDictionary<string, string> Params, string Message)
+{
+    /// <summary>The fault of a script.</summary>
+    /// <param name="library">The library it reaches in which the fault is; <c>null</c> - the script itself.</param>
+    /// <param name="diagnostic">The first fault.</param>
+    public ImporterFault(string? library, ScriptDiagnostic diagnostic)
+        : this(library, diagnostic.MessageKey, diagnostic.Params, diagnostic.Message)
+    {
+    }
+}
 
 /// <summary>The importers of one library that count now, for the publication of its next edition.</summary>
 /// <param name="All">Every published or deprecated version.</param>
-/// <param name="Versions">The importers among them, through other libraries too.</param>
+/// <param name="Versions">The importers among them that are scripts, through other libraries too.</param>
+/// <param name="Formulas">Those that are calculated by formulas; a library is not among them, it has no months of its own.</param>
 /// <param name="From">First day of the edition.</param>
 /// <param name="Until">The day on which a later edition of the library takes over; <c>null</c> - none.</param>
 internal sealed record LibraryImporters(
-    IReadOnlyList<MethodologyReaderVersion> All, IReadOnlyList<MethodologyReaderVersion> Versions, DateOnly From, DateOnly? Until);
+    IReadOnlyList<MethodologyReaderVersion> All, IReadOnlyList<MethodologyReaderVersion> Versions,
+    IReadOnlyList<MethodologyReaderVersion> Formulas, DateOnly From, DateOnly? Until);
 
 /// <summary>An importer on one day on which the edition is in force.</summary>
 /// <param name="Version">The importer.</param>
@@ -591,17 +604,17 @@ public sealed class RegistryFieldReaders(
         var importing = await store.ListImporterVersionsAsync(libraryId, ct).ConfigureAwait(false);
         if (importing.Count == 0)
         {
-            return new LibraryImporters([], [], from, Until: null);
+            return new LibraryImporters([], [], [], from, Until: null);
         }
 
         var all = await store.ListMethodologyVersionsAsync([], ct).ConfigureAwait(false);
         var months = await store.ListUnapprovedMonthsAsync(clock.UtcNow, ct).ConfigureAwait(false);
+        var current = CurrentMethodologyVersions.Of(all, [.. months.Select(m => m.Start)])
+            .Select(v => v.Version).Where(v => importing.Contains(v.Id)).ToList();
         return new LibraryImporters(
             all,
-            [
-                .. CurrentMethodologyVersions.Of(all, [.. months.Select(m => m.Start)])
-                    .Select(v => v.Version).Where(v => v.IsScript && importing.Contains(v.Id)),
-            ],
+            [.. current.Where(v => v.IsScript)],
+            [.. current.Where(v => v is { IsScript: false, IsLibrary: false })],
             from,
             all.Where(v => v.MethodologyId == libraryId && v.EffectiveFrom > from).Min(v => v.EffectiveFrom));
     }
@@ -621,6 +634,12 @@ public sealed class RegistryFieldReaders(
         await ScriptsAsync([.. importers.Versions], importers.All, shapes, known, readScripts: true, ct, importers, days).ConfigureAwait(false);
         return days;
     }
+
+    /// <summary>The importers calculated by formulas that cannot be calculated on a day of the edition. Asked after it is saved as published.</summary>
+    /// <param name="importers">From <see cref="ListImportersAsync"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal Task<IReadOnlyList<ImporterDay>> FormulaFaultsAsync(LibraryImporters importers, CancellationToken ct)
+        => FormulaImporterFaults.FindAsync(store, formulaEngine, importers, ct);
 
     private static bool ModuleLevel(ScriptSource source)
         => source.Kind != MethodologyKind.Library && source.Level == CalculationLevel.Module;
