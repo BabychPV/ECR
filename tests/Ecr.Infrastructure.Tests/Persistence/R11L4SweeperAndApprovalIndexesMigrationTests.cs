@@ -37,6 +37,9 @@ public sealed class R11L4SweeperAndApprovalIndexesMigrationTests(SqlServerFixtur
     /// <summary>Міграція під тестом (наступна за <see cref="BeforeMigration"/>): Up іде до неї, не до останньої.</summary>
     private static readonly string UnderTest = MigratedDatabaseCache.After<EcrDbContext>(BeforeMigration);
 
+    /// <summary>The script goes on to the last migration: <c>SP01ReadIndexes</c> gives the index of running runs these columns.</summary>
+    private const string WidenedLater = "ProjectId,PeriodKey,DocumentId";
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -88,17 +91,17 @@ public sealed class R11L4SweeperAndApprovalIndexesMigrationTests(SqlServerFixtur
         await ExecuteAsync(cs, "CREATE NONCLUSTERED INDEX IX_CalculationRun_Running ON calc.CalculationRun (StartedAt) WHERE [Status] = 'Running';");
 
         await RunIdempotentScriptAsync(cs);
-        await AssertIndexShapeAsync(cs);
+        await AssertIndexShapeAsync(cs, WidenedLater);
 
         // Другий прогін - 0 змін: міграція записана, індекси на місці й їх по одному.
         await RunIdempotentScriptAsync(cs);
-        await AssertIndexShapeAsync(cs);
+        await AssertIndexShapeAsync(cs, WidenedLater);
         Assert.Equal(1, await ScalarAsync<int>(
             cs, "SELECT COUNT(*) FROM dbo.__EFMigrationsHistory WHERE MigrationId LIKE N'%[_]R11L4SweeperAndApprovalIndexes'"));
 
         // Та сама команда, виконана ще раз напряму (як при перезапуску після збою посередині): нічого не змінює.
         await ExecuteAsync(cs, R11L4SweeperAndApprovalIndexes.CreateIndexesSql(R11L4SweeperAndApprovalIndexes.EngineEditionExpression));
-        await AssertIndexShapeAsync(cs);
+        await AssertIndexShapeAsync(cs, WidenedLater);
     }
 
     [Fact]
@@ -183,11 +186,11 @@ public sealed class R11L4SweeperAndApprovalIndexesMigrationTests(SqlServerFixtur
     }
 
     /// <summary>Форма обох індексів за каталогом: ключ, порядок, INCLUDE, фільтр; індекс рівно один.</summary>
-    private static async Task AssertIndexShapeAsync(string cs)
+    private static async Task AssertIndexShapeAsync(string cs, string runningIncluded = "")
     {
         Assert.Equal(1, await IndexCountAsync(cs, "calc", "CalculationRun", "IX_CalculationRun_Running"));
         Assert.Equal("StartedAt", await IndexColumnsAsync(cs, "calc.CalculationRun", "IX_CalculationRun_Running", includedColumns: false));
-        Assert.Equal(string.Empty, await IndexColumnsAsync(cs, "calc.CalculationRun", "IX_CalculationRun_Running", includedColumns: true));
+        Assert.Equal(runningIncluded, await IndexColumnsAsync(cs, "calc.CalculationRun", "IX_CalculationRun_Running", includedColumns: true));
         Assert.Equal("([Status]='Running')", await ScalarAsync<string>(
             cs,
             "SELECT filter_definition FROM sys.indexes WHERE object_id = OBJECT_ID(N'calc.CalculationRun') AND name = N'IX_CalculationRun_Running'"));

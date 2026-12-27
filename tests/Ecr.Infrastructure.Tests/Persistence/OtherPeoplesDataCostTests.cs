@@ -284,10 +284,14 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
         await using var w = await WorldAsync();
         await w.Db.Database.ExecuteSqlRawAsync("ALTER TABLE ext.RowWindowValue NOCHECK CONSTRAINT ALL;");
         await w.Db.Periods.Where(p => p.PeriodKeyValue < 202001).ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Closed));
+
+        // The old months share a partition with the closed one: each open month is one seek there, a level deeper when the partition has grown.
+        var open = await w.Db.Periods.Where(p => p.State == PeriodState.Open || p.State == PeriodState.Grace).Select(p => p.PeriodKeyValue).Distinct().CountAsync();
         await CompareAsync(
             w, "ext.RowWindowValue", 100, 19_900, true,
             n => WindowValuesAsync(w.Db, n, map: 1_000_002, 201901),
-            async () => Assert.Empty(await EmptiedWindowCells.TablesAsync(w.Db, false, 100, DateTime.UtcNow, null, CancellationToken.None)));
+            async () => Assert.Empty(await EmptiedWindowCells.TablesAsync(w.Db, false, 100, DateTime.UtcNow, null, CancellationToken.None)),
+            seeks: open);
     }
 
     private static Task<int> WindowValuesAsync(EcrDbContext db, int count, int map, int period)
@@ -323,7 +327,7 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
               FROM (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
             """);
 
-    private async Task CompareAsync(World w, string table, int few, int more, bool freshStatistics, Func<int, Task> add, Func<Task> ask)
+    private async Task CompareAsync(World w, string table, int few, int more, bool freshStatistics, Func<int, Task> add, Func<Task> ask, int seeks = 0)
     {
         var refresh = $"UPDATE STATISTICS {table};";
         await add(few);
@@ -337,7 +341,7 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
 
         var large = await PagesAsync(w.Db, ask);
         output.WriteLine($"{table}, {few} -> {few + more}: {small} -> {large} pages");
-        Assert.True(large <= small + Deeper, $"{table}, {few} -> {few + more}: {small} -> {large} pages");
+        Assert.True(large <= small + Deeper + seeks, $"{table}, {few} -> {few + more}: {small} -> {large} pages");
     }
 
     private static async Task<long> PagesAsync(EcrDbContext db, Func<Task> ask)
