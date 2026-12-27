@@ -14,6 +14,22 @@ namespace Ecr.TestKit;
 /// </remarks>
 public static class PartitionBounds
 {
+    /// <summary>
+    /// The far borders of the shared test database: most tests write their rows in 2097, 2098 and 2099. Each of these years gets a partition
+    /// of its own, 209912 too (the largest load of the tests), and nothing stands after 210001.
+    /// </summary>
+    /// <remarks>
+    /// Without them all these rows lie in the last partition, and the first test that archives an earlier far year (2089, 2092) splits it:
+    /// the server moves every row with all indexes in one transaction, and the log grows past the limit of the collection
+    /// (measured 27.12: 56 to 168 MB in one split).
+    /// </remarks>
+    public static readonly IReadOnlyList<int> FarBorders = [209001, 209701, 209801, 209901, 209912, 210001];
+
+    /// <summary>Adds <see cref="FarBorders"/>; costs nothing while the database is empty.</summary>
+    /// <param name="connectionString">The test database.</param>
+    /// <returns>The task.</returns>
+    public static Task AddFarBordersAsync(string connectionString) => AddAsync(connectionString, FarBorders);
+
     /// <summary>Межі на початку кожного місяця від <paramref name="fromPeriodKey"/> до місяця після <paramref name="toPeriodKey"/>.</summary>
     /// <param name="connectionString">Тестова база.</param>
     /// <param name="fromPeriodKey">Перший місяць діапазону архівації.</param>
@@ -27,6 +43,11 @@ public static class PartitionBounds
             keys.Add(key);
         }
 
+        await AddAsync(connectionString, keys).ConfigureAwait(false);
+    }
+
+    private static async Task AddAsync(string connectionString, IEnumerable<int> keys)
+    {
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync().ConfigureAwait(false);
         foreach (var key in keys.OrderDescending())
