@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
@@ -38,6 +39,54 @@ public sealed partial class DocumentVersionMigrationTests
             await using var after = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
             Assert.Equal(42m, await SingleNumberAsync(after, ReturnMonth, r.S.Doc.RowIds[0], r.Column).ConfigureAwait(false));
         });
+
+    /// <summary>
+    /// The kept renames say that a column of the other version is another one. The project goes there, a person types into that very column, and it comes back by
+    /// the codes, all between two writes of one load: the number stands in the column of the same code now, and is held.
+    /// </summary>
+    /// <remarks>Mutation: look for new moves only after the entries were found with the lines from before them - they leave the only entry out.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F187")]
+    public async Task A_load_that_spans_a_move_there_and_back_holds_what_was_typed_there()
+    {
+        const int otherMonth = ReturnMonth + 1;
+        var s = await ArrangeAsync(Target.ColumnRenamed, extraPermission: "Document.View", periodKey: ReturnMonth).ConfigureAwait(true);
+        var other = Assert.Single(await AddMonthsAsync(s, otherMonth).ConfigureAwait(true));
+        await OpenPeriodsAsync(s, [ReturnMonth, otherMonth]).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await PublishFirstAsync(db, s).ConfigureAwait(true);
+        var third = await ThirdVersionAsync(db, s, renamedAgain: false).ConfigureAwait(true);
+        var column = s.Doc.ColumnDefIds[1];
+
+        // As a server of the version before leaves it: a rename without a record of the move.
+        db.ColumnRenames.Add(new ColumnRename(column, third.Column));
+        db.ColumnRenameProjects.Add(new ColumnRenameProject(column, third.Column, s.Doc.ProjectId));
+        await db.SaveChangesAsync().ConfigureAwait(true);
+        await JournalAsync(otherMonth, other.RowIds[0], third.Column).ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        await using var scope = app.Services.CreateAsyncScope();
+        using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None).ConfigureAwait(true);
+        await LoadIntoAsync(scope.ServiceProvider, s.Doc.DocumentId, otherMonth, other.RowIds[0], column).ConfigureAwait(true);
+
+        await ReportAsync(client, s with { TargetVersionId = third.Version }, dryRun: false, null).ConfigureAwait(true);
+        await JournalAsync(ReturnMonth, s.Doc.RowIds[0], third.New).ConfigureAwait(true);
+        await ReportAsync(client, s with { TargetVersionId = s.Doc.TemplateVersionId }, dryRun: false, null).ConfigureAwait(true);
+        await LoadIntoAsync(scope.ServiceProvider, s.Doc.DocumentId, ReturnMonth, s.Doc.RowIds[0], column).ConfigureAwait(true);
+
+        Assert.Equal(42m, await SingleNumberAsync(db, ReturnMonth, s.Doc.RowIds[0], column).ConfigureAwait(true));
+
+        Task<int> JournalAsync(int period, long row, int typedInto)
+            => db.Database.ExecuteSqlAsync($"""
+                INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
+                                            ChangedByUserId, Origin, IsLateEdit, IsOutOfWindow)
+                SELECT {DateTime.UtcNow}, PeriodKey, {s.Doc.DocumentId}, Id, RowKey, {typedInto}, N'41', N'42', {s.UserId}, {Person}, 0, 0
+                  FROM doc.TableRow WHERE PeriodKey = {period} AND Id = {row}
+                """);
+    }
 
     /// <summary>
     /// Moves that ended before the first entry of the document say nothing about it. A project with twenty of them, each with the most pairs a record keeps, costs
@@ -150,14 +199,18 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>The source brings 12 into the cell a person has typed 42 into.</summary>
-    private async Task LoadAsync(IServiceProvider services, Returning r, int column)
+    private Task LoadAsync(IServiceProvider services, Returning r, int column)
+        => LoadIntoAsync(services, r.S.Doc.DocumentId, ReturnMonth, r.S.Doc.RowIds[0], column);
+
+    /// <summary>The source brings 12 into a cell.</summary>
+    private async Task LoadIntoAsync(IServiceProvider services, long documentId, int period, long rowId, int column)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
-        var instance = await db.TableRows.AsNoTracking().Where(x => x.PeriodKeyValue == ReturnMonth && x.Id == r.S.Doc.RowIds[0])
-            .Select(x => x.TableInstanceId).SingleAsync().ConfigureAwait(false);
+        var row = await db.TableRows.AsNoTracking().Where(x => x.PeriodKeyValue == period && x.Id == rowId)
+            .Select(x => new { x.TableInstanceId, x.RowKeyValue }).SingleAsync().ConfigureAwait(false);
         var outcome = Assert.Single(await services.GetRequiredService<ICellPatcher>()
             .ApplyIntegrationBatchAsync(
-                [new IntegrationInstanceWrite(r.S.Doc.DocumentId, instance, new PeriodKey(ReturnMonth), [new IntegrationCellValue(r.RowKey, column, 12m)])],
+                [new IntegrationInstanceWrite(documentId, row.TableInstanceId, new PeriodKey(period), [new IntegrationCellValue(row.RowKeyValue, column, 12m)])],
                 CancellationToken.None)
             .ConfigureAwait(false));
         Assert.Null(outcome.Refusal);
