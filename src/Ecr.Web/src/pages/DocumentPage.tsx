@@ -8,7 +8,7 @@ import { monthsOfSaved, ownerMonthOf } from '@/features/documents/issues/validat
 import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantine/core';
 import { useAnchorPending } from '@/features/documents/useAnchorPending';
 import { useAfterFirstSlice } from '@/features/documents/useAfterFirstSlice';
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { refreshTableStatus, tableStatusKey } from '@/features/documents/tableStatusKey';
 import { setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import '@/features/documents/docHeadRow.css';
@@ -342,12 +342,17 @@ export function DocumentPage(): JSX.Element {
   const opening = useQuery({
     queryKey: ['document', documentId, 'opening'],
     queryFn: async () => {
+      const askedAt = Date.now();
       const read = await apiFetch<DocumentOpeningDto>(`/api/v1/documents/${documentId}/opening`);
+      // A late answer finds a page that has mounted without it: what the page read meanwhile is newer and stays.
+      const put = (queryKey: QueryKey, part: unknown): void => {
+        if ((queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0) <= askedAt) queryClient.setQueryData(queryKey, part);
+      };
+      if (read.calendar?.projectId !== undefined) put(['periods', read.calendar.projectId], read.calendar);
       if (read.periodKey === null || read.periodKey === undefined) return null;
-      queryClient.setQueryData(['periods', read.calendar.projectId], read.calendar);
       if (read.document !== null) {
-        queryClient.setQueryData(['document', documentId, read.periodKey], read.document);
-        queryClient.setQueryData(['document-tables', documentId, read.periodKey], read.tables);
+        put(['document', documentId, read.periodKey], read.document);
+        put(['document-tables', documentId, read.periodKey], read.tables);
       }
 
       return read.periodKey;
