@@ -361,6 +361,38 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
         Assert.Equal((3, 1), await RowAsync(f, year: 2026));
     }
 
+    /// <summary>
+    /// F12: the line "and 37 more numbers are not listed" is 37 issues of the list, from the saved counts and from the findings alike.
+    /// Another finding with a word in its "count" is one.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Numbers_that_the_check_does_not_list_are_counted(bool withCounts)
+    {
+        const int period = 202601;
+        var f = await ArrangeAsync(period, yearLayout: false);
+        await using var db = f.Builder.CreateContext();
+        List<ValidationMessage> findings =
+        [
+            Finding(f, UnitLimitIssues.RuleCode, "R1"),
+            Finding(f, Cap, "R2", ValidationSeverity.Warning) with { Params = new Dictionary<string, string> { ["count"] = "many" } },
+            Finding(f, UnitLimitIssues.RuleCode, "R3") with
+            {
+                RowKey = null, ColumnCode = null, MessageKey = ValidationMessageTemplates.UnitMore,
+                Params = new Dictionary<string, string> { ["count"] = "37" },
+            },
+        ];
+        var counts = CheckIssueCounts.Of(findings, new Dictionary<int, int> { [f.Document.TableDefId] = f.Document.SheetDefId });
+        await new ValidationResultStore(db).SaveAsync(
+            new ValidationSummary(f.Document.DocumentId, period, T0, 2, 1, 0, JsonSerializer.Serialize(findings)) { IssueCounts = withCounts ? counts : null },
+            CancellationToken.None);
+        await db.SaveChangesAsync();
+
+        Assert.Equal((38, 1), await RowAsync(f, new PeriodKeyFilter(period)));
+        Assert.Equal((38, 1), await RowAsync(f, year: 2026));
+    }
+
     [Fact]
     public async Task Excluded_sheet_brings_no_issues()
     {
