@@ -337,7 +337,7 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
                           JOIN calc.CalcSubject AS c ON c.Code = r.CalcSubjectCode
                          WHERE r.RevisionId = {revisionId}
                          ORDER BY c.Id) AS wanted
-                 INNER LOOP JOIN calc.CalcSubject AS s WITH (UPDLOCK, HOLDLOCK) ON s.Id = wanted.Id
+                 INNER LOOP JOIN calc.CalcSubject AS s WITH (UPDLOCK, HOLDLOCK, FORCESEEK) ON s.Id = wanted.Id
                 """)
             .SingleAsync(ct).ConfigureAwait(false) > 0;
 

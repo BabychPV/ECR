@@ -133,7 +133,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/LateRowYearResults.cs"] = (Use.Known, 4, "The late rows themselves: which of them have no result of the year, and the values that say whether the methodology counts them."),
         ["src/Ecr.Infrastructure/Persistence/LateRowReader.cs"] = (Use.Shown, 2, "The rule itself for the rows of instances, live or archived."),
         ["src/Ecr.Infrastructure/Persistence/MonthRoutedCellStore.cs"] = (Use.Store, 8, "Cells of the month a value is kept in, joined by the key of the row; the caller asks the rule. Two count rows to choose the cheaper read."),
-        ["src/Ecr.Infrastructure/Persistence/NormalizedCellStore.cs"] = (Use.Store, 3, "Cells of an instance, and the claim of an edited row; the caller asks the rule."),
+        ["src/Ecr.Infrastructure/Persistence/NormalizedCellStore.cs"] = (Use.Store, 6, "Cells of an instance, and the claim of an edited row; the caller asks the rule. Four places are the one source of the rows of a slice (F260): with the seek by the table, twice in its line, and without it for the two reads of named rows."),
         ["src/Ecr.Infrastructure/Persistence/OrphanScanner.cs"] = (Use.Whole, 3, "Marks rows whose registry entry is gone."),
         ["src/Ecr.Infrastructure/Persistence/OverrideMarkOwnerRepair.cs"] = (Use.Whole, 2, "Moves marks to the month the value is kept in."),
         ["src/Ecr.Infrastructure/Persistence/PageCellReader.cs"] = (Use.Store, 1, "Cells of the rows of a page, by id; the caller asks the rule."),

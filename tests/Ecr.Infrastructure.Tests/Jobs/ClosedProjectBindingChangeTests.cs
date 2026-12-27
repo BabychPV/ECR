@@ -141,8 +141,9 @@ public sealed partial class ClosedProjectBindingChangeTests(SqlServerFixture sql
         await SaveBindingAsync(db, f, other);
         Assert.Empty(await FoundAsync());
 
-        _ = await new DocumentSheetCopyStore(db).AddCopyAsync(document, sheet, CancellationToken.None);
+        db.DocumentSheets.Add(new Ecr.Domain.Entities.Documents.DocumentSheet(document, sheet));
         await db.SaveChangesAsync();
+        _ = await new DocumentSheetCopyStore(db).AddCopyAsync(document, sheet, CancellationToken.None);
         if (moved)
         {
             var version = await new TemplateVersionStore(db).CloneAsync(

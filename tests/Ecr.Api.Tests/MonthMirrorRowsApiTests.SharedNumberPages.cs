@@ -83,15 +83,14 @@ public sealed partial class MonthMirrorSharedNumberWaysTests
                 // What the statements do not explain is the declaration of the table variables, and the plan when it was made anew.
                 text.Append("the statements of the question of the approved months (pages, plans made for it, plan made at):\n")
                     .Append(Ask<string>(
-                        """
+                        OwnPlans + """
                         SELECT ISNULL(STRING_AGG(CONVERT(nvarchar(max), CONCAT(RIGHT(CONCAT(SPACE(7), q.last_logical_reads), 7), N'  ', q.plan_generation_num, N'  ',
                                           CONVERT(nchar(12), q.creation_time, 114), N'  ',
                                           LEFT(SUBSTRING(t.text, q.statement_start_offset / 2 + 1, 400), 400))), NCHAR(30))
                                    WITHIN GROUP (ORDER BY q.statement_start_offset), N'none kept by the server')
-                          FROM sys.dm_exec_query_stats AS q
+                          FROM @own AS q
                          CROSS APPLY sys.dm_exec_sql_text(q.sql_handle) AS t
-                         CROSS APPLY sys.dm_exec_plan_attributes(q.plan_handle) AS a
-                         WHERE a.attribute = N'dbid' AND CONVERT(int, a.value) = DB_ID() AND q.last_logical_reads > 0 AND q.last_execution_time >= @since
+                         WHERE q.last_logical_reads > 0
                            AND t.text LIKE N'%DECLARE @byCalculation bit%' AND t.text NOT LIKE N'%dm_exec_query_stats%'
                         """).Split('\u001e').Select(Short).Aggregate((a, b) => $"{a}\n{b}")).Append('\n');
             }
@@ -99,19 +98,30 @@ public sealed partial class MonthMirrorSharedNumberWaysTests
             return (sum, others, text.ToString());
         }
 
+        /// <summary>The statements of this database first: the text of a plan opens the database it belongs to, and another test run may be closing its own (<see cref="PlanCache"/>).</summary>
+        private const string OwnPlans = """
+            SET NOCOUNT ON;
+            DECLARE @own TABLE (sql_handle varbinary(64), statement_start_offset int, last_logical_reads bigint, plan_generation_num bigint,
+                                creation_time datetime, last_execution_time datetime);
+            INSERT @own
+            SELECT s.sql_handle, s.statement_start_offset, s.last_logical_reads, s.plan_generation_num, s.creation_time, s.last_execution_time
+              FROM sys.dm_exec_query_stats AS s
+             CROSS APPLY sys.dm_exec_plan_attributes(s.plan_handle) AS a
+             WHERE a.attribute = N'dbid' AND TRY_CONVERT(int, a.value) = DB_ID() AND s.last_execution_time >= @since;
+
+            """;
+
         /// <summary>Pages of the statements of a command that has just run, each at its last run; none when the server did not keep the plan.</summary>
         /// <remarks>The text is compared, not searched for: CHARINDEX looks for 4,000 characters at the most and refuses a longer command.</remarks>
         private long? StatementPages(string command)
             => Ask<long>(
-                """
+                OwnPlans + """
                 SELECT ISNULL(SUM(x.Pages), -1)
                   FROM (SELECT q.last_logical_reads AS Pages,
                                ROW_NUMBER() OVER (PARTITION BY q.statement_start_offset ORDER BY q.last_execution_time DESC) AS N
-                          FROM sys.dm_exec_query_stats AS q
+                          FROM @own AS q
                          CROSS APPLY sys.dm_exec_sql_text(q.sql_handle) AS t
-                         CROSS APPLY sys.dm_exec_plan_attributes(q.plan_handle) AS a
-                         WHERE a.attribute = N'dbid' AND CONVERT(int, a.value) = DB_ID() AND q.last_execution_time >= @since
-                           AND RIGHT(t.text, LEN(@command + N'.') - 1) = @command) AS x
+                         WHERE RIGHT(t.text, LEN(@command + N'.') - 1) = @command) AS x
                  WHERE x.N = 1
                 """, command) is var pages and >= 0 ? pages : null;
 
