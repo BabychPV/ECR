@@ -89,9 +89,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- колонку і що з нею робити: «тип колонки незмінний» — це не деталь, а
     -- єдина дія, яка лишається конфігураторові.
     (N'err.ECR-TMPL-4227.formulaOnManualColumn', N'en',
-     N'Column {columnCode} in table {tableCode} is {dataType}, a manual-entry column: a formula on it would silently overwrite what the operator typed at the next recalculation. Create a Formula column (the type cannot be changed) or remove the formula.', 1),
+     N'Column "{columnCode}" in table "{tableCode}" is {dataType}, a manual-entry column: a formula on it would silently overwrite what the operator typed at the next recalculation. Create a Formula column (the type cannot be changed) or remove the formula.', 1),
     (N'err.ECR-TMPL-4227.bindingOnManualColumn', N'en',
-     N'Column {columnCode} is {dataType}, a manual-entry column. The operator edits it by hand while the report takes the methodology result, and no screen shows that the two disagree. Bind the output to a Calculated column (the type cannot be changed).', 1),
+     N'Column "{columnCode}" is {dataType}, a manual-entry column. The operator edits it by hand while the report takes the methodology result, and no screen shows that the two disagree. Bind the output to a Calculated column (the type cannot be changed).', 1),
     -- ⛔ Q-30x: EcrCode.Create (Ecr.Domain — без доступу до IUiStringCatalog)
     -- будує лише ключ + підстановку `{code}`, не готове речення; це
     -- речення резолвить ExceptionHandlingMiddleware.LocalizedDetailAsync.
@@ -437,7 +437,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-REQ-0422.entityFieldMapSourceField',            N'en', N'The source field (sourceField) cannot be empty.', 1),
     (N'err.ECR-REQ-0422.entityFieldMapColumnExtraField',       N'en', N'A mapping to a column (targetKind=Column) does not accept targetRegistryFieldDefId.', 1),
     (N'err.ECR-REQ-0422.entityFieldMapColumnRequired',         N'en', N'A mapping to a column (targetKind=Column) requires targetColumnDefId.', 1),
-    (N'err.ECR-INT-0405.column',                               N'en', N'Column {columnDefId} does not exist, or it was deleted. Pick an existing column.', 1),
+    (N'err.ECR-INT-0405.column',                               N'en', N'Column "{columnDefId}" does not exist, or it was deleted. Pick an existing column.', 1),
     (N'err.ECR-REQ-0422.entityFieldMapRegistryFieldExtraColumn', N'en', N'A mapping to a registry field (targetKind=RegistryField) does not accept targetColumnDefId.', 1),
     (N'err.ECR-REQ-0422.entityFieldMapRegistryFieldRequired',  N'en', N'A mapping to a registry field (targetKind=RegistryField) requires targetRegistryFieldDefId.', 1),
     (N'err.ECR-INT-0405.registryField',                        N'en', N'Registry field {registryFieldDefId} does not exist.', 1),
@@ -509,14 +509,14 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- для обох обробників — той самий факт («таблиця не в цій версії»),
     -- незалежно від того, звідки код до нього дійшов.
     (N'err.ECR-TMPL-0422.periodAccessRuleNoTarget',  N'en', N'A period access rule must apply to a sheet or a table: leaving both empty means a rule that blocks nothing.', 1),
-    (N'err.ECR-TMPL-0422.sheetNotInVersion',         N'en', N'Sheet {sheetDefId} does not belong to template version {versionId}. Pick a sheet of this version.', 1),
-    (N'err.ECR-TMPL-0422.tableNotInVersion',         N'en', N'Table {tableDefId} does not belong to template version {versionId}. Pick a table of this version.', 1),
+    (N'err.ECR-TMPL-0422.sheetNotInVersion',         N'en', N'Sheet "{sheetDefId}" does not belong to template version {versionId}. Pick a sheet of this version.', 1),
+    (N'err.ECR-TMPL-0422.tableNotInVersion',         N'en', N'Table "{tableDefId}" does not belong to template version {versionId}. Pick a table of this version.', 1),
     (N'err.ECR-TMPL-0422.sourceWindowRequiresColumn', N'en', N'The SourceWindow kind requires a source column: without it the rule looks configured but blocks nothing.', 1),
     (N'err.ECR-TMPL-0422.unknownPeriodAccessRuleKind', N'en', N'Period access rule kind "{ruleKind}" does not exist.', 1),
     (N'err.ECR-TMPL-0404.periodAccessRule',          N'en', N'Rule {ruleId} was not found in template version {versionId}.', 1),
     (N'err.ECR-TMPL-0404.tableRelation',             N'en', N'Relation "{relationCode}" was not found in template version {versionId}.', 1),
     (N'err.ECR-SCHM-0409.templateRelationBreaking',  N'en', N'This change to relation "{relationCode}" is breaking: documents are already attached to this template version. Values in them were computed using the relation, and removing or changing it now would silently alter what was already submitted.', 1),
-    (N'err.ECR-TMPL-0422.relationSelfLink',          N'en', N'Relation "{relationCode}" links table {tableDefId} to itself: this is not allowed.', 1),
+    (N'err.ECR-TMPL-0422.relationSelfLink',          N'en', N'Relation "{relationCode}" links table "{tableDefId}" to itself: this is not allowed.', 1),
     (N'err.ECR-TMPL-0422.relationMatchRequired',     N'en', N'Relation "{relationCode}" has no row match (MatchJson): without it, it connects no rows while looking configured.', 1),
     (N'err.ECR-TMPL-0422.relationMatchNotObject',    N'en', N'The row match (MatchJson) of relation "{relationCode}" must be a JSON object.', 1),
     (N'err.ECR-TMPL-0422.relationMatchInvalidJson',  N'en', N'The row match (MatchJson) of relation "{relationCode}" is not valid JSON.', 1),
@@ -528,11 +528,11 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- Борг локалізації: конструктор колонки й таблиці (`ColumnDefHandlers`/
     -- `ColumnDef`, `TableDefHandlers`/`TableDef`). `table`/`sheet` — той самий
     -- факт, звідки б до нього не дійшли (створення/зміна чи видалення).
-    (N'err.ECR-TMPL-0404.table',                     N'en', N'Table {tableDefId} does not exist in template version {versionId}. Reload the template: the table may have been removed.', 1),
-    (N'err.ECR-TMPL-0404.columnCode',                N'en', N'Column "{columnCode}" does not exist in table {tableDefId}. Reload the template and pick an existing column.', 1),
+    (N'err.ECR-TMPL-0404.table',                     N'en', N'Table "{tableDefId}" does not exist in template version {versionId}. Reload the template: the table may have been removed.', 1),
+    (N'err.ECR-TMPL-0404.columnCode',                N'en', N'Column "{columnCode}" does not exist in table "{tableDefId}". Reload the template and pick an existing column.', 1),
     (N'err.ECR-TMPL-0404.sheet',                     N'en', N'Sheet "{sheetCode}" does not exist in template version {versionId}. Reload the template: the sheet may have been removed.', 1),
     (N'err.ECR-TMPL-0404.tableByCode',               N'en', N'Table "{tableCode}" does not exist on sheet "{sheetCode}". Reload the template: the table may have been removed.', 1),
-    (N'err.ECR-TMPL-0422.columnCodeTakenByDeleted',  N'en', N'Column code "{columnCode}" in table {tableDefId} is taken by a deleted column: cells still reference it by code, so it cannot be reused in this version. Use a different code or clone the version.', 1),
+    (N'err.ECR-TMPL-0422.columnCodeTakenByDeleted',  N'en', N'Column code "{columnCode}" in table "{tableDefId}" is taken by a deleted column: cells still reference it by code, so it cannot be reused in this version. Use a different code or clone the version.', 1),
     (N'err.ECR-TMPL-0422.columnDataTypeImmutable',   N'en', N'The data type of column "{columnCode}" cannot change after creation ({oldDataType} -> {newDataType}). Create a new column or clone the version.', 1),
     (N'err.ECR-TMPL-0422.scaleExceedsPrecision',     N'en', N'Scale ({scale}) cannot exceed precision ({precision}) in column "{columnCode}". Lower the scale or raise the precision.', 1),
     (N'err.ECR-TMPL-0422.lookupRequiresLookupType',  N'en', N'A registry can only be attached to a Lookup column; column "{columnCode}" has type {dataType}. Add a Lookup column for the registry.', 1),
@@ -544,13 +544,13 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- B-14 (UX-аудит, четвертий раунд): FormulaDefHandlers.cs. `.table` вище
     -- перевикористано (спільний SaveColumnDefHandler.FindTable), нижче — нові.
     (N'err.ECR-TMPL-0422.formulaScopeInvalid',       N'en', N'Formula scope {scope} is not accepted here: only Column or Row (Cell combines both addresses and has no single address).', 1),
-    (N'err.ECR-TMPL-0404.row',                       N'en', N'Row "{rowKey}" does not exist in table {tableDefId}. Reload the template and pick an existing row.', 1),
-    (N'err.ECR-TMPL-0404.formula',                   N'en', N'There is no formula on {scope} "{target}" in table {tableDefId}. Reload the template: the formula may already be removed.', 1),
+    (N'err.ECR-TMPL-0404.row',                       N'en', N'Row "{rowKey}" does not exist in table "{tableDefId}". Reload the template and pick an existing row.', 1),
+    (N'err.ECR-TMPL-0404.formula',                   N'en', N'There is no formula on {scope} "{target}" in table "{tableDefId}". Reload the template: the formula may already be removed.', 1),
     -- B-14: RowDefHandlers.cs.
-    (N'err.ECR-TMPL-0422.rowKeyTakenByDeleted',      N'en', N'Row key "{rowKey}" in table {tableDefId} is taken by a deleted row: cells still reference it by key, so it cannot be reused in this version. Use a different key or clone the version.', 1),
+    (N'err.ECR-TMPL-0422.rowKeyTakenByDeleted',      N'en', N'Row key "{rowKey}" in table "{tableDefId}" is taken by a deleted row: cells still reference it by key, so it cannot be reused in this version. Use a different key or clone the version.', 1),
     (N'err.ECR-TMPL-0422.rowKindImmutable',          N'en', N'The kind of row "{rowKey}" cannot change after creation ({oldRowKind} -> {newRowKind}). Create a new row or clone the version.', 1),
     (N'err.ECR-TMPL-0422.rowSelfParent',             N'en', N'Row "{rowKey}" cannot be its own parent.', 1),
-    (N'err.ECR-TMPL-0422.parentRowNotFound',         N'en', N'Parent row "{parentRowKey}" does not exist in table {tableDefId}. Add the parent row first or pick another one.', 1),
+    (N'err.ECR-TMPL-0422.parentRowNotFound',         N'en', N'Parent row "{parentRowKey}" does not exist in table "{tableDefId}". Add the parent row first or pick another one.', 1),
     (N'err.ECR-TMPL-0409.columnCodeTaken',           N'en', N'A column with code "{columnCode}" already exists in table "{tableCode}". Use a different code.', 1),
     (N'err.ECR-TMPL-0409.rowKeyTaken',               N'en', N'A row with key "{rowKey}" already exists in table "{tableCode}". Use a different key.', 1),
     (N'err.ECR-TMPL-0409.headerFieldCodeTaken',      N'en', N'A header field with code "{headerFieldCode}" already exists in this template version.', 1),
@@ -564,7 +564,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-SCHM-0409.presentationPatchBreaking', N'en', N'The patch changes {fieldCount} identity field(s) on a version that already has documents. This is a rejection, not a warning: cells reference column code and row key, so values already entered would stop being found after the rename. Cloning the version does not help here — there would be nowhere to carry the documents.', 1),
     (N'err.ECR-TMPL-0409.presentationPatchStructural', N'en', N'The patch changes {fieldCount} structural field(s), which are not allowed on a published version. Structural changes go through cloning the version.', 1),
     (N'err.ECR-TMPL-0422.sheetCodeTakenByDeleted',   N'en', N'Sheet code "{sheetCode}" in template version {versionId} is taken by a deleted sheet: it cannot be reused in this version. Use a different code or clone the version.', 1),
-    (N'err.ECR-TMPL-0404.validationRule',            N'en', N'Rule "{code}" does not exist in table {tableDefId}. Reload the template: the rule may already be removed.', 1),
+    (N'err.ECR-TMPL-0404.validationRule',            N'en', N'Rule "{code}" does not exist in table "{tableDefId}". Reload the template: the rule may already be removed.', 1),
     (N'err.ECR-CFG-0422.calculationBindingMatchRequired', N'en', N'The output binding "{outputCode}" has no match predicate: an empty string is neither "the whole table" (an empty JSON object) nor a narrowing.', 1),
     (N'err.ECR-TMPL-0422.formulaAssignScopeMismatch', N'en', N'A formula with scope {scope} cannot be assigned to a {expectedScope}: the scope must match the target.', 1),
     (N'err.ECR-TMPL-0409.tableCodeTaken',            N'en', N'A table with code "{tableCode}" already exists on sheet "{sheetCode}". Use a different code.', 1),
@@ -708,9 +708,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-AUTH-0403.noProjectGrant',       N'en', N'You have no access to the project "{projectId}". Ask the manager of the project or your administrator for access.', 1),
     (N'err.ECR-AUTH-0403.noProjectWriteGrant',  N'en', N'You cannot enter data in the project "{projectId}": your access to it is below the level "Write". Ask the manager of the project or your administrator for this level.', 1),
     (N'err.ECR-AUTH-0403.noProjectManageGrant', N'en', N'You cannot manage the project "{projectId}": your access to it is below the level "Manage". Ask the manager of the project or your administrator for this level.', 1),
-    (N'err.ECR-ACCS-0403.submitDenied',         N'en', N'Sheet {sheetDefId} cannot be submitted: {reason}.', 1),
-    (N'err.ECR-ACCS-0403.approveDenied',        N'en', N'Sheet {sheetDefId} cannot be approved or rejected: {reason}.', 1),
-    (N'err.ECR-ACCS-0403.reopenDenied',         N'en', N'Sheet {sheetDefId} cannot be returned to work: {reason}.', 1),
+    (N'err.ECR-ACCS-0403.submitDenied',         N'en', N'Sheet "{sheetDefId}" cannot be submitted: {reason}.', 1),
+    (N'err.ECR-ACCS-0403.approveDenied',        N'en', N'Sheet "{sheetDefId}" cannot be approved or rejected: {reason}.', 1),
+    (N'err.ECR-ACCS-0403.reopenDenied',         N'en', N'Sheet "{sheetDefId}" cannot be returned to work: {reason}.', 1),
     (N'err.ECR-ACCS-0403.addRowDenied',         N'en', N'A row cannot be added to this table: {reason}.', 1),
     (N'err.ECR-SUB-4221.orphanedRows',          N'en', N'The sheet cannot be submitted: {rowCount} row(s) lost their registry entry.', 1),
     (N'err.ECR-SUB-4221.validationBlocked',     N'en', N'The sheet cannot be submitted: {messageCount} blocking validation error(s).', 1),
@@ -725,7 +725,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-DOC-0422.rejectCommentRequired', N'en', N'A comment is required to reject the sheet.', 1),
 
     -- BE-31: recall of a submitted sheet by its author.
-    (N'err.ECR-ACCS-0403.recallDenied',         N'en', N'Sheet {sheetDefId} cannot be recalled: the Submit grant level, or the Write level together with the Submit documents right, is required.', 1),
+    (N'err.ECR-ACCS-0403.recallDenied',         N'en', N'Sheet "{sheetDefId}" cannot be recalled: the Submit grant level, or the Write level together with the Submit documents right, is required.', 1),
     (N'err.ECR-ACCS-0403.recallNotAuthor',      N'en', N'Only the person who submitted the sheet can recall it.', 1),
     (N'err.ECR-DOC-0409.recallWrongState',      N'en', N'Only a submitted sheet can be recalled; the sheet is {status}.', 1),
     (N'err.ECR-DOC-0409.recallStepSigned',      N'en', N'The sheet can no longer be recalled: approval has already started.', 1),
@@ -788,7 +788,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-CALC-0404.constant',             N'en', N'Methodology version {methodologyVersionId} has no constant {code}.', 1),
     (N'err.ECR-CALC-0404.methodology',          N'en', N'Methodology {methodologyId} does not exist.', 1),
     (N'err.ECR-CALC-0404.formula',              N'en', N'Methodology version {methodologyVersionId} has no formula "{formulaCode}".', 1),
-    (N'err.ECR-TMPL-0404.column',               N'en', N'Column {columnDefId} does not exist or has been deleted. Reload the template and pick an existing column.', 1),
+    (N'err.ECR-TMPL-0404.column',               N'en', N'Column "{columnDefId}" does not exist or has been deleted. Reload the template and pick an existing column.', 1),
     (N'err.ECR-CALC-0409.versionNotDraft',      N'en', N'Only a draft methodology version can be deleted; version {version} is {reason}.', 1),
     (N'err.ECR-CALC-0409.versionUsedInCalculations', N'en', N'Methodology version {version} has already been used in calculations and cannot be deleted.', 1),
     -- Round 3 of the localization debt (Methodology authoring): container code
@@ -3572,7 +3572,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-IMP-0422.noMapSheet',            N'en', N'The workbook has no service sheet: only a file exported by this system can be imported.', 1),
     (N'err.ECR-IMP-0422.mapBroken',             N'en', N'The service sheet of the workbook is empty or damaged. Export the document again.', 1),
     -- ⛔ L6-01: понад стелю змін у таблиці — відмова всього імпорту, а не застосування перших 5000.
-    (N'err.ECR-IMP-0422.importTooManyChanges',  N'en', N'Table {tableCode} has more than {maxChanges} changes. Nothing was imported: split the changes into several files.', 1),
+    (N'err.ECR-IMP-0422.importTooManyChanges',  N'en', N'Table "{tableCode}" has more than {maxChanges} changes. Nothing was imported: split the changes into several files.', 1),
     -- Великий імпорт іде у фон (F-01): людина має знати, де шукати результат.
     (N'import.queued',                          N'en', N'The import is large and is being applied in the background. Follow it in My tasks.', 1),
     -- ⛔ F-27: у «My tasks» замість ідентифікатора файлу експорту.
