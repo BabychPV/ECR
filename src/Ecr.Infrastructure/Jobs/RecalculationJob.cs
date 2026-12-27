@@ -4209,35 +4209,35 @@ public sealed partial class RecalculationJob(
     /// а не обрізання.
     /// </remarks>
     /// <exception cref="InvalidOperationException">Пар більше за <see cref="MaxBindings"/>.</exception>
-    /// <param name="stamp">G09: what the active bindings of the tables were for this month; other bindings are read again, not shared.</param>
     internal static async Task<List<BindingRow>> BindingPairsAsync(
-        EcrDbContext db, IReadOnlyCollection<int> tableDefIds, CancellationToken ct, long stamp = 0)
+        EcrDbContext db, IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(tableDefIds);
         var ids = tableDefIds.Distinct().Order().ToList();
 
-        // PR5 AC-7: once per press, not per month (a whole-document press is one job), as long as nobody changes them.
-        var pairs = await CalculationJobCache.SharedReadAsync(
-                string.Create(CultureInfo.InvariantCulture, $"binding-pairs:{stamp}:") + string.Join(',', ids),
-                async () => (IReadOnlyList<BindingRow>)[.. (await db.CalculationBindings
-                    .AsNoTracking()
-                    .Where(b => b.IsActive && ids.Contains(b.TableDefId))
-                    .Select(b => new { b.TableDefId, b.MethodologyId })
-                    .Distinct()
-                    .OrderBy(p => p.TableDefId).ThenBy(p => p.MethodologyId)
-                    .Take(MaxBindings + 1)
-                    .ToListAsync(ct)
-                    .ConfigureAwait(false)).Select(p => new BindingRow(p.TableDefId, p.MethodologyId))],
-                ct)
+        var pairs = await db.CalculationBindings
+            .AsNoTracking()
+            .Where(b => b.IsActive && ids.Contains(b.TableDefId))
+            .Select(b => new { b.TableDefId, b.MethodologyId })
+            .Distinct()
+            .OrderBy(p => p.TableDefId).ThenBy(p => p.MethodologyId)
+            .Take(MaxBindings + 1)
+            .ToListAsync(ct)
             .ConfigureAwait(false);
+        return Whole([.. pairs.Select(p => new BindingRow(p.TableDefId, p.MethodologyId))]);
+    }
+
+    /// <summary>The pairs, or a refusal when there are more of them than a run takes.</summary>
+    private static List<BindingRow> Whole(List<BindingRow> pairs)
+    {
         if (pairs.Count > MaxBindings)
         {
             throw new InvalidOperationException(
                 $"More than {MaxBindings} 'table x methodology' pairs in the run: the run does not silently truncate bindings.");
         }
 
-        return [.. pairs];
+        return pairs;
     }
 
     /// <summary>
@@ -4354,21 +4354,31 @@ public sealed partial class RecalculationJob(
         // окремі параметри): фактичний план на EcrPerfI2, док 326 — 12 seek'ів, 40 читань.
         // Додатковий `IN (SELECT PeriodKey FROM doc.Period)` дав би 24 seek'и / 64 читання,
         // тобто гірше, — тому не доданий.
-        // G09: a change of a binding marks the months that have a run. A month the job has not begun has none, so with the month's own instances comes
-        // a stamp of the active bindings of the table (the sum of the squared ids): a binding switched on or off since gives another one.
-        var instances = await db.TableInstances
-            .AsNoTracking()
-            .OriginalOnly()   // RS: методології прив'язані до таблиць оригіналу; копії рахує лише фаза формул
-            .Where(i => i.DocumentId == request.DocumentId
-                        && scopeKeys.Contains(i.PeriodKeyValue))
-            .OrderBy(i => i.PeriodKeyValue)
-            .ThenBy(i => i.Id)
-            .Select(i => new InstanceRow(
-                i.Id, i.TableDefId, i.PeriodKeyValue,
-                db.TableDefs.Where(td => td.Id == i.TableDefId).Select(td => td.SheetDefId).FirstOrDefault(),
-                db.CalculationBindings.Where(b => b.TableDefId == i.TableDefId && b.IsActive).Sum(b => (long)b.Id * b.Id)))
+        // G09: a change of a binding marks the months that have a run. A month the job has not begun has none, so the methodologies of the tables come
+        // with the month's own instances, one row each: nothing about them is kept from an earlier month of the job.
+        var read = await (
+                from i in db.TableInstances
+                    .AsNoTracking()
+                    .OriginalOnly()   // RS: методології прив'язані до таблиць оригіналу; копії рахує лише фаза формул
+                where i.DocumentId == request.DocumentId && scopeKeys.Contains(i.PeriodKeyValue)
+                from methodologyId in db.CalculationBindings
+                    .Where(b => b.TableDefId == i.TableDefId && b.IsActive)
+                    .Select(b => (int?)b.MethodologyId)
+                    .Distinct()
+                    .DefaultIfEmpty()
+                orderby i.PeriodKeyValue, i.Id
+                select new
+                {
+                    i.Id,
+                    i.TableDefId,
+                    i.PeriodKeyValue,
+                    SheetDefId = db.TableDefs.Where(td => td.Id == i.TableDefId).Select(td => td.SheetDefId).FirstOrDefault(),
+                    MethodologyId = methodologyId,
+                })
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        List<InstanceRow> instances =
+            [.. read.Select(r => new InstanceRow(r.Id, r.TableDefId, r.PeriodKeyValue, r.SheetDefId)).Distinct()];
 
         if (instances.Count == 0)
         {
@@ -4376,9 +4386,14 @@ public sealed partial class RecalculationJob(
         }
 
         var tableDefIds = instances.Select(i => i.TableDefId).Distinct().ToList();
-        var stamp = instances.DistinctBy(i => i.TableDefId).Sum(i => i.BindingStamp);
-
-        var bindings = await BindingPairsAsync(db, tableDefIds, ct, stamp).ConfigureAwait(false);
+        var bindings = Whole(
+        [
+            .. read.Where(r => r.MethodologyId is not null)
+                .Select(r => new BindingRow(r.TableDefId, r.MethodologyId!.Value))
+                .Distinct()
+                .OrderBy(b => b.TableDefId)
+                .ThenBy(b => b.MethodologyId),
+        ]);
 
         // R4: an approved month keeps the methodologies it was approved with. Without this a binding switched off later would leave
         // the results of the approved sheet out of the next run for good. Read only when the months have approved sheets at all.
@@ -4576,7 +4591,7 @@ public sealed partial class RecalculationJob(
         return new BindingPlan(byPeriod, carryByPeriod, recomputedOnSubmitted, activeSheets, partialByPeriod, blockedReaders)
         {
             Tables = tableDefIds,
-            BindingStamp = stamp,
+            Pairs = bindings,
             CarryOverInstances = carryInstances.ToDictionary(
                 pair => pair.Key,
                 pair => (IReadOnlyCollection<int>)[.. pair.Value.Methodologies.Order()],
@@ -4749,8 +4764,8 @@ public sealed partial class RecalculationJob(
         /// <summary>Tables whose bindings the plan has read.</summary>
         public IReadOnlyList<int> Tables { get; init; } = [];
 
-        /// <summary>G09: what their active bindings were (<see cref="InstanceRow.BindingStamp"/>, summed over the tables).</summary>
-        public long BindingStamp { get; init; }
+        /// <summary>G09: the methodologies those tables were bound to, ordered as <see cref="BindingPairsAsync"/> gives them.</summary>
+        public IReadOnlyList<BindingRow> Pairs { get; init; } = [];
 
         /// <summary>✎ D-557: спільні методології періоду, чиї результати ЗАТВЕРДЖЕНИХ екземплярів переносяться (а не рахуються).</summary>
         public IReadOnlyDictionary<int, IReadOnlyCollection<int>> CarryOverInstances { get; init; }
@@ -6222,8 +6237,7 @@ public sealed partial class RecalculationJob(
     /// <param name="TableDefId">Опис таблиці.</param>
     /// <param name="PeriodKeyValue">Період екземпляра.</param>
     /// <param name="SheetDefId">Аркуш, якому належить таблиця екземпляра.</param>
-    /// <param name="BindingStamp">Sum of the squared ids of the active bindings of the table.</param>
-    private sealed record InstanceRow(long Id, int TableDefId, int PeriodKeyValue, int SheetDefId, long BindingStamp);
+    private sealed record InstanceRow(long Id, int TableDefId, int PeriodKeyValue, int SheetDefId);
 
     /// <summary>Прив'язка методології до опису таблиці.</summary>
     internal sealed record BindingRow(int TableDefId, int MethodologyId);
