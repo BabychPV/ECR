@@ -9,7 +9,15 @@ import { hasProjectGrant } from '@/features/documents/projectGrant';
 import { useDocumentListSummary } from '@/features/documents/api';
 import { ArchiveReadinessPanel } from '@/features/projects/ArchiveReadinessPanel';
 import { archiveReadinessKey, fetchArchiveReadiness } from '@/features/projects/archiveReadinessApi';
-import { cancelUnarchive, fetchUnarchiveState, MaxRestoreAttempts, unarchiveStateKey } from '@/features/projects/archive/unarchiveApi';
+import { ArchiveReturn } from '@/features/projects/archive/ArchiveReturn';
+import {
+  cancelUnarchive,
+  fetchUnarchiveState,
+  MaxRestoreAttempts,
+  returnRuns,
+  ReturnPollMs,
+  unarchiveStateKey,
+} from '@/features/projects/archive/unarchiveApi';
 import { projectsQuery } from '@/features/projects/allProjects';
 import { MountedLazyConfirmModal } from '@/features/projects/lazyPeriodsDialogs';
 import { projectTabPath } from '@/features/projects/projectPaths';
@@ -142,6 +150,8 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
     queryKey: unarchiveStateKey(projectId),
     queryFn: () => fetchUnarchiveState(projectId),
     enabled: archivedProject && managesProject,
+    // H14: a return that runs as a job is followed to its end.
+    refetchInterval: (query) => (returnRuns(query.state.data?.return) ? ReturnPollMs : false),
     retry: false,
   });
   const summary = useDocumentListSummary(null, undefined, projectId, year);
@@ -264,7 +274,14 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
   // для заархівованого проєкту; решта перевірок сервера — видимою причиною.
   const unarchives = can(session.data, 'Project.Unarchive') && project.status === 'Archived';
   const pending = unarchiveState.data?.pending ?? null;
-  const unarchiveWhy = noRight ?? (pending === null ? null : t('projects.unarchive.pendingReason'));
+  const returning = unarchiveState.data?.return ?? null;
+  const unarchiveWhy =
+    noRight ??
+    (returnRuns(returning)
+      ? t('projects.unarchiveReturn.runningReason')
+      : pending === null
+        ? null
+        : t('projects.unarchive.pendingReason'));
   // c1/c2: лише чернетка без документів; кількість невідома — заборона з причиною «перевіряємо», а не дозвіл.
   const deleteWhy =
     noRight ??
@@ -304,6 +321,13 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
           )}
         </Group>
       )}
+      <ArchiveReturn
+        current={returning}
+        onEnded={(opened) => {
+          void refresh();
+          if (opened && pending === null) showDone(t('projects.unarchive.done', { code: project.code }));
+        }}
+      />
       <div className="ecr-lifecycle" data-project-lifecycle="">
         <ActionRow
           id="activate"

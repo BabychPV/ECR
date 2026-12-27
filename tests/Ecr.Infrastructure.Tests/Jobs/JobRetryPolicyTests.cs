@@ -145,6 +145,14 @@ public sealed class JobRetryPolicyTests
         Assert.True(JobRetryPolicy.IsWorthRetrying(new TimeoutException("503/deadlock")));
     }
 
+    /// <summary>H14: the window chosen for a project is shorter than a window of its templates: the job says it at once, not after three waits.</summary>
+    [Fact]
+    [Trait("Finding", "H14")]
+    public void A_window_that_is_too_short_for_the_templates_is_not_tried_again()
+        => Assert.False(JobRetryPolicy.IsWorthRetrying(
+            new ConcurrencyConflictException(
+                "ECR-PRD-0409", "test", new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRD-0409.templateWindowWider" })));
+
     [Fact]
     public void Прикладна_відмова_ретраїться_лише_з_кодом_недоступності()
     {

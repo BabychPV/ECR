@@ -18,11 +18,15 @@ public sealed record UnarchiveProjectRequest(string? Reason, int? WindowOffsetDa
 
 /// <summary>Чим закінчився запит повернення.</summary>
 /// <param name="ProjectId">Проєкт.</param>
-/// <param name="State"><see cref="UnarchiveProjectHandler.ActiveState"/> або <see cref="UnarchiveProjectHandler.PendingRestoreState"/>.</param>
+/// <param name="State">
+/// <see cref="UnarchiveProjectHandler.ActiveState"/>, <see cref="UnarchiveProjectHandler.PendingRestoreState"/> or <see cref="UnarchiveProjectHandler.ReturningState"/>.
+/// </param>
 /// <param name="Year">Рік проєкту.</param>
 /// <param name="RestoreRequestId">Запит нічного повернення року; <c>null</c> — рік не переносився, проєкт уже в роботі.</param>
 /// <param name="Window">Нове вікно (після нічного повернення — те саме).</param>
-public sealed record UnarchiveProjectResult(int ProjectId, string State, int Year, long? RestoreRequestId, ProjectWindowView Window);
+/// <param name="JobId">The job that opens the project; only with <see cref="UnarchiveProjectHandler.ReturningState"/>.</param>
+public sealed record UnarchiveProjectResult(
+    int ProjectId, string State, int Year, long? RestoreRequestId, ProjectWindowView Window, string? JobId = null);
 
 /// <summary>✎ P8b: поставлене нічне повернення року проєкту з архіву.</summary>
 /// <param name="RequestId">Запит черги.</param>
@@ -38,7 +42,17 @@ public sealed record UnarchivePendingView(long RequestId, int Year, int? WindowO
 /// <summary>✎ P8b: стан повернення проєкту з архіву для вкладки Lifecycle.</summary>
 /// <param name="ProjectId">Проєкт.</param>
 /// <param name="Pending">Чекаючий запит; <c>null</c> — нічого не поставлено.</param>
-public sealed record UnarchiveStateView(int ProjectId, UnarchivePendingView? Pending);
+/// <param name="Return">The job that opens the project now, or the last one that did not open it; <c>null</c> - neither.</param>
+public sealed record UnarchiveStateView(int ProjectId, UnarchivePendingView? Pending, UnarchiveReturnView? Return = null);
+
+/// <summary>H14: the return of a project that runs as a job, for everybody who manages the project.</summary>
+/// <param name="JobId">Job.</param>
+/// <param name="State"><c>Queued</c>, <c>Running</c>, <c>Failed</c> or <c>Cancelled</c>.</param>
+/// <param name="Percent">Progress, 0-100.</param>
+/// <param name="Message">What it does now, in the language of the reader.</param>
+/// <param name="Error">Why it failed, in the language of the reader; only for <c>Failed</c>.</param>
+/// <param name="UpdatedAtUtc">When it said so last (UTC).</param>
+public sealed record UnarchiveReturnView(string JobId, string State, int Percent, string? Message, string? Error, DateTime UpdatedAtUtc);
 
 /// <summary>
 /// ✎ project-window (етап 7, порція 2, P8a, §10.5): ядро повернення проєкту з архіву — спільне для обробника (рік не
@@ -300,6 +314,10 @@ public sealed class ProjectUnarchiving(
 /// <c>arc.usp_RestoreYear</c> і завершує тією самою транзакцією, що й тут (<see cref="ProjectUnarchiving.CompleteRestoreAsync"/>).
 /// </para>
 /// <para>
+/// H14: the year is hot, but its return has not marked the numbers people typed - minutes for a large project, so a job does it
+/// (<see cref="RunQueuedAsync"/>: the same checks and the same one transaction). A second press gets the job that is running.
+/// </para>
+/// <para>
 /// ⚠ Партиція спільна: повернення року робить гарячими дані ВСІХ проєктів року; інші проєкти лишаються <c>Archived</c>
 /// (правки заборонені позначкою), повторна архівація — звичайним шляхом.
 /// </para>
@@ -320,7 +338,9 @@ public sealed class UnarchiveProjectHandler(
     IMaintenanceWindow? maintenance = null,
     IManualMarkProtection? manualMarks = null,
     IFieldMapConversionStore? typedNumbers = null,
-    ICellStore? cells = null)
+    ICellStore? cells = null,
+    IBackgroundJobScheduler? jobs = null,
+    IUiStringCatalog? catalog = null)
 {
     /// <summary>Право повернення з архіву (глобальне).</summary>
     public const string Permission = "Project.Unarchive";
@@ -333,6 +353,24 @@ public sealed class UnarchiveProjectHandler(
 
     /// <summary>Стан: чекає нічного повернення року з архіву.</summary>
     public const string PendingRestoreState = "PendingRestore";
+
+    /// <summary>State: a job is opening the project.</summary>
+    public const string ReturningState = "Returning";
+
+    /// <summary>Code of the job that opens a project.</summary>
+    public static readonly string ReturnJobCode = typeof(IUnarchiveProjectJob).FullName!;
+
+    /// <summary>What the job says while it reads and checks.</summary>
+    public const string CheckingMessage = "jobs.unarchiveChecking";
+
+    /// <summary>What it says while it marks: <c>{done}</c> of <c>{total}</c> parts.</summary>
+    public const string MarkingMessage = "jobs.unarchiveMarking";
+
+    /// <summary>
+    /// Between the look for a running return and the start of a new one nobody else in the process looks: the queue in memory does not merge two
+    /// starts of one instant. The queue in the database merges them by the target, also between processes.
+    /// </summary>
+    private static readonly SemaphoreSlim ReturnGate = new(1, 1);
 
     /// <summary>✎ archive-tails: операція журналу — поставлене нічне повернення скасовано.</summary>
     public const string CancelAuditOperation = "UnarchiveCancelled";
@@ -351,14 +389,54 @@ public sealed class UnarchiveProjectHandler(
         _ = await Workflow.ApprovalRouteScopeAccess
             .RequireProjectManageAsync(access, currentUser, ManagePermission, projectId, ct)
             .ConfigureAwait(false);
-        _ = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false) ?? throw ProjectVisibility.NotFound(projectId);
+        var project = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false) ?? throw ProjectVisibility.NotFound(projectId);
         var pending = await queue.FindPendingAsync(projectId, ct).ConfigureAwait(false);
         return new UnarchiveStateView(
             projectId,
             pending is null
                 ? null
-                : new UnarchivePendingView(pending.Id, pending.Year, pending.WindowOffsetDays, pending.CreatedAt, pending.Attempts));
+                : new UnarchivePendingView(pending.Id, pending.Year, pending.WindowOffsetDays, pending.CreatedAt, pending.Attempts),
+            await ReturnOfAsync(project, pending is not null, ct).ConfigureAwait(false));
     }
+
+    /// <summary>The return that runs, or the last one since the project was archived that ended without opening it.</summary>
+    /// <remarks>Only a year with an unfinished return has such jobs, so for all other projects this is one look at the queue of returns.</remarks>
+    private async Task<UnarchiveReturnView?> ReturnOfAsync(Project project, bool waitsForNight, CancellationToken ct)
+    {
+        if (project.Status != ProjectStatus.Archived
+            || jobs is null
+            || !await queue.IsReturnUnfinishedAsync(ProjectUnarchiving.YearOf(project), ct).ConfigureAwait(false)
+            || await LatestReturnAsync(jobs, project.Id, ct).ConfigureAwait(false) is not { } job)
+        {
+            return null;
+        }
+
+        var failed = string.Equals(job.State, "Failed", StringComparison.Ordinal);
+        if (!IsActive(job))
+        {
+            // Of an earlier closing, or the person has a newer answer already: the night will do it.
+            var old = job.CreatedAt is { } started && project.ClosedAt is { } closed && started < closed;
+            if (waitsForNight || old || (!failed && !string.Equals(job.State, "Cancelled", StringComparison.Ordinal)))
+            {
+                return null;
+            }
+        }
+
+        var error = failed ? (await jobs.GetStatusAsync(job.JobId, ct).ConfigureAwait(false)).Error : null;
+        return new UnarchiveReturnView(
+            job.JobId, job.State, job.Percent, await TextAsync(job.Message, ct).ConfigureAwait(false), await TextAsync(error, ct).ConfigureAwait(false),
+            job.UpdatedAt);
+    }
+
+    private Task<string?> TextAsync(string? stored, CancellationToken ct)
+        => catalog is null
+            ? Task.FromResult(stored)
+            : Integration.JobProgressMessageResolver.ResolveAsync(catalog, currentUser.Language, stored, ct);
+
+    private static bool IsActive(JobSummary job) => job.State is "Queued" or "Running";
+
+    private static async Task<JobSummary?> LatestReturnAsync(IBackgroundJobScheduler jobs, int projectId, CancellationToken ct)
+        => (await jobs.ListRecentAsync(new JobListFilter(JobCode: ReturnJobCode, ProjectId: projectId), 1, ct).ConfigureAwait(false)).FirstOrDefault();
 
     /// <summary>Повертає проєкт у роботу або ставить нічне повернення року.</summary>
     /// <param name="projectId">Проєкт.</param>
@@ -369,6 +447,33 @@ public sealed class UnarchiveProjectHandler(
     /// <exception cref="BusinessRuleException">Причина, зміщення чи закоротке вікно (422).</exception>
     /// <exception cref="ConcurrencyConflictException">Повернення вже поставлено; вікна шаблонів ширші (409).</exception>
     public async Task<UnarchiveProjectResult> HandleAsync(int projectId, UnarchiveProjectRequest request, CancellationToken ct)
+        => (await OpenAsync(projectId, request, report: null, ct).ConfigureAwait(false)).Answer!;
+
+    /// <summary>
+    /// The body of <see cref="IUnarchiveProjectJob"/>: the same rights and checks as in the request, asked again, and the whole return in one transaction.
+    /// </summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="request">Reason and window of the person.</param>
+    /// <param name="report">Progress: percent, key of the text, its parameters. Must not write in the transaction of the return.</param>
+    /// <param name="ct">Stop of the job: everything done so far is rolled back.</param>
+    /// <returns>
+    /// Code of the project, and whether the year has gone to the archive meanwhile and comes back at night. A project that is open already is what the
+    /// person asked for, so it is no failure.
+    /// </returns>
+    public async Task<(string ProjectCode, bool AtNight)> RunQueuedAsync(
+        int projectId, UnarchiveProjectRequest request,
+        Func<int, string, IReadOnlyDictionary<string, string>?, CancellationToken, Task> report, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        var (answer, code) = await OpenAsync(projectId, request, report, ct).ConfigureAwait(false);
+        return (code, string.Equals(answer?.State, PendingRestoreState, StringComparison.Ordinal));
+    }
+
+    /// <summary>The return itself; with <paramref name="report"/> it is the job, without it the request.</summary>
+    /// <returns>No answer: the job has found the project open.</returns>
+    private async Task<(UnarchiveProjectResult? Answer, string ProjectCode)> OpenAsync(
+        int projectId, UnarchiveProjectRequest request,
+        Func<int, string, IReadOnlyDictionary<string, string>?, CancellationToken, Task>? report, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         _ = await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
@@ -394,6 +499,16 @@ public sealed class UnarchiveProjectHandler(
         ProjectWindowPlan.EnsureOffset(request.WindowOffsetDays);
         var project = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false)
                       ?? throw ProjectVisibility.NotFound(projectId);
+        if (report is not null)
+        {
+            if (project.Status == ProjectStatus.Active)
+            {
+                return (null, project.Code);
+            }
+
+            await report(1, CheckingMessage, null, ct).ConfigureAwait(false);
+        }
+
         project.EnsureUnarchivable();
 
         var now = clock.UtcNow;
@@ -424,6 +539,15 @@ public sealed class UnarchiveProjectHandler(
         var (from, to) = ProjectUnarchiving.RangeOf(year);
         var transferred = await archived.ArchivedPeriodKeysAsync(from, to, ct).ConfigureAwait(false);
 
+        // Marking the numbers of a large project takes minutes: a job does it, and the person sees how far it is.
+        if (report is null && jobs is not null && transferred.Count == 0 && typedNumbers is not null
+            && await queue.IsReturnUnfinishedAsync(year, ct).ConfigureAwait(false))
+        {
+            var jobId = await StartReturnAsync(
+                jobs, new UnarchiveProjectTask(projectId, reason, request.WindowOffsetDays, ActorOf(profile)), profile.UserId, ct).ConfigureAwait(false);
+            return (new UnarchiveProjectResult(projectId, ReturningState, year, null, plan.Proposed, jobId), project.Code);
+        }
+
         // The year is hot already: never transferred, or a return whose last step failed. Manual marks of an older version may
         // lie in another month; they are moved before anyone can recalculate the project.
         if (transferred.Count == 0 && manualMarks is not null)
@@ -452,7 +576,7 @@ public sealed class UnarchiveProjectHandler(
                 // not at all: afterwards the next load would write over them. The other projects of the year get theirs when they are opened.
                 if (typedNumbers is not null && await queue.IsReturnUnfinishedAsync(year, innerCt).ConfigureAwait(false))
                 {
-                    await typedNumbers.KeepHumanCellsOfReturnedMonthsAsync(projectId, from, to, now, innerCt).ConfigureAwait(false);
+                    await MarkTypedNumbersAsync(typedNumbers, projectId, from, to, now, report, innerCt).ConfigureAwait(false);
                 }
 
                 var window = await core
@@ -506,7 +630,55 @@ public sealed class UnarchiveProjectHandler(
         }, ct).ConfigureAwait(false);
         await core.EnqueueUnlockedAsync(migrated, CancellationToken.None).ConfigureAwait(false);
 
-        return result!;
+        return (result!, project.Code);
+    }
+
+    /// <summary>Gives the return that is running, or starts one.</summary>
+    private static async Task<string> StartReturnAsync(IBackgroundJobScheduler jobs, UnarchiveProjectTask task, int userId, CancellationToken ct)
+    {
+        await ReturnGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await LatestReturnAsync(jobs, task.ProjectId, ct).ConfigureAwait(false) is { } running && IsActive(running)
+                ? running.JobId
+                : await jobs.EnqueueCoalescedAsync<IUnarchiveProjectJob>(UnarchiveProjectTarget.Of(task.ProjectId), task, ct, userId).ConfigureAwait(false);
+        }
+        finally
+        {
+            ReturnGate.Release();
+        }
+    }
+
+    private JobActor ActorOf(AccessProfile profile)
+        => new(currentUser.UserId ?? profile.UserId, currentUser.UserName, currentUser.Language, [.. currentUser.GroupSids], currentUser.CorrelationId);
+
+    /// <summary>
+    /// Marks the numbers people typed; in the job month by month, so that it can say how far it is. The number of the calls is the number of the months,
+    /// whatever the project holds. The parts are counted and not named: a month may be one the reader has no right to.
+    /// </summary>
+    private static async Task MarkTypedNumbersAsync(
+        IFieldMapConversionStore typedNumbers, int projectId, int from, int to, DateTime now,
+        Func<int, string, IReadOnlyDictionary<string, string>?, CancellationToken, Task>? report, CancellationToken ct)
+    {
+        if (report is null)
+        {
+            await typedNumbers.KeepHumanCellsOfReturnedMonthsAsync(projectId, from, to, now, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var total = to - from + 1;
+        for (var done = 0; done < total; done++)
+        {
+            await report(
+                5 + (90 * done / total), MarkingMessage,
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["done"] = done.ToString(CultureInfo.InvariantCulture),
+                    ["total"] = total.ToString(CultureInfo.InvariantCulture),
+                },
+                ct).ConfigureAwait(false);
+            await typedNumbers.KeepHumanCellsOfReturnedMonthsAsync(projectId, from + done, from + done, now, ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>

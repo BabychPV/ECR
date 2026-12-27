@@ -25,6 +25,7 @@ const KindKeys: Record<string, string> = {
   IExcelExportJob: 'jobs.kind.excelExport',
   IExcelImportJob: 'jobs.kind.excelImport',
   IMigrateDocumentVersionJob: 'jobs.kind.migrateDocumentVersion',
+  IUnarchiveProjectJob: 'jobs.kind.unarchiveProject',
   IMaterializeCollectedDataJob: 'jobs.kind.materializeCollectedData',
   ICollectionJob: 'jobs.kind.collection',
   ISourceEventSyncJob: 'jobs.kind.sourceEventSync',

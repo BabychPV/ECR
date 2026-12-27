@@ -143,6 +143,72 @@ public sealed class UnarchiveProjectTests
         await _queue.DidNotReceiveWithAnyArgs().EnqueueAsync(default!, default);
     }
 
+    /// <summary>
+    /// H14: with numbers to mark the press starts a job and changes nothing itself. While it runs the next press starts none. The job asks the rights
+    /// of the person again: taken away meanwhile, the project stays in the archive.
+    /// </summary>
+    /// <remarks>Mutations: start a job for every press; leave the checks out of the job.</remarks>
+    [Fact]
+    [Trait("Finding", "H14")]
+    public async Task A_long_return_is_one_job_that_asks_the_rights_again()
+    {
+        var project = ArrangeArchived();
+        var typed = Substitute.For<IFieldMapConversionStore>();
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        _queue.IsReturnUnfinishedAsync(2026, Arg.Any<CancellationToken>()).Returns(true);
+        jobs.ListRecentAsync(Arg.Any<JobListFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
+        jobs.EnqueueCoalescedAsync<IUnarchiveProjectJob>(default!, default, default).ReturnsForAnyArgs("job-1");
+        var request = new UnarchiveProjectRequest("again", LongOffset);
+
+        var first = await Handler(typed: typed, jobs: jobs).HandleAsync(project.Id, request, CancellationToken.None);
+        jobs.ListRecentAsync(Arg.Any<JobListFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([new JobSummary("job-1", UnarchiveProjectHandler.ReturnJobCode, "Running", 40, Now, Now)]);
+        var second = await Handler(typed: typed, jobs: jobs).HandleAsync(project.Id, request, CancellationToken.None);
+
+        Assert.Equal((UnarchiveProjectHandler.ReturningState, "job-1"), (first.State, first.JobId));
+        Assert.Equal((UnarchiveProjectHandler.ReturningState, "job-1"), (second.State, second.JobId));
+        await jobs.Received(1).EnqueueCoalescedAsync<IUnarchiveProjectJob>(
+            UnarchiveProjectTarget.Of(project.Id), Arg.Any<object?>(), Arg.Any<CancellationToken>(), UserId);
+        Assert.Equal(ProjectStatus.Archived, project.Status);
+
+        Profile(new AccessBuilder { UserId = UserId });
+        await Assert.ThrowsAsync<AccessDeniedException>(() => Handler(typed: typed, jobs: jobs).RunQueuedAsync(
+            project.Id, request, (_, _, _, _) => Task.CompletedTask, CancellationToken.None));
+        Assert.Equal(ProjectStatus.Archived, project.Status);
+        await typed.DidNotReceiveWithAnyArgs().KeepHumanCellsOfReturnedMonthsAsync(default, default, default, default, default);
+    }
+
+    /// <summary>The job marks the twelve months, tells its progress before each, and opens the project; run once more, it finds it open and does nothing.</summary>
+    /// <remarks>Mutation: take an open project for a failure of the job.</remarks>
+    [Fact]
+    [Trait("Finding", "H14")]
+    public async Task The_job_marks_every_month_and_a_second_run_does_nothing()
+    {
+        var project = ArrangeArchived();
+        var typed = Substitute.For<IFieldMapConversionStore>();
+        _queue.IsReturnUnfinishedAsync(2026, Arg.Any<CancellationToken>()).Returns(true);
+        List<int> percents = [];
+        var request = new UnarchiveProjectRequest("again", LongOffset);
+        for (var run = 0; run < 2; run++)
+        {
+            var ended = await Handler(typed: typed).RunQueuedAsync(
+                project.Id, request,
+                (percent, _, _, _) =>
+                {
+                    percents.Add(percent);
+                    return Task.CompletedTask;
+                },
+                CancellationToken.None);
+            Assert.Equal((project.Code, false), ended);
+        }
+
+        Assert.Equal(ProjectStatus.Active, project.Status);
+        Assert.Equal(13, percents.Count);
+        Assert.Equal(percents.Order(), percents);
+        Assert.InRange(percents[^1], 80, 99);
+        await typed.ReceivedWithAnyArgs(12).KeepHumanCellsOfReturnedMonthsAsync(default, default, default, default, default);
+    }
+
     [Fact]
     public async Task Без_права_Project_Unarchive_403_навіть_з_Manage_і_грантом()
     {
@@ -570,6 +636,10 @@ public sealed class UnarchiveProjectTests
 
     private ProjectUnarchiving Core() => new(_periods, _windows, _queue, _uow, _audit, _notifier);
 
-    private UnarchiveProjectHandler Handler(IMaintenanceWindow? maintenance = null, IManualMarkProtection? marks = null)
-        => new(Core(), _periods, _templates, _archived, _queue, _access, _user, _uow, _audit, _clock, maintenance: maintenance, manualMarks: marks);
+    private UnarchiveProjectHandler Handler(
+        IMaintenanceWindow? maintenance = null, IManualMarkProtection? marks = null, IFieldMapConversionStore? typed = null,
+        IBackgroundJobScheduler? jobs = null)
+        => new(
+            Core(), _periods, _templates, _archived, _queue, _access, _user, _uow, _audit, _clock, maintenance: maintenance, manualMarks: marks,
+            typedNumbers: typed, jobs: jobs);
 }

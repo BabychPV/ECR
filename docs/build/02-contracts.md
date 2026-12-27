@@ -2737,6 +2737,16 @@ public sealed record DocumentMonths(long Document, IReadOnlyList<int> Months);
 public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyList<DocumentMonths> Documents, int Attempt = 0);
 ```
 
+#### `IUnarchiveProjectJob`
+
+H14: marker of the job that opens an archived project whose year is hot, but whose return has not marked the numbers people typed (`IArchiveRestoreQueue.IsReturnUnfinishedAsync`). `POST …/unarchive` checks everything as before and answers `202` with `state = Returning` and `jobId`; a second press gets the job that is running (one gate in the process, the target `project{id}-unarchive` between processes in the queue in the database). The job works in the name of the person, asks the rights and the window again and does the whole return in one transaction (`UnarchiveProjectHandler.RunQueuedAsync`), so a failure or a stop leaves the project in the archive without a mark. The marks are set month by month: twelve calls for any number of documents. The progress is written outside of the transaction. `GET …/unarchive` gives it to everybody who manages the project: `return` (`UnarchiveReturnView`: `jobId`, `state` `Queued`/`Running`/`Failed`/`Cancelled`, `percent`, `message`, `error`, `updatedAtUtc`), also the last failed or stopped return since the project was archived, until the next press. All other returns are as before: at once, or at night.
+
+```csharp
+public interface IUnarchiveProjectJob : IBackgroundJob;
+
+public sealed record UnarchiveProjectTask(int ProjectId, string Reason, int? WindowOffsetDays, JobActor? Actor);
+```
+
 #### `IRecalcOutbox`
 
 integ-recalc-self-heal (E1): транзакційний outbox намірів перерахунку (`itg.RecalcOutbox`). Місця, що раніше ставили перерахунок лише ПІСЛЯ коміту (A1 міграція версії, A2 відкритий період, A3 публікація методології, A4 затвердження/повернення джерела), пишуть намір `AddAsync` У СВОЇЙ транзакції (поза транзакцією — `InvalidOperationException`) і одразу після коміту викликають `DispatchNowAsync`. Збій постановки лишає намір у черзі: цикл диспетчера (`RecalcOutboxService`, кожні 5 с) повторює його з відступом. Кожен намір — у власному scope; черга в базі — заявка, постановка й позначка в одній транзакції на намір; Quartz — постановка, потім позначка (coalesced-постановка робить повтор безпечним). `IRecalcIntentHandler` — по одному на вид наміру, резолвиться колекцією. The recalculation of given documents × months (`RecalcOutboxSteps.AddDocumentsAsync`, kind `DocumentPeriods`, one intent per project, one command) is written in the transaction of a change of the gas composition (`IGasCompositionStore.ListDependentDocumentsAsync`: readers by a methodology or by a template formula, open and grace months) and of the deletion of a source document of state `Any`; these queue nothing for the documents after the commit. A write by the integration (`ICellPatcher`) and the rows and limits of a permit (`IPermitBindingService.MaterializeAsync`) still queue their recalculation right after the commit, as fast as ever; their intent (`AddForCallerAsync`) only holds submit and approval until then and is closed by `DoneByCallerAsync`. The dispatcher takes it after one minute, when the enqueue failed or the process ended. Той самий вид і ключ — та сама робота: намір, що не вдався, коли на його ключ уже чекає новіший, закривається як заміщений. Ціль видалено чи в архіві — намір закривається з причиною (`ClosedReason` → `LastError`), без перерахунку й повторів.
@@ -4897,7 +4907,8 @@ public interface ISourceEventMapStore
 
 `KeepHumanCellsOfReturnedMonthsAsync(projectId?, fromPeriodKey, toPeriodKey, at)`: the same marks for months that came back from the archive, where a
 connection made meanwhile found no numbers. Submitted and approved months get them too; the mark names the one who made the connection. Called by
-`ArchiveRestoreExecutor` for the whole year (`projectId` is `null`) and by `UnarchiveProjectHandler` for the project it opens. The command may run
+`ArchiveRestoreExecutor` for the whole year (`projectId` is `null`) and by `UnarchiveProjectHandler` for the project it opens (in the job
+`IUnarchiveProjectJob` once for each month). The command may run
 for an hour, or as long as the caller allows when that is more; `UnarchiveProjectHandler` locks the project first (`IProjectTemplateStore.LockProjectAsync`).
 The marks are inserted in portions of 4,000 with row locks, so that other projects do not wait for the whole table.
 
@@ -5992,7 +6003,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/projects/{id}/sheet-waivers` | `Project.Manage` + грант Manage (✎ етап 7: «не подається»; 201; поданий/погоджений — 409) | 8 |
 | `DELETE` | `/api/v1/projects/{id}/sheet-waivers/{waiverId}` | `Project.Manage` + грант Manage (✎ етап 7: повернути в очікування; 204) | 8 |
 | `GET` | `/api/v1/projects/{id}/unarchive` | `Project.Manage` + грант Manage (✎ етап 7, порція 2, P8b: поставлене нічне повернення з архіву; нічого не змінює) | 8 |
-| `POST` | `/api/v1/projects/{id}/unarchive` | `Project.Unarchive` (глобальне, нікому автоматично) + `Project.Manage` з грантом Manage і видимістю всіх документів (✎ P8b: повернення з архіву; 200 `Active` або `PendingRestore`; повтор — 409) | 8 |
+| `POST` | `/api/v1/projects/{id}/unarchive` | `Project.Unarchive` (глобальне, нікому автоматично) + `Project.Manage` з грантом Manage і видимістю всіх документів (✎ P8b: повернення з архіву; 200 `Active` або `PendingRestore`; H14: 202 `Returning` з `jobId`, повтор — та сама задача; решта повторів — 409) | 8 |
 | `DELETE` | `/api/v1/projects/{id}/unarchive` | `Project.Unarchive` (глобальне) + `Project.Manage` з грантом Manage і видимістю всіх документів (✎ archive-tails: скасувати поставлене нічне повернення; 204; нічого не поставлено чи ніч уже почалась — 409) | 8 |
 | `GET` | `/api/v1/projects/{id}/periods` | `Document.View` (✎ policy-calendar 12.12: адитивне `projectYearGraceOffsetDays` — річне зміщення, яке сервер застосовує до проєкту, знімок на мить створення; `policy.yearGraceOffsetDays` — поточне значення політики, може відрізнятися; ✎ F-2, рішення власника 17.12: `endsAt`/`graceEndsAt` місяця = `min(політика, кінець вікна проєкту)`, так само стан, строк подання і блокер архівації `OpenPeriods`) | 3 |
 | `GET` | `/api/v1/projects/{id}/template-versions` | `Document.View` | 3 |
@@ -9074,7 +9085,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   — рядками `#UiChanged`).
 - `IArchiveRestoreQueue.IsReturnUnfinishedAsync(year)`: the last return of the year is to be repeated, was given up, or was cancelled after an attempt,
   and none was done after it. `POST …/unarchive` asks it when the year is hot already: then the typed numbers get their marks in the transaction that
-  opens the project (`IFieldMapConversionStore.KeepHumanCellsOfReturnedMonthsAsync`).
+  opens the project (`IFieldMapConversionStore.KeepHumanCellsOfReturnedMonthsAsync`), and a job does it (`IUnarchiveProjectJob`).
 
 ## ✎ 2026-12-16 «Мої завдання» — проєкт-джерело без наступника (project-window, DESIGN-PROJECT-WINDOW-2026-12-12 §7.7, §9 п.5)
 
