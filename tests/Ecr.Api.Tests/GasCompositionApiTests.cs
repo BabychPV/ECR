@@ -237,6 +237,49 @@ public sealed class GasCompositionApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// The month is being closed: its state is written and not committed yet. A change of the composition of that month at this moment waits
+    /// and is refused like one that comes a second later.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H06")]
+    public async Task A_composition_changed_while_a_month_that_reads_it_is_being_closed_is_refused()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var editor = await SignedInAsync(app, ["GasComposition.View", "GasComposition.Edit"]);
+        var created = await OkAsync(await editor.PostAsJsonAsync(Url("streams"), Stream($"Closed stream {Guid.NewGuid():N}"[..30])), app);
+        var streamEntryId = created.GetProperty("stream").GetProperty("id").GetInt64();
+        var first = await OkAsync(await editor.PostAsJsonAsync(Url($"streams/{streamEntryId}/versions"),
+            Version("Winter", "2026-01-01", ("Methane", 97m))), app);
+        var versionId = Assert.Single(Versions(first, "Winter")).GetProperty("id").GetInt64();
+
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(rowCount: 1);
+        var formulaId = await ReaderAsync(doc, await CompositionIdAsync(), "MOL_PCT", submit: false);
+        try
+        {
+            await using var closing = Context();
+            await using var transaction = await closing.Database.BeginTransactionAsync();
+            Assert.Equal(1, await closing.Periods
+                .Where(p => p.ProjectId == doc.ProjectId && p.PeriodKeyValue == doc.PeriodKey.Value)
+                .ExecuteUpdateAsync(set => set.SetProperty(p => p.State, PeriodState.Closed)));
+
+            var change = editor.PutAsJsonAsync(Url($"versions/{versionId}"), Update("2026-01-01", ("Methane", 90m)));
+            await Task.WhenAny(change, Task.Delay(TimeSpan.FromSeconds(3)));
+            await transaction.CommitAsync();
+
+            using var answer = await change;
+            await AssertProblemAsync(answer, HttpStatusCode.Conflict, GasCompositionRules.LockedKey);
+        }
+        finally
+        {
+            // The database is shared: a closed month that reads the composition would refuse the changes of the other tests.
+            await using var db = Context();
+            await db.RegistryUses.Where(u => u.SourceKind == RegistryUse.TemplateFormulaSource && u.SourceId == formulaId).ExecuteDeleteAsync();
+        }
+    }
+
+    /// <summary>
     /// The same moment for a list of the flares (locations, splits, columns): it is changed in the common editor of registries, and the
     /// approved number was calculated with the old entry.
     /// </summary>
