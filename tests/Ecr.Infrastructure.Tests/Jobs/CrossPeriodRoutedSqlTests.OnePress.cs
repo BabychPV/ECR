@@ -1,6 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/CrossPeriodRoutedSqlTests.OnePress.cs
 using System.Text.Json;
 using Ecr.Application.Calculations;
+using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Documents.Dto;
 using Ecr.Application.Ports;
