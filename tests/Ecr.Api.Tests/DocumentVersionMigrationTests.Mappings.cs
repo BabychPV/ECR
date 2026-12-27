@@ -185,6 +185,33 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.True(job.GetProperty("state").GetString() == "Succeeded", $"задача: {job.GetRawText()}\n{app.ErrorsText}");
 
         Assert.Equal(s.TargetColumns["C2"], await MappingColumnAsync(mapping).ConfigureAwait(true));
+        var message = job.GetProperty("message").GetString();
+        Assert.StartsWith("Source mappings moved to the new version: 1; paused mappings left on the old version: 0. Migrated to version", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>B09: a paused mapping whose column the new version does not have refuses nothing, so the result is the only place that names it.</summary>
+    /// <remarks>Mutation: count only the active mappings - the message has no word about it.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "B09")]
+    public async Task The_result_of_the_job_says_that_a_paused_mapping_stayed_on_the_old_version()
+    {
+        var s = await ArrangeAsync(Target.DropsC3AddsC4AndRow).ConfigureAwait(true);
+        var paused = await AddMappingAsync(s.Doc.ColumnDefIds[2], active: false).ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        var response = await PostAsyncJob(client, s, "Safe").ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(response.StatusCode == HttpStatusCode.Accepted, $"{response.StatusCode}: {body} {app.ErrorsText}");
+        var job = await WaitJobAsync(client, JsonDocument.Parse(body).RootElement.GetProperty("jobId").GetString()!, app).ConfigureAwait(true);
+
+        Assert.True(job.GetProperty("state").GetString() == "Succeeded", $"{job.GetRawText()} {app.ErrorsText}");
+        Assert.StartsWith(
+            "Source mappings moved to the new version: 0; paused mappings left on the old version: 1.", job.GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.Equal(s.Doc.ColumnDefIds[2], await MappingColumnAsync(paused).ConfigureAwait(true));
     }
 
     [Fact]
