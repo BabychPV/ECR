@@ -4534,8 +4534,10 @@ public sealed partial class RecalculationJob(
         }
 
         // D2-03: аркуші, чиї таблиці прогін перерахував методологіями, — їх перевіряє `GuardSheetsAsync`.
+        // Also those that a run of one sheet calculates along, a shared methodology or a reader: approved meanwhile, they keep their numbers.
+        // Not one that was approved before and is calculated all the same, its results have no table instance: it would be refused for ever.
         var activeSheets = instances
-            .Where(i => IsActive(i)
+            .Where(i => !(skippedSheets.TryGetValue(i.PeriodKeyValue, out var approved) && approved.Contains(i.SheetDefId))
                         && byPeriod.TryGetValue(i.PeriodKeyValue, out var periodBindings)
                         && periodBindings.Any(b => b.TableInstanceId == i.Id))
             .GroupBy(i => i.PeriodKeyValue)
