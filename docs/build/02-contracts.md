@@ -5325,6 +5325,8 @@ public interface IRegistrySaves
 
 Блокування не взято за `Database:SheetLockTimeoutSeconds` (типово 30 с) або запит став жертвою дедлоку — `409 ECR-DOC-4091` з `messageKey` `err.ECR-DOC-4091.sheetBeingSubmitted` (чекала правка чи перерахунок) або `err.ECR-DOC-4091.sheetBeingEdited` (чекало подання). Стан, який повтором минає, тому 409, а не 423 (`Locked` у цьому API — заблокований обліковий запис) і не 503 (сервіс справний): те саме сімейство, що `ECR-CELL-0409`, — «ваш запит розминувся з чужою дією над тим самим ресурсом» (`SheetEditGateTimeoutTests`).
 
+✎ H06: зміна складу газу бере спільні блокування ПОДАНИХ аркушів зачеплених місяців, які читають довідники складу (`IGasCompositionStore.WaitForApprovalsAsync`), і лише потім питає замкнені місяці: затвердження, що саме триває, інакше не видно, доки воно не зафіксоване. Не дочекалась — `409 ECR-DOC-4091`, `err.ECR-DOC-4091.gasCompositionBeingApproved`.
+
 ```csharp
 public interface ISheetEditGate
 {

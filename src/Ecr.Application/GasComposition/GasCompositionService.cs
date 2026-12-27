@@ -816,6 +816,9 @@ public sealed partial class GasCompositionService(
             return;
         }
 
+        // H06: an approval that is under way is seen by nobody until it is committed; the months are asked for after it.
+        await store.WaitForApprovalsAsync(ids, list.Min(r => r.From), list.Any(r => r.To is null) ? null : list.Max(r => r.To), ct)
+            .ConfigureAwait(false);
         var locked = await store.ListLockedPeriodsAsync(ids, ct).ConfigureAwait(false);
         foreach (var range in list)
         {

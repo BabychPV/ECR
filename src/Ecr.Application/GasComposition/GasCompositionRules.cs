@@ -145,6 +145,9 @@ public static class GasCompositionRules
     /// <summary>Ключ: операція змінює склад у замкненому періоді.</summary>
     public const string LockedKey = "err.ECR-REG-0409.gasCompositionLocked";
 
+    /// <summary>Key: a sheet calculated from the composition is being approved and the approval did not end in time.</summary>
+    public const string BeingApprovedKey = "err.ECR-DOC-4091.gasCompositionBeingApproved";
+
     /// <summary>Перевіряє, що дата — 1-ше число місяця.</summary>
     /// <param name="from">Дата дії.</param>
     /// <exception cref="BusinessRuleException"><c>ECR-REG-0422</c>, <see cref="NotMonthStartKey"/>.</exception>
