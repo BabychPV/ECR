@@ -33,6 +33,7 @@ public sealed class CalculationJobCache : IDisposable
     private readonly HashSet<int> _announced = [];
     private readonly Dictionary<int, IReadOnlyList<int>> _lookupRegistryIds = [];
     private readonly Dictionary<int, IReadOnlyDictionary<string, byte?>> _outputScales = [];
+    private readonly Dictionary<int, IReadOnlyList<OutputColumnUnit>> _outputColumnUnits = [];
     private readonly Dictionary<int, string> _methodologyRevisions = [];
     private readonly Dictionary<string, int> _registryIdsByCode = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<int> _revisionMethodologies = [];
@@ -141,6 +142,16 @@ public sealed class CalculationJobCache : IDisposable
             new Dictionary<string, byte?>(StringComparer.OrdinalIgnoreCase),
             () => Interlocked.Increment(ref _scaleBatches),
             ct);
+
+    /// <summary>Columns in another unit than the result, one batch for all declared methodologies of the job.</summary>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="loadBatch">Batch read: methodology to its columns.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<OutputColumnUnit>> OutputColumnUnitsAsync(
+        int methodologyId,
+        Func<IReadOnlyCollection<int>, CancellationToken, Task<IReadOnlyDictionary<int, IReadOnlyList<OutputColumnUnit>>>> loadBatch,
+        CancellationToken ct)
+        => BatchedAsync(methodologyId, _outputColumnUnits, loadBatch, [], static () => { }, ct);
 
     /// <summary>
     /// perf-registry-definition-repeat-reads: ids of registries by code, each code read once per job. The methodologies of a job name the

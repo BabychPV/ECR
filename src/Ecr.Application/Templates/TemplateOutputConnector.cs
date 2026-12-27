@@ -34,7 +34,8 @@ public sealed class TemplateOutputConnector(
     IClock clock,
     IDependencyGraphProvider? dependencyGraph = null,
     IRecalcOutbox? outbox = null,
-    IBindingMonthStore? bindingMonths = null)
+    IBindingMonthStore? bindingMonths = null,
+    IUnitCatalog? units = null)
 {
     /// <summary>What the publication would connect now, and what stays empty.</summary>
     /// <param name="templateVersionId">Template version.</param>
@@ -57,6 +58,7 @@ public sealed class TemplateOutputConnector(
         var earlier = known.ToLookup(b => b.ColumnDefId);
 
         var decided = columns.Select(c => Decide(c, [.. fits[c.ColumnDefId]], shared, [.. earlier[c.ColumnDefId]])).ToList();
+        decided = await WithoutSecondUnitsAsync(templateVersionId, decided, ct).ConfigureAwait(false);
         var cycles = await OnNewCycleAsync(
             columns[0].TemplateId, [.. decided.Where(d => d.Reason is null).Select(d => d.Fits[0].Methodology.MethodologyId).Distinct()], ct)
             .ConfigureAwait(false);
@@ -221,6 +223,9 @@ public sealed class TemplateOutputConnector(
         var scripts = await PublishedScripts
             .ReadAsync(versions, [.. asked.Select(t => t.Table.TableCode).Distinct(StringComparer.OrdinalIgnoreCase)], methodologies, clock, ct)
             .ConfigureAwait(false);
+        var catalog = units is not null && scripts.Count > 0 && asked.Exists(t => t.Table.Columns.Any(c => c.UnitId is not null))
+            ? await units.GetAsync(ct).ConfigureAwait(false)
+            : UnitCatalogSnapshot.Empty;
         var fits = new Dictionary<(int ColumnDefId, int MethodologyId, string Output), ColumnFit>();
         foreach (var (version, script) in scripts)
         {
@@ -231,12 +236,17 @@ public sealed class TemplateOutputConnector(
                     named.Where(r => r.TemplateCode is not null), table.TemplateCode, table.TableCode);
                 foreach (var output in script.Outputs)
                 {
+                    var outputUnitId = catalog.Units.TryGetValue(output.UnitCode, out var unit) ? unit.Id : (int?)null;
                     foreach (var column in ScriptOutputColumns.Of(table, output.Code, names).Where(c => free.Contains(c.Id)))
                     {
                         var key = (column.Id, version.MethodologyId, output.Code.ToUpperInvariant());
                         fits[key] = new ColumnFit(
                             column.Id, table.TableCode, version, output.Code,
-                            withTemplate && (!fits.TryGetValue(key, out var other) || other.WithTemplate));
+                            withTemplate && (!fits.TryGetValue(key, out var other) || other.WithTemplate))
+                        {
+                            IsOfOtherUnit = OutputColumnUnits.AreOfOtherDimension(outputUnitId, column.UnitId, catalog),
+                            ColumnUnitId = column.UnitId,
+                        };
                     }
                 }
             }
@@ -262,6 +272,41 @@ public sealed class TemplateOutputConnector(
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// One number is stored for a row and a result, so columns of a table with different units cannot both take it. New columns that differ from each
+    /// other are all left out: which unit is meant is a decision of a person. One command more, only when a column with a unit would be connected.
+    /// </summary>
+    private async Task<List<ColumnConnection>> WithoutSecondUnitsAsync(
+        int templateVersionId, List<ColumnConnection> decided, CancellationToken ct)
+    {
+        if (!decided.Exists(d => d.Reason is null && d.Fits[0].ColumnUnitId is not null))
+        {
+            return decided;
+        }
+
+        var active = await bindings.ListActiveBindingsAsync(templateVersionId, ct).ConfigureAwait(false);
+        var units = active
+            .Where(b => b.ColumnUnitId is not null)
+            .Select(b => (Key: ResultKey(b.TableDefId, b.MethodologyCode, b.OutputCode), UnitId: b.ColumnUnitId!.Value))
+            .Concat(decided
+                .Where(d => d.Reason is null && d.Fits[0].ColumnUnitId is not null)
+                .Select(d => (Key: ResultKey(d), UnitId: d.Fits[0].ColumnUnitId!.Value)))
+            .ToLookup(p => p.Key, p => p.UnitId);
+        return
+        [
+            .. decided.Select(d => d.Reason is null
+                                   && units[ResultKey(d)].Any(unitId => OutputColumnUnits.AreTwoUnits(unitId, d.Fits[0].ColumnUnitId))
+                ? d with { Reason = UnconnectedReason.SeveralUnits }
+                : d),
+        ];
+    }
+
+    private static (int TableDefId, string Methodology, string Output) ResultKey(ColumnConnection column)
+        => ResultKey(column.Column.TableDefId, column.Fits[0].Methodology.Code, column.Fits[0].OutputCode);
+
+    private static (int TableDefId, string Methodology, string Output) ResultKey(int tableDefId, string methodologyCode, string outputCode)
+        => (tableDefId, methodologyCode.ToUpperInvariant(), outputCode.ToUpperInvariant());
+
     private static ColumnConnection Decide(
         UnconnectedColumn column, List<ColumnFit> fits, HashSet<string> shared, List<EarlierColumnBinding> earlier)
     {
@@ -273,6 +318,10 @@ public sealed class TemplateOutputConnector(
         else if (fits.Count != 1)
         {
             reason = fits.Count == 0 ? UnconnectedReason.NoResult : UnconnectedReason.SeveralResults;
+        }
+        else if (fits[0].IsOfOtherUnit)
+        {
+            reason = UnconnectedReason.OtherUnit;
         }
         else if (IsChosenByPerson(fits[0], earlier))
         {

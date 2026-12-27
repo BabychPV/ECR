@@ -9,7 +9,17 @@
   the first one.
 - A project of years: the check of a document now asks for the required inputs of all twelve month columns; before, only January was asked. The check may
   list more warnings than before the update.
-
-Known limits:
-
-- A draft version of a template that is already in a project of quarters can still get a month column.
+- A methodology in a project of quarters no longer takes the value of a single month column for an input: quarter 2 took the column of February. The
+  input is empty now and the missing value is named. `period.Month` of a script is the month the quarter begins in (4 for quarter 2, before 2).
+  Open quarters change at their next calculation, approved ones stay.
+- Reports: the field "month" of a data set gives the month the quarter begins in (4 for quarter 2, before 2). A report that filters or joins the data set
+  by this field in a project of quarters needs the new number; the filters and joins inside a data set do not use it. Projects of months are the same.
+- A new permit in quarter 2 is offered from 1 April (before 1 February), and the marks of a row look at the days of the quarter and name it. The mark
+  "only figures of the year changed" is no longer put on a number of the quarter itself, and a changed binding of a methodology asks each quarter for its
+  own number.
+- A draft of a template that a project of quarters uses already can still get a month column, but it is not published any more: the message names the project
+  and what to do. A version that is published stays as it is.
+- On the page of a document the buttons, the messages and the list of issues name a quarter as a quarter ("Q2 2026"), not as the month with its number
+  ("February 2026" for quarter 2). The mark "source changed" in the list of documents does the same.
+- The list of issues after "Check" says why a sheet cannot be submitted in the language of the reader, and names the period to recalculate as the project
+  counts it. Before, a short English sentence without the period was shown until the page read the stored check.

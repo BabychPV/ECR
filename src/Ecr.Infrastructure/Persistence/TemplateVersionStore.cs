@@ -1424,6 +1424,19 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<ProjectName>> ListProjectsWithoutMonthsAsync(int templateVersionId, CancellationToken ct)
+        => await ProjectsOn([templateVersionId])
+            .Where(p => p.PeriodKind != PeriodKind.Monthly && p.PeriodKind != PeriodKind.Yearly && p.Status != ProjectStatus.Archived)
+            .OrderBy(p => p.Id)
+            .Select(p => new ProjectName(p.Id, p.Code))
+            .Take(MaxNamedProjects)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <summary>One project is enough for a refusal; the rest are asked for only to find one the person may see.</summary>
+    private const int MaxNamedProjects = 100;
+
+    /// <inheritdoc />
     public async Task<int> ReplaceFormulaDependenciesAsync(
         int templateVersionId,
         IReadOnlyList<FormulaDependency> dependencies,

@@ -2617,6 +2617,8 @@
           "OutputWithoutColumn",
           "NotConnected",
           "MonthNotLinked",
+          "OtherUnit",
+          "SeveralUnits",
           "SwitchedOff",
           "Condition",
           "OtherTable",
@@ -26387,6 +26389,14 @@
             "description": "`Year*100 + Sequence`; він же ключ партиції.",
             "format": "int32",
             "type": "integer"
+          },
+          "periodStart": {
+            "description": "First calendar day of the period: it does not follow from the key in a project of quarters.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "reopenedUntil": {
             "description": "Якщо період відкрито повторно — до якого моменту.",
@@ -50556,7 +50566,9 @@
           "ChangedByPerson",
           "SeveralTemplates",
           "YearColumn",
-          "Cycle"
+          "Cycle",
+          "OtherUnit",
+          "SeveralUnits"
         ]
       },
       "UncoveredColumn": {

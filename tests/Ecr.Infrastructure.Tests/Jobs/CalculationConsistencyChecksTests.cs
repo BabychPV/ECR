@@ -260,6 +260,40 @@ public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// A result and its column in different units, and the number is stored without a conversion: the page shows it under the wrong unit. Tonnes and
+    /// kilograms are converted, so they are no finding.
+    /// </summary>
+    [Theory]
+    [InlineData("one", "pct_vol", true)]
+    [InlineData("t", "m3", true)]
+    [InlineData("t", "kg", false)]
+    [InlineData("t", "t", false)]
+    public async Task A_result_shown_under_another_unit_without_a_conversion_is_named(string outputUnit, string columnUnit, bool found)
+    {
+        var world = await World.ArrangeAsync(sql);
+        var bindingId = await world.BindAsync("OUT_A");
+        await world.ExecuteAsync($"""
+            UPDATE cfg.ColumnDef SET DataType = {(int)CellDataType.Calculated}, UnitId = (SELECT Id FROM uom.Unit WHERE Code = N'{columnUnit}') WHERE Id = {world.Doc.ColumnDefIds[0]};
+            UPDATE calc.MethodologyOutput SET UnitId = (SELECT Id FROM uom.Unit WHERE Code = N'{outputUnit}') WHERE Id = {world.OutputIds["OUT_A"]};
+            """);
+
+        var outcomes = await Checks().RunAllAsync(1000, CancellationToken.None);
+
+        var own = outcomes.Where(o => o.RuleCode == "RESULT_COLUMN_OTHER_UNIT").SelectMany(o => o.Findings).Where(f => f.EntityId == bindingId).ToList();
+        if (!found)
+        {
+            Assert.Empty(own);
+            return;
+        }
+
+        var finding = Assert.Single(own);
+        Assert.Equal(2, finding.Severity);
+        Assert.Contains(world.MethodologyCode, finding.Message, StringComparison.Ordinal);
+        Assert.Contains(outputUnit, finding.Message, StringComparison.Ordinal);
+        Assert.Contains(columnUnit, finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// R4: рядок з усіма обов'язковими входами без результату й без проблеми — знахідка; той самий рядок із результатом,
     /// із проблемою, з незаповненим входом чи відсіяний фільтром активності — ні.
     /// </summary>

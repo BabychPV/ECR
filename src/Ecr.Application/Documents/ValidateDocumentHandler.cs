@@ -65,7 +65,10 @@ public sealed class ValidateDocumentHandler(
     IUnitCatalog? units = null,
 
     // F82: the cells a source fills in, for the text of a finding. `null` - tests.
-    ICellSourceCatalog? cellSources = null)
+    ICellSourceCatalog? cellSources = null,
+
+    // The texts of the refusals of a submission: the page shows this answer as it is. `null` - tests, the text in the code.
+    IUiStringCatalog? uiStrings = null)
 {
     /// <summary>✎ Огляд H4: стеля знахідок порожніх входів методологій у результаті «Перевірити» (як перелік при відкритті).</summary>
     public const int MaxRequiredInputMessages = 5000;
@@ -114,14 +117,31 @@ public sealed class ValidateDocumentHandler(
         // ✎ integ-issues-stale-consistency AC-3: знахідка рівня аркуша (`sheetTableIds`) — на першу видиму таблицю аркуша.
         var shown = HiddenValidationIssues.ForViewer(messages, m => HiddenValidationIssues.CanSee(readable!, m));
 
-        // ✎ D-584: заголовок колонки мовою читача (лише у відповіді; збережений підсумок — без нього).
-        if (instances.Count == 0 || shown.Count == 0)
+        if (shown.Count == 0)
         {
             return shown;
         }
 
+        // The page shows these texts until it reads the stored check, so both say the same: with the period, in the language of the reader.
+        // The catalogue lives in memory.
+        var language = currentUser.Language;
+        var catalog = uiStrings is not null && shown.Exists(m => m.MessageKey is not null)
+            ? await uiStrings.GetAsync(language, ct).ConfigureAwait(false)
+            : null;
+        if (instances.Count == 0)
+        {
+            return catalog is null ? shown : shown.ConvertAll(m => ValidationMessageTemplates.Localize(m, language, catalog));
+        }
+
+        // ✎ D-584: заголовок колонки мовою читача (лише у відповіді; збережений підсумок — без нього).
         var shownSnapshot = await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false);
-        return ValidationColumnHeaders.With(shown, shownSnapshot, currentUser.Language);
+        if (catalog is not null)
+        {
+            var columnName = ValidationColumnHeaders.Reader(shownSnapshot, language);
+            shown = shown.ConvertAll(m => ValidationMessageTemplates.Localize(m, language, catalog, columnName(m)));
+        }
+
+        return ValidationColumnHeaders.With(shown, shownSnapshot, language);
     }
 
     /// <summary>

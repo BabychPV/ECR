@@ -91,6 +91,30 @@ public sealed class ReportDatasetViewTests : IAsyncLifetime
         Assert.Equal(rows.Count, rows.Select(r => r[1]).Distinct().Count());   // кожне відро (рядок, місяць) — рівно раз
     }
 
+    /// <summary>
+    /// Period 2 of a project of quarters is April-June: its month is 4, the one it begins in. A period the project does not have keeps its number.
+    /// </summary>
+    [Fact]
+    public async Task The_month_of_a_quarter_is_the_one_it_begins_in()
+    {
+        var doc = await new TestDocumentBuilder(_sql.ConnectionString).BuildAsync(202602, columnCount: 1, rowCount: 1);
+        await ExecuteAsync($"""
+            UPDATE doc.Project SET PeriodKind = 1 WHERE Id = {doc.ProjectId};
+            UPDATE doc.Period SET PeriodStart = '2026-04-01', PeriodEnd = '2026-06-30' WHERE ProjectId = {doc.ProjectId} AND PeriodKey = 202602;
+            GO
+            CREATE VIEW rpt.v_T_S_Quarter AS
+            SELECT {doc.ProjectId} AS _ProjectId, o._ProjectCode, o._DocumentId, o._DocumentKey, v.pk AS _PeriodKey, o._Status, CAST(v.pk AS bigint) AS _RowId,
+                   o._RowKey, o._RowOrdinal, o._TemplateVersion, o.Vol, o.Note, o.Blank, o.Unit_Id, o._SheetCopyOrdinal, o._SheetDisplayName, o._IsArchived,
+                   o._WorkflowMode, o._RecalculatedAfterSubmission
+              FROM rpt.v_T_S_Old AS o CROSS JOIN (VALUES (202602), (202603)) AS v(pk) WHERE o._PeriodKey = 202605;
+            """);
+        var id = await CreateAsync("Quarters", OldUntil(null) with { TableCode = "Quarter" });
+        await PublishAsync(id);
+        await GenerateAsync(id);
+
+        Assert.Equal(["202602|4", "202603|3"], (await QueryAsync("SELECT _PeriodKey, Mon FROM rpt.ds_Quarters ORDER BY _PeriodKey")).Select(Line).ToList());
+    }
+
     [Fact]
     public async Task Колонки_вʼюхи_мають_тип_свого_виду_а_службові_тип_джерела()
     {

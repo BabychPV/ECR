@@ -212,7 +212,8 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     /// instances were recorded): the next run calculates an approved sheet that has no results of its own, so a switched on binding would
     /// bring a new number into it.
     /// Results without an instance count for every table: it is not known whose they are.
-    /// The number of a column of the whole year lives in the first month and is shown in every month: there (a) asks that month.
+    /// The number of a column of the whole year lives in the first month and is shown in every month: there (a) asks that month. Only in a project of
+    /// months: every period of the others has a copy with its own number.
     /// </remarks>
     public async Task<IReadOnlyList<ApprovedSheetNumbers>> ListApprovedWithNumbersAsync(
         BindingNumbersQuestion change, CancellationToken ct)
@@ -234,7 +235,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
                                         WHERE yd.Id = a.DocumentId
                                         GROUP BY yd.Id) AS ym
                                 CROSS JOIN {{ResultsOfFirstMonth}}
-                                WHERE tv.Layout = 1 AND a.SheetCopyId IS NULL AND td.LayoutKind IN (0, 3)
+                                WHERE tv.Layout = 1 AND a.SheetCopyId IS NULL AND td.LayoutKind IN (0, 3) AND {{OfMonths}}
                                   AND EXISTS (SELECT 1 FROM cfg.ColumnDef AS yc WHERE yc.Id = {1} AND yc.IsMonthColumn = 0)
                                   AND {{OfTable("{0}")}} AND v.MethodologyId = {2} AND cr.OutputCode = {3})
                      OR EXISTS (SELECT 1
@@ -284,7 +285,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
                   FROM {{SheetOfTable}}
                   JOIN cfg.ColumnDef AS col ON col.Id = {1} AND col.TableDefId = td.Id
                   JOIN wf.ApprovalState AS a ON a.SheetDefId = sd.Id AND a.Status = 1
-                 CROSS APPLY (SELECT CAST(CASE WHEN tv.Layout = 1 AND a.SheetCopyId IS NULL AND td.LayoutKind IN (0, 3) THEN 1 ELSE 0 END AS bit)
+                 CROSS APPLY (SELECT CAST(CASE WHEN tv.Layout = 1 AND a.SheetCopyId IS NULL AND td.LayoutKind IN (0, 3) AND {{OfMonths}} THEN 1 ELSE 0 END AS bit)
                                      AS IsOne) AS yr
                  CROSS APPLY (SELECT a.DocumentId AS DocumentId,
                                      CASE WHEN yr.IsOne = 1 AND col.IsMonthColumn = 0
@@ -396,6 +397,10 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     private const string SheetOfTable =
         "(cfg.TableDef AS td JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId "
         + "JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.WorkflowMode = 0)";
+
+    /// <summary>The document is kept once for the year only in a project of months; a project of quarters or of its own periods has a copy for every period.</summary>
+    private const string OfMonths =
+        "EXISTS (SELECT 1 FROM doc.Document AS md JOIN doc.Project AS mp ON mp.Id = md.ProjectId AND mp.PeriodKind = 0 WHERE md.Id = a.DocumentId)";
 
     private static readonly string CurrentResults = CurrentResultsOf("a");
 

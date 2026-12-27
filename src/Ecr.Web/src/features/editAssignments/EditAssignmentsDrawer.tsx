@@ -1,3 +1,4 @@
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { useRef, useState, type JSX } from 'react';
 import { Button, Group, SegmentedControl, Stack, Text } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -61,6 +62,7 @@ export interface EditAssignmentsDrawerProps {
  */
 export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDrawerProps): JSX.Element {
   const queryClient = useQueryClient();
+  const periodName = usePeriodName();
   const [panel] = useUrlState('panel');
   const [dialog, setDialog] = useUrlState('dialog');
   const opened = panel === EditAssignmentsPanelId;
@@ -113,7 +115,7 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
     mutationFn: (a: EditAssignment) => validateEditAssignment(documentId, a.id, a.version),
     onSuccess: (_, a) => {
       setValidating(null);
-      done(t('editAssign.done.validated', { slice: sliceLabel(a.slice) }));
+      done(t('editAssign.done.validated', { slice: sliceLabel(a.slice, periodName) }));
     },
     onError: showApiError,
     onSettled: refresh,
@@ -125,7 +127,7 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
       returnEditAssignment(documentId, a.id, { reason, baseVersion: a.version, userIds: null }),
     onSuccess: (_, { a }) => {
       setReturning(null);
-      done(t('editAssign.done.returned', { slice: sliceLabel(a.slice) }));
+      done(t('editAssign.done.returned', { slice: sliceLabel(a.slice, periodName) }));
     },
     onError: showApiError,
     onSettled: refresh,
@@ -136,7 +138,7 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
     mutationFn: (a: EditAssignment) => deleteEditAssignment(documentId, a.id),
     onSuccess: (_, a) => {
       setRemoving(null);
-      done(t('editAssign.done.removed', { slice: sliceLabel(a.slice) }));
+      done(t('editAssign.done.removed', { slice: sliceLabel(a.slice, periodName) }));
     },
     onError: showApiError,
     onSettled: refresh,
@@ -147,7 +149,7 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
     meta: handled,
     mutationFn: (a: EditAssignment) => reassignEditAssignmentIssuer(documentId, a.id),
     onSuccess: (_, a) => {
-      done(t('editAssign.done.issuerReassigned', { slice: sliceLabel(a.slice) }));
+      done(t('editAssign.done.issuerReassigned', { slice: sliceLabel(a.slice, periodName) }));
     },
     onError: showApiError,
     onSettled: refresh,
@@ -398,7 +400,7 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
 
       <ConfirmModal
         opened={validating !== null}
-        title={t('editAssign.validateTitle', { slice: validating === null ? '' : sliceLabel(validating.slice) })}
+        title={t('editAssign.validateTitle', { slice: validating === null ? '' : sliceLabel(validating.slice, periodName) })}
         text={t('editAssign.validateText')}
         consequences={[t('editAssign.validateConsequence')]}
         verb={t('editAssign.validate')}
@@ -412,7 +414,7 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
 
       <ReasonModal
         opened={returning !== null}
-        title={t('editAssign.returnTitle', { slice: returning === null ? '' : sliceLabel(returning.slice) })}
+        title={t('editAssign.returnTitle', { slice: returning === null ? '' : sliceLabel(returning.slice, periodName) })}
         label={t('editAssign.returnReason')}
         description={t('editAssign.returnHint', {
           names: returning === null ? '' : returnableNames(returning),
@@ -430,7 +432,7 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
 
       <ConfirmModal
         opened={removing !== null}
-        title={t('editAssign.removeTitle', { slice: removing === null ? '' : sliceLabel(removing.slice) })}
+        title={t('editAssign.removeTitle', { slice: removing === null ? '' : sliceLabel(removing.slice, periodName) })}
         text={t('editAssign.removeText')}
         verb={t('editAssign.remove')}
         isPending={remove.isPending}

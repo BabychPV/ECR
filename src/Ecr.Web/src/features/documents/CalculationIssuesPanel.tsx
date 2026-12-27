@@ -3,7 +3,7 @@ import { Alert, Badge, Button, Collapse, Group, Stack, Text } from '@mantine/cor
 import type { DocumentTableDto } from '@/api/types';
 import { calcErrorCause, isMark } from '@/features/grid/calcError';
 import { formatDateTime } from '@/shared/format/datetime';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { formatCount } from '@/shared/format/plural';
 import { language, t } from '@/shared/i18n';
 import { Timestamp } from '@/shared/ui/Timestamp';
@@ -196,6 +196,7 @@ export function CalculationIssuesPanel({
   onOpenSource,
   narrow = false,
 }: CalculationIssuesPanelProps): JSX.Element | null {
+  const periodName = usePeriodName();
   const causes = useMemo(() => buildIssueCauses(rows, tables), [rows, tables]);
   const [details, setDetails] = useState(false);
   // ✎ F13 P3-2: summary of "Open HSE400" — the document is missing or could not be opened (API refusal).
@@ -208,7 +209,7 @@ export function CalculationIssuesPanel({
     rows.formulaErrors.some((error) => !isMark(error)) ||
     causes.some((cause) => cause.kind === 'sourceNotApproved' || cause.kind === 'sourceProjectMissing');
   const truncated = formulaErrorsTruncated(rows);
-  const period = formatPeriodKey(periodKey);
+  const period = periodName(periodKey);
   // ✎ W15z M4: the "year" document draws the panel for EACH month with problems — the details id is per period (no duplicates).
   const detailsId = `document-calc-issues-details-${String(periodKey)}`;
 

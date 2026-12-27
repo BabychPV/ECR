@@ -111,7 +111,8 @@ public sealed class ParityComparer(
 
         // ── входи: один пакет, одне читання, однаковий CalculationInput для обох ──
         var inputs = await inputBuilder
-            .BuildAsync(tableInstanceId, union, periodKey, oldDescriptor, ct, oldOutcome.Read ?? scriptOutcome.Read)
+            .BuildAsync(tableInstanceId, union, periodKey, oldDescriptor, ct, oldOutcome.Read ?? scriptOutcome.Read,
+                new PeriodBounds(scriptContext.Period.Start, scriptContext.Period.End))
             .ConfigureAwait(false);
         var byRow = inputs.ToDictionary(i => i.SourceRowKey ?? string.Empty, StringComparer.Ordinal);
 

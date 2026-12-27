@@ -155,6 +155,22 @@ public sealed class ScriptTablesTests
         Assert.Equal("err.ECR-CALC-4222.inputCellsOverBudget", error.Details!["messageKey"]);
     }
 
+    /// <summary>
+    /// A project of quarters: the month of a period is the month it begins in, not its number in the year. A rule by season took April-June for January.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task The_month_of_a_quarter_is_the_month_it_begins_in()
+    {
+        var stand = new ScriptStand("rows from T1;\noutput Y: kg = period.Month;", NumericMode.Strict)
+        {
+            Bounds = (new DateOnly(2099, 4, 1), new DateOnly(2099, 6, 30)),
+        };
+        stand.AddTable("T1").Column("A").Row("R1", ("A", 1m));
+
+        Assert.Equal(4m, ScriptStand.Value((await stand.RunAsync("R1")).Output, "Y"));
+    }
+
     // ───── місячні колонки ─────
 
     [Fact]

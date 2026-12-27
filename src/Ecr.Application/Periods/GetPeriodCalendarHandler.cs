@@ -127,7 +127,8 @@ public sealed class GetPeriodCalendarHandler(
                 // з `PeriodKey`: для квартальних і річних проєктів `YYYYMM` хибний
                 // (D1-02, `PeriodKey.cs`).
                 p.PeriodEnd,
-                notSubmitted is null ? null : notSubmitted.GetValueOrDefault(p.PeriodKeyValue)))
+                notSubmitted is null ? null : notSubmitted.GetValueOrDefault(p.PeriodKeyValue),
+                p.PeriodStart))
             .ToList();
 
         // The number is of the whole project, like the sheets that are not submitted: only for a reader of the whole project.

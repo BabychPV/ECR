@@ -79,6 +79,7 @@ import { useUrlNumber, useUrlParamsSetter, useUrlState } from '@/shared/ui/useUr
 import { t } from '@/shared/i18n';
 import { registerHeldEditRevealer, useSettledAction } from '@/features/grid/settleEdits';
 import { NoticeLine } from '@/features/documents/notices/NoticeLine';
+import { DocumentPeriodContext } from '@/features/documents/documentPeriod';
 import { holdScrollPosition } from '@/features/documents/holdScrollPosition';
 import { currentPeriodKey } from '@/shared/format/currentPeriodKey';
 import { monthQuery } from '@/shared/documentMonth';
@@ -912,7 +913,15 @@ function DocumentPageBody(): JSX.Element {
 
   // ⛔ D1-02: дата чинності довідників у сітці — календарний кінець періоду ІЗ СЕРВЕРА.
   // `periodKey` для квартальних/річних проєктів — не `YYYYMM`, тож виводити дату з нього не можна.
-  const periodEnd = calendar.data?.periods?.find((period) => period.periodKey === periodKey)?.periodEnd ?? null;
+  const calendarPeriod = calendar.data?.periods?.find((period) => period.periodKey === periodKey);
+  const periodEnd = calendarPeriod?.periodEnd ?? null;
+  // A period that is not a month: its days for the texts and dates of the grid and the inspector (the key of quarter 2 looks like February).
+  const periodStart = calendarPeriod?.periodStart ?? null;
+  const longPeriodKind = card?.periodKind === 'Monthly' ? null : (card?.periodKind ?? null);
+  const documentPeriod = useMemo(
+    () => (longPeriodKind === null ? null : { periodKey, kind: longPeriodKind, start: periodStart, end: periodEnd }),
+    [longPeriodKind, periodKey, periodStart, periodEnd],
+  );
 
   // Приймальна 08.11 (i): закритий місяць, відкритий лише для цього документа, — Grace для нього (як на сервері).
   // ✎ D-474: розкладка «рік» — замок документа за річним агрегатом місяців (`AnnualPeriodRule`), а не за станом якоря;
@@ -920,6 +929,7 @@ function DocumentPageBody(): JSX.Element {
   const periodReopen = useDocumentPeriodReopen({
     documentId,
     periodKey,
+    periodKind: longPeriodKind,
     periodState: anchorPending
       ? undefined
       : yearLayout
@@ -1214,7 +1224,7 @@ function DocumentPageBody(): JSX.Element {
         <ErrorAlert error={summary.error ?? tables.error} onRetry={refetchBoth} />
         <Group align="flex-end">
           <Button onClick={() => setPeriodKey(recoveryTarget)} data-testid="period-recovery-go">
-            {t('document.periodGoTo', { period: formatPeriodKey(recoveryTarget) })}
+            {t('document.periodGoTo', { period: formatPeriodKey(recoveryTarget, longPeriodKind ?? undefined) })}
           </Button>
           <Suspense fallback={periodPickerFallback}>
             <PeriodPicker size="xs" miw={110} value={periodKey} periods={pickablePeriods} onChange={(value) => setPeriodKey(value ?? periodKey)} />
@@ -1241,7 +1251,7 @@ function DocumentPageBody(): JSX.Element {
   const PendingHost = gridModule.pendingHost;
 
   return (
-    <>
+    <DocumentPeriodContext.Provider value={documentPeriod}>
     {PendingHost !== null && <PendingHost documentId={documentId} ownerUserId={session.data?.userId} />}
     {recovery ?? (
     /*
@@ -1829,7 +1839,7 @@ function DocumentPageBody(): JSX.Element {
     </AsyncBoundary>
     </div>
     )}
-    </>
+    </DocumentPeriodContext.Provider>
   );
 }
 

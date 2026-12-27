@@ -31,7 +31,7 @@ public sealed class QuarterProjectMonthColumnsApiTests(SqlServerFixture sql) : I
 
     private const string Refusal = "err.ECR-TMPL-0422.monthColumnsNeedMonths";
 
-    private static readonly string[] Permissions = ["Project.Manage", "Document.View"];
+    private static readonly string[] Permissions = ["Project.Manage", "Document.View", "Template.Publish"];
 
     private int maxProjectIdBefore;
 
@@ -161,6 +161,46 @@ public sealed class QuarterProjectMonthColumnsApiTests(SqlServerFixture sql) : I
         Assert.Equal(ProjectStatus.Draft, next.Status);
         var template = await db.ProjectTemplates.AsNoTracking().SingleAsync(t => t.ProjectId == next.Id);
         Assert.Equal(s.WithMonths.TemplateVersionId, template.CurrentTemplateVersionId);
+    }
+
+    /// <summary>
+    /// A project of quarters that was made with a draft: the draft gets a month column and is published. The publication is refused and names the project;
+    /// to a person who may not see the project it says only that there is one. With a project of months nothing is said.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F250")]
+    [InlineData(PeriodKind.Quarterly, true)]
+    [InlineData(PeriodKind.Quarterly, false)]
+    [InlineData(PeriodKind.Monthly, true)]
+    public async Task A_draft_with_month_columns_is_not_published_under_a_project_of_quarters(PeriodKind kind, bool mayPersonSeeProject)
+    {
+        var s = await ArrangeAsync();
+        var projectId = s.WithMonths.ProjectId;
+        await SetPeriodKindAsync(projectId, kind);
+        await using var db = Context();
+        var code = await db.Database.SqlQuery<string>($"SELECT Code AS Value FROM doc.Project WHERE Id = {projectId}").SingleAsync();
+        if (!mayPersonSeeProject)
+        {
+            await db.ResourceGrants.Where(g => g.ResourceKind == ResourceKind.Project && g.ResourceId == projectId).ExecuteDeleteAsync();
+        }
+
+        using var app = new EcrApiFactory(sql);
+        var client = await SignInAsync(app, s.UserName);
+        var response = await client.PostAsJsonAsync(Url($"/api/v1/template-versions/{s.WithMonths.TemplateVersionId}/publish"), new { reason = "months" });
+        var body = await response.Content.ReadAsStringAsync();
+
+        if (kind == PeriodKind.Monthly)
+        {
+            Assert.DoesNotContain("projectWithoutMonths", body, StringComparison.Ordinal);
+            return;
+        }
+
+        Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
+        Assert.Contains(
+            mayPersonSeeProject ? "err.ECR-TMPL-0422.projectWithoutMonths\"" : "err.ECR-TMPL-0422.projectWithoutMonthsUnnamed\"", body, StringComparison.Ordinal);
+        Assert.Equal(mayPersonSeeProject, body.Contains(code, StringComparison.Ordinal));
+        Assert.Equal(TemplateVersionStatus.Draft, await db.TemplateVersions.Where(v => v.Id == s.WithMonths.TemplateVersionId).Select(v => v.Status).SingleAsync());
     }
 
     private static Uri Url(string path) => new(path, UriKind.Relative);

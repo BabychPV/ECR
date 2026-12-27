@@ -19,7 +19,8 @@ public sealed class GetBindingSummaryHandler(
     MonthColumnCodes monthCodes,
     IAccessDecisionService access,
     ICurrentUser currentUser,
-    IClock clock)
+    IClock clock,
+    IUnitCatalog? units = null)
 {
     /// <summary>Permission.</summary>
     public const string Permission = "Calculation.View";
@@ -34,7 +35,7 @@ public sealed class GetBindingSummaryHandler(
 
         var overview = await BindingOverview
             .LoadAsync(
-                methodologyId, withLiveTables: true, bindings, drafts, methodologies, monthCodes, DateOnly.FromDateTime(clock.UtcNow), ct)
+                methodologyId, withLiveTables: true, bindings, drafts, methodologies, monthCodes, DateOnly.FromDateTime(clock.UtcNow), ct, units)
             .ConfigureAwait(false);
         return overview.Summarize();
     }
@@ -55,7 +56,8 @@ public sealed class GetBindingPageHandler(
     MonthColumnCodes monthCodes,
     IAccessDecisionService access,
     ICurrentUser currentUser,
-    IClock clock)
+    IClock clock,
+    IUnitCatalog? units = null)
 {
     /// <summary>Permission.</summary>
     public const string Permission = "Calculation.View";
@@ -105,7 +107,7 @@ public sealed class GetBindingPageHandler(
 
         var overview = await BindingOverview
             .LoadAsync(
-                methodologyId, withLiveTables: false, bindings, drafts, methodologies, monthCodes, DateOnly.FromDateTime(clock.UtcNow), ct)
+                methodologyId, withLiveTables: false, bindings, drafts, methodologies, monthCodes, DateOnly.FromDateTime(clock.UtcNow), ct, units)
             .ConfigureAwait(false);
 
         var search = filter.Search?.Trim();

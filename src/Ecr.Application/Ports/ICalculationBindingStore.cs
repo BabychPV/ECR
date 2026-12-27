@@ -301,6 +301,18 @@ public interface ICalculationBindingStore
     public Task<IReadOnlyDictionary<int, IReadOnlyDictionary<string, byte?>>> ListOutputScalesForMethodologiesAsync(
         IReadOnlyCollection<int> methodologyIds, CancellationToken ct);
 
+    /// <summary>
+    /// The calculated columns that take a result of the methodology in another unit than a version of it declares: their number has to be converted
+    /// before it is stored (<see cref="Ecr.Application.Calculations.OutputColumnUnits"/>). Columns without a unit and pairs of the same unit are left out.
+    /// A column in the unit of the result is given only when another column of its table takes the same result in another unit: then nothing is converted.
+    /// </summary>
+    /// <param name="methodologyIds">Methodologies.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Methodology to its columns; a methodology without such a column is absent.</returns>
+    public Task<IReadOnlyDictionary<int, IReadOnlyList<OutputColumnUnit>>> ListOutputColumnUnitsAsync(
+        IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+        => Task.FromResult<IReadOnlyDictionary<int, IReadOnlyList<OutputColumnUnit>>>(new Dictionary<int, IReadOnlyList<OutputColumnUnit>>());
+
     /// <summary>All active bindings of the columns of a template VERSION (P2-1): for the duplicate check on publication.</summary>
     /// <remarks>
     /// The check is only on publication, not on PUT: replacing a source is done with two PUTs ("bind the new →
@@ -358,6 +370,12 @@ public interface ICalculationBindingStore
     }
 }
 
+/// <summary>A result, a table and the unit in which the columns of this table show the result.</summary>
+/// <param name="OutputCode">Result.</param>
+/// <param name="TableDefId">Table.</param>
+/// <param name="UnitId">Unit of the column.</param>
+public sealed record OutputColumnUnit(string OutputCode, int TableDefId, int UnitId);
+
 /// <summary>Receiver column of a binding: everything that needs to be known about it on write.</summary>
 /// <param name="TableDefId">Table that owns the column.</param>
 /// <param name="Code">Column code — for diagnostics that name the culprit.</param>
@@ -366,11 +384,13 @@ public interface ICalculationBindingStore
 /// column (<c>ColumnDef.IsComputed</c>) — otherwise <c>ECR-TMPL-4227</c>.
 /// </param>
 /// <param name="Header">✎ ms-script-inputs-names: заголовок колонки (назва для людини); <c>null</c> — не завантажено.</param>
+/// <param name="UnitId">Unit of the column; <c>null</c> - it has none.</param>
 public sealed record BoundColumnRef(
     int TableDefId,
     string Code,
     Ecr.Domain.Enums.CellDataType DataType,
-    Ecr.Domain.ValueObjects.LocalizedText? Header = null);
+    Ecr.Domain.ValueObjects.LocalizedText? Header = null,
+    int? UnitId = null);
 
 /// <summary>A binding with its column, as the automatic rule sees it.</summary>
 /// <param name="Id">Binding.</param>
@@ -384,6 +404,7 @@ public sealed record BoundColumnRef(
 /// <param name="OutputCode">Output of the methodology.</param>
 /// <param name="MatchJson">Row condition.</param>
 /// <param name="IsActive">Switched on.</param>
+/// <param name="ColumnUnitId">Unit of the column; <c>null</c> - it has none.</param>
 public sealed record BindingFact(
     int Id,
     int TableDefId,
@@ -395,7 +416,8 @@ public sealed record BindingFact(
     bool IsColumnDeleted,
     string OutputCode,
     string MatchJson,
-    bool IsActive);
+    bool IsActive,
+    int? ColumnUnitId = null);
 
 /// <summary>A link of a template: which column of the table holds the name in the month.</summary>
 /// <param name="TableDefId">Table.</param>
@@ -448,9 +470,12 @@ public sealed record UnpublishedMethodologyBinding(
 /// A published methodology version has active <c>MethodologyRule</c> or <c>MethodologyCategoryRule</c>:
 /// the methodology for a row is chosen by rules (RC14, Land).
 /// </param>
+/// <param name="TableDefId">Table of the column.</param>
+/// <param name="ColumnUnitId">Unit of a calculated column; <c>null</c> - it has none, or a formula fills the column.</param>
+/// <param name="ColumnUnitCode">Code of that unit.</param>
 public sealed record ActiveColumnBinding(
     int ColumnDefId, string TableCode, string ColumnCode, string MethodologyCode, string OutputCode, string MatchJson,
-    bool HasSelectionRules = false);
+    bool HasSelectionRules = false, int TableDefId = 0, int? ColumnUnitId = null, string? ColumnUnitCode = null);
 
 /// <summary>Таблиця прив'язки так, як її називає конфігуратор.</summary>
 /// <param name="Code">Код таблиці.</param>

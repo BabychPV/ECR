@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { deleteDocument } from './documentActionsApi';
+import { usePeriodName } from './documentPeriod';
 import { lostDataLines, type LostDataRow } from './lostData';
 import { LazyConfirmModal } from '@/features/workflow/lazyDialogs';
 import { showDone } from '@/shared/ui/notify';
@@ -25,6 +26,7 @@ export default function DeleteDocumentHost({
   onError,
 }: DeleteDocumentHostProps): JSX.Element {
   const queryClient = useQueryClient();
+  const periodName = usePeriodName();
   const navigate = useNavigate();
 
   // ✎ P-1129-ACCESS (R1): the server named whose data will disappear — the dialog asks a second time with the list; `null` — has not asked yet.
@@ -49,7 +51,7 @@ export default function DeleteDocumentHost({
       queryClient.removeQueries({ queryKey: ['document-tables', documentId] });
     },
     onError: async (error) => {
-      const rows = lostDataLines(error);
+      const rows = lostDataLines(error, periodName);
       if (rows !== null && lost === null) {
         setLost(rows);
         remove.reset();

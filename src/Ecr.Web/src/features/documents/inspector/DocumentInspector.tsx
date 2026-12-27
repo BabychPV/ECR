@@ -21,6 +21,7 @@ import { originLabel } from '@/features/audit/CellChangesTable';
 import { useTableStatus } from '@/features/documents/api';
 import { attentionForPeriod, useAttentionFocus, useTableAttention, type TableAttention } from '@/features/grid/rowAttentionStore';
 import { formatDateOnly } from '@/shared/format/dateOnly';
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { yearLabel } from '@/features/documents/yearLayout';
 import { t } from '@/shared/i18n';
@@ -225,6 +226,7 @@ export function DocumentInspector({
     () => (onRevalidate === undefined ? null : () => void onRevalidate([]).catch(() => undefined)),
     [onRevalidate],
   );
+  const periodName = usePeriodName();
   const issues = useDocumentIssues({
     documentId,
     periodKey,
@@ -431,7 +433,7 @@ export function DocumentInspector({
   );
 
   // ✎ LAND-YEAR L7b: a "year" document — "Year 2026" instead of the anchor month ("January 2026" read as "January is shown").
-  const periodLabel = yearLayout ? yearLabel(periodKey) : formatPeriodKey(periodKey) || String(periodKey);
+  const periodLabel = yearLayout ? yearLabel(periodKey) : periodName(periodKey);
   const single = issues.items.every((item) => issueOnSheet(item, activeSheetKey));
 
   const cell = useInspectedCell();
