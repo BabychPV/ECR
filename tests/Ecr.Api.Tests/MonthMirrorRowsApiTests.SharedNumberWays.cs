@@ -14,6 +14,11 @@ using Xunit;
 
 namespace Ecr.Api.Tests;
 
+public abstract partial class MonthMirrorTestsBase
+{
+    private protected static readonly int[] OnlyJanuary = [1];
+}
+
 /// <summary>
 /// fx-shared-number-of-approved-months: a number of one month follows this month, a formula that was changed itself reaches an approved month
 /// by no way, and what the rule costs.
@@ -23,9 +28,9 @@ namespace Ecr.Api.Tests;
 /// off in the product, and with the switch on it begins with January in a year template. So the ways are the move itself, also when it passes
 /// because the whole year is approved and nothing is written, and the calculation after a month was returned to work.
 /// </remarks>
-public sealed partial class MonthMirrorRowsApiTests
+[Collection("SqlServer")]
+public sealed partial class MonthMirrorSharedNumberWaysTests(SqlServerFixture sql, ITestOutputHelper output) : MonthMirrorTestsBase(sql, output)
 {
-    private static readonly int[] OnlyJanuary = [1];
     private static readonly int[] AllMonths = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
     /// <summary>None, then January, then all others but October.</summary>
@@ -440,15 +445,18 @@ public sealed partial class MonthMirrorRowsApiTests
             await ForgetYearAsync(target).ConfigureAwait(false);
         }
     }
+}
 
-    private static async Task TypeAsync(EcrApiFactory app, HttpClient client, YearlyPage page, params (string Alias, string Value)[] cells)
+public abstract partial class MonthMirrorTestsBase
+{
+    private protected static async Task TypeAsync(EcrApiFactory app, HttpClient client, YearlyPage page, params (string Alias, string Value)[] cells)
     {
         var row = await RowOnPageAsync(client, page, page.S.RowKey).ConfigureAwait(false);
         await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, row, cells)).ConfigureAwait(false);
     }
 
     /// <summary>A person has the whole year calculated.</summary>
-    private static async Task CalculateAllAsync(EcrApiFactory app, HttpClient client, YearlyPage page)
+    private protected static async Task CalculateAllAsync(EcrApiFactory app, HttpClient client, YearlyPage page)
     {
         using var answer = await WorkflowStepAsync(client, page.S, "recalculate", new { periodKey = 202612, full = true }).ConfigureAwait(false);
         var text = await answer.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -457,7 +465,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>A month that was returned to work is submitted and approved at the real time, with the numbers it shows now.</summary>
-    private static async Task ApproveAgainNowAsync(Scenario s, int month)
+    private protected static async Task ApproveAgainNowAsync(Scenario s, int month)
     {
         await using var db = s.Builder.CreateContext();
         await using var transaction = await db.Database.BeginTransactionAsync().ConfigureAwait(false);
@@ -471,7 +479,7 @@ public sealed partial class MonthMirrorRowsApiTests
         await transaction.CommitAsync().ConfigureAwait(false);
     }
 
-    private static async Task MayCalculateAsync(Scenario s)
+    private protected static async Task MayCalculateAsync(Scenario s)
     {
         await using var db = s.Builder.CreateContext();
         var role = await db.RoleAssignments.Where(a => db.Users.Any(u => u.Id == a.UserId && u.UserName == s.UserName))
@@ -479,7 +487,10 @@ public sealed partial class MonthMirrorRowsApiTests
         db.RolePermissions.Add(new RolePermission(role, "Calculation.Recalculate"));
         await db.SaveChangesAsync().ConfigureAwait(false);
     }
+}
 
+public sealed partial class MonthMirrorSharedNumberWaysTests
+{
     private static async Task<(HttpStatusCode Status, string Answer)> MoveFromAprilAsync(EcrApiFactory app, string userName, Scenario s, int targetVersionId)
     {
         using var client = app.CreateClient();

@@ -16,7 +16,7 @@ namespace Ecr.Api.Tests;
 /// A formula reads a column with <c>[Period:-1]</c>, and the column is kept once a year: by the layout of the version, or by the setting
 /// <c>Collection:MonthColumnRouting</c>. The page of the month before shows the value of the month that keeps it, so every later month reads that value.
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorMovedFormulaTests
 {
     private const string OffsetColumn = "PREV";
 

@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Ecr.Api.Tests;
 
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorLateRowsTests
 {
     /// <summary>
     /// A row added on the page of the year gets its number of the year, whether January is approved or not. The number is kept in January.
@@ -79,8 +79,11 @@ public sealed partial class MonthMirrorRowsApiTests
                 Assert.False(await MarkedAsync(client, s).ConfigureAwait(true));
             },
             beforeStart: s => AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula: false, source: "M10"));
+}
 
-    private static async Task ExpectNumberAsync(
+public abstract partial class MonthMirrorTestsBase
+{
+    private protected static async Task ExpectNumberAsync(
         Scenario s, EcrApiFactory app, HttpClient client, YearlyPage page, string formula, string rowKey, decimal value, string answer)
     {
         var expected = (Period: Jan, Row: rowKey, Value: (decimal?)value);
@@ -97,13 +100,13 @@ public sealed partial class MonthMirrorRowsApiTests
             + $"\npage: {await RowOnPageAsync(client, page, rowKey).ConfigureAwait(false)}\nserver: {app.ErrorsText}");
     }
 
-    private static async Task<JsonElement> RowOnPageAsync(HttpClient client, YearlyPage page, string rowKey)
+    private protected static async Task<JsonElement> RowOnPageAsync(HttpClient client, YearlyPage page, string rowKey)
         => JsonDocument.Parse(await ReadAsync(
                 client, $"/api/v1/documents/{page.S.Doc.DocumentId}/tables/{page.TableInstanceId}?periodKey={Jan}").ConfigureAwait(false))
             .RootElement.GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("rowKey").GetString() == rowKey);
 
     /// <summary>The jobs and the errors of the document, for the message of a failure.</summary>
-    private static async Task<string> StateAsync(Scenario s)
+    private protected static async Task<string> StateAsync(Scenario s)
     {
         await using var db = s.Builder.CreateContext();
         var id = s.Doc.DocumentId;
@@ -117,7 +120,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>A column of the year with the source * 2, on request with a factor that reads a registry and is always 1.</summary>
-    private static async Task AddYearFormulaAsync(Scenario s, string code, bool readsRegistry, bool monthFormula, string source = "PLAIN")
+    private protected static async Task AddYearFormulaAsync(Scenario s, string code, bool readsRegistry, bool monthFormula, string source = "PLAIN")
     {
         static LocalizedText Name(string text) => new(new Dictionary<string, string> { ["en"] = text });
 
@@ -152,7 +155,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>The calculated cells of a column in all months of the document, the empty ones too: the rule counts them all.</summary>
-    private static async Task<List<(int Period, string Row, decimal? Value)>> CalculatedAsync(Scenario s, string code)
+    private protected static async Task<List<(int Period, string Row, decimal? Value)>> CalculatedAsync(Scenario s, string code)
     {
         await using var db = s.Builder.CreateContext();
         var found = await (

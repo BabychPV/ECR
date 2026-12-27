@@ -21,7 +21,8 @@ namespace Ecr.Api.Tests;
 /// or approves the month then would keep the number of the old value.
 /// </summary>
 /// <remarks>The next process holds every calculation until the test has looked, so the moment does not depend on the speed of the machine.</remarks>
-public sealed partial class DependentMonthsApiTests
+[Collection("SqlServer")]
+public sealed partial class DependentMonthsOwedWorkTests(SqlServerFixture sql) : DependentMonthsTestsBase(sql)
 {
     [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -88,9 +89,12 @@ public sealed partial class DependentMonthsApiTests
                 $"With the new number the submission is refused too: {(int)again.StatusCode} {await again.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{done}");
         }
     }
+}
 
+public abstract partial class DependentMonthsTestsBase
+{
     /// <summary>The reader shows 50, and nothing is left to do.</summary>
-    private async Task SettleFiftyAsync(Scenario s, bool databaseQueue, bool keepSubmitted)
+    private protected async Task SettleFiftyAsync(Scenario s, bool databaseQueue, bool keepSubmitted)
     {
         using (var app = Boot(databaseQueue: databaseQueue))
         {
@@ -111,7 +115,7 @@ public sealed partial class DependentMonthsApiTests
     /// A process saves 77 and is killed while the job of formulas runs. The test host can only stop in order, so the row of the job is put back
     /// to what it was while the job ran (its claim and lease with it), and what the stop has stored is taken away.
     /// </summary>
-    private async Task KillWhileCalculatingAsync(Scenario s, bool databaseQueue)
+    private protected async Task KillWhileCalculatingAsync(Scenario s, bool databaseQueue)
     {
         var kept = $"##owed_{Guid.NewGuid():N}";
         await using var connection = new SqlConnection(sql.ConnectionString);
@@ -158,13 +162,13 @@ public sealed partial class DependentMonthsApiTests
         Assert.Equal([(March, 50m)], await ShownAsync(s, otherSheet: true).ConfigureAwait(false));
     }
 
-    private static Task<HttpResponseMessage> SubmitMarchAsync(HttpClient client, Scenario s, int sheetDefId)
+    private protected static Task<HttpResponseMessage> SubmitMarchAsync(HttpClient client, Scenario s, int sheetDefId)
         => client.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/submit", UriKind.Relative),
             new { sheetDefId, periodKey = March, acknowledgeWarnings = true });
 
     /// <summary>The numbers of March in the sheet that reads the changed value: of the sheet itself, and of its copies.</summary>
-    private static async Task<List<(long? CopyId, decimal Value)>> ReaderNumbersAsync(Scenario s)
+    private protected static async Task<List<(long? CopyId, decimal Value)>> ReaderNumbersAsync(Scenario s)
     {
         await using var db = s.Builder.CreateContext();
         var sheet = s.ReaderSheet!.Value.Id;
@@ -185,7 +189,7 @@ public sealed partial class DependentMonthsApiTests
     }
 
     /// <summary>What the document still waits for, for the message of a red test.</summary>
-    private static async Task<string> OpenWorkAsync(Scenario s)
+    private protected static async Task<string> OpenWorkAsync(Scenario s)
     {
         var named = $"\"documentId\":{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)},";
         await using var db = s.Builder.CreateContext();
@@ -197,10 +201,10 @@ public sealed partial class DependentMonthsApiTests
     }
 
     /// <summary>One calculation of the next process.</summary>
-    private sealed record OwedRun(string Kind, string Payload, string Before, string After, DateTime From, DateTime To);
+    private protected sealed record OwedRun(string Kind, string Payload, string Before, string After, DateTime From, DateTime To);
 
     /// <summary>Holds the calculations of the next process until the test has looked, and writes down which one changed the number.</summary>
-    private sealed class OwedWork(Scenario s)
+    private protected sealed class OwedWork(Scenario s)
     {
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -236,14 +240,14 @@ public sealed partial class DependentMonthsApiTests
                 .Select(n => n.Value.ToString("0.##", CultureInfo.InvariantCulture)));
     }
 
-    private sealed class HeldFormulaJob(FormulaRecalculationJob job, OwedWork work) : IFormulaRecalculationJob
+    private protected sealed class HeldFormulaJob(FormulaRecalculationJob job, OwedWork work) : IFormulaRecalculationJob
     {
         /// <inheritdoc />
         public Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
             => work.RunAsync(nameof(IFormulaRecalculationJob), job, payload, progress, ct);
     }
 
-    private sealed class HeldRecalculationJob(RecalculationJob job, OwedWork work) : IRecalculationJob
+    private protected sealed class HeldRecalculationJob(RecalculationJob job, OwedWork work) : IRecalculationJob
     {
         /// <inheritdoc />
         public Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)

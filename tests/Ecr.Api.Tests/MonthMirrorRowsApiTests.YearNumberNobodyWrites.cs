@@ -14,7 +14,7 @@ namespace Ecr.Api.Tests;
 /// An old number of the year that no job may write. A submission that asks for it again and again holds the next one until a job without
 /// work is over.
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorYearNumberTests
 {
     /// <summary>The number is kept in January. January is closed and the project has no window: the job of formulas leaves it as it is.</summary>
     [Theory]

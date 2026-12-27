@@ -17,7 +17,7 @@ namespace Ecr.Api.Tests;
 /// fx-migration-changes-approved-month, the other states of the year: a move that changes only the formula of a shared column, 500 before and
 /// 600 after it.
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorMovedFormulaTests
 {
     private static readonly int[] FirstThreeMonths = [1, 2, 3];
 
@@ -290,9 +290,12 @@ public sealed partial class MonthMirrorRowsApiTests
             await ForgetYearAsync(target).ConfigureAwait(false);
         }
     }
+}
 
+public abstract partial class MonthMirrorTestsBase
+{
     /// <summary>Moves the document and waits for the recalculation after it.</summary>
-    private static async Task<(HttpStatusCode Status, string Answer)> MovedToAsync(
+    private protected static async Task<(HttpStatusCode Status, string Answer)> MovedToAsync(
         EcrApiFactory app, HttpClient client, YearlyPage page, string user, int target)
     {
         using var move = await MoveToAsync(app, user, page.S, target, dryRun: false).ConfigureAwait(false);
