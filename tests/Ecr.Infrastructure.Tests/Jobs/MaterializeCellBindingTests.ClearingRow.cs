@@ -130,6 +130,7 @@ public sealed partial class MaterializeCellBindingTests
     }
 
     /// <summary>March holds as many rows as its table may have. A clearing adds none, so the limit does not hold it back.</summary>
+    /// <remarks>Mixed, not Dynamic: a dynamic table has no rows of the template (<see cref="TableDef.AddRow"/>), and a version with one cannot be read.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -140,7 +141,7 @@ public sealed partial class MaterializeCellBindingTests
         await using var cleanup = stand;
         var table = stand.Chain.TableDefId;
         await stand.Db.TableDefs.Where(t => t.Id == table).ExecuteUpdateAsync(s => s
-            .SetProperty(t => t.RowMode, TableRowMode.Dynamic)
+            .SetProperty(t => t.RowMode, TableRowMode.Mixed)
             .SetProperty(t => t.MaxDynamicRows, (int?)1));
         await using var provider = await YearProviderAsync();
         await AddOtherRowOfMarchAsync(provider, stand);
