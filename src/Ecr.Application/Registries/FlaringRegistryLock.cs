@@ -51,7 +51,7 @@ public sealed record FlaringRegistryEdit(ValidityWindow? OldWindow, ValidityWind
 /// <param name="currentUser">Who changes the list.</param>
 /// <param name="atCommit">Asks once more at the end of the transaction; <c>null</c> - only in tests that build the lock by hand.</param>
 public sealed class FlaringRegistryLock(
-    IGasCompositionStore store, IAccessDecisionService access, ICurrentUser currentUser, FlaringEditsAtCommit? atCommit = null)
+    IGasCompositionStore store, IAccessDecisionService access, ICurrentUser currentUser, LockedMonthsAtCommit? atCommit = null)
 {
     /// <summary>Роль довідника місць факела AF (✎ no-hardcode-templates PR8: довідник — за роллю, код — дані).</summary>
     public const string LocationRole = "flare.location";
@@ -74,9 +74,11 @@ public sealed class FlaringRegistryLock(
     /// <param name="definition">Довідник.</param>
     /// <param name="edits">Зміни записів (порожньо — лише право).</param>
     /// <param name="ct">Скасування.</param>
+    /// <param name="willWrite"><c>false</c> - only a check (dryRun): refused like the write, but waits for nobody.</param>
     /// <exception cref="Errors.AccessDeniedException">403: немає <c>GasComposition.Edit</c>.</exception>
     /// <exception cref="Errors.BusinessRuleException">409: зміна зачіпає замкнений період.</exception>
-    public async Task EnsureEditAllowedAsync(RegistryDef definition, IReadOnlyCollection<FlaringRegistryEdit> edits, CancellationToken ct)
+    public async Task EnsureEditAllowedAsync(
+        RegistryDef definition, IReadOnlyCollection<FlaringRegistryEdit> edits, CancellationToken ct, bool willWrite = true)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(edits);
@@ -100,7 +102,10 @@ public sealed class FlaringRegistryLock(
             GasCompositionRules.RequireUnlocked(range, locked);
         }
 
-        atCommit?.Add(definition.Id, ranges);
+        if (willWrite)
+        {
+            atCommit?.Add([definition.Id], ranges);
+        }
     }
 
     /// <summary>Дати, на яких зміни змінюють видимий склад довідника.</summary>

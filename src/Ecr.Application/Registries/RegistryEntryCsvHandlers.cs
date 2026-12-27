@@ -312,7 +312,8 @@ public sealed class ImportRegistryEntriesHandler(
                                 : FlaringRegistryEdit.Insert(null);
                     })]),
                 flaring,
-                ct)
+                ct,
+                willWrite: !dryRun)
             .ConfigureAwait(false);
 
         // ⛔ RT-10b (§4.6): складений ключ довідника. Первинний ключ знаходить наявний запис
