@@ -124,6 +124,22 @@ describe('RowDrawer: unsaved values', () => {
     expect(hasUnsavedChanges()).toBe(false);
   });
 
+  it('a reload or a closed tab makes the browser ask while a typed value is there, and only then', async () => {
+    const asks = (): boolean => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    await openNewRow();
+    expect(asks()).toBe(false);
+
+    fireEvent.change(nameField(), { target: { value: 'Outfall C' } });
+    expect(asks()).toBe(true);
+
+    fireEvent.keyDown(nameField(), { key: 'Escape' });
+    fireEvent.click(await screen.findByRole('button', { name: Discard }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'New row' })).toBeNull();
+    });
+    expect(asks()).toBe(false);
+  });
+
   it('a drawer in which nothing was typed closes at once', async () => {
     await openNewRow();
     expect(hasUnsavedChanges()).toBe(false);
