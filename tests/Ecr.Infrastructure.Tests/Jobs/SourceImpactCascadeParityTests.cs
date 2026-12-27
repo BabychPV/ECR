@@ -385,7 +385,7 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql,
     private static DbBackgroundJobScheduler Scheduler(Host host)
         => new(host.Queue, new QuartzJobScheduler(null, new JobProgressStore(host.Db), new SystemClock()), new JobQueueSignal());
 
-    private static RecalculationService FormulaService()
+    internal static RecalculationService FormulaService()
     {
         var rows = Substitute.For<IRowStore>();
         rows.GetTableInstancesAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
