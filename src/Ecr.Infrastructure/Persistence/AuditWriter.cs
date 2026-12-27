@@ -248,13 +248,13 @@ public sealed class AuditWriter(
             await readerMonths
                 .OnInputsWrittenAsync(
                     changes.Where(c => !CellChangeOrigins.IsNotInput(c.Origin))
-                        .Select(c => (c.DocumentId, c.Address.PeriodKey.Value, c.Address.ColumnDefId)),
+                        .Select(c => (c.DocumentId, c.Address.PeriodKey.Value, c.Address.ColumnDefId, c.Address.TableRowId)),
                     ct)
                 .ConfigureAwait(false);
             await readerMonths
                 .OnFormulasWrittenAsync(
                     changes.Where(c => c.Origin == CellChangeOrigins.Recalculation)
-                        .Select(c => (c.DocumentId, c.Address.PeriodKey.Value, c.Address.ColumnDefId)),
+                        .Select(c => (c.DocumentId, c.Address.PeriodKey.Value, c.Address.ColumnDefId, c.Address.TableRowId)),
                     ct)
                 .ConfigureAwait(false);
         }

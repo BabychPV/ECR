@@ -188,6 +188,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "approvals of the originals (SheetCopyId == null): an approved original gets no pass of its own; the marks themselves are per sheet and month",
         ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.Header.cs"] =
             "F46: which sheets the document has in its months, the originals and the copies alike: the marks are per sheet and month (OutOfDateMarks)",
+        ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.LateRows.cs"] =
+            "A21: the approval and the mirror of the row's own instance, the original or the same copy",
         ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.LostFormulas.cs"] =
             "the document of ONE instance by its id, the original or a copy; which months the document has, of the originals and the copies alike: the marks are per sheet and month (OutOfDateMarks)",
         ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] =
