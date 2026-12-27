@@ -251,6 +251,17 @@ describe('RowPermitSection (j1)', () => {
     expect(document.querySelector('[data-permit-split-denied]')?.textContent).toBe(reason);
   });
 
+  it('F06: a number put by hand in place of a formula stops the submission until it is divided, and the section says so', () => {
+    const month = seaWaterRow().splitMonths[0]!;
+    const cell = { columnCode: 'Feb', total: '12.4', parts: [null, null], isSplit: false, isCalculated: true };
+    show({ columnCode: 'Feb', value: '12.4', isCalculated: true }, [seaWaterRow({ splitMonths: [{ ...month, columnCodes: ['Feb'], cells: [cell] }] })]);
+
+    const section = document.querySelector('[data-permit-split-info]')?.textContent;
+    expect(section).toContain('permits.history.splitNeeded');
+    expect(section).not.toContain('permits.divide.why');
+    expect(screen.getByRole('button', { name: 'permits.divide.open' })).toBeTruthy();
+  });
+
   it.each([['Total', '0.0000'], ['Sum', '3']])('no such note for a zero or a formula (%s, %s)', (columnCode, value) => {
     show({ columnCode, isCalculated: true, value });
 
