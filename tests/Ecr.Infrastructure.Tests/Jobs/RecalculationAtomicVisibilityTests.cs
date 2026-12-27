@@ -32,7 +32,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
-public sealed class RecalculationAtomicVisibilityTests(SqlServerFixture sql)
+public sealed partial class RecalculationAtomicVisibilityTests(SqlServerFixture sql)
 {
     private const int FormulaId = 952_100;
     private const decimal Stale = -1m;

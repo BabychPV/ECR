@@ -53,13 +53,19 @@ internal static class DyingCalculation
     }
 
     /// <summary>One calculation in this process.</summary>
-    public static async Task RunAsync(
+    public static Task RunAsync(
         ServiceProvider process, RecalculationRequest request, ICalculationRunner runner, Func<EcrDbContext, RunCalculationHandler> runs,
         RecalculationService formulas)
+        => RunAsync(process, request, runner, runs, _ => formulas);
+
+    /// <summary>One calculation in this process whose formulas are written with the connection of the job.</summary>
+    public static async Task RunAsync(
+        ServiceProvider process, RecalculationRequest request, ICalculationRunner runner, Func<EcrDbContext, RunCalculationHandler> runs,
+        Func<EcrDbContext, RecalculationService> formulas)
     {
         await using var scope = process.CreateAsyncScope();
-        var job = ActivatorUtilities.CreateInstance<RecalculationJob>(
-            scope.ServiceProvider, runner, runs(scope.ServiceProvider.GetRequiredService<EcrDbContext>()), formulas);
+        var db = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
+        var job = ActivatorUtilities.CreateInstance<RecalculationJob>(scope.ServiceProvider, runner, runs(db), formulas(db));
         await job.ExecuteAsync(request, Substitute.For<IJobProgress>(), CancellationToken.None);
     }
 
@@ -102,6 +108,24 @@ internal static class DyingCalculation
         {
             Dead |= command.CommandText.Contains("SET CellChangeWatermark", StringComparison.Ordinal);
             return Dead ? throw new InvalidOperationException("The process has ended.") : result;
+        }
+    }
+
+    /// <summary>The process goes on after the switch, but something else happens before its next command: it was slow.</summary>
+    internal sealed class SlowAfterSwitch(Func<Task> meanwhile) : DbCommandInterceptor
+    {
+        public bool Waited { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!Waited && command.CommandText.Contains("SET CellChangeWatermark", StringComparison.Ordinal))
+            {
+                Waited = true;
+                await meanwhile();
+            }
+
+            return result;
         }
     }
 
