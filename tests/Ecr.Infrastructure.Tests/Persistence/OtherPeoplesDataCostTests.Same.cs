@@ -105,7 +105,7 @@ public sealed partial class OtherPeoplesDataCostTests
                 new("@documentId", w.Doc.DocumentId), new("@copy", SqlDbType.BigInt) { Value = DBNull.Value }, Moment("@since", since),
                 new("@months", Json(months.Select(p => new { p, s = since.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture), c = w.Doc.ColumnDefIds }))),
                 new("@periods", Json(months)), new("@columns", Json(w.Doc.ColumnDefIds.Select(c => new { p = months[0], c }))),
-                new("@sheet", w.Doc.SheetDefId), new("@period", months[0]), new("@known", 0L), new("@action", SqlDbType.TinyInt) { Value = (byte)0 },
+                new("@sheet", w.Doc.SheetDefId), new("@period", months[0]), new("@known", SqlDbType.BigInt) { Value = 0L }, new("@action", SqlDbType.TinyInt) { Value = (byte)0 },
             ];
             var ofMonths = await FirstAsync(w.Db, FormerCounts, column: 0, Parameters());
             seen += ofMonths;

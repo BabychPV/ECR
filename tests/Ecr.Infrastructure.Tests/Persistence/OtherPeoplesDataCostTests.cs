@@ -101,7 +101,7 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
                 w.Db, AuditReader.SubmittedMarkSql, column: 0,
                 new("@documentId", w.Doc.DocumentId), new("@copy", SqlDbType.BigInt) { Value = DBNull.Value }, Moment("@since", At),
                 new("@columns", Json(w.Doc.ColumnDefIds.Select(c => new { p = period, c }))), new("@sheet", w.Doc.SheetDefId), new("@period", period),
-                new("@known", 0L), new("@action", SqlDbType.TinyInt) { Value = (byte)ApprovalAction.SourceRefreshed },
+                new("@known", SqlDbType.BigInt) { Value = 0L }, new("@action", SqlDbType.TinyInt) { Value = (byte)ApprovalAction.SourceRefreshed },
                 new("@periods", Json(new[] { period, period })))));
     }
 
@@ -186,13 +186,16 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
         var store = new BindingMonthStore(w.Db);
         await CompareAsync(
             w, "calc.CalculationRun", 10, 4_990, true,
-            n => w.Db.Database.ExecuteSqlAsync($"""
-                INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
-                SELECT 1000000 + n.N, 202601, NULL, s.Status, {At}, {At.AddMinutes(1)}
-                  FROM (SELECT TOP ({n}) ROW_NUMBER() OVER (ORDER BY NEWID()) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
-                 CROSS JOIN (VALUES (N'Current'), (N'Superseded')) AS s (Status)
-                 WHERE NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS r WHERE r.ProjectId = 1000000 + n.N);
-                """),
+            async n =>
+            {
+                var had = await w.Db.CalculationRuns.CountAsync();
+                await w.Db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+                    SELECT {1_000_000 + had} + n.N, 202601, NULL, s.Status, {At}, {At.AddMinutes(1)}
+                      FROM (SELECT TOP ({n}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+                     CROSS JOIN (VALUES (N'Current'), (N'Superseded')) AS s (Status);
+                    """);
+            },
             async () => Assert.False(await store.RunOverlapsAsync([w.Doc.TableDefId], At.AddMinutes(-1), alsoRunning, CancellationToken.None)));
     }
 
@@ -213,9 +216,10 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
     /// <summary>The indexes of the questions above, also where the archive takes a whole part of the table over: there both tables have to be alike.</summary>
     [Theory]
     [InlineData("cfg.ColumnDef", "IX_ColumnDef_CascadeFromColumnId", "CascadeFromColumnId", "")]
+    [InlineData("doc.Document", "IX_Document_Template", "TemplateId,ProjectId", "")]
     [InlineData("ext.RowWindowValue", "IX_RowWindowValue_Map", "RowWindowMapId", "")]
     [InlineData("wf.ApprovalState", "IX_ApprovalState_Status", "Status,SheetDefId", "")]
-    [InlineData("calc.CalculationRun", "IX_CalculationRun_CurrentMonth", "PeriodKey", "([Status]='Current')")]
+    [InlineData("calc.CalculationRun", "IX_CalculationRun_CurrentMonth", "PeriodKey,ProjectId,DocumentId,CalcSubjectId", "([Status]='Current')")]
     [InlineData("aud.SecurityEvent", "IX_SecurityEvent_Document", "EventType,ChangedAt", "([EventType] IN (N'DocumentDeleted', N'DocumentKeyChanged', N'DocumentVersionMigrated'))")]
     [InlineData("arc.AuditSecurityEvent", "IX_SecurityEvent_Document", "EventType,ChangedAt", "([EventType] IN (N'DocumentDeleted', N'DocumentKeyChanged', N'DocumentVersionMigrated'))")]
     [Trait("Finding", "H08")]
