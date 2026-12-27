@@ -176,6 +176,28 @@ public sealed partial class RecalculationQuartzYearRunSqlTests
         Assert.Equal(ExpectedResults(4), await ResultAsync(world, 4));
     }
 
+    /// <summary>
+    /// The same change together with two others: the ids of the bindings switched on have the same sum of squares as the id of the one switched off.
+    /// </summary>
+    /// <remarks>Mutation: compare a sum over the ids instead of the bindings - March has results of the methodology.</remarks>
+    [Fact]
+    [Trait("Finding", "G09")]
+    public async Task Bindings_changed_with_an_equal_sum_of_squared_ids_count_for_the_later_months()
+    {
+        var world = await ArrangeAsync();
+        await ExecuteAsync(SquareSumBindings.ArrangeSql, ("@table", world.Doc.TableDefId), ("@output", Code("M", 3)));
+        await using var provider = Provider();
+        await provider.GetRequiredService<ITemplateLayoutRegistry>().RefreshAsync(CancellationToken.None);
+        var press = new HookProgress((step, formulasDone) => step == 1 && formulasDone, () => ExecuteAsync(
+            SquareSumBindings.SwitchSql, ("@table", world.Doc.TableDefId), ("@output", Code("M", 3))));
+
+        await RunAsync(provider, YearRequest(world), press);
+
+        Assert.True(press.Fired);
+        Assert.Equal(Code("M", 3) + "|", await ResultAsync(world, 3));
+        Assert.Equal(ExpectedResults(4), await ResultAsync(world, 4));
+    }
+
     private static async Task RunAsync(ServiceProvider provider, object payload, IJobProgress progress)
     {
         await using var scope = provider.CreateAsyncScope();
