@@ -212,6 +212,65 @@ public sealed partial class MonthMirrorRowsApiTests
             },
             beforeStart: s => PutAsync(s, Jan, s.RowKey, "PLAIN", 4m));
 
+    /// <summary>E06 with F13: rows of two units, one of them late in the approved January: a total for each unit, without the late cell.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F13")]
+    public Task The_total_of_a_unit_leaves_a_late_row_of_the_approved_month_out()
+    {
+        var units = new List<int>();
+        return OnYearlyPageAsync(
+            [1],
+            async (s, app, client, page) =>
+            {
+                await ExpectAsync(
+                    app, HttpStatusCode.OK,
+                    page.PatchNewRowAsync(
+                        client, "LATER", ("PLAIN", "3"), ("STR", units[0].ToString(CultureInfo.InvariantCulture)))).ConfigureAwait(true);
+                Assert.Equal([(units[0], 4m, 1), (units[1], 5m, 1)], await TotalsAsync().ConfigureAwait(true));
+
+                await ExpectAsync(app, HttpStatusCode.NoContent, ReopenAsync(client, s, 1)).ConfigureAwait(true);
+                Assert.Equal([(units[0], 7m, 2), (units[1], 5m, 1)], await TotalsAsync().ConfigureAwait(true));
+
+                async Task<List<(int Unit, decimal Sum, int Count)>> TotalsAsync()
+                {
+                    using var totals = await TableRowsPagingApiTests.GetAsync(
+                        client, $"/api/v1/documents/{s.Doc.DocumentId}/tables/{page.TableInstanceId}/totals").ConfigureAwait(false);
+                    return [.. totals.RootElement.GetProperty("columns").GetProperty(s.ColumnCodes["PLAIN"]).GetProperty("units").EnumerateArray()
+                        .Select(u => (
+                            u.GetProperty("unitId").GetInt32(),
+                            decimal.Parse(u.GetProperty("sum").ToString(), CultureInfo.InvariantCulture),
+                            u.GetProperty("count").GetInt32()))];
+                }
+            },
+            beforeStart: async s =>
+            {
+                await PutAsync(s, Jan, s.RowKey, "PLAIN", 4m).ConfigureAwait(false);
+                await using var db = s.Builder.CreateContext();
+                units.AddRange(await db.Database.SqlQuery<int>($"SELECT TOP (2) Id AS Value FROM uom.Unit ORDER BY Id").ToListAsync().ConfigureAwait(false));
+
+                // The first column becomes the unit column right after PLAIN; a second row has the other unit.
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE cfg.ColumnDef SET Ordinal = Ordinal + 100 WHERE TableDefId = {s.Doc.TableDefId} AND Id NOT IN ({s.ColumnIds["STR"]}, {s.ColumnIds["PLAIN"]});
+                    UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Unit}, Ordinal = 50 WHERE Id = {s.ColumnIds["STR"]};
+                    """).ConfigureAwait(false);
+                var second = await new Ecr.Infrastructure.Persistence.BulkCellLoader(s.Builder.ConnectionString, 1000)
+                    .ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None).ConfigureAwait(false);
+                var january = s.Others[Jan];
+                db.TableRows.Add(new TableRow(new PeriodKey(Jan), second, january.TableInstanceId, RowKey.Create("SECOND"), 2, DateTime.UtcNow));
+                foreach (var (row, unit) in new[] { (january.RowIds[0], units[0]), (second, units[1]) })
+                {
+                    db.CellValues.Add(new CellValue(
+                        new CellAddress(new PeriodKey(Jan), row, s.ColumnIds["STR"]), s.Doc.TableDefId, new CellValueData { ValueUnitId = unit }));
+                }
+
+                db.CellValues.Add(new CellValue(
+                    new CellAddress(new PeriodKey(Jan), second, s.ColumnIds["PLAIN"]), s.Doc.TableDefId, new CellValueData { ValueNumeric = 5m }));
+                await db.SaveChangesAsync().ConfigureAwait(false);
+            });
+    }
+
     /// <summary>The answer to the added row names the approved months it is not in, and the row.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]

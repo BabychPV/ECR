@@ -71,6 +71,18 @@ describe('E06: server totals of a long table by unit', () => {
     ]);
   });
 
+  it('F13: neither the number nor the unit of a late row changes a total that leaves the row out', () => {
+    const late = {
+      ...slice,
+      columns: slice.columns.map((column) => ({ ...column, leavesLateRowsOut: true })),
+      rows: slice.rows.map((row) => ({ ...row, addedAfterApproval: true })),
+    } as TableSliceDto;
+
+    for (const pending of [edits(['QTY', '40']), edits(['UOM', 4]), edits(['UOM', 4], ['QTY', '40'])]) {
+      expect(units(pending, late)).toEqual([{ unitId: 7, sum: '100', count: 6 }, { unitId: 4, sum: '50', count: 3 }]);
+    }
+  });
+
   it('a saved unit, alone or with the number, counts once', () => {
     save([{ columnCode: 'UOM', value: '4' }, { columnCode: 'QTY', value: '12' }]);
     expect(units()).toEqual([{ unitId: 7, sum: '90', count: 5 }, { unitId: 4, sum: '62', count: 4 }]);

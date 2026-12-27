@@ -75,6 +75,75 @@ public sealed class TableTotalsByUnitTests(PagingDatabase database) : IClassFixt
         Assert.Equal(new string?[] { null, null, null, null, c.ToString(CultureInfo.InvariantCulture), null }, ofRows);
     }
 
+    /// <summary>"amount, amount, unit": every number column that stands before the unit column takes its unit; a text column ends the group.</summary>
+    [Fact]
+    public async Task All_number_columns_before_the_unit_column_take_its_unit()
+    {
+        var (doc, a, b, c) = await ArrangeAsync().ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            // The order becomes 4, 1, 5, 2, 3: number, text, number with a unit of its own, number, unit.
+            Assert.Equal(5, await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                UPDATE cfg.ColumnDef
+                   SET Ordinal = CASE Id WHEN {doc.ColumnDefIds[3]} THEN 1 WHEN {doc.ColumnDefIds[0]} THEN 3 WHEN {doc.ColumnDefIds[4]} THEN 5
+                                         WHEN {doc.ColumnDefIds[1]} THEN 6 ELSE 7 END
+                 WHERE TableDefId = {doc.TableDefId};
+                """).ConfigureAwait(true));
+        }
+
+        await ExpectAsync(doc, first: [(null, 160m, 5), (c, 50m, 1)]).ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            // The text column moves to the front: 1, 4, 5, 2, 3.
+            Assert.Equal(1, await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE cfg.ColumnDef SET Ordinal = 0 WHERE Id = {doc.ColumnDefIds[0]}").ConfigureAwait(true));
+        }
+
+        await ExpectAsync(doc, first: [(b, 40m, 2), (a, 80m, 2), (null, 40m, 1), (c, 50m, 1)]).ConfigureAwait(true);
+
+        async Task ExpectAsync(TestDocument document, (int? Unit, decimal Sum, int Count)[] first)
+        {
+            var (user, _) = await TableRowsPagingApiTests.ReaderAsync(sql, document, denyColumn: false).ConfigureAwait(false);
+            var codes = await TableRowsPagingApiTests.CodesAsync(sql, document).ConfigureAwait(false);
+            using var app = new EcrApiFactory(sql);
+            using var client = await TableRowsPagingApiTests.SignInAsync(app, user).ConfigureAwait(false);
+            using var totals = await TableRowsPagingApiTests
+                .GetAsync(client, $"/api/v1/documents/{document.DocumentId}/tables/{document.TableInstanceId}/totals").ConfigureAwait(false);
+            var columns = totals.RootElement.GetProperty("columns");
+            AssertUnits(columns, codes[document.ColumnDefIds[3]], first);
+            AssertUnits(columns, codes[document.ColumnDefIds[1]], (b, 40m, 2), (a, 80m, 2), (null, 40m, 1), (c, 50m, 1));
+            Assert.False(columns.GetProperty(codes[document.ColumnDefIds[4]]).TryGetProperty("units", out _));
+        }
+    }
+
+    /// <summary>Defaults: a cell nobody filled counts with the number and the unit of its column, one left empty on purpose does not.</summary>
+    [Fact]
+    public async Task Cells_nobody_filled_count_by_unit_with_their_defaults()
+    {
+        var (doc, a, b, c) = await ArrangeAsync().ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                UPDATE cfg.ColumnDef SET DefaultValue = N'7' WHERE Id = {doc.ColumnDefIds[1]};
+                UPDATE cfg.ColumnDef SET DefaultValue = {c.ToString(CultureInfo.InvariantCulture)} WHERE Id = {doc.ColumnDefIds[2]};
+                DELETE FROM doc.CellValue WHERE ColumnDefId = {doc.ColumnDefIds[1]} AND ValueNumeric IN (20, 40);
+                UPDATE doc.CellValue SET ValueNumeric = NULL, IsEmpty = 1 WHERE ColumnDefId = {doc.ColumnDefIds[1]} AND ValueNumeric = 30;
+                """).ConfigureAwait(true);
+        }
+
+        var (user, _) = await TableRowsPagingApiTests.ReaderAsync(sql, doc, denyColumn: false).ConfigureAwait(true);
+        var codes = await TableRowsPagingApiTests.CodesAsync(sql, doc).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await TableRowsPagingApiTests.SignInAsync(app, user).ConfigureAwait(true);
+        using var totals = await TableRowsPagingApiTests
+            .GetAsync(client, $"/api/v1/documents/{doc.DocumentId}/tables/{doc.TableInstanceId}/totals").ConfigureAwait(true);
+
+        // b: 10 of row 1 (row 3 is empty on purpose); a: 7 of row 2 and 60 of row 6; c: 7 of row 4 and 50 of row 5.
+        AssertUnits(totals.RootElement.GetProperty("columns"), codes[doc.ColumnDefIds[1]], (b, 10m, 1), (a, 67m, 2), (c, 57m, 2));
+    }
+
     /// <summary>A denied unit column gives nothing away: neither its code nor its units; the unit of the template row is still used.</summary>
     [Fact]
     public async Task A_unit_column_the_reader_may_not_see_splits_nothing()

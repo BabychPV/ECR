@@ -11,7 +11,8 @@ import { columnTotals, TotalsRowKey, type ColumnTotal } from '../gridTotals';
 import { resetPending } from '../pendingStore';
 import { trackSelection } from '../selection';
 import { compactSlice, expandCompactSlice } from '../sliceFetch';
-import { ShownSum } from '../statusSums';
+import { isWholeColumns, selectionStats, wholeColumnStats } from '../selectionStats';
+import { SelectionSums, ShownSum } from '../statusSums';
 
 /**
  * E06: the rows of one column have different units - the table shows one total for each unit, in the order the units first appear, and
@@ -70,9 +71,10 @@ describe('E06: one total for each unit', () => {
       .toEqual([{ unitId: 7, sum: '1', count: 1 }, { unitId: 4, sum: '2', count: 1 }]);
   });
 
-  it('no unit known, or the same one in every row: one total, as before', () => {
+  it('no unit known, or the same one in every row: one total, as before; the unit is kept for a selection with other columns', () => {
     for (const unit of [null, 7]) {
-      expect(columnTotals(slice(Columns, [row('a', { QTY: '1', UOM: unit }), row('b', { QTY: '2', UOM: unit })])).get('QTY')).toEqual({ sum: '3', count: 2 });
+      expect(columnTotals(slice(Columns, [row('a', { QTY: '1', UOM: unit }), row('b', { QTY: '2', UOM: unit })])).get('QTY'))
+        .toEqual({ sum: '3', count: 2, ...(unit === null ? {} : { unit }) });
     }
   });
 
@@ -137,6 +139,62 @@ describe('E06: one total for each unit', () => {
     );
 
     expect(screen.getByTestId('grid-status-shown-sum').textContent).toContain('12.5 u7 · 5 u4');
+  });
+
+  const selected = (view: TableSliceDto, fromColumn: number, toColumn: number, pending?: ReturnType<typeof edit>) => ({
+    slice: view,
+    columns: view.columns.map((item) => ({ prop: item.code })),
+    rows: view.rows.map((item) => ({ __rowKey: item.rowKey, ...item.cells })),
+    range: { fromColumn, toColumn, fromRow: 0, toRow: view.rows.length - 1 } as NonNullable<Parameters<typeof selectionStats>[0]['range']>,
+    ...(pending === undefined ? {} : { pending }),
+  });
+
+  it('selected cells: a sum and an average for each unit, also of the units of two columns and of a unit chosen now', () => {
+    const plain = (stats: unknown): unknown => (stats as { units?: { unitId: number | null; sum: string; average: string }[] } | null)?.units
+      ?.map((unit) => [unit.unitId, unit.sum, unit.average]);
+
+    expect(plain(selectionStats(selected(slice(), 0, 1)))).toEqual([[7, '12.5', '6.25'], [4, '5', '5']]);
+    // OWN has unit 7 for the whole column: the same unit, one sum.
+    expect(plain(selectionStats(selected(slice(), 0, 2)))).toEqual([[7, '15.5', '3.1'], [4, '5', '5']]);
+    expect(plain(selectionStats(selected(slice(), 0, 1, edit('r3', 'UOM', 4))))).toEqual([[7, '10', '10'], [4, '7.5', '3.75']]);
+    // One unit, or none known: one sum, as before.
+    expect(selectionStats(selected(slice(), 2, 2))).toEqual({ count: 3, sum: '3', average: '1' });
+  });
+
+  it('whole columns of a long table: the numbers of the bottom rows, for each unit', () => {
+    const view = slice([...Columns, column(4, 'OTHER', { unitId: 4, unitSymbol: 'u4' })]);
+    const totals = new Map<string, ColumnTotal>([
+      ['QTY', { sum: '150', count: 9, units: [{ unitId: 7, sum: '100', count: 6 }, { unitId: 4, sum: '50', count: 3 }] } as ColumnTotal],
+      ['OTHER', { sum: '30', count: 3 }],
+    ]);
+    const input = selected(view, 0, 3);
+    const stats = wholeColumnStats(input, totals) as unknown as { count: number; units?: { unitId: number | null; sum: string }[] };
+
+    expect(isWholeColumns(input)).toBe(true);
+    expect(stats.count).toBe(12);
+    expect(stats.units?.map((unit) => [unit.unitId, unit.sum])).toEqual([[7, '100'], [4, '80']]);
+  });
+
+  it('the line under the table names the unit of every sum', () => {
+    const Sums = SelectionSums as unknown as (props: Record<string, unknown>) => React.JSX.Element;
+    render(
+      <MantineProvider>
+        <Sums source={selected(slice(), 0, 1)} totals={null} totalsNote={null} unitName={(id: number) => `u${String(id)}`}>nothing</Sums>
+      </MantineProvider>,
+    );
+
+    expect(screen.getByTestId('grid-status-sum').textContent).toContain('12.5 u7 · 5 u4');
+    expect(screen.getByTestId('grid-status-average').textContent).toContain('6.25 u7 · 5 u4');
+  });
+
+  it('F13: a row of an approved January that came later is in no total of its unit, and counts in the columns of the other months', () => {
+    const late = { ...row('r4', { QTY: '100', UOM: 4, OCT: '1' }), addedAfterApproval: true } as RowDto;
+    const only = { ...row('r5', { QTY: '9', UOM: 2, OCT: '1' }), addedAfterApproval: true } as RowDto;
+    const view = slice([{ ...Columns[0], leavesLateRowsOut: true } as ColumnDto, ...Columns.slice(1), column(4, 'OCT', { unitId: 7 })], [...Rows, late, only]);
+    const totals = columnTotals(view);
+
+    expect(unitsOf(totals.get('QTY'))).toEqual([{ unitId: 7, sum: '12.5', count: 2 }, { unitId: 4, sum: '5', count: 1 }]);
+    expect(totals.get('OCT')).toEqual({ sum: '2', count: 2 });
   });
 
   it('the second row of totals is told from the first one when it is selected (what is copied)', () => {
