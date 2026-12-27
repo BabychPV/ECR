@@ -1189,7 +1189,7 @@ registry / Custom expression. Рівень задає `SegmentedControl`. Для
 | `expr.entryRefMisuse` | An entry of {registry} can only be compared with another entry of {registry}. |
 | `expr.registryScanUnindexed` | This filter reads every entry of {registry}; compare a reference or key field with = to make it fast. |
 | `err.ECR-REG-4092` (заголовок) / `.keyTaken` | Key already in use / Another entry ({entryCode}) already has {key} = {keyText}. |
-| `err.ECR-REG-4093` (заголовок) / `.entryChanged` | Changed by someone else / Entry {entryCode} was changed after you opened it. |
+| `err.ECR-REG-4093` (заголовок) / `.entryChanged` | Changed by someone else / Entry {entryCode} was changed after you opened it. Nothing was saved: load it again and repeat your change. |
 | `err.ECR-REG-4221` (заголовок) / `.ruleViolated` | Registry rule not met / {rule}: {message} |
 | `calculation.staleRegistry` | Registry "{name}" was changed after this calculation. |
 

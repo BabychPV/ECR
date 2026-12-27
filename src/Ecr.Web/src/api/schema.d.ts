@@ -58464,6 +58464,8 @@ export interface components {
             values: {
                 [key: string]: string;
             };
+            /** @description Version for `RegistryEntryUpsertDto.BaseVersion` of the next save; `null` - the names of a document, without values. */
+            version?: null | string;
         };
         /**
          * @description Запис довідника для UI і резолвінгу. У комірці зберігається
@@ -58596,6 +58598,8 @@ export interface components {
             added: number;
             /** @description Чи записано зміни. */
             applied: boolean;
+            /** @description Codes of every field the file changes in existing records, also of the changes not shown in `Changes`. */
+            changedFields?: string[];
             /**
              * @description Зміни значень полів НАЯВНИХ записів, які файл приносить (у перевірці `dryRun`) або приніс:
              *     старе й нове значення текстом; не більше за 1000 (Y5-07).
@@ -58692,6 +58696,11 @@ export interface components {
         };
         /** @description Створення або оновлення запису довідника. */
         RegistryEntryUpsertDto: {
+            /**
+             * @description Version the form was opened with (`RegistryEntryDetailDto.Version`). Another one in the database is `409 entryChanged`;
+             *     `null` - not compared.
+             */
+            baseVersion?: null | string;
             /** @description Стабільний код; не змінюється при перейменуванні (`ФВ-8.8`). */
             code: string;
             /** @description Локалізована назва для показу. */

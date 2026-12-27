@@ -23,10 +23,13 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showDone } from '@/shared/ui/notify';
 import { DisabledReason } from '@/features/common/DisabledReason';
 import { idOf, useRegistryChoice } from '../rc812/useRegistryChoice';
+import { ReadersQuestionAlert } from '../readers/ReadersQuestionAlert';
+import { useSaveWithReaders } from '../readers/useSaveWithReaders';
 import { getRegistryRows, saveBatch, type RegistryBatchResult } from '../rows/api';
 import type { CompositionNode } from './compositionTree';
 import {
   batchItems,
+  changedFields,
   dirtyCount,
   fromServer,
   isDirty,
@@ -252,6 +255,13 @@ export function CompositionPanel({
   // and what was typed during the request would vanish silently, and the grid would show the server value.
   const inputLocked = locked || busy;
 
+  // F246: before a changed value of an existing row is saved - which formulas and scripts read it.
+  const changed = useMemo(
+    () => [...new Set(rows.filter((row) => row.id !== null && !row.deleted).flatMap(changedFields))],
+    [rows],
+  );
+  const checked = useSaveWithReaders(code, changed, !inputLocked && dirty > 0, () => void submit(false));
+
   function edit(change: (all: readonly PendingRow[]) => PendingRow[]): void {
     setEdits(change(rows));
     setResult(null);
@@ -458,6 +468,8 @@ export function CompositionPanel({
 
       <ErrorAlert error={failure} />
 
+      <ReadersQuestionAlert question={checked.question} />
+
       {!locked && (
         <Group gap="xs">
           <Button
@@ -479,7 +491,7 @@ export function CompositionPanel({
           <Button variant="default" disabled={dirty === 0 || busy} onClick={() => void submit(true)}>
             {t('registries.rc816.check')}
           </Button>
-          <Button disabled={dirty === 0 || busy} loading={busy} onClick={() => void submit(false)}>
+          <Button disabled={dirty === 0 || busy} loading={busy || checked.asking} onClick={checked.request}>
             {t('registries.rc816.save', { count: dirty })}
           </Button>
           {dirty > 0 && (

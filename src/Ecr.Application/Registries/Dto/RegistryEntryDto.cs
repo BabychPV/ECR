@@ -44,6 +44,10 @@ public sealed record RegistryEntryDto(
 /// Level code in a hierarchical registry (required for a new entry there, ignored in a flat registry);
 /// <c>null</c> on update keeps the current level.
 /// </param>
+/// <param name="BaseVersion">
+/// Version the form was opened with (<c>RegistryEntryDetailDto.Version</c>). Another one in the database is <c>409 entryChanged</c>;
+/// <c>null</c> - not compared.
+/// </param>
 public sealed record RegistryEntryUpsertDto(
     long? Id,
     int RegistryDefId,
@@ -51,7 +55,8 @@ public sealed record RegistryEntryUpsertDto(
     LocalizedText Display,
     long? ParentEntryId,
     IReadOnlyDictionary<string, object?> Values,
-    string? LevelCode = null);
+    string? LevelCode = null,
+    string? BaseVersion = null);
 
 /// <summary>Один запис довідника цілком — для форми правки (X-03, R-04).</summary>
 /// <param name="Id">Ідентифікатор.</param>
@@ -68,6 +73,9 @@ public sealed record RegistryEntryUpsertDto(
 /// <c>POST …/entries</c>; <c>null</c> — поле не заповнене.
 /// </param>
 /// <param name="LevelCode">Level code in a hierarchical registry; <c>null</c> in a flat one.</param>
+/// <param name="Version">
+/// Version for <c>RegistryEntryUpsertDto.BaseVersion</c> of the next save; <c>null</c> - the names of a document, without values.
+/// </param>
 public sealed record RegistryEntryDetailDto(
     long Id,
     string Code,
@@ -76,7 +84,8 @@ public sealed record RegistryEntryDetailDto(
     DateOnly? ValidFrom,
     DateOnly? ValidTo,
     IReadOnlyDictionary<string, string?> Values,
-    string? LevelCode = null);
+    string? LevelCode = null,
+    string? Version = null);
 
 /// <summary>The name of a registry entry and the dates it is valid between, for a cell whose entry is not in the list of the date.</summary>
 /// <param name="Id">Entry id.</param>

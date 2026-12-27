@@ -93,7 +93,10 @@ beforeEach(() => {
   session.permissions = Editor;
   importServer = fakeImportServer();
   vi.mocked(apiFetch).mockImplementation((path: string, init?: RequestInit) =>
-    Promise.resolve(path === '/api/v1/units' ? [{ id: 7, code: 't/yr' }] : (importResponse(importServer, path, init) ?? [])) as never,
+    // F246: nobody reads the changed values, so the save asks nothing.
+    path.includes('/value-readers')
+      ? (Promise.resolve({ total: 0, mayRead: 0, namesShown: true, items: [] }) as never)
+      : (Promise.resolve(path === '/api/v1/units' ? [{ id: 7, code: 't/yr' }] : (importResponse(importServer, path, init) ?? [])) as never),
   );
   vi.mocked(typesApi.getPermitType).mockResolvedValue(permitType());
   // Як сервер: реєстри темпоральні, читання без `asOf` — відмова (`422 ECR-REQ-0422`, e2e-стенд 19.10).

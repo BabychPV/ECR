@@ -85,12 +85,15 @@ function entryFormOf(detail: RegistryEntryDetailDto): EntryFormState {
  * — as an empty string (the server merges the name with the existing one: a missing language stays,
  * an empty one is removed). Field values — only those that changed; an erased
  * field — `null` ("clear"). What is unchanged is not sent at all, so it is not overwritten.
+ *
+ * D01: `version` — the one `initial` was read with; the server refuses the save when the record has another one.
  */
 export function entryBody(
   registry: RegistryDefDto,
   entry: RegistryEntryDto | null,
   initial: EntryFormState,
   current: EntryFormState,
+  version: string | null = null,
 ): RegistryEntryUpsertDto {
   const display: Record<string, string> = { ...current.display };
 
@@ -117,6 +120,7 @@ export function entryBody(
     display: { values: display },
     parentEntryId: entry?.parentEntryId ?? null,
     values,
+    ...(entry === null ? {} : { baseVersion: version }),
   } as RegistryEntryUpsertDto;
 }
 
@@ -157,7 +161,7 @@ export function RegistryEntryEditor({
     >
       {opened &&
         (entry === null ? (
-          <EntryForm registry={registry} entry={null} initial={EmptyForm} onClose={onClose} />
+          <EntryForm registry={registry} entry={null} opened={{ ...EmptyForm, version: null }} onClose={onClose} />
         ) : (
           <ExistingEntry registry={registry} entry={entry} onClose={onClose} />
         ))}
@@ -196,7 +200,13 @@ function ExistingEntry({
 
   return (
     <>
-      <EntryForm registry={registry} entry={entry} initial={entryFormOf(detail.data)} onClose={onClose} />
+      {/* D01: the parent as it is now, not the one of the list the dialog was opened from: the save writes it. */}
+      <EntryForm
+        registry={registry}
+        entry={{ ...entry, parentEntryId: detail.data.parentEntryId }}
+        opened={{ ...entryFormOf(detail.data), version: detail.data.version ?? null }}
+        onClose={onClose}
+      />
       {/* S2: relations only for an EXISTING entry — a new one has no Id yet. */}
       <RegistryExternalKeysPanel registryCode={registry.code} entryId={entry.id} />
     </>
@@ -205,16 +215,20 @@ function ExistingEntry({
 
 function EntryForm({
   registry,
-  entry,
-  initial,
+  entry: current,
+  opened,
   onClose,
 }: {
   registry: RegistryDefDto;
   entry: RegistryEntryDto | null;
-  initial: EntryFormState;
+  opened: EntryFormState & { readonly version: string | null };
   onClose: () => void;
 }): JSX.Element {
   const queryClient = useQueryClient();
+
+  // ⛔ D01: what the form was opened with, once. The record is read again behind an open form (return to the window), and compared with
+  // that read the untouched old values would count as typed and go back over the change of another person.
+  const [{ entry, initial, version }] = useState({ entry: current, initial: opened, version: opened.version });
 
   // D-211: External — view only; the fields and saving are inactive, the hint says where to edit.
   // D-NEW: gas composition (`STREAM`, `STREAM_CASE`, `GAS_COMPOSITION`) is written only by the "Gas composition" page — view only here too.
@@ -234,7 +248,7 @@ function EntryForm({
         `/api/v1/registries/${encodeURIComponent(registry.code)}/entries`,
         {
           method: 'POST',
-          body: JSON.stringify(entryBody(registry, entry, initial, { code, display, values })),
+          body: JSON.stringify(entryBody(registry, entry, initial, { code, display, values }, version)),
         },
       ),
     onSuccess: async () => {

@@ -360,6 +360,7 @@ public sealed class ImportRegistryEntriesHandler(
         // ⛔ Y5-07: ті самі зміни — у звіт людині (і в перевірці dryRun), а не лише в аудит.
         var reported = new List<RegistryEntryImportChange>();
         var reportedTotal = 0;
+        var changedFields = new HashSet<string>(StringComparer.Ordinal);
 
         // RT-17a: записи, які файл створив чи змінив, — на них (і на їхніх батьках композиції)
         // після збереження виконуються правила довідника.
@@ -524,6 +525,7 @@ public sealed class ImportRegistryEntriesHandler(
                 foreach (var change in changes)
                 {
                     reportedTotal++;
+                    changedFields.Add(change.FieldCode);
                     if (reported.Count < MaxReportedChanges)
                     {
                         reported.Add(new RegistryEntryImportChange(
@@ -614,6 +616,7 @@ public sealed class ImportRegistryEntriesHandler(
         // Id: людина бачила «Поточне 57 -> З файлу 63» і не могла звірити це з файлом, де стоїть `SITE-A`.
         reportedChanges = await WithReferenceCodesAsync(definition, reportedChanges, ct).ConfigureAwait(false);
         var truncated = reportedTotal > reported.Count;
+        IReadOnlyList<string> changedCodes = [.. changedFields.Order(StringComparer.Ordinal)];
 
         if (dryRun || errors.Count > 0 || added + updated == 0)
         {
@@ -621,6 +624,7 @@ public sealed class ImportRegistryEntriesHandler(
             {
                 Changes = reportedChanges,
                 ChangesTruncated = truncated,
+                ChangedFields = changedCodes,
             };
         }
 
@@ -662,6 +666,7 @@ public sealed class ImportRegistryEntriesHandler(
             {
                 Changes = reportedChanges,
                 ChangesTruncated = truncated,
+                ChangedFields = changedCodes,
             };
         }
 
@@ -682,6 +687,7 @@ public sealed class ImportRegistryEntriesHandler(
             Warnings = check.Warnings,
             Changes = reportedChanges,
             ChangesTruncated = truncated,
+            ChangedFields = changedCodes,
         };
     }
 

@@ -4,6 +4,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { RegistryEntryImportReport } from '@/api/types';
 import { importRegistryEntries } from '@/features/registries/api';
+import { ReadersQuestionAlert } from '@/features/registries/readers/ReadersQuestionAlert';
+import { useSaveWithReaders } from '@/features/registries/readers/useSaveWithReaders';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -65,6 +67,8 @@ export function RegistryImportPanel({
   );
   const [file, setFile] = useState<File | null>(null);
   const [report, setReport] = useState<RegistryEntryImportReport | null>(null);
+  // Which checked file the dialog is about: an answer to a question about one file never applies another.
+  const [checkNo, setCheckNo] = useState(0);
 
   // ⛔ L9-44: the registry the file was checked AGAINST. The panel lives on when
   // another registry is chosen on the page (`registryCode` changes without remounting),
@@ -82,6 +86,7 @@ export function RegistryImportPanel({
       setTarget(code);
       setFile(selected);
       setReport(result);
+      setCheckNo((current) => current + 1);
     },
     onError: showApiError,
   });
@@ -124,8 +129,6 @@ export function RegistryImportPanel({
     },
     onError: showApiError,
   });
-
-  const applyLoading = usePendingLoading(apply.isPending);
 
   // ⛔ The main blocking condition: even one row error in the preview — the server
   // will write nothing even if "Apply" is pressed. The button below must
@@ -267,24 +270,55 @@ export function RegistryImportPanel({
               </>
             )}
 
-            <Group justify="flex-end">
-              <Button variant="default" onClick={close}>
-                {t('common.cancel')}
-              </Button>
-              <Button
-                disabled={blocked}
-                loading={applyLoading}
-                onClick={() => {
-                  if (apply.isPending) return;
-                  apply.mutate();
-                }}
-              >
-                {t('registry.import.apply')}
-              </Button>
-            </Group>
+            <ApplyImport
+              key={checkNo}
+              registryCode={registryCode}
+              changedFields={reviewed.changedFields ?? []}
+              blocked={blocked}
+              applying={apply.isPending}
+              onApply={() => apply.mutate()}
+              onCancel={close}
+            />
           </Stack>
         )}
       </Modal>
+    </>
+  );
+}
+
+/**
+ * The end of the dialog. F246: one question for the whole file - which formulas and scripts read the fields it changes in existing
+ * records. Lives only while the dialog shows the file: an answer that comes after it is closed applies nothing.
+ */
+function ApplyImport({
+  registryCode,
+  changedFields,
+  blocked,
+  applying,
+  onApply,
+  onCancel,
+}: {
+  readonly registryCode: string;
+  readonly changedFields: readonly string[];
+  readonly blocked: boolean;
+  readonly applying: boolean;
+  readonly onApply: () => void;
+  readonly onCancel: () => void;
+}): JSX.Element {
+  const checked = useSaveWithReaders(registryCode, changedFields, !blocked && !applying, onApply);
+  const loading = usePendingLoading(applying || checked.asking);
+
+  return (
+    <>
+      <ReadersQuestionAlert question={checked.question} />
+      <Group justify="flex-end">
+        <Button variant="default" onClick={onCancel}>
+          {t('common.cancel')}
+        </Button>
+        <Button disabled={blocked} loading={loading} onClick={checked.request}>
+          {t('registry.import.apply')}
+        </Button>
+      </Group>
     </>
   );
 }
