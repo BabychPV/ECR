@@ -8067,6 +8067,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   - `OUTPUT_WITHOUT_BINDING` — 1, `calc.MethodologyOutput`; `methodology`, `methodologyId`, `version`, `output`.
   - `BINDING_DEAD_COLUMN` — 1, `cfg.CalculationBinding` (лише живі версії шаблонів); `methodology`, `methodologyId`,
     `table`, `column`, `version`, `bindingId`.
+  - `RESULT_COLUMN_OTHER_UNIT` — 2, `cfg.CalculationBinding` (лише живі версії шаблонів): результат і колонка в різних одиницях,
+    число пишеться без переведення; `methodology`, `methodologyId`, `output`, `outputUnit`, `table`, `column`, `columnUnit`,
+    `version` (номер версії шаблону), `bindingId`.
   Деталі прогону (`itg.MaintenanceRun.DetailsJson`) — масив `checks` (`code`, `found`, `complete`, `skipped`, `ms`) у
   порядку `ConsistencyCheckJob.KnownRules`; `GET /api/v1/consistency/summary` віддає його як `lastRun`
   (`startedAt`, `finishedAt`, `status`, `checks[]` — `ruleCode`, `found`, `complete`, `skipped`; `null` — завершених

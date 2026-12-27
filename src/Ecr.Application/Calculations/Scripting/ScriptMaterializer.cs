@@ -33,6 +33,9 @@ public sealed record ScriptMaterialization(
     IReadOnlyList<string>? RowTables = null,
     IReadOnlyList<int>? LiveTableIds = null)
 {
+    /// <summary>Columns that this publication leaves without the result because of their unit; the version before did not fill them either.</summary>
+    public IReadOnlyList<UnconnectedColumn> LeftForUnit { get; init; } = [];
+
     /// <summary>
     /// Asks again about retired registry fields and keeps the rows of the registries locked until the commit; call right before
     /// the version is published.
@@ -127,7 +130,7 @@ public sealed class ScriptMaterializer(
             return new ScriptMaterialization(0, [], dependencies);
         }
 
-        var (added, bound) = await BindOutputsAsync(methodologyId, script, environment, catalog, ct).ConfigureAwait(false);
+        var (added, bound, left) = await BindOutputsAsync(methodologyId, script, environment, catalog, ct).ConfigureAwait(false);
         await methodologies.ReplaceDependenciesAsync(methodologyId, dependencies, ct).ConfigureAwait(false);
 
         // ✎ D-568: поля власної таблиці, які читає скрипт (прохід читача — RecalculationJob.ReaderPeriodsOfOwnersAsync).
@@ -138,6 +141,7 @@ public sealed class ScriptMaterializer(
 
         return new ScriptMaterialization(added.Count, bound, dependencies, added)
         {
+            LeftForUnit = left,
             HoldRetiredFields = registries is null
                 ? null
                 : token => RefuseRetiredFieldReadsAsync(versionId, methodologyId, script, environment.RowTables, hold: true, token),
@@ -352,7 +356,11 @@ public sealed class ScriptMaterializer(
     /// таблиць: код колонки дорівнює коду виходу або (місячна колонка) <c>&lt;вихід&gt;_M&lt;mm&gt;</c>.
     /// Наявні прив'язки не змінюються й не видаляються.
     /// </summary>
-    private async Task<(IReadOnlyList<CalculationBinding> Added, IReadOnlyList<string> Bound)> BindOutputsAsync(
+    /// <remarks>
+    /// A pair whose units do not fit is refused only when it is new: the tables here belong to published template versions, which nobody can change. When
+    /// the version published before gave the same result to the same table, the column stays as it is and the publication names it.
+    /// </remarks>
+    private async Task<(IReadOnlyList<CalculationBinding> Added, IReadOnlyList<string> Bound, IReadOnlyList<UnconnectedColumn> Left)> BindOutputsAsync(
         int methodologyId, CompiledScript script, ScriptEnvironment environment, UnitCatalogSnapshot catalog, CancellationToken ct)
     {
         var existing = await bindings.ListAsync(methodologyId, ct).ConfigureAwait(false);
@@ -363,6 +371,23 @@ public sealed class ScriptMaterializer(
 
         // fx-publish-duplicate-binding: output added by this publish, by column.
         var addedTo = new Dictionary<int, string>();
+        var left = new List<UnconnectedColumn>();
+        EarlierPublication? earlier = null;
+
+        // True - the pair is from before and is left alone; false - it is new. The commands run only when units do not fit.
+        async Task<bool> LeaveAsync(LiveTable table, BoundTable? place, OutputInfo output, int? outputUnitId, LiveColumn column)
+        {
+            earlier ??= await ReadEarlierAsync(methodologyId, ct).ConfigureAwait(false);
+            if (!earlier.Gave(output.Code, outputUnitId, table))
+            {
+                return false;
+            }
+
+            left.Add(new UnconnectedColumn(
+                output.Code, output.UnitCode, table.TableCode, column.Code, OutputColumnUnits.CodeOf(column.UnitId, catalog),
+                place?.Version.Version ?? table.TemplateCode));
+            return true;
+        }
 
         foreach (var table in environment.RowTables)
         {
@@ -393,10 +418,16 @@ public sealed class ScriptMaterializer(
                     }
 
                     // A number in another unit of the same dimension is converted when it is stored; of another dimension it would be a wrong number.
-                    // Only new pairs: a pair that exists stays, and the methodology page names it.
+                    // Only new pairs: a pair that exists stays, and the methodology page and the consistency check name it.
                     if (OutputColumnUnits.AreOfOtherDimension(outputUnitId, column.UnitId, catalog))
                     {
-                        throw OutputColumnUnits.Refusal(output.Code, outputUnitId, column.Code, column.UnitId, catalog);
+                        var place = await PlaceAsync(table, ct).ConfigureAwait(false);
+                        if (await LeaveAsync(table, place, output, outputUnitId, column).ConfigureAwait(false))
+                        {
+                            continue;
+                        }
+
+                        throw OutputColumnUnits.Refusal(output.Code, outputUnitId, column.Code, column.UnitId, place, catalog);
                     }
 
                     // One number is stored for a row and a result: a second column of the table in another unit would show the number of the first.
@@ -406,7 +437,14 @@ public sealed class ScriptMaterializer(
                                                                && string.Equals(b.OutputCode, output.Code, StringComparison.OrdinalIgnoreCase)))
                         is { } first)
                     {
-                        throw OutputColumnUnits.SecondUnitRefusal(output.Code, first.Code, first.UnitId, column.Code, column.UnitId, catalog);
+                        var place = await PlaceAsync(table, ct).ConfigureAwait(false);
+                        if (await LeaveAsync(table, place, output, outputUnitId, column).ConfigureAwait(false))
+                        {
+                            continue;
+                        }
+
+                        throw OutputColumnUnits.SecondUnitRefusal(
+                            output.Code, first.Code, first.UnitId, column.Code, column.UnitId, place, catalog);
                     }
 
                     addedTo[column.Id] = output.Code;
@@ -418,7 +456,36 @@ public sealed class ScriptMaterializer(
             }
         }
 
-        return (added, [.. script.Outputs.Where(o => bound.Contains(o.Code)).Select(o => o.Code)]);
+        return (added, [.. script.Outputs.Where(o => bound.Contains(o.Code)).Select(o => o.Code)], left);
+    }
+
+    /// <summary>The table with the name of its template version, for a text.</summary>
+    private async Task<BoundTable?> PlaceAsync(LiveTable table, CancellationToken ct)
+        => (await bindings.ListBoundTablesAsync([table.TableDefId], ct).ConfigureAwait(false) ?? []).FirstOrDefault(t => t.TableDefId == table.TableDefId);
+
+    /// <summary>What the version published last gave to which tables.</summary>
+    private async Task<EarlierPublication> ReadEarlierAsync(int methodologyId, CancellationToken ct)
+    {
+        var last = (await methodologies.GetPublishedVersionsAsync(methodologyId, ct).ConfigureAwait(false) ?? [])
+            .OrderByDescending(v => v.EffectiveFrom).ThenByDescending(v => v.Id).FirstOrDefault();
+        if (last is null || await methodologies.GetScriptAsync(last.Id, ct).ConfigureAwait(false) is not { } stored)
+        {
+            return new EarlierPublication([], []);
+        }
+
+        // Only the tables are asked, so an import that is not resolved here does not matter.
+        var script = ScriptCompiler.Compile(stored.Text, new ScriptCompileOptions(stored.NumericMode, stored.IsLibrary)).Script;
+        return new EarlierPublication(
+            [.. (await methodologies.GetOutputsAsync(last.Id, ct).ConfigureAwait(false)).Select(o => (o.Code.ToUpperInvariant(), o.UnitId))],
+            script is null ? [] : [.. ScriptOutputColumns.RowTables(script)]);
+    }
+
+    private sealed record EarlierPublication(HashSet<(string Output, int UnitId)> Outputs, IReadOnlyList<TableRef> Tables)
+    {
+        public bool Gave(string output, int? unitId, LiveTable table)
+            => unitId is { } unit
+               && Outputs.Contains((output.ToUpperInvariant(), unit))
+               && ScriptOutputColumns.NamesTable(Tables, table.TemplateCode, table.TableCode);
     }
 
     private static BusinessRuleException TwoOutputsOneColumn(string table, string column, string bound, string output)
