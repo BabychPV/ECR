@@ -901,6 +901,12 @@ public sealed class UnitOfWork(
                 ChangedRegistries.Clear();
                 await TranslatingLockWaitAsync(async () =>
                 {
+                    // H06: approvals of months that read a changed list of the flares - before the transaction holds anything.
+                    if (flaring is not null)
+                    {
+                        await flaring.WaitForApprovalsAsync(ct).ConfigureAwait(false);
+                    }
+
                     await operation(ct).ConfigureAwait(false);
 
                     // ⛔ D1-03: мітка `DataChangedAt` — перед самим комітом, а не на початку запису.
