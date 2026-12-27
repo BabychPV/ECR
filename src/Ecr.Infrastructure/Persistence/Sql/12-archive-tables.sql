@@ -756,8 +756,19 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'arc.CellV
     CREATE NONCLUSTERED INDEX IX_arc_CellValue_Row ON arc.CellValue (PeriodKey, TableRowId, ColumnDefId) ON [DATA_ARCHIVE];
 GO
 
+-- E09: the key of the row and Id with it. The permit of a number may stand in the same row of another month (rpt.v_DocumentNumbersByPermit): it is looked for
+-- in the instances of the document in that year (the second index), and in each of them by the key of the row. Without them the view worked out the permits
+-- of the whole archive for every report. An index of an older version has the instance alone and is built again once.
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'arc.TableRow') AND name = N'IX_arc_TableRow_Instance')
-    CREATE NONCLUSTERED INDEX IX_arc_TableRow_Instance ON arc.TableRow (PeriodKey, TableInstanceId) ON [DATA_ARCHIVE];
+    CREATE NONCLUSTERED INDEX IX_arc_TableRow_Instance ON arc.TableRow (PeriodKey, TableInstanceId, RowKey) INCLUDE (Id, IsDeleted) ON [DATA_ARCHIVE];
+ELSE IF INDEXKEY_PROPERTY(OBJECT_ID(N'arc.TableRow'), INDEXPROPERTY(OBJECT_ID(N'arc.TableRow'), N'IX_arc_TableRow_Instance', 'IndexID'), 3, 'ColumnId')
+        IS NULL
+    CREATE NONCLUSTERED INDEX IX_arc_TableRow_Instance ON arc.TableRow (PeriodKey, TableInstanceId, RowKey) INCLUDE (Id, IsDeleted)
+        WITH (DROP_EXISTING = ON) ON [DATA_ARCHIVE];
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'arc.TableInstance') AND name = N'IX_arc_TableInstance_Document')
+    CREATE NONCLUSTERED INDEX IX_arc_TableInstance_Document ON arc.TableInstance (DocumentId, TableDefId, PeriodKey) INCLUDE (Id, SheetCopyId) ON [DATA_ARCHIVE];
 GO
 
 -- P4 (project-window §10.4): «ЧИННІ ДЖЕРЕЛА» обчислених значень для архівних гілок подань (P5) і зрізу API (P6). Період із

@@ -11,11 +11,10 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 
 /// <summary>
 /// The archived part of <c>rpt.v_DocumentCellsByPermit</c>: whose number is it, if the permit stands in another month of the archived year. As for the live
-/// months (<see cref="RptPermitCellCostTests"/>), only worked out for the whole set, as the archive is a columnstore.
+/// months (<see cref="RptPermitCellCostTests"/>), it is looked for by the keys of the row.
 /// </summary>
 /// <remarks>
-/// Mutation: <c>05-rpt-views.sql | MAX(bi.PeriodKey * | MIN(bi.PeriodKey *</c> (both places) gives the permit of the first month.
-/// Mutation: <c>05-rpt-views.sql | (SELECT TOP (9223372036854775807) bi.DocumentId | (SELECT bi.DocumentId</c> turns the test of F249 red.
+/// Mutation: <c>05-rpt-views.sql | ORDER BY bi.PeriodKey DESC) AS byr | ORDER BY bi.PeriodKey) AS byr</c> (both places) gives the permit of the first month.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -52,8 +51,8 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
     /// what this stands guard against.
     /// </summary>
     /// <remarks>
-    /// Rows and not pages: the pages of a columnstore are not told by step. Measured on a server of 2019 with this data: every table of the archive is
-    /// read once, 7,672 rows for a hundred and 9,472 for a thousand; made to go row by row it takes 7.8 million for a hundred.
+    /// Rows and not pages: the pages of a columnstore are not told by step. Measured on 2025: 19,012 rows for a thousand
+    /// shown; made to go through all documents for each row it takes 7.8 million for a hundred.
     /// </remarks>
     [Theory]
     [InlineData("HUNDRED", 100, true)]
@@ -73,30 +72,30 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
     }
 
     /// <summary>
-    /// F249: the permits of the year are worked out once for the whole report, whatever joins the server prefers. A server of 2025 worked them out anew
-    /// for each shown row and read all rows of the archive each time: a million pages and more than a minute for a thousand rows.
+    /// F249, E09: a shown row asks its own months for the permit, from December back to the one that has it (June: seven), whatever else the archive holds and
+    /// whatever joins the server prefers. Worked out for the whole archive, each report of a list of documents read all of it again for every shown row.
     /// </summary>
-    /// <remarks>
-    /// The report of one document is measured with the joins the server chooses. A report of the whole month is measured without the hash join, so that every
-    /// version of the server shows what the TOP is for: one that expects many rows keeps the year it has worked out. For one document it expects a single
-    /// row and keeps nothing: with the hint a server of 2019 went through the year 100 times for 100 rows, though its own choice is a hash join and one time.
-    /// Measured on 2019 and 2025: 3,118 rows for each of the two documents, 37,225 for the month, which is every row once; without the TOP 480,000.
-    /// </remarks>
-    [Fact]
+    /// <param name="document">Document; none: the month of a hundred other documents.</param>
+    /// <param name="list">The document is asked for in a list, so the server expects one row.</param>
+    /// <param name="hint">A further hint for the query.</param>
+    /// <param name="rows">Shown rows.</param>
+    [Theory]
     [Trait("Requirement", "F249")]
-    public async Task The_permits_of_an_archived_year_are_worked_out_once_and_not_for_each_shown_row()
+    [InlineData("HUNDRED", false, null, 100)]
+    [InlineData("THOUSAND", false, null, 1000)]
+    [InlineData("HUNDRED", true, null, 100)]
+    [InlineData("THOUSAND", true, null, 1000)]
+    [InlineData(null, false, null, 2000)]
+    [InlineData(null, false, "LOOP JOIN", 2000)]
+    public async Task A_shown_row_of_an_archived_year_reads_its_own_months_and_no_others(string? document, bool list, string? hint, int rows)
     {
         await world.ExpectAsync(fewRows: false);
 
-        var (few, takenForFew) = await world.RowsTakenAsync("HUNDRED", alias: "[br]");
-        var (many, takenForMany) = await world.RowsTakenAsync("THOUSAND", alias: "[br]");
-        var (month, takenForMonth) = await world.RowsTakenAsync(null, "LOOP JOIN", "[br]");
+        var (shown, taken) = await world.RowsTakenAsync(document, hint, "[br]", list);
 
-        output.WriteLine($"{takenForFew} rows of the archive for {few} shown, {takenForMany} for {many}, {takenForMonth} for {month} of a month without the hash join");
-        Assert.Equal((100, 1000, 2000), (few, many, month));
-        Assert.True(takenForFew > 0, "The step that reads the rows of the year was not found in the plan.");
-        Assert.Equal(takenForFew, takenForMany);
-        Assert.InRange(takenForMonth, 1, await world.RowsKeptAsync());
+        output.WriteLine($"{taken} rows of the archive for {shown} shown");
+        Assert.Equal(rows, shown);
+        Assert.InRange(taken, rows, rows * 7L);
     }
 
     /// <summary>
@@ -298,14 +297,15 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
     /// <param name="document">Document; none: the hundred documents that stand beside.</param>
     /// <param name="hint">A further hint for the query.</param>
     /// <param name="alias">Only the steps that read a table under this name.</param>
-    internal async Task<(int Shown, long Taken)> RowsTakenAsync(string? document, string? hint = null, string? alias = null)
+    /// <param name="list">The document is asked for in a list.</param>
+    internal async Task<(int Shown, long Taken)> RowsTakenAsync(string? document, string? hint = null, string? alias = null, bool list = false)
     {
         await using var connection = await OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandTimeout = 300;
         command.CommandText =
             "SET STATISTICS XML ON; SELECT * FROM rpt.v_DocumentCellsByPermit WHERE "
-            + (document is null ? "DocumentKey LIKE N'OTHER%'" : "DocumentKey = @document") + " AND PeriodKey = 202601 "
+            + (document is null ? "DocumentKey LIKE N'OTHER%'" : list ? "DocumentId IN (SELECT Id FROM doc.Document WHERE BusinessKey = @document)" : "DocumentKey = @document") + " AND PeriodKey = 202601 "
             + (hint is null ? "OPTION (RECOMPILE);" : $"OPTION (RECOMPILE, {hint});");
         command.Parameters.AddWithValue("@document", (object?)document ?? DBNull.Value);
         var (shown, taken) = (0, 0L);
