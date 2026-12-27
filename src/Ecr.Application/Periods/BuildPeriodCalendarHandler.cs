@@ -22,6 +22,7 @@ public sealed class BuildPeriodCalendarHandler(
     /// </summary>
     /// <param name="projectId">Проєкт.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="known">C06: the reader's profile the caller has already read in this request; <c>null</c> - it is read here.</param>
     /// <returns>Скільки періодів створено цим викликом (0 — нічого не будувалося).</returns>
     /// <remarks>
     /// ⛔ A1-01 (аудит 09.10c). Обробник викликається з <c>GET …/periods</c> перед читанням. Доти він ВИМАГАВ грант
@@ -32,7 +33,7 @@ public sealed class BuildPeriodCalendarHandler(
     /// дія лише для того, хто й так може писати в проєкт (грант <c>Write</c>+ і <c>Document.View</c> у ньому), і
     /// ніколи — у симуляції; усі інші просто читають наявне.
     /// </remarks>
-    public async Task<int> HandleAsync(int projectId, CancellationToken ct)
+    public async Task<int> HandleAsync(int projectId, CancellationToken ct, Security.AccessProfile? known = null)
     {
         // ⛔ A1-01: симуляція «очима користувача» — лише читання, навіть на GET.
         if (currentUser.SimulationSessionId is not null || currentUser.UserId is not { } userId)
@@ -40,7 +41,7 @@ public sealed class BuildPeriodCalendarHandler(
             return 0;
         }
 
-        var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+        var profile = known ?? await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
 
         // ⛔ Q-246/S17: без гранта на проєкт — не пишемо нічого (і не розповідаємо, чи проєкт є: відмову дасть
         // читання). ⛔ A1-01: запис календаря — рівень ПРОЄКТУ, тож потрібен грант на запис у сам проєкт; грант

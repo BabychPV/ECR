@@ -11972,6 +11972,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/opening": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Opens a document whose link names no month: the month it opens on, the calendar of its project, the card and the tables of that month.
+         *     The right is `Document.View`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentOpeningDto"];
+                        "text/json": components["schemas"]["DocumentOpeningDto"];
+                        "text/plain": components["schemas"]["DocumentOpeningDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/purge": {
         parameters: {
             query?: never;
@@ -48999,6 +49053,20 @@ export interface components {
              *     `errorCount + warningCount` above zero. A document that was never checked is not here, and it is not «without issues» either.
              */
             withIssues: number;
+        };
+        /** @description What a page needs to open a document whose link names no month. */
+        DocumentOpeningDto: {
+            /** @description The same as `GET /projects/{id}/periods`. */
+            calendar: components["schemas"]["PeriodCalendarDto"];
+            document: null | components["schemas"]["DocumentSummary"];
+            /**
+             * Format: int32
+             * @description The month it opens on: the current one of the project, for a year document the first month of that year. `null` - the project has
+             *     none; then only the calendar is told.
+             */
+            periodKey: null | number;
+            /** @description The same as `GET /documents/{id}/tables?periodKey=` for that month. */
+            tables: components["schemas"]["DocumentTableDto"][];
         };
         /** @description Власник документа після передачі. */
         DocumentOwnerDto: {
