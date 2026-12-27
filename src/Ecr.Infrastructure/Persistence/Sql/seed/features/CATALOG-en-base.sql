@@ -3746,6 +3746,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-REQ-0422.registryRowsFilter', N'en', N'Cannot filter registry "{registryCode}" by {field} = "{value}": the field does not exist or the value does not match its type.', 1),
     -- RT-14 (FEATURE-REGISTRY-TABLES §7.1–7.2, D-166): пакетний запис рядків, застарілий baseVersion.
     (N'err.ECR-REG-4093', N'en', N'Changed by someone else', 1),
+    (N'err.ECR-REG-4093.entryFieldsChanged', N'en', N'Nothing was saved: after you opened entry {entryCode}, someone else changed what you are changing too: {fieldNames}. What you typed is still in the form. Open the entry again to see the new values and repeat your change if it is still needed.', 1),
     (N'err.ECR-REG-4093.entryChanged', N'en', N'Entry {entryCode} was changed after you opened it. Nothing was saved: load it again and repeat your change.', 1),
     (N'err.ECR-REQ-0422.batchTooLarge', N'en', N'A batch can contain at most {max} rows; this one has {count}.', 1),
     (N'err.ECR-REQ-0422.batchItemInvalid', N'en', N'Batch row "{clientRowId}" cannot be processed: each row needs the action upsert or delete, a deletion needs the entry id, and an entry may appear in the batch only once.', 1),

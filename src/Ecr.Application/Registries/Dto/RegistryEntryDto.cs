@@ -45,7 +45,8 @@ public sealed record RegistryEntryDto(
 /// <c>null</c> on update keeps the current level.
 /// </param>
 /// <param name="BaseVersion">
-/// Version the form was opened with (<c>RegistryEntryDetailDto.Version</c>). Another one in the database is <c>409 entryChanged</c>;
+/// Version the form was opened with (<c>RegistryEntryDetailDto.Version</c>). A field of this save that was changed since is
+/// <c>409 entryFieldsChanged</c>, changes of other fields stay;
 /// <c>null</c> - not compared.
 /// </param>
 public sealed record RegistryEntryUpsertDto(

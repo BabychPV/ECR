@@ -70,10 +70,30 @@ public sealed record GasLockedPeriod(int PeriodKey, string Reason, DateOnly? Per
 
     private int? Month => PeriodKey % 100 is var m and >= 1 and <= 12 ? m : null;
 
-    /// <summary>Підпис періоду для тексту відмови: <c>2026-03</c> або <c>2026</c>.</summary>
-    public string Label => Month is { } m
-        ? string.Create(CultureInfo.InvariantCulture, $"{PeriodKey / 100:D4}-{m:D2}")
-        : (PeriodKey / 100).ToString("D4", CultureInfo.InvariantCulture);
+    /// <summary>
+    /// Name of the period in a refusal, from its dates: <c>2026-03</c>, <c>2026-04 - 2026-06</c>, <c>2026</c>. ⛔ Not from the key: its
+    /// last two digits are the number of the period in the project, and the second quarter was called February.
+    /// </summary>
+    public string Label
+    {
+        get
+        {
+            var (first, next) = (Start, EndExclusive);
+            if (first.Day != 1 || next.Day != 1)
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"{first:yyyy-MM-dd} - {next.AddDays(-1):yyyy-MM-dd}");
+            }
+
+            if (next == first.AddMonths(1))
+            {
+                return first.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+            }
+
+            return first.Month == 1 && next == first.AddYears(1)
+                ? first.ToString("yyyy", CultureInfo.InvariantCulture)
+                : string.Create(CultureInfo.InvariantCulture, $"{first:yyyy-MM} - {next.AddMonths(-1):yyyy-MM}");
+        }
+    }
 }
 
 /// <summary>

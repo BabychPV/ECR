@@ -33800,7 +33800,7 @@
         "description": "Створення або оновлення запису довідника.",
         "properties": {
           "baseVersion": {
-            "description": "Version the form was opened with (`RegistryEntryDetailDto.Version`). Another one in the database is `409 entryChanged`;\n`null` - not compared.",
+            "description": "Version the form was opened with (`RegistryEntryDetailDto.Version`). A field of this save that was changed since is\n`409 entryFieldsChanged`, changes of other fields stay;\n`null` - not compared.",
             "type": [
               "null",
               "string"
@@ -41157,6 +41157,13 @@
       "SetValidityRequest": {
         "description": "Запит на зміну вікна дії запису довідника.",
         "properties": {
+          "baseVersion": {
+            "description": "Version the dates were read with (`RegistryEntryDetailDto.Version`). A date of this save that was changed since is\n`409 entryFieldsChanged`; `null` - not compared.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "from": {
             "description": "Початок дії; `null` — без обмеження.",
             "format": "date",

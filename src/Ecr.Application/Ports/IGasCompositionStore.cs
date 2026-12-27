@@ -154,8 +154,8 @@ public interface IGasCompositionStore
     public Task<IReadOnlyList<GasLockedPeriod>> ListLockedPeriodsAsync(IReadOnlyCollection<int> registryDefIds, CancellationToken ct);
 
     /// <summary>
-    /// Waits until no sheet that reads the reference lists is being approved in a month of the given dates, and lets no approval of a submitted
-    /// one begin until the current transaction ends. Before <see cref="ListLockedPeriodsAsync(GasRegistryIds, CancellationToken)"/> in the
+    /// Waits until no sheet that reads the reference lists is being approved in a month of the given dates and no such month is being closed,
+    /// and lets neither begin until the current transaction ends. Before <see cref="ListLockedPeriodsAsync(GasRegistryIds, CancellationToken)"/> in the
     /// transaction of a change: an approval that is not committed yet is not among the locked months, and would keep a number of the
     /// composition that is no longer there.
     /// </summary>
@@ -167,6 +167,14 @@ public interface IGasCompositionStore
     /// <c>409 ECR-DOC-4091</c>, <see cref="GasCompositionRules.BeingApprovedKey"/>: the approval has not ended in time.
     /// </exception>
     public Task WaitForApprovalsAsync(GasRegistryIds ids, DateOnly from, DateOnly? to, CancellationToken ct);
+
+    /// <summary>The same for other reference lists (the lists of the flares).</summary>
+    /// <param name="registryDefIds">Reference lists.</param>
+    /// <param name="from">First day the change touches.</param>
+    /// <param name="to">The day after the last one; <c>null</c> - without an end.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <exception cref="Ecr.Application.Errors.ConcurrencyConflictException">The approval has not ended in time.</exception>
+    public Task WaitForApprovalsAsync(IReadOnlyCollection<int> registryDefIds, DateOnly from, DateOnly? to, CancellationToken ct);
 
     /// <summary>Роки з відкритими/пільговими залежними документами для кожного довідника складу (only named uses, as above).</summary>
     /// <param name="ids">Довідники.</param>
