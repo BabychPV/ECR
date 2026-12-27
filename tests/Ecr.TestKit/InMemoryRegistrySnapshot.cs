@@ -230,6 +230,9 @@ public sealed class InMemoryRegistrySnapshot : IRegistrySnapshot
         return entry.Value(fieldCode);
     }
 
+    /// <inheritdoc />
+    public string? RegistryOf(long entryId) => _entries.GetValueOrDefault(entryId)?.RegistryCode;
+
     /// <summary>Індекси знімка; будуються при першому читанні після зміни.</summary>
     /// <remarks>
     /// ⚠ Лінивість — лише для наповнення в тесті (<c>AddEntry</c> × 30 тис.).

@@ -45,9 +45,26 @@ internal sealed class RegistryMissTexts(IRegistryStore? registries)
     /// <param name="language">Language of the reader.</param>
     public RegistryMissDto? Of((string Registry, string Value)? search, AccessProfile profile, int? projectId, string language)
         => search is { } miss && projectId is { } project
-           && _known.GetValueOrDefault(miss.Registry) is { } definition
-           && RegistryAccess.CanAccess(profile, "Registry.View", GrantLevel.Read, definition.Id)
-           && !RegistryAccess.IsDeniedIn(profile, definition.Id, project)
+           && Readable(miss.Registry, profile, project) is { } definition
             ? new RegistryMissDto(definition.NameL10n.Get(language) ?? definition.Code, miss.Value)
+            : null;
+
+    /// <summary>
+    /// Whether numbers that rest on the registry are shown: only a denial hides them, as on the page of the document. A registry that is gone or
+    /// was not loaded counts as denied for who is denied one.
+    /// </summary>
+    /// <param name="code">Code of the registry.</param>
+    /// <param name="profile">Profile of the reader.</param>
+    /// <param name="projectId">Project of the document.</param>
+    public bool ShowsNumbersOf(string code, AccessProfile profile, int projectId)
+        => _known.GetValueOrDefault(code) is { } definition
+            ? !RegistryAccess.IsDeniedIn(profile, definition.Id, projectId)
+            : !RegistryAccess.IsDeniedAny(profile, projectId);
+
+    private RegistryDef? Readable(string code, AccessProfile profile, int projectId)
+        => _known.GetValueOrDefault(code) is { } definition
+           && RegistryAccess.CanAccess(profile, "Registry.View", GrantLevel.Read, definition.Id)
+           && !RegistryAccess.IsDeniedIn(profile, definition.Id, projectId)
+            ? definition
             : null;
 }

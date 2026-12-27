@@ -133,6 +133,8 @@ public sealed class DeviatingCompositions
             return inner.GetField(entryId, fieldCode);
         }
 
+        public string? RegistryOf(long entryId) => inner.RegistryOf(entryId);
+
         private void NoteLookup(string registryCode, string field, long target)
         {
             if (found._sums.TryGetValue(target, out var sum)

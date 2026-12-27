@@ -313,6 +313,22 @@ public static class RegistryAccess
             ? !IsDenied(profile, registryDefId)
             : profile.LevelFor(ResourceKind.Registry, registryDefId) >= minLevel;
 
+    /// <summary>
+    /// Whether the registries have to be asked one by one for this reader; <c>false</c> - this reader is denied none. By the declared denials:
+    /// one that an administrator of everything passes leaves its trace when the registry is asked.
+    /// </summary>
+    /// <param name="profile">Profile of the reader.</param>
+    internal static bool HasLimits(AccessProfile profile)
+        => profile.DeclaredDenies.Any(k => k.StartsWith(KeyPrefix, StringComparison.Ordinal))
+           || profile.DeclaredScoped.Values.Any(s => s.RegistryDenies.Count > 0);
+
+    /// <summary>Whether the reader is denied some registry, everywhere or in this project.</summary>
+    /// <param name="profile">Profile of the reader.</param>
+    /// <param name="projectId">Project of the document.</param>
+    internal static bool IsDeniedAny(AccessProfile profile, int projectId)
+        => profile.Denies.Any(k => k.StartsWith(KeyPrefix, StringComparison.Ordinal))
+           || (profile.Scoped.TryGetValue(projectId, out var scoped) && scoped.RegistryDenies.Count > 0);
+
     /// <summary><c>403 err.ECR-AUTH-0403.permission</c> — без жодного ідентифікатора довідника.</summary>
     /// <param name="permission">Код права.</param>
     internal static AccessDeniedException Denied(string permission)

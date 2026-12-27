@@ -130,6 +130,41 @@ public sealed class RegistryAsOfEngineTests(ITestOutputHelper output)
         Assert.Equal(expected, found ? $"{miss.GetProperty("registry").GetString()}|{miss.GetProperty("value").GetString()}" : null);
     }
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "trace-dependencies")]
+    public void A_snapshot_names_the_registry_of_an_entry()
+    {
+        var snapshot = GasSource(new DateOnly(2099, 1, 15)).Build(new DateOnly(2099, 1, 31));
+
+        Assert.Equal("GAS", snapshot.RegistryOf(5002));
+        Assert.Null(snapshot.RegistryOf(1));
+    }
+
+    /// <summary>A step records the registries its value rests on, so that the panel follows the rights of the reader.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "trace-dependencies")]
+    [InlineData("output X : t = REGFIELD(REGFIND(\"GAS\", \"H2S\"), \"MOL\");", "GAS")]
+    [InlineData("var a = REGFIELD(REGFIND(\"GAS\", \"H2S\"), \"MOL\");\nvar b = a * 2;\noutput X : t = b > 0 ? 1 : 2;", "GAS")]
+    [InlineData("var a = REGFIELD(REGFIND(\"GAS\", \"H2S\"), \"MOL\");\noutput X : t = Count(G where G.V > a);", "GAS")]
+    [InlineData("if (REGFIELD(REGFIND(\"GAS\", \"H2S\"), \"MOL\") > 0) { output X : t = 1; } else { output Z : t = 0; }", "GAS")]
+    [InlineData("output X : t when (REGFIELD(REGFIND(\"GAS\", \"H2S\"), \"MOL\") > 0) = 1;", "GAS")]
+    [InlineData("function mol(k) = REGFIELD(REGFIND(\"GAS\", k), \"MOL\");\noutput X : t = mol(\"H2S\");", "GAS")]
+    [InlineData("var a = REGFIELD(REGFIND(\"GAS\", \"H2S\"), \"MOL\");\noutput X : t = 1;", "")]
+    public async Task A_step_records_the_registries_it_rests_on(string body, string expected)
+    {
+        var (stand, _) = Monthly("rows from T1;\ntable G = T2;\n" + body);
+        stand.AddTable("T2").Column("V").Row("G1", ("V", 10m));
+
+        var (output, _) = await stand.RunAsync("R1");
+
+        var step = Assert.Single(output.Trace, s => s.StepCode == "X" && s.Detail?.Contains("\"inputs\"", StringComparison.Ordinal) == true);
+        using var json = System.Text.Json.JsonDocument.Parse(step.Detail!);
+        Assert.True(json.RootElement.TryGetProperty("registries", out var registries), "The step says nothing of registries.");
+        Assert.Equal(expected, string.Join(',', registries.EnumerateArray().Select(r => r.GetString())));
+    }
+
     /// <summary>
     /// The key is named only when it is made of the row, constants and plain functions. Read through a function of the script, from another
     /// document or as a parameter, it isn't, and a step that reads another document names no search at all.
