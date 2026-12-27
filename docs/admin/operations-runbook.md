@@ -3261,15 +3261,15 @@ F159: якщо стару збірку запущено на базі, де вж
 помилка `#N/A` пошуку в довіднику показується без формули і входів — доки документ не перерахують (запис `tableDefId = 0` у
 `calc.FormulaError.InputsJson` стара збірка вважає закритим входом). Даних це не змінює.
 
-### 9.1. Оновлення 12.2026: повернення без відновлення копії (міграції `CT01`, `CT02`, `UL01`, `JD01`, `PP01`)
+### 9.1. Оновлення 12.2026: повернення без відновлення копії (міграції `CT01`, `CT02`, `UL01`, `JD01`, `PP01`, `SP01`)
 
 Звичайний шлях - п. 9: відновити копію. Цей шлях потрібен лише тоді, коли дані, введені після оновлення, треба зберегти.
-Він прибирає з бази п'ять останніх міграцій і лишає введені дані. Спершу перевірте його на копії бази.
+Він прибирає з бази шість останніх міграцій і лишає введені дані. Спершу перевірте його на копії бази.
 
 Скрипта повернення в пакеті немає. Його готує розробник із вихідного коду нової версії:
 
 ```powershell
-dotnet ef migrations script 20261226160000_PP01CellPermitPartResult 20261225230000_FD01FormulaRowIndex --idempotent `
+dotnet ef migrations script 20261226170000_SP01ReadIndexes 20261225230000_FD01FormulaRowIndex --idempotent `
     --project src/Ecr.Infrastructure --startup-project src/Ecr.Infrastructure -o migration-back.sql
 ```
 
@@ -3289,6 +3289,7 @@ dotnet ef migrations script 20261226160000_PP01CellPermitPartResult 202612252300
 
 | Міграція | Що зникає | Що лишається |
 |---|---|---|
+| `SP01ReadIndexes` | Чотири індекси для читання: `IX_ColumnDef_CascadeFromColumnId`, `IX_RowWindowValue_Map`, `IX_ApprovalState_Status`, `IX_CalculationRun_CurrentMonth`. Попередня версія працює без них, як і раніше | Усі дані. Індекс `IX_SecurityEvent_Document` на `aud.SecurityEvent` і його копія на `arc.AuditSecurityEvent` лишаються: вони не заважають попередній версії. Видаляти їх можна лише обидва разом, інакше перенесення аудиту в архів зупиниться |
 | `PP01CellPermitPartResult` | Нічого. Попередня версія не вміє ділити числа методик, тому до наступного оновлення вони в неї цілі | Поділ таких чисел, також у погоджених і заархівованих місяцях, - у `doc.KeptResultPart`; скільки частин, у скількох документах і скільки з них в архіві, каже рядок `PP01:` у виводі. Наступне оновлення повертає поділ і видаляє цю таблицю. Не видаляйте її самі. Не повертається лише поділ того, що тим часом видалено (документ, дозвіл, копія аркуша), і комірки, яку тим часом поділили інакше. До наступного оновлення не переносьте документи на іншу версію шаблону: поділ повернеться до таблиць старої версії, і ні сторінка, ні звіт його не знайдуть; число методики знову ціле, у дозволу останнього дня місяця. Якщо документ уже перенесли, після наступного оновлення знайдіть такі частини: `SELECT q.DocumentId, q.PeriodKey, q.RowKey, c.Code, q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric FROM doc.CellPermitPart AS q JOIN cfg.ColumnDef AS c ON c.Id = q.ColumnDefId WHERE q.MethodologyId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS i WHERE i.DocumentId = q.DocumentId AND i.TableDefId = q.TableDefId AND (i.PeriodKey = q.PeriodKey OR (i.PeriodKey / 100 = q.PeriodKey / 100 AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS m WHERE m.DocumentId = q.DocumentId AND m.PeriodKey = q.PeriodKey))));` Запит показує документ, місяць, рядок, колонку і введені частини. Поділіть ці числа ще раз на сторінці документа тими самими частинами; погоджений місяць спершу поверніть у роботу. Старі частини не заважають, видаляти їх не треба |
 | `JD01JobErrorDetails` | Повні довгі причини невдалих задач (`itg.JobProgress.ErrorDetails`). Після наступного оновлення вони не повертаються | Короткі причини в `Error` із кількістю того, що в них не вмістилося |
 | `UL01UnitLimits` | Нічого. Попередня версія приймає будь-які числа | Межі одиниць, одиниці рядків і перелік версій, які відмовляють, - у `cfg.KeptUnitLimit`, `cfg.KeptRowUnit`, `cfg.KeptUnitLimitVersion`. Наступне оновлення повертає їх і видаляє ці таблиці. Не видаляйте їх самі |

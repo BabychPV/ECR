@@ -221,9 +221,13 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
 
     /// <summary>The mark. The rows first: a record written in between makes the mark older than the sheet, never newer.</summary>
     internal const string SubmittedMarkSql = TablesOfTheSheet + $"""
-        SELECT (SELECT COUNT_BIG(*) FROM aud.CellChange AS c
-                 WHERE c.DocumentId = @documentId AND c.ChangedAt > @since
-                   AND c.PeriodKey IN (SELECT CAST([value] AS int) FROM OPENJSON(@periods))),
+        -- By itself and with the index named: left to the server, it read what all documents wrote since the submission.
+        DECLARE @records bigint = (
+            SELECT COUNT_BIG(*)
+              FROM (SELECT DISTINCT CAST([value] AS int) AS PeriodKey FROM OPENJSON(@periods)) AS m
+             INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
+                ON c.DocumentId = @documentId AND c.PeriodKey = m.PeriodKey AND c.ChangedAt > @since);
+        SELECT @records,
                ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.Results}' THEN w.Id END), 0),
                ISNULL(SUM(CASE WHEN w.Word = N'{SourceRefreshWords.Results}' AND w.Id > @known THEN w.N END), 0),
                ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.RowsWaitToAdd}' THEN w.N END), 0),

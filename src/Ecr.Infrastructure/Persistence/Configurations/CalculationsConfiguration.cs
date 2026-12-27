@@ -664,6 +664,12 @@ public sealed class CalculationRunConfiguration : IEntityTypeConfiguration<Calcu
         builder.HasIndex(x => x.StartedAt, "IX_CalculationRun_Running")
                .HasFilter("[Status] = 'Running'");
 
+        // I05: the current runs of one month, asked by every list of documents (StaleResultsMapCache.RunPartAsync). The key of
+        // UX_CalculationRun_Current begins with the project, so the runs of all months were read.
+        builder.HasIndex(x => x.PeriodKey, "IX_CalculationRun_CurrentMonth")
+               .IncludeProperties(x => x.FinishedAt)
+               .HasFilter("[Status] = 'Current'");
+
         builder.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId)
                .HasConstraintName("FK_CR_Project");
 

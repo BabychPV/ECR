@@ -455,7 +455,8 @@ internal sealed partial class DocumentSourceIssues
                                                     OR (cr.DocumentId IS NULL
                                                         AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = m.D)
                                                         AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own
-                                                                         WHERE own.Status = N'Current' AND own.DocumentId = m.D AND own.PeriodKey = m.P)))
+                                                                         WHERE own.Status = N'Current' AND own.ProjectId = cr.ProjectId
+                                                                           AND own.DocumentId = m.D AND own.PeriodKey = m.P)))
                                          INNER LOOP JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
                                                ON r.PeriodKey = m.P AND r.DocumentId = m.D AND r.CalculationRunId = cr.Id) AS res
                                        ON page.D = res.D AND page.P = res.P AND page.Id = res.TableInstanceId
@@ -543,7 +544,8 @@ internal sealed partial class DocumentSourceIssues
                             OR (cr.DocumentId IS NULL
                                 AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @doc)
                                 AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own
-                                                 WHERE own.Status = N'Current' AND own.DocumentId = @doc AND own.PeriodKey = res.PeriodKey)))
+                                                 WHERE own.Status = N'Current' AND own.ProjectId = cr.ProjectId
+                                                   AND own.DocumentId = @doc AND own.PeriodKey = res.PeriodKey)))
                        AND res.DocumentId = @doc
                        AND EXISTS (SELECT 1 FROM doc.TableInstance AS i
                                      JOIN cfg.RowDef AS rd WITH (FORCESEEK) ON rd.TableDefId = i.TableDefId AND rd.RowKey = res.SourceRowKey

@@ -323,26 +323,39 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
 
     /// <inheritdoc />
     /// <remarks>The start of a run is stored in whole milliseconds, cut down: a run of the same millisecond may look older than the
-    /// change. A run of a whole year names no month: it counts when its project has one of the tables in any month.</remarks>
+    /// change. A run of a whole year names no month: it counts when its project has one of the tables in any month.
+    /// The runs going on are a handful with an index of their own. The finished ones are sought in the projects of the tables by their end, which is
+    /// not before their start; a current run without an end is not left out either.</remarks>
     public async Task<bool> RunOverlapsAsync(IReadOnlyCollection<int> tableDefIds, DateTime since, bool alsoRunning, CancellationToken ct)
     {
-        var tables = JsonSerializer.Serialize(tableDefIds);
+        var start = since.AddMilliseconds(-1);
         return await db.Database
-            .SqlQuery<int>($"""
+            .SqlQuery<int>(FormattableStringFactory.Create($$"""
                 SELECT CASE WHEN EXISTS (
                          SELECT 1
-                           FROM calc.CalculationRun AS r
-                          WHERE r.Status IN (N'Running', N'Current')
-                            AND (r.StartedAt >= {since.AddMilliseconds(-1)} OR ({alsoRunning} = CAST(1 AS bit) AND r.Status = N'Running'))
-                            AND EXISTS (SELECT 1
+                           FROM (SELECT going.ProjectId, going.PeriodKey, going.DocumentId
+                                   FROM calc.CalculationRun AS going WITH (FORCESEEK (IX_CalculationRun_Running (StartedAt)))
+                                  WHERE going.Status = N'Running' AND going.StartedAt >= {1}
+                                  UNION ALL
+                                 SELECT ended.ProjectId, ended.PeriodKey, ended.DocumentId
+                                   FROM (SELECT DISTINCT concerned.ProjectId AS ProjectId FROM {{AskedProjects}} AS concerned) AS project
+                                  CROSS APPLY (SELECT f.ProjectId, f.PeriodKey, f.DocumentId, f.StartedAt
+                                                 FROM calc.CalculationRun AS f WITH (FORCESEEK (IX_CalculationRun_Project_FinishedAt (ProjectId, FinishedAt)))
+                                                WHERE f.ProjectId = project.ProjectId AND f.FinishedAt >= {2} AND f.Status = N'Current'
+                                                UNION ALL
+                                               SELECT o.ProjectId, o.PeriodKey, o.DocumentId, o.StartedAt
+                                                 FROM calc.CalculationRun AS o WITH (FORCESEEK (IX_CalculationRun_Project_FinishedAt (ProjectId, FinishedAt)))
+                                                WHERE o.ProjectId = project.ProjectId AND o.FinishedAt IS NULL AND o.Status = N'Current') AS ended
+                                  WHERE ended.StartedAt >= {2}) AS r
+                          WHERE EXISTS (SELECT 1
                                           FROM doc.Document AS d
                                           JOIN doc.TableInstance AS ti
                                             ON ti.DocumentId = d.Id
                                            AND ti.PeriodKey BETWEEN COALESCE(r.PeriodKey / 100 * 100 + 1, 0) AND COALESCE(r.PeriodKey / 100 * 100 + 99, 999999)
-                                           AND ti.TableDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({tables}) AS j)
+                                           AND ti.TableDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({0}) AS j)
                                          WHERE d.ProjectId = r.ProjectId AND (r.DocumentId IS NULL OR r.DocumentId = d.Id)))
                        THEN 1 ELSE 0 END AS Value
-                """)
+                """, JsonSerializer.Serialize(tableDefIds), alsoRunning ? new DateTime(1900, 1, 1) : start, start))
             .SingleAsync(ct)
             .ConfigureAwait(false) == 1;
     }
