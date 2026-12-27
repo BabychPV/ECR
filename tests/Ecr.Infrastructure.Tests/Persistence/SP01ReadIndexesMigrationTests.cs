@@ -25,6 +25,12 @@ public sealed class SP01ReadIndexesMigrationTests
                              WHERE k.object_id = i.object_id AND k.index_id = i.index_id AND COL_NAME(k.object_id, k.column_id) = N'ProjectId'))
         """;
 
+    /// <summary>An administrator may have removed the two indexes that were there before.</summary>
+    private const string RemovedByHand = "DROP INDEX IX_Document_Template ON doc.Document; DROP INDEX IX_CalculationRun_Running ON calc.CalculationRun;";
+
+    private const string Former =
+        "SELECT COUNT(*) AS Value FROM sys.indexes WHERE name IN (N'IX_Document_Template', N'IX_CalculationRun_Running')";
+
     private static readonly string[] All =
     [
         "calc.CalculationRun IX_CalculationRun_CurrentMonth ([Status]='Current')",
@@ -53,11 +59,20 @@ public sealed class SP01ReadIndexesMigrationTests
             await migrator.MigrateAsync(names[index - 1]);
             Assert.Empty(await FoundAsync(db));
 
+            await db.Database.ExecuteSqlRawAsync(RemovedByHand);
             const string standardEdition = "2";
             await db.Database.ExecuteSqlRawAsync(SP01ReadIndexes.CreateSql(standardEdition));
             Assert.Equal(All, await FoundAsync(db));
 
             await migrator.MigrateAsync(names[index]); // What is there stays.
+            Assert.Equal(All, await FoundAsync(db));
+
+            await db.Database.ExecuteSqlRawAsync(RemovedByHand);
+            await migrator.MigrateAsync(names[index - 1]);
+            Assert.Equal(2, await db.Database.SqlQueryRaw<int>(Former).SingleAsync());
+
+            await db.Database.ExecuteSqlRawAsync(RemovedByHand);
+            await migrator.MigrateAsync(names[index]);
             Assert.Equal(All, await FoundAsync(db));
         }
         finally

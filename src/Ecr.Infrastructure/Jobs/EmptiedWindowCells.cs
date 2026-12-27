@@ -298,7 +298,7 @@ internal static class EmptiedWindowCells
     /// <summary>How often the tables are asked for again without the closed months the draw before had found.</summary>
     private const int MaxDraws = 10;
 
-    /// <summary>Tables that hold such a cell, at most <paramref name="take"/>. One command, and those of <see cref="WritableAsync"/>.</summary>
+    /// <summary>Tables that hold such a cell, at most <paramref name="take"/>. One command for each draw, and those of <see cref="WritableAsync"/>.</summary>
     /// <remarks>
     /// A full draw in which some months turned out to be closed is repeated without them, so that they do not take the places of open ones. Only then,
     /// and at most <see cref="MaxDraws"/> times: each draw names months the former ones did not know.
