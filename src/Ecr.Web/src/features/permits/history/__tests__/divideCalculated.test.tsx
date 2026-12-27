@@ -29,11 +29,11 @@ afterEach(() => {
 
 const target = { documentId: 3, periodKey: 202602, tableInstanceId: 41, tableDefId: 701, sheetCopyId: null, rowKey: 'R1', columnCode: 'Feb' };
 
-function marksOf(cell: Partial<SplitCellValue>): PermitGridMarks {
+function marksOf(cell: Partial<SplitCellValue>, asked: string[] = []): PermitGridMarks {
   const month = seaWaterRow().splitMonths[0]!;
   const value: SplitCellValue = { columnCode: 'Feb', total: '12.4000', parts: [null, null], isSplit: false, isCalculated: true, ...cell };
 
-  return permitGridMarksOf(historyOf(seaWaterRow({ splitMonths: [{ ...month, columnCodes: [], cells: [value] }] })), 701, null);
+  return permitGridMarksOf(historyOf(seaWaterRow({ splitMonths: [{ ...month, columnCodes: asked, cells: [value] }] })), 701, null);
 }
 
 function open(cell: Partial<SplitCellValue> = {}): { dialog: HTMLElement; inputs: HTMLInputElement[]; save: HTMLButtonElement } {
@@ -108,11 +108,11 @@ describe('a calculated number divided between permits', () => {
     expect(marksOf({}).calculated.size).toBe(1);
   });
 
-  it('in the table: the number itself with a mark, never «Split needed»', () => {
+  it('in the table: the number itself with a mark; «Split needed» only for a manual number, and never called divided', () => {
     const slice = { columns: [{ code: 'Feb', dataType: 'Formula', expression: 'x' }] } as unknown as TableSliceDto;
     const h = ((tag: string, props: Record<string, unknown>, children: unknown) => ({ tag, props, children })) as never;
-    const show = (cell: Partial<SplitCellValue>): { state: unknown; title: string; text: string } => {
-      const [column] = withPermitMarks([{ prop: 'Feb' }], slice, marksOf(cell), () => 'R1');
+    const show = (cell: Partial<SplitCellValue>, asked: string[] = []): { state: unknown; title: string; text: string } => {
+      const [column] = withPermitMarks([{ prop: 'Feb' }], slice, marksOf(cell, asked), () => 'R1');
       const props = { model: {}, value: '12.4' } as never;
       const node = column!.cellTemplate!(h, props) as unknown as { props?: Record<string, unknown> } | string;
 
@@ -130,5 +130,9 @@ describe('a calculated number divided between permits', () => {
     const old = show({ parts: ['5', '6'] });
     expect([old.state, old.title]).toEqual(['out-of-date', expect.stringContaining('permits.divide.outOfDate')]);
     expect(old.text).toContain('12.4');
+    // F04: the server asks to divide what a person put in place of the formula's number.
+    const manual = show({}, ['Feb']);
+    expect(manual.title).toContain('permits.divide.why');
+    expect(manual.title).not.toContain('permits.divide.divided');
   });
 });
