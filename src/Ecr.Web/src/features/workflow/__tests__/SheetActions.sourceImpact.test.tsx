@@ -505,6 +505,70 @@ describe('SheetActions: перша правка аркуша-джерела — 
     expect(posts[0]?.body).toEqual({ sheetDefId: 42, periodKey: 202601, hash: 'jan-1', reason: 'Акт 1', months: [1] });
   });
 
+  const readerOf = (periodKey: number): Impact['consumers'][number] => ({ ...impact().consumers[0]!, periodKey });
+  const targetIsRead = async (): Promise<void> => {
+    await waitFor(() => expect((fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.some((c) => String(c[0]).includes('/submission-target'))).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  };
+  const tickAndConfirm = (): void => {
+    fireEvent.click(screen.getByTestId('source-impact-approved'));
+    fireEvent.change(screen.getByLabelText(/sourceImpact\.reason\.label/), { target: { value: 'Act 7' } });
+    fireEvent.click(screen.getByTestId('source-impact-confirm'));
+  };
+
+  it('t) F09: January saved without the tick, then May with it: the window names the readers of both months and both are asked for', async () => {
+    show({
+      state: 'Draft' as 'Submitted',
+      impacts: [],
+      monthColumns: Months,
+      impactFor: (period) => editImpact({ canRecalculateApproved: true, impactHash: `hash-${String(period)}`, sourceMonths: [period], consumers: [readerOf(period)] }),
+    });
+    openDocument(1);
+    await targetIsRead();
+    const JanuaryCell = { ...EditCell, columnCode: 'M01' };
+    act(() => putPendingEdit(7, 202601, JanuaryCell));
+    fireEvent.click(await screen.findByTestId('source-impact-confirm'));
+    act(() => discardPendingEdit(7, 202601, JanuaryCell));
+    await waitFor(() => expect(screen.queryByTestId('source-impact-confirm')).toBeNull());
+
+    act(() => putPendingEdit(7, 202601, MayCell));
+    await screen.findByTestId('source-impact-confirm');
+    expect(screen.getAllByTestId('source-impact-why')).toHaveLength(2);
+    tickAndConfirm();
+    act(() => discardPendingEdit(7, 202601, MayCell));
+
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts.map((post) => [post.body['periodKey'], post.body['hash'], post.body['reason']]).sort()).toEqual([
+      [202601, 'hash-202601', 'Act 7'],
+      [202605, 'hash-202605', 'Act 7'],
+    ]);
+  });
+
+  it('u) F09: a page of the whole year: a month edited later is asked about too, together with the one saved before', async () => {
+    show({
+      state: 'Draft' as 'Submitted',
+      impacts: [editImpact({ canRecalculateApproved: true, impactHash: 'first' }), editImpact({ canRecalculateApproved: true, impactHash: 'both' })],
+      monthColumnCodes: [{ columnCode: 'M01', monthNumber: 1, tableDefId: 3 }, { columnCode: 'M05', monthNumber: 5, tableDefId: 3 }],
+    });
+    openDocument(1);
+    await targetIsRead();
+    const JanuaryCell = { ...EditCell, columnCode: 'M01' };
+    act(() => putPendingEdit(7, 202601, JanuaryCell));
+    fireEvent.click(await screen.findByTestId('source-impact-confirm'));
+    act(() => discardPendingEdit(7, 202601, JanuaryCell));
+    await waitFor(() => expect(screen.queryByTestId('source-impact-confirm')).toBeNull());
+
+    act(() => putPendingEdit(7, 202601, MayCell));
+    await screen.findByTestId('source-impact-confirm');
+    expect(impactUrls).toHaveLength(2);
+    expect(impactUrls[1]).toContain('&months=1&months=5');
+    tickAndConfirm();
+    act(() => discardPendingEdit(7, 202601, MayCell));
+
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]?.body).toEqual({ sheetDefId: 42, periodKey: 202601, hash: 'both', reason: 'Act 7', months: [1, 5] });
+  });
+
   it('q) D-5: звичайний документ — правка в періоді сторінки питає саме його, один запит', async () => {
     show({ state: 'Draft' as 'Submitted', impacts: [editImpact()] });
     openDocument(1);
