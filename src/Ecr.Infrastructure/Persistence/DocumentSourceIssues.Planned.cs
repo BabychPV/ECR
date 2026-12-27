@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.Planned.cs
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
