@@ -82,15 +82,17 @@ public static class VersionMigrationItemNames
     }
 
     /// <summary>
-    /// The report of the maps of header fields for one reader: without the ids of the entries of a registry he may not see. The numbers stay, and the
-    /// report says that the list is not whole.
+    /// The report of the maps of header fields for one reader: without the ids of the entries of a registry he may not see. The entries of a group of
+    /// registries belong to its members, so one hidden member leaves out them all. The numbers stay, and the report says that the list is not whole.
     /// </summary>
     /// <param name="report">Report by header field.</param>
     /// <param name="from">Source version.</param>
     /// <param name="to">Target version.</param>
+    /// <param name="groups">Members of the groups; <c>null</c> - there are no groups.</param>
     /// <param name="isHidden">Whether the reader may not see the registry with this id.</param>
     public static IReadOnlyList<LookupRemapReportItem> LookupReportFor(
-        IReadOnlyList<LookupRemapReportItem> report, TemplateVersionSnapshot from, TemplateVersionSnapshot to, Func<int, bool> isHidden)
+        IReadOnlyList<LookupRemapReportItem> report, TemplateVersionSnapshot from, TemplateVersionSnapshot to,
+        Permits.Groups.IPermitGroupResolver? groups, Func<int, bool> isHidden)
     {
         ArgumentNullException.ThrowIfNull(report);
         ArgumentNullException.ThrowIfNull(from);
@@ -114,7 +116,8 @@ public static class VersionMigrationItemNames
         // A field that isn't found has no registry to ask about: its entries are not told.
         bool IsHiddenIn(TemplateVersionSnapshot version, string code)
             => version.HeaderFields.FirstOrDefault(f => !f.IsDeleted && string.Equals(f.Code, code, StringComparison.Ordinal))
-                ?.LookupRegistryDefId is not { } registry || isHidden(registry);
+                ?.LookupRegistryDefId is not { } registry
+               || isHidden(registry) || groups?.MemberRegistryIds(registry).Any(isHidden) == true;
     }
 
     private static List<string> ValuesOf(IReadOnlyList<VersionMigrationItem> items, string field)

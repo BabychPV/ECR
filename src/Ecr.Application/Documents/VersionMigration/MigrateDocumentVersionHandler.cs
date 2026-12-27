@@ -2312,7 +2312,7 @@ public sealed class MigrateDocumentVersionHandler(
             LookupRemapReport: lookup.Input is null && lookup.NotApplied.Count == 0
                 ? null
                 : VersionMigrationItemNames.LookupReportFor(
-                    [.. plan.LookupReport.Concat(lookup.NotApplied).OrderBy(i => i.Target.Code, StringComparer.Ordinal)], from, to,
+                    [.. plan.LookupReport.Concat(lookup.NotApplied).OrderBy(i => i.Target.Code, StringComparer.Ordinal)], from, to, groups,
                     id => reader is null || Registries.RegistryAccess.IsDeniedIn(reader, id, projectId)),
             LookupRemapped: lookup.Input is null && lookup.NotApplied.Count == 0 ? null : plan.LookupRemappedValues,
             LockedDocumentCount: lockedDocumentCount,

@@ -13,7 +13,7 @@ namespace Ecr.Application.Tests.Documents;
 /// <summary>J01: units and registries in the preview of a move have names, each catalogue is read once.</summary>
 /// <remarks>
 /// Mutations: look a unit up only by its id - the declared relabel is red; leave out <c>FindDefinitionByIdAsync</c> - the switched off
-/// registry is red; leave out <c>isHidden</c> - the hidden one is red; take the first name instead of the reader's language - ru is red.
+/// registry is red; leave out <c>isHidden</c> - the hidden one is red; leave out the members of a group - the group with a hidden one is red; take the first name instead of the reader's language - ru is red.
 /// </remarks>
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 public sealed class VersionMigrationItemNamesTests
@@ -85,13 +85,19 @@ public sealed class VersionMigrationItemNamesTests
     [InlineData(0, 2, false, 1, null)]
     [InlineData(5, 0, true, 1, null)]
     [InlineData(6, 2, false, 0, 1)]
+    [InlineData(52, 0, true, 1, null)]
+    [InlineData(62, 2, false, 0, 1)]
+    [InlineData(99, 2, false, 1, null)]
     public void The_entries_of_a_hidden_registry_are_only_counted(int hidden, int unmapped, bool truncated, int notUsable, int? notUsableTotal)
     {
         var item = new LookupRemapReportItem(
             new VersionMigrationLookupTarget("header", "PLACE"), Applied: true, MappedValues: 3, UnmappedValues: 7, MappedEntries: 1, UnmappedEntries: 2,
             UnmappedEntryIds: [101, 102], UnmappedTruncated: false, TargetNotUsable: [new LookupRemapNotUsable(201, "inactive")]);
 
-        var seen = Assert.Single(VersionMigrationItemNames.LookupReportFor([item], Version(1, 5), Version(2, 6), id => id == hidden));
+        // Both fields point to a group of two registries.
+        var groups = new FakePermitGroupResolver().WithGroup(5, [51, 52]).WithGroup(6, [61, 62]);
+
+        var seen = Assert.Single(VersionMigrationItemNames.LookupReportFor([item], Version(1, 5), Version(2, 6), groups, id => id == hidden));
 
         Assert.Equal((unmapped, truncated, notUsable, notUsableTotal), (
             seen.UnmappedEntryIds.Count, seen.UnmappedTruncated, seen.TargetNotUsable.Count, seen.TargetNotUsablePart?.Total));
