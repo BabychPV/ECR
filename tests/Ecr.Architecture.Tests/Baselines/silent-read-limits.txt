@@ -183,7 +183,7 @@ told|src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql|TOP(10)|1|exampl
 told|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(8)|1|names of the views that wait, in a message; it says "and N more", and the next run makes them all
 bounded|src/Ecr.Infrastructure/Persistence/CalculationResultStore.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order of the locks
 bounded|src/Ecr.Infrastructure/Persistence/DocumentSheetCopyStore.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order of the locks
-bounded|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(9223372036854775807)|1|the largest number there is: it cuts nothing, it only keeps the month before its results
+bounded|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(9223372036854775807)|3|the largest number there is: it cuts nothing, it only keeps the month before its results, and works the permits of an archived year out once
 told|src/Ecr.Infrastructure/Persistence/Sql/17-rpt-datasets.sql|TOP(500)|1|value counts of a preview; the procedure is a preview only
 told|src/Ecr.Infrastructure/Persistence/ThingNameStore.cs|Take(MessageNames.MaxListed)|2|names for a list that was made with this limit; the number of the rest is named
 told|src/Ecr.Infrastructure/Persistence/TemplateVersionStore.cs|Take(MaxDuplicateDocuments)|2|examples in a refusal; the whole step is refused
