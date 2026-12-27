@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Ecr.Application.Calculations;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
@@ -72,8 +73,26 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
     public Task A_mark_that_fails_once_keeps_no_later_month_on_the_old_number()
         => TheThirdMonthFollowsAsync(copyFails: null, markFails: new StrongBox<bool>());
 
+    /// <summary>
+    /// The same three months; the job is cancelled, or its service stops, once month two is written and before its submitted sheet is marked. Nothing is
+    /// queued, but the third month must not show its old number as current, and the approver of month two hears of the new one.
+    /// </summary>
+    /// <remarks>Mutation: only announce the written months to other documents - the third month has 21 and no mark.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "Z01-F94")]
+    public async Task A_job_cancelled_after_a_month_is_written_marks_the_later_month_that_reads_it()
+    {
+        using var stop = new CancellationTokenSource();
+        await TheThirdMonthFollowsAsync(copyFails: null, markFails: new StrongBox<bool>(), stop).ConfigureAwait(true);
+    }
+
     /// <summary>Without a failure the copy of month two is being submitted while the job runs; with one the job fails there.</summary>
-    private async Task TheThirdMonthFollowsAsync(StrongBox<bool>? copyFails, StrongBox<bool>? markFails)
+    /// <param name="copyFails">The copy of month two cannot be written.</param>
+    /// <param name="markFails">The mark of month two fails once.</param>
+    /// <param name="stop">Cancels the job where the mark would fail; it isn't run again.</param>
+    private async Task TheThirdMonthFollowsAsync(StrongBox<bool>? copyFails, StrongBox<bool>? markFails, CancellationTokenSource? stop = null)
     {
         var s = await ArrangeAsync(rowCount: 1, indirect: true).ConfigureAwait(true);
         var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
@@ -103,7 +122,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
 
                 if (markFails is not null)
                 {
-                    services.AddScoped(sp => MarkThatFailsOnce.Wrap(ActivatorUtilities.CreateInstance<AuditWriter>(sp), markFails));
+                    services.AddScoped(sp => MarkThatFailsOnce.Wrap(ActivatorUtilities.CreateInstance<AuditWriter>(sp), markFails, stop));
                 }
             },
         };
@@ -131,10 +150,17 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         if ((copyFails ?? markFails) is { } failing)
         {
             failing.Value = true;
-            var error = await Record.ExceptionAsync(() => RunEditAsync(app, payload)).ConfigureAwait(true);
+            var error = await Record.ExceptionAsync(() => RunEditAsync(app, payload, stop?.Token ?? CancellationToken.None)).ConfigureAwait(true);
             Assert.True(copyFails is null ? !failing.Value : error is InvalidOperationException, $"nothing has failed: {error}");
             failing.Value = false;
             Assert.Equal(2 * Input, await NumberAsync(two, s.IndirectColumnId.Value).ConfigureAwait(true));
+            if (stop is not null)
+            {
+                Assert.IsAssignableFrom<OperationCanceledException>(error);
+                Assert.Equal((1, 1), (await MarksAfterSubmissionAsync(two).ConfigureAwait(true), await LostSheetsAsync(three).ConfigureAwait(true)));
+                return;
+            }
+
             await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
         }
         else
@@ -164,6 +190,17 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
             return await db.CellValues.AsNoTracking()
                 .Where(c => c.PeriodKeyValue == month.PeriodKey && c.ColumnDefId == columnId)
                 .Select(c => c.ValueNumeric).SingleOrDefaultAsync().ConfigureAwait(false);
+        }
+
+        // Sheet A is marked: its formulas were not worked out.
+        static async Task<int> LostSheetsAsync(Scenario month)
+        {
+            var (document, table) = (month.Document.DocumentId, month.Document.TableDefId);
+            await using var db = month.Builder.CreateContext();
+            return (await db.Database.SqlQuery<int>($"""
+                SELECT COUNT(DISTINCT TableDefId) AS [Value] FROM aud.RowChange
+                 WHERE DocumentId = {document} AND PeriodKey = {month.PeriodKey} AND TableDefId = {table} AND Origin = {CellChangeOrigins.FormulasNotWorkedOut}
+                """).ToListAsync().ConfigureAwait(false)).Single();
         }
 
         static async Task<int> MarksAfterSubmissionAsync(Scenario month)
@@ -335,11 +372,11 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
             new FormulaRecalculationRequest(s.Document.TableInstanceId, s.PeriodKey, [new DirtyCell(row, column)], s.Document.DocumentId));
     }
 
-    private static async Task RunEditAsync(EcrApiFactory app, string payload)
+    private static async Task RunEditAsync(EcrApiFactory app, string payload, CancellationToken ct = default)
     {
         using var scope = app.Services.CreateScope();
         await scope.ServiceProvider.GetRequiredService<IFormulaRecalculationJob>()
-            .ExecuteAsync(payload, Substitute.For<IJobProgress>(), CancellationToken.None).ConfigureAwait(false);
+            .ExecuteAsync(payload, Substitute.For<IJobProgress>(), ct).ConfigureAwait(false);
     }
 
     private static async Task<string> AddressOfAsync(Scenario s, string columnCode)
@@ -381,13 +418,15 @@ internal class MarkThatFailsOnce : DispatchProxy
 {
     private IAuditWriter _inner = null!;
     private StrongBox<bool> _failing = null!;
+    private CancellationTokenSource? _stop;
 
-    public static IAuditWriter Wrap(IAuditWriter inner, StrongBox<bool> failing)
+    public static IAuditWriter Wrap(IAuditWriter inner, StrongBox<bool> failing, CancellationTokenSource? stop = null)
     {
         var proxy = Create<IAuditWriter, MarkThatFailsOnce>();
         var self = (MarkThatFailsOnce)(object)proxy;
         self._inner = inner;
         self._failing = failing;
+        self._stop = stop;
         return proxy;
     }
 
@@ -398,6 +437,8 @@ internal class MarkThatFailsOnce : DispatchProxy
         if (_failing.Value && targetMethod.Name is nameof(IAuditWriter.WriteStructureChangeAsync) or nameof(IAuditWriter.WriteStructureChangesAsync))
         {
             _failing.Value = false;
+            _stop?.Cancel();
+            _stop?.Token.ThrowIfCancellationRequested();
             throw new InvalidOperationException("a mark that fails");
         }
 
