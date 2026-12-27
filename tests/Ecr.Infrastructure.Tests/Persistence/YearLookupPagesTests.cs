@@ -10,6 +10,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
 
@@ -25,10 +26,16 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "G01")]
-public sealed class YearLookupPagesTests(YearLookupWorld world) : IClassFixture<YearLookupWorld>
+public sealed class YearLookupPagesTests(YearLookupWorld world, ITestOutputHelper output) : IClassFixture<YearLookupWorld>
 {
     /// <summary>Seeks into larger indexes: a level more on some of them.</summary>
     private const long Slack = 40;
+
+    /// <summary>
+    /// The document itself, twelve months and the two gaps of the year, each a seek of three or four levels: about 51 pages, counted by hand on
+    /// SQL Server 2019. The rows of such a document are not of the template and add nothing (75 pages when they were asked for).
+    /// </summary>
+    private const double PagesOfOneDocument = 70;
 
     [Theory]
     [InlineData(YearLookupWorld.SourceDocuments)]
@@ -44,6 +51,40 @@ public sealed class YearLookupPagesTests(YearLookupWorld world) : IClassFixture<
         Assert.True(
             many <= (few * 2) + Slack,
             $"{question}: {few} pages with {YearLookupWorld.FewDocuments} documents of another project, {many} with {YearLookupWorld.ManyDocuments}.");
+    }
+
+    /// <summary>The template is used in other projects too: their documents are not looked up one after the other.</summary>
+    [Theory]
+    [InlineData(YearLookupWorld.SourceDocuments)]
+    [InlineData(YearLookupWorld.LastChange)]
+    [InlineData(YearLookupWorld.ApprovedParts)]
+    public void The_question_does_not_cost_more_with_documents_of_the_same_template_in_other_projects(string question)
+    {
+        var (without, with) = (world.Many[question], world.SameTemplate[question]);
+        output.WriteLine($"{question}: {without} pages, {with} beside {YearLookupWorld.ManyDocuments} documents of the same template elsewhere.");
+
+        Assert.True(without > 0, "Nothing was measured.");
+        Assert.True(with <= (without * 2) + Slack, $"{question}: {without} pages, {with} beside documents of the same template in another project.");
+    }
+
+    /// <summary>
+    /// The price that stays: each document of the project without a template of its own is looked up and asked for in every month of the year.
+    /// The numbers are printed; the ceiling is for a document, so the price grows with the documents of the project and with nothing else.
+    /// </summary>
+    [Theory]
+    [InlineData(YearLookupWorld.SourceDocuments)]
+    [InlineData(YearLookupWorld.LastChange)]
+    [InlineData(YearLookupWorld.ApprovedParts)]
+    public void The_price_of_own_documents_without_a_template_has_a_ceiling(string question)
+    {
+        var (without, with) = (world.SameTemplate[question], world.OwnDocuments[question]);
+        var each = (double)(with - without) / YearLookupWorld.OwnWithoutTemplate;
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"{question}: {without} pages, {with} beside {YearLookupWorld.OwnWithoutTemplate} own documents without a template, {each:F1} for each."));
+
+        Assert.True(with > without, "The documents of the project were not looked at: nothing was measured.");
+        Assert.True(each <= PagesOfOneDocument, $"{question}: {each:F1} pages for each own document without a template.");
     }
 }
 
@@ -71,6 +112,9 @@ public sealed class YearLookupWorld : IAsyncLifetime
     /// <summary>Other documents at the second measurement.</summary>
     public const int ManyDocuments = 2_000;
 
+    /// <summary>Documents of the project of the question that name no template.</summary>
+    public const int OwnWithoutTemplate = 1_000;
+
     private const int Year = 2099;
 
     private const int Month = 3;
@@ -83,6 +127,12 @@ public sealed class YearLookupWorld : IAsyncLifetime
     /// <summary>Pages with many other documents.</summary>
     internal IReadOnlyDictionary<string, long> Many { get; private set; } = new Dictionary<string, long>();
 
+    /// <summary>Pages with the same many others and as many documents of the same template in the other project.</summary>
+    internal IReadOnlyDictionary<string, long> SameTemplate { get; private set; } = new Dictionary<string, long>();
+
+    /// <summary>Pages with all of them and <see cref="OwnWithoutTemplate"/> documents of the project itself.</summary>
+    internal IReadOnlyDictionary<string, long> OwnDocuments { get; private set; } = new Dictionary<string, long>();
+
     /// <inheritdoc />
     public async Task InitializeAsync()
     {
@@ -93,6 +143,7 @@ public sealed class YearLookupWorld : IAsyncLifetime
         var period = (Year * 100) + Month;
         var asked = await builder.BuildAsync(period, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
         var now = DateTime.UtcNow;
+        await ExecAsync($"UPDATE doc.Document SET TemplateId = {asked.TemplateId} WHERE Id = {asked.DocumentId}");
         await SourceIssueWorld.AddStateAsync(_database, asked.DocumentId, asked.SheetDefId, period, now, now);
         string code;
         await using (var db = _database.CreateContext())
@@ -132,6 +183,31 @@ public sealed class YearLookupWorld : IAsyncLifetime
         await AddOthersAsync(others, tables, FewDocuments, 990);
         await AddOthersAsync(others, tables, 1_000, ManyDocuments - 1_000);
         Many = await MeasureAsync();
+
+        // Documents alone: only the question which documents are its own is asked here, their months are asked for later.
+        await AddDocumentsAsync(others, "SAME", 0, ManyDocuments, others.ProjectId, asked.TemplateId);
+        await ExecAsync("UPDATE STATISTICS doc.Document;");
+        SameTemplate = await MeasureAsync();
+
+        // Their tables are of another template, so the answers stay the same and only the price changes.
+        await AddDocumentsAsync(others, "OWN", 0, OwnWithoutTemplate, asked.ProjectId, templateId: null);
+        for (var month = 1; month <= 12; month++)
+        {
+            await ExecAsync(
+                $"""
+                 INSERT doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+                 SELECT {(Year * 100) + month}, NEXT VALUE FOR doc.TableInstanceSeq, d.Id, {others.TableDefId}, SYSUTCDATETIME(), SYSUTCDATETIME()
+                   FROM doc.Document AS d
+                  WHERE d.ProjectId = {asked.ProjectId} AND d.BusinessKey LIKE N'OWN%';
+                 CHECKPOINT;
+                 """);
+        }
+
+        await ExecAsync("UPDATE STATISTICS doc.Document; UPDATE STATISTICS doc.TableInstance;");
+        Assert.Equal(
+            OwnWithoutTemplate,
+            await ScalarAsync($"SELECT COUNT_BIG(*) FROM doc.Document WHERE ProjectId = {asked.ProjectId} AND TemplateId IS NULL"));
+        OwnDocuments = await MeasureAsync();
     }
 
     /// <inheritdoc />
@@ -164,16 +240,7 @@ public sealed class YearLookupWorld : IAsyncLifetime
     private async Task AddOthersAsync(TestDocument others, List<int> tables, int from, int count)
     {
         var portion = $"d.ProjectId = {others.ProjectId} AND d.BusinessKey > N'OTHER{from:D5}' AND d.BusinessKey <= N'OTHER{from + count:D5}'";
-        await ExecAsync(
-            $"""
-             INSERT doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
-             SELECT d.ProjectId, CONCAT(N'OTHER', FORMAT(n.i + {from}, N'00000')), d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId,
-                    {others.TemplateId}
-               FROM doc.Document AS d
-              CROSS JOIN (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i
-                            FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
-              WHERE d.Id = {others.DocumentId};
-             """);
+        await AddDocumentsAsync(others, "OTHER", from, count, others.ProjectId, others.TemplateId);
         for (var month = 1; month <= 12; month++)
         {
             var period = (Year * 100) + month;
@@ -196,6 +263,19 @@ public sealed class YearLookupWorld : IAsyncLifetime
             $"SELECT COUNT_BIG(*) FROM calc.CalculationRun WHERE ProjectId = {others.ProjectId} AND Status = N'{CalculationRun.CurrentStatus}'");
         Assert.Equal((from + count) * 12L, filled);
     }
+
+    /// <summary>Documents with the keys <paramref name="prefix"/> and a number, made from the first one of the other project.</summary>
+    private Task AddDocumentsAsync(TestDocument like, string prefix, int from, int count, int projectId, int? templateId)
+        => ExecAsync(
+            $"""
+             INSERT doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+             SELECT {projectId}, CONCAT(N'{prefix}', FORMAT(n.i + {from}, N'00000')), d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId,
+                    {templateId?.ToString(CultureInfo.InvariantCulture) ?? "NULL"}
+               FROM doc.Document AS d
+              CROSS JOIN (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i
+                            FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+              WHERE d.Id = {like.DocumentId};
+             """);
 
     private async Task ExecAsync(string text)
     {

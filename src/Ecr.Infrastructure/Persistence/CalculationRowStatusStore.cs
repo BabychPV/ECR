@@ -201,10 +201,24 @@ public sealed class CalculationRowStatusStore(EcrDbContext db) : ICalculationRow
         {
             // ⛔ A year document shows the ANCHOR instance in every month, while a month's run stores rows under that month's
             // own instance: the address is «same document, table and sheet copy in the asked period».
+            // Its period is not known here, and without one the server reads the instances of every month and project: it is one of the
+            // months of the asked year or, where a period is not a month, the asked period itself, a seek for each.
+            var yearStart = periodKey / 100 * 100;
+            var ofDocument = db.TableInstances.FromSql(
+                $"""
+                SELECT i.PeriodKey, i.Id, i.CreatedAt, i.DocumentId, i.ModifiedAt, i.RowVersion, i.SheetCopyId, i.TableDefId
+                  FROM (SELECT {yearStart} + v.M AS PeriodKey
+                          FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS v (M)
+                        UNION ALL
+                        SELECT {periodKey}) AS p
+                 CROSS APPLY (SELECT t.PeriodKey, t.Id, t.CreatedAt, t.DocumentId, t.ModifiedAt, t.RowVersion, t.SheetCopyId, t.TableDefId
+                                FROM doc.TableInstance AS t WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                               WHERE t.PeriodKey = p.PeriodKey AND t.DocumentId = {documentId}) AS i
+                """);
             query = query.Where(s => db.TableInstances.Any(own =>
                 own.PeriodKeyValue == periodKey && own.Id == s.TableInstanceId && own.DocumentId == documentId
-                && db.TableInstances.Any(shown =>
-                    shown.Id == instance && shown.DocumentId == documentId && shown.TableDefId == own.TableDefId
+                && ofDocument.Any(shown =>
+                    shown.Id == instance && shown.TableDefId == own.TableDefId
                     && (shown.SheetCopyId == own.SheetCopyId || (shown.SheetCopyId == null && own.SheetCopyId == null)))));
         }
 
