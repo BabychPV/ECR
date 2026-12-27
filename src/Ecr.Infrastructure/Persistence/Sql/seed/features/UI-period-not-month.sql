@@ -1,6 +1,12 @@
 -- UI:period-not-month -- J17: a refusal is the same text for a project of months and of quarters, so it says "period"; which one it is, the named month or quarter says --
 INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
 VALUES
+    (N'grid.formulasReady.owed', N'en', N'Formulas ready; a calculation of this month is still to come: see the calculation state at the top of the page',
+     N'Formulas ready; a calculation of this period is still to come: see the calculation state at the top of the page'),
+    (N'grid.formulasReady.owed', N'ru', N'Формулы готовы; расчёт этого месяца ещё предстоит: смотрите состояние расчёта вверху страницы',
+     N'Формулы готовы; расчёт этого периода ещё предстоит: смотрите состояние расчёта вверху страницы'),
+    (N'grid.formulasReady.owed', N'kz', N'Формулалар дайын; бұл айдың есептеуі әлі алда: беттің жоғарғы жағындағы есептеу күйін қараңыз',
+     N'Формулалар дайын; бұл кезеңнің есептеуі әлі алда: беттің жоғарғы жағындағы есептеу күйін қараңыз'),
     (N'err.ECR-PRD-0409.openDocumentReopens', N'en', N'Project {projectId} has months reopened for individual documents ({periods}): close those reopenings or wait until they expire, then archive.',
      N'Project {projectId} has periods reopened for individual documents ({periods}): close those reopenings or wait until they expire, then archive.'),
     (N'err.ECR-PRD-0409.openDocumentReopens', N'ru', N'В проекте {projectId} месяцы открыты для отдельных документов ({periods}): закройте эти открытия или дождитесь их срока, затем архивируйте.',
