@@ -1,5 +1,6 @@
 // tests/Ecr.Api.Tests/MonthMirrorRowsApiTests.ApprovedReads.cs
 using System.Net;
+using System.Net.Http.Json;
 using Ecr.Application.Calculations.Scripting;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
@@ -99,6 +100,67 @@ public sealed partial class MonthMirrorRowsApiTests
                         """)
                     .SingleAsync().ConfigureAwait(true);
                 Assert.Equal(!later, marks > 0);
+            },
+            beforeStart: s => AddReaderAsync(s, "PLAIN", "M10", link: null));
+
+    /// <summary>
+    /// One save: the value that November reads in a row added after its approval, and another column, that no script reads, in a row November was approved
+    /// with. November has nothing of what it reads from this save.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "A21")]
+    [InlineData("STR", false)]
+    [InlineData("PLAIN", true)]
+    public Task A_column_nobody_reads_in_an_approved_row_does_not_mark_the_month_for_a_row_added_later(string inApprovedRow, bool marked)
+        => OnYearlyPageAsync(
+            [11],
+            async (s, app, client, page) =>
+            {
+                await using (var db = s.Builder.CreateContext())
+                {
+                    var run = new CalculationRun(s.Doc.ProjectId, 202611, triggeredByUserId: null, Now, s.Doc.DocumentId);
+                    run.Complete("Succeeded", Now.AddSeconds(1), profileJson: null, errorMessage: null);
+                    run.MakeCurrent();
+                    db.CalculationRuns.Add(run);
+                    await db.SaveChangesAsync().ConfigureAwait(true);
+                }
+
+                var approved = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(true);
+                var code = s.ColumnCodes[inApprovedRow];
+                await ExpectAsync(app, HttpStatusCode.OK, client.PatchAsJsonAsync(
+                    new Uri($"/api/v1/documents/{s.Doc.DocumentId}/cells", UriKind.Relative),
+                    new
+                    {
+                        tableInstanceId = page.TableInstanceId,
+                        periodKey = Jan,
+                        origin = "UserEdit",
+                        rows = new object[]
+                        {
+                            new
+                            {
+                                rowKey = "LATER",
+                                baseVersion = (string?)null,
+                                cells = new object[] { new { columnCode = s.ColumnCodes["PLAIN"], value = "4" } },
+                            },
+                            new
+                            {
+                                rowKey = s.RowKey,
+                                baseVersion = approved.GetProperty("rowVersion").GetString(),
+                                cells = new object[] { new { columnCode = code, value = "5", expected = SeenCell.Of(approved, code) } },
+                            },
+                        },
+                    })).ConfigureAwait(true);
+
+                await using var read = s.Builder.CreateContext();
+                var marks = await read.Database
+                    .SqlQuery<int>($"""
+                        SELECT COUNT(*) AS Value FROM aud.RowChange
+                         WHERE DocumentId = {s.Doc.DocumentId} AND PeriodKey = 202611 AND Origin = {CellChangeOrigins.ReadByOtherMonth}
+                        """)
+                    .SingleAsync().ConfigureAwait(true);
+                Assert.Equal(marked, marks > 0);
             },
             beforeStart: s => AddReaderAsync(s, "PLAIN", "M10", link: null));
 
