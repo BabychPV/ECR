@@ -72,7 +72,7 @@ describe('SheetActions while only the formulas of the edit run', () => {
 
     await waitFor(async () => expect(await isHeld()).toBe(true));
     fireEvent.focus(await submit());
-    await waitFor(() => expect(document.body.textContent).toContain('document.notices.submitWaitsRecalc'));
+    await waitFor(() => expect(document.body.textContent).toContain('⟦document.notices.submitWaitsFor (what=⟦grid.recalculating⟧)⟧'));
     expect(requests()).toBe(before);
 
     await act(async () => answer(json({ job: { jobId: 'formulas#1', state: 'Succeeded', writtenCount: 0 }, calcStatus: quiet })));
