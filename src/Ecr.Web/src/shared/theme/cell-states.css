@@ -942,10 +942,10 @@
   overflow: visible;
 }
 
-/* J11: the ring is as high as the lines allow, a click is taken by 24 px (WCAG 2.5.8), above the button of the month state. */
+/* J11: the ring is as high as the lines allow, a click is taken by 24 px (WCAG 2.5.8): the free place is above it, a line of its own stands below. */
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name .ecr-header-required-count::after {
   position: absolute;
-  inset: -4px 0;
+  inset: -6px 0 -1px;
   content: '';
 }
 
@@ -1023,10 +1023,23 @@
   height: 18px;
 }
 
-/* The first of three lines stands at the upper edge of the head: what is missing above to 24 px is taken below. */
+/* The first of three lines stands at the upper edge of the head: what is missing above to 24 px is taken below, where the state gives way (next rule). */
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) .ecr-header-required-count::after,
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status):not(:last-child) .ecr-header-required-count::after {
   inset-block-end: -7px;
+}
+
+/* So the counter stands at the edge of the column, and the line of the state ends before it: 41 px are three digits with their distance. */
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status):has(.ecr-header-required-count):not(:last-child) > .ecr-header-month-status {
+  max-width: calc(100% - 41px);
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell.ecr-header-numeric .ecr-header-name:has(> .ecr-header-month-status):has(.ecr-header-required-count):not(:last-child) > .ecr-header-month-status {
+  margin-inline-end: 41px;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell:not(.ecr-header-numeric) .ecr-header-name:has(> .ecr-header-month-status):not(:last-child) .ecr-header-required:has(+ .ecr-header-required-count) {
+  margin-inline-end: auto;
 }
 
 /*

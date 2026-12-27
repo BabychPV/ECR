@@ -187,12 +187,23 @@
 }
 
 /* J11: the line is 13 px high, a click is taken by the lower 24 px of the head (WCAG 2.5.8). The box is that of the head, not of the button;
- * the edge that changes the width of the column stays free. */
+ * the edge that changes the width of the column stays free, and so do the name and the unit: a click on their text is one on the header. */
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-month-status--action::after {
   position: absolute;
   inset: auto 8px 0 0;
   height: 24px;
   content: '';
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status--action) > :first-child,
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status--action) ~ .ecr-header-unit,
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status--action) ~ .ecr-header-late {
+  position: relative;
+  z-index: 1;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status--action) ~ .ecr-header-unit {
+  width: fit-content;
 }
 
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-month-status--action:focus-visible {
