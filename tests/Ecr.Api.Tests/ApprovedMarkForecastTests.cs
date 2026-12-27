@@ -37,26 +37,30 @@ public sealed class ApprovedMarkForecastTests(SqlServerFixture sql)
     [Theory]
 
     // The reader of April sees another number of March.
-    [InlineData(true, 0, April, "SHR|209904")]
+    [InlineData(true, 0, April, "SHR|209904", true)]
+    [InlineData(true, 0, April, "SHR|209904", false)]
 
     // March is approved itself: its number stays and would be another one today; so April reads the same as before.
-    [InlineData(true, March, April, "MAIN|209903")]
+    [InlineData(true, March, April, "MAIN|209903", true)]
+    [InlineData(true, March, April, "MAIN|209903", false)]
 
     // The reader of March reads February, which does not move.
-    [InlineData(true, 0, March, "")]
+    [InlineData(true, 0, March, "", true)]
+    [InlineData(true, 0, March, "", false)]
 
     // The formula is the same.
-    [InlineData(false, 0, April, "")]
+    [InlineData(false, 0, April, "", true)]
+    [InlineData(false, 0, April, "", false)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F268")]
-    public async Task The_check_names_the_months_that_are_marked_after_the_move(bool otherFormula, int mainApproved, int readerApproved, string expected)
+    public async Task The_check_names_the_months_that_are_marked_after_the_move(bool otherFormula, int mainApproved, int readerApproved, string expected, bool everyRow)
     {
         using var w = await _move.ArrangeFromMonthAsync(new FromMonthOptions
         {
             Migrate = false,
             OpenPeriods = [March, April],
-            BeforeMigrateAsync = world => AddCalculationAsync(world, otherFormula, mainApproved, readerApproved),
+            BeforeMigrateAsync = world => AddCalculationAsync(world, otherFormula, mainApproved, readerApproved, everyRow),
         }).ConfigureAwait(true);
         Assert.Empty(await MarkedAsync(w).ConfigureAwait(true));
 
@@ -72,7 +76,8 @@ public sealed class ApprovedMarkForecastTests(SqlServerFixture sql)
         }
 
         Assert.Equal(expected, string.Join(';', named.Select(m => $"{m.Sheet}|{m.PeriodKey}")));
-        Assert.Equal(named.Select(m => m.PeriodKey).Distinct().Order(), await MarkedAsync(w).ConfigureAwait(true));
+        var marked = await MarkedAsync(w).ConfigureAwait(true);
+        Assert.True(named.Select(m => m.PeriodKey).Distinct().Order().SequenceEqual(marked), await WhyAsync(w).ConfigureAwait(true));
     }
 
     /// <summary>A person who does not see the sheet reads only that there are months, not which.</summary>
@@ -131,7 +136,27 @@ public sealed class ApprovedMarkForecastTests(SqlServerFixture sql)
         return reads.Select(m => m.PeriodKey).Union(own).Order();
     }
 
-    private async Task AddCalculationAsync(FromMonthWorld w, bool otherFormula, int mainApproved, int readerApproved)
+    /// <summary>What the marks are of, and what the journal holds: the text of a failure.</summary>
+    private async Task<string> WhyAsync(FromMonthWorld w)
+    {
+        await using var scope = w.App.Services.CreateAsyncScope();
+        var reads = await scope.ServiceProvider.GetRequiredService<IDocumentCalcStatusStore>()
+            .ApprovedReadsChangedAsync(w.DocumentId, CancellationToken.None).ConfigureAwait(false);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var own = await db.Database.SqlQuery<string>(
+            $"""
+             SELECT CONCAT(e.PeriodKey, N' ', c.Code, N' ', e.RowKey, N' ', e.ErrorCode) AS Value
+               FROM calc.FormulaError AS e LEFT JOIN cfg.ColumnDef AS c ON c.Id = e.ColumnDefId WHERE e.DocumentId = {w.DocumentId}
+             """).ToListAsync().ConfigureAwait(false);
+        var journal = await db.Database.SqlQuery<string>(
+            $"""
+             SELECT CONCAT(j.PeriodKey, N' ', c.Code, N' ', j.RowKey, N' ', j.OldValue, N'->', j.NewValue, N' ', j.Origin) AS Value
+               FROM aud.CellChange AS j LEFT JOIN cfg.ColumnDef AS c ON c.Id = j.ColumnDefId WHERE j.DocumentId = {w.DocumentId}
+             """).ToListAsync().ConfigureAwait(false);
+        return $"reads: {string.Join("; ", reads)}\nown: {string.Join("; ", own)}\njournal: {string.Join("; ", journal)}";
+    }
+
+    private async Task AddCalculationAsync(FromMonthWorld w, bool otherFormula, int mainApproved, int readerApproved, bool everyRow = true)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var source = await AddToVersionAsync(db, w.SourceVersionId, w.S.Doc.SheetDefId, w.S.Doc.TableDefId, w.S.Doc.ColumnDefIds[1], "6 * 7")
@@ -143,6 +168,20 @@ public sealed class ApprovedMarkForecastTests(SqlServerFixture sql)
              UPDATE doc.CellValue SET IsCalculated = 1, ValueNumeric = 42
               WHERE ColumnDefId = {w.S.Doc.ColumnDefIds[1]} AND PeriodKey BETWEEN 209901 AND {April}
              """).ConfigureAwait(false);
+
+        if (everyRow)
+        {
+            // The world fills the first row only. Without a number in the others the first calculation after the move would write one, whatever the formula.
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                 INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+                 SELECT r.PeriodKey, r.Id, {w.S.Doc.ColumnDefIds[1]}, i.TableDefId, 42, 1, 0
+                   FROM doc.TableInstance AS i JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+                  WHERE i.DocumentId = {w.DocumentId} AND i.TableDefId = {w.S.Doc.TableDefId}
+                    AND NOT EXISTS (SELECT 1 FROM doc.CellValue AS v
+                                     WHERE v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = {w.S.Doc.ColumnDefIds[1]})
+                 """).ConfigureAwait(false);
+        }
 
         var document = await db.Documents.Include(d => d.Sheets).SingleAsync(d => d.Id == w.DocumentId).ConfigureAwait(false);
         document.IncludeSheet(source.Sheet);
