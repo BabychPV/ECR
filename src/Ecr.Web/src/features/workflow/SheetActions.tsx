@@ -2224,7 +2224,9 @@ export function useSheetActions({
           run: () => {
             // The numbers may have been calculated where this page doesn't see it (another document): a click asks the server again.
             if (waitsForOldNumber || waitsForFirstCalculation) {
-              void submissionTarget.refetch().then(({ data }) => {
+              void submissionTarget.refetch().then(({ data, isFetching }) => {
+                // J08: a second click put another read in place of this one, and `data` is the old answer: the read that ends speaks.
+                if (isFetching) return;
                 const still = numbersReasonOf(data?.periods.find((period) => period.periodKey === submitPeriod));
                 if (still !== null) showWarning(still);
               });
