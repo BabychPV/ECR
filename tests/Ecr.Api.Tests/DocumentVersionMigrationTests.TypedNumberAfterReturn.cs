@@ -103,7 +103,8 @@ public sealed partial class DocumentVersionMigrationTests
     private sealed record Returning(
         EcrApiFactory App, Scenario S, int MapId, int EntityId, string RowKey, int Column, Func<bool, Task<JsonElement>> LastMoveAsync);
 
-    private async Task ReturnedAsync(bool typedOnReturn, string origin, Func<int, bool> isOldServer, Func<Returning, Task> then)
+    private async Task ReturnedAsync(
+        bool typedOnReturn, string origin, Func<int, bool> isOldServer, Func<Returning, Task> then, Func<EcrDbContext, Scenario, Task>? before = null)
     {
         var s = await ArrangeAsync(Target.ColumnRenamed, extraPermission: "Document.View", periodKey: ReturnMonth).ConfigureAwait(false);
         await OpenForEditingAsync(s).ConfigureAwait(false);
@@ -120,6 +121,11 @@ public sealed partial class DocumentVersionMigrationTests
         var rename = RenameOf(s, $"C2_{s.Tag}", $"C2X_{s.Tag}");
         var entityId = await CollectedAsync(db, s, mapId, ReturnMonth).ConfigureAwait(false);
         var server = new PathlessAuditWriter.Server(isOld: false);
+        if (before is not null)
+        {
+            await before(db, s).ConfigureAwait(false);
+        }
+
         try
         {
             using var app = new EcrApiFactory(sql) { ExtraServices = server.Install };
