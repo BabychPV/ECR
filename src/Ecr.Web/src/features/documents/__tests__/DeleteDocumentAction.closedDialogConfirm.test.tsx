@@ -57,7 +57,7 @@ function mockServer(): void {
           status: 409,
           errorCode: 'ECR-DOC-0409',
           correlationId: 'cid-409',
-          detail: 'Only a draft document can be deleted; sheet 3 for period 202601 is Submitted.',
+          detail: 'Only a draft document can be deleted; sheet "General" for January 2026 is in the state "Submitted". A document that was submitted is kept: correct its data instead of deleting it.',
           messageKey: 'err.ECR-DOC-0409.deleteNotDraft',
           reason: 'Submitted',
         }),

@@ -184,22 +184,20 @@ public sealed class SourceDocumentReader(
 
     /// <summary>
     /// The live tables of the template in the year, from the documents of the project and not from the instances of the year (they are those of
-    /// every project): the documents that name the template and those that name none (<c>IX_Document_Template</c>, <c>UQ_Document</c>), then a
-    /// seek per month for each (<c>UQ_TableInstance</c>). The second branch finds a period key of the year that is not month 1-12, normally none.
-    /// The same rule as in <see cref="SourceDocumentCompositionReader"/>: a document gets its template when it is created and keeps it.
+    /// every project): those that name the template and those that name none, by one seek of <c>UQ_Document</c>, then a seek per month for each
+    /// (<c>UQ_TableInstance</c>). The second branch finds a period key of the year that is not month 1-12, normally none. The same rule as in
+    /// <see cref="SourceDocumentCompositionReader"/>: a document gets its template when it is created and keeps it.
     /// </summary>
-    /// <remarks>Price: 12 seeks for each document of the project without a template of its own, whatever template is asked for.</remarks>
+    /// <remarks>
+    /// Not by <c>IX_Document_Template</c>: it has no project, so each document of the template in every other project would be looked up.
+    /// Price: a look-up for each document of the project, and 12 seeks for each that names this template or none (YearLookupPagesTests).
+    /// </remarks>
     private const string OwnTables = """
         WITH src AS (
             SELECT t.Id AS TemplateId, d.Id, d.ModifiedAt
               FROM cfg.Template AS t
-             INNER LOOP JOIN doc.Document AS d WITH (FORCESEEK (IX_Document_Template (TemplateId))) ON d.TemplateId = t.Id
-             WHERE t.Code = @code AND d.ProjectId = @project
-            UNION ALL
-            SELECT t.Id, d.Id, d.ModifiedAt
-              FROM cfg.Template AS t
              INNER LOOP JOIN doc.Document AS d WITH (FORCESEEK (UQ_Document (ProjectId))) ON d.ProjectId = @project
-             WHERE t.Code = @code AND d.TemplateId IS NULL),
+             WHERE t.Code = @code AND (d.TemplateId = t.Id OR d.TemplateId IS NULL)),
         found AS (
             SELECT src.TemplateId, src.Id AS DocumentId, src.ModifiedAt, i.PeriodKey, i.Id, i.TableDefId
               FROM src
