@@ -14,7 +14,8 @@ public sealed partial class OpenMonthOfPermitRowsTests
 
     /// <summary>
     /// January is approved. The permit gives another limit and one more row, and February is refreshed: the approved limit stays on both pages and
-    /// the answer names January. The new row shows its limit in February; January, approved without it, does not show it.
+    /// the answer names January. The new row shows its limit; a page of a year shows it in January too, as every row
+    /// added after the approval, and the sums of January leave it out (LateRowRule).
     /// </summary>
     [Fact]
     [Trait("Card", "permit-row-of-a-later-month-without-limit")]
@@ -45,7 +46,7 @@ public sealed partial class OpenMonthOfPermitRowsTests
             Assert.True(
                 february.SequenceEqual([.. approved, $"{added}=5"]),
                 $"The page of February shows [{Text(february)}], the refresh answers {answer}.");
-            Assert.Equal(approved, await PageAsync(person, s, January));
+            Assert.Equal(february, await PageAsync(person, s, January));
             Assert.Contains("approvedMonths", answer, StringComparison.Ordinal);
             Assert.Contains("01.2026", answer, StringComparison.Ordinal);
         }

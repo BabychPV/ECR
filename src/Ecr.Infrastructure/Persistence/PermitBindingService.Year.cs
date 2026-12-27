@@ -17,7 +17,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// first month; the page of a later month shows them from there. So the row goes to the first month too, as with "Add row".
 /// </summary>
 /// <remarks>
-/// An approved first month neither shows nor counts the row (<see cref="Application.Security.LateRowRule"/>). The other open months take it over
+/// An approved first month does not count the row (<see cref="Application.Security.LateRowRule"/>); the page of a year shows it, marked. The other open months take it over
 /// from the first one when their page is opened, as they do with every row.
 /// </remarks>
 public sealed partial class PermitBindingService
