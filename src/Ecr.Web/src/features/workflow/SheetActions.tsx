@@ -30,6 +30,7 @@ import {
   editedMonths,
   editedPeriods,
   fetchSourceImpact,
+  holdsMonths,
   impactRefusal,
   isEditNoticeSuppressed,
   joinedImpact,
@@ -1327,7 +1328,10 @@ export function useSheetActions({
   const editCheckRunning = useRef(false);
   const [editNotice, setEditNotice] = useState<readonly EditImpact[] | null>(null);
   // F09: edits whose approved readers nobody has asked to recalculate yet, by sheet and period: the next window names them too, there is no later press.
-  const leftApproved = useRef(new Map<string, readonly number[] | undefined>());
+  // An entry leaves only when the server has taken the request, and comes back when the period is edited again.
+  const leftApproved = useRef(new Map<string, { readonly months: readonly number[] | undefined }>());
+  /** Periods of the edits that approved numbers read. */
+  const readByApproved = useRef(new Set<string>());
   const approvedRecalcRequests = useRef<{ hash: string; reason: string; sheetDefId: number; periodKey: number; months: readonly number[] | undefined }[]>([]);
 
   const runApprovedRecalc = async (): Promise<void> => {
@@ -1335,9 +1339,13 @@ export function useSheetActions({
     approvedRecalcRequests.current = [];
     let queued: number | null = null;
     for (const request of requests) {
+      const key = `${String(request.sheetDefId)}:${String(request.periodKey)}`;
+      const left = leftApproved.current.get(key);
       try {
         const result = await recalculateApprovedDependents(documentId, request, request.hash, request.reason);
         queued = (queued ?? 0) + result.queued;
+        // An edit made meanwhile has put another entry in its place: it isn't in this request.
+        if (left !== undefined && leftApproved.current.get(key) === left && holdsMonths(request.months, left.months)) leftApproved.current.delete(key);
       } catch (error) {
         showApiError(error);
       }
@@ -1348,7 +1356,7 @@ export function useSheetActions({
   /** The impact of the edits of a period together with those saved before whose approved readers stay on the old number. */
   const readEditImpact = async (editedPeriod: number, months: readonly number[] | undefined): Promise<readonly EditImpact[]> => {
     const own = `${String(sheetDefId)}:`;
-    const asked = [...leftApproved.current].filter(([key]) => key.startsWith(own)).map(([key, before]) => ({ period: Number(key.slice(own.length)), before }));
+    const asked = [...leftApproved.current].filter(([key]) => key.startsWith(own)).map(([key, { months: before }]) => ({ period: Number(key.slice(own.length)), before }));
     const same = asked.find((one) => one.period === editedPeriod);
     const read = async (period: number, wanted: readonly number[] | undefined): Promise<EditImpact | null> => {
       const impact = await fetchSourceImpact(documentId, { sheetDefId, periodKey: period, sheetCopyId, months: wanted }, 'edit');
@@ -1358,7 +1366,10 @@ export function useSheetActions({
     const now = await read(editedPeriod, same === undefined ? months : joinMonths(same.before, months));
     if (now === null) return [];
     const earlier = await Promise.all(asked.filter((one) => one !== same).map((one) => read(one.period, one.before)));
-    if (now.impact.approvedCount > 0) leftApproved.current.set(`${own}${String(editedPeriod)}`, now.months);
+    if (now.impact.approvedCount > 0) {
+      leftApproved.current.set(`${own}${String(editedPeriod)}`, { months: now.months });
+      readByApproved.current.add(`${own}${String(editedPeriod)}`);
+    }
 
     return [now, ...earlier.filter((one): one is EditImpact => one !== null && one.impact.approvedCount > 0)];
   };
@@ -1367,21 +1378,34 @@ export function useSheetActions({
     const was = previousPending.current;
     previousPending.current = pendingCount;
 
+    const targetOfEdits = (): SubmissionTarget | undefined =>
+      queryClient.getQueryData<SubmissionTarget>(submissionTargetKey(documentId, sheetDefId, periodKey, sheetCopyId));
+    const periodsOfEdits = (): number[] => {
+      const monthColumns = targetOfEdits()?.monthColumns;
+      const edited = editedPeriods(pendingSlices(), Array.isArray(monthColumns) ? monthColumns : undefined);
+      // Without slices (must not happen with pendingCount > 0) - the page period, as before D-5.
+      return edited.length > 0 ? edited : [periodKey];
+    };
+    // ✎ The edit months (yearly HSE400: month = column): the server will show those consumer months that the cascade will calculate (D-572).
+    const monthsOfEdits = (): number[] | undefined => editedMonths(pendingSlices(), targetOfEdits()?.monthColumnCodes);
+
+    // F09: a period edited again after the request for its approved readers waits for the next one.
+    if (pendingCount > 0 && sheetCopyId === null) {
+      for (const p of periodsOfEdits()) {
+        const key = `${String(sheetDefId)}:${String(p)}`;
+        if (!readByApproved.current.has(key)) continue;
+        const left = leftApproved.current.get(key);
+        leftApproved.current.set(key, { months: left === undefined ? monthsOfEdits() : joinMonths(left.months, monthsOfEdits()) });
+      }
+    }
+
     // There is an edit (a new value in the slice): ask the impact for every not-yet-asked month of edits, once per sheet during the screen
     // lifetime; show the first month with dependents. Sequentially, so as not to flood the server or open several dialogs.
     if (pendingCount > 0 && sheetCopyId === null && editNotice === null && !editCheckRunning.current && !isEditNoticeSuppressed(documentId, sheetDefId)) {
-      // ✎ The edit months (yearly HSE400: month = column): the server will show those consumer months that the cascade will calculate (D-572).
-      const monthsOfEdits = (): number[] | undefined => {
-        const target = queryClient.getQueryData<SubmissionTarget>(submissionTargetKey(documentId, sheetDefId, periodKey, sheetCopyId));
-        return editedMonths(pendingSlices(), target?.monthColumnCodes);
-      };
       const nextPeriod = (): number | undefined => {
-        const target = queryClient.getQueryData<SubmissionTarget>(submissionTargetKey(documentId, sheetDefId, periodKey, sheetCopyId));
-        const edited = editedPeriods(pendingSlices(), Array.isArray(target?.monthColumns) ? target.monthColumns : undefined);
-        // Without slices (must not happen with pendingCount > 0) - the page period, as before D-5.
-        const byMonths = (target?.monthColumns ?? []).length === 0;
+        const byMonths = (targetOfEdits()?.monthColumns ?? []).length === 0;
         const months = monthsOfEdits();
-        return (edited.length > 0 ? edited : [periodKey]).find((p) => {
+        return periodsOfEdits().find((p) => {
           const checked = checkedEditPeriods.current.get(`${String(sheetDefId)}:${String(p)}`);
 
           return checked === undefined || (byMonths && checked !== null && (months === undefined || months.some((month) => !checked.has(month))));
@@ -2143,7 +2167,6 @@ export function useSheetActions({
               periodKey: part.periodKey,
               months: part.months,
             }));
-            for (const one of asked) leftApproved.current.delete(`${String(sheetDefId)}:${String(one.periodKey)}`);
             approvedRecalcRequests.current = [
               ...approvedRecalcRequests.current.filter((old) => !asked.some((one) => one.sheetDefId === old.sheetDefId && one.periodKey === old.periodKey)),
               ...asked,

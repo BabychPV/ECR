@@ -143,6 +143,11 @@ export function joinMonths(a: readonly number[] | undefined, b: readonly number[
   return a === undefined || b === undefined ? undefined : [...new Set([...a, ...b])].sort((x, y) => x - y);
 }
 
+/** F09: whether a request for `asked` months covers `wanted`; absent - the whole year. */
+export function holdsMonths(asked: readonly number[] | undefined, wanted: readonly number[] | undefined): boolean {
+  return asked === undefined || (wanted !== undefined && wanted.every((month) => asked.includes(month)));
+}
+
 /** F09: the impact of several edits as one window shows it: each dependent period once. The fingerprints stay with their parts. */
 export function joinedImpact(parts: readonly EditImpact[]): SourceImpact | null {
   const first = parts[0]?.impact;
