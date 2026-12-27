@@ -130,8 +130,13 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Equal("Z|60", await ReaderValueAsync(world, 3));
         Assert.Empty(await OutOfDateMonthsAsync(world));
 
-        // The press of the year has nothing left to do for the readers.
-        Assert.Empty(await PressYearAsync(world, minutes: 50));
+        // The press of the year has nothing left to do. January is calculated before February, which it reads, so it always gets one pass more,
+        // and that pass writes nothing.
+        var january = await HeldAsync(world, 1);
+        Assert.Equal([Period(1)], await PressYearAsync(world, minutes: 50));
+        Assert.Equal("Z|60", await ReaderValueAsync(world, 1));
+        Assert.Equal(january.Results, (await HeldAsync(world, 1)).Results);
+        Assert.Empty(await OutOfDateMonthsAsync(world));
     }
 
     /// <summary>
