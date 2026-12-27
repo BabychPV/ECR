@@ -18110,10 +18110,10 @@
           }
         },
         "required": [
-          "lowSumBelow",
           "registryCode",
           "ruleCode",
-          "tolerance"
+          "tolerance",
+          "lowSumBelow"
         ],
         "type": "object"
       },

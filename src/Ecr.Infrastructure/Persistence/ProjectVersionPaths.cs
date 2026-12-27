@@ -100,7 +100,7 @@ internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
     /// <param name="ct">Cancellation token.</param>
     public async Task<long?> LastMoveAsync(int projectId, IEnumerable<int> batch, CancellationToken ct)
     {
-        await ReadAsync(batch.Append(projectId), ct).ConfigureAwait(false);
+        await ReadAsync(batch.Append(projectId), again: false, ct).ConfigureAwait(false);
         return _moves[projectId] is [.., var last] ? last.Id : null;
     }
 
@@ -114,7 +114,7 @@ internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
     public async Task<EntriesOfPath?> OfTablesAsync(
         int projectId, IReadOnlyCollection<int> tableIds, Func<Task<DateTime?>>? oldest, CancellationToken ct)
     {
-        await ReadAsync([projectId], ct).ConfigureAwait(false);
+        await ReadAsync([projectId], again: false, ct).ConfigureAwait(false);
         if (tableIds.Count == 0 || _moves[projectId].Count == 0)
         {
             return null;
@@ -220,7 +220,7 @@ internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
     /// <param name="ct">Cancellation token.</param>
     public async Task<bool> MayReturnAsync(int projectId, IEnumerable<int> batch, CancellationToken ct)
     {
-        await ReadAsync(batch.Append(projectId), ct).ConfigureAwait(false);
+        await ReadAsync(batch.Append(projectId), again: false, ct).ConfigureAwait(false);
         return _moves[projectId].GroupBy(m => m.Record.TemplateId)
             .Any(t => VersionPath.Of(t, t.Key, t.MaxBy(m => m.Id)!.Record.RenameCount)?.MayReturn == true);
     }
@@ -229,8 +229,7 @@ internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
     public async Task<VersionPathStart> ReadStartAsync(int projectId, int versionId, CancellationToken ct)
     {
         // Asked before the locks and again under them: another move may have ended meanwhile.
-        _moves.Remove(projectId);
-        await ReadAsync([projectId], ct).ConfigureAwait(false);
+        await ReadAsync([projectId], again: true, ct).ConfigureAwait(false);
         var state = await db.Database
             .SqlQuery<StateRow>($"""
                 SELECT v.TemplateId, v.Version, CAST(v.Layout AS int) AS Layout,
@@ -279,9 +278,9 @@ internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
         => path.FromTheBeginning && layouts.TryGetValue(path.First, out var layout)
            && (layout != YearLayout || !layouts.ContainsValue((int)TemplateLayout.PerMonthCopies));
 
-    private async Task ReadAsync(IEnumerable<int> projectIds, CancellationToken ct)
+    private async Task ReadAsync(IEnumerable<int> projectIds, bool again, CancellationToken ct)
     {
-        var missing = projectIds.Where(id => !_moves.ContainsKey(id)).Distinct().ToList();
+        var missing = projectIds.Where(id => again || !_moves.ContainsKey(id)).Distinct().ToList();
         if (missing.Count == 0)
         {
             return;
