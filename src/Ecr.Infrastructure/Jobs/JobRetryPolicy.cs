@@ -106,7 +106,7 @@ public static class JobRetryPolicy
         SourceRefreshFailedException => false,
         DocumentsNotWrittenException documents => documents.Causes.Any(IsWorthRetrying),
         BusinessRuleException rule => TransientRuleCodes.Contains(rule.ErrorCode),
-        ConcurrencyConflictException conflict when IsMigrationRefusal(conflict) => false,
+        ConcurrencyConflictException conflict when IsMigrationRefusal(conflict) || IsWindowRefusal(conflict) => false,
         DomainException
             or NotFoundException
             or AccessDeniedException
@@ -159,6 +159,13 @@ public static class JobRetryPolicy
         => ex.ErrorCode == ErrorCodes.DocumentSubmitted
            && ex.Details?.GetValueOrDefault("messageKey") is string key
            && MigrationRefusalKeys.Contains(key);
+
+    /// <summary>
+    /// The window a person chose for the project is shorter than the window of one of its templates: only another choice helps, so the return
+    /// from the archive says it at once.
+    /// </summary>
+    private static bool IsWindowRefusal(ConcurrencyConflictException ex)
+        => ex.Details?.GetValueOrDefault("messageKey") is "err.ECR-PRD-0409.templateWindowWider";
 
     /// <summary>
     /// Код каталогу для провалу (BE-08): власний код доменної чи прикладної

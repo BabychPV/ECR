@@ -73,6 +73,10 @@ public sealed class ApprovedMonthCauseTests
         methodologies.GetCalculationFreshnessManyAsync(
                 DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<int, CalculationFreshness>());
+        // One month is asked by the single question (F156).
+        methodologies.GetCalculationFreshnessAsync(
+                DocumentId, Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<CancellationToken>())
+            .Returns(new CalculationFreshness(null, null));
         var periods = Substitute.For<IPeriodStore>();
         periods.FindRecalculationWindowAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(RecalculationWindowState.Open);
         periods.FindPeriodStatesAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())

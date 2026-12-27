@@ -109,6 +109,9 @@ public sealed class RowStore(
                                       && db.ApprovedLateColumns.Any(late => late.ApprovalStateId == approval.Id)
                                 select approval.Id)
                             .Any(),
+                        HasApprovedSheet = db.ApprovalStates.Any(
+                            a => a.DocumentId == instance.DocumentId && a.PeriodKey == instance.PeriodKeyValue && a.SheetCopyId == null
+                                 && a.Status == Domain.Enums.DocumentStatus.Approved),
                     },
                 r => r.TableInstanceId,
                 ct).ConfigureAwait(false))
@@ -856,7 +859,12 @@ public sealed class RowStore(
                       // ✎ C-1: прапорець «є стан помилок формул» — EXISTS у тій самій команді.
                       db.FormulaErrors.Any(e => e.PeriodKey == x.t.PeriodKeyValue && e.TableInstanceId == x.t.Id),
                       x.ProjectId,
-                      x.CreatedByUserId))
+                      x.CreatedByUserId)
+                  {
+                      HasApprovedSheet = db.ApprovalStates.Any(
+                          a => a.DocumentId == x.t.DocumentId && a.PeriodKey == x.t.PeriodKeyValue && a.SheetCopyId == null
+                               && a.Status == Domain.Enums.DocumentStatus.Approved),
+                  })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -900,7 +908,12 @@ public sealed class RowStore(
                       x.t.SheetCopyId,
                       db.FormulaErrors.Any(e => e.PeriodKey == x.t.PeriodKeyValue && e.TableInstanceId == x.t.Id),
                       x.ProjectId,
-                      x.CreatedByUserId))
+                      x.CreatedByUserId)
+                  {
+                      HasApprovedSheet = db.ApprovalStates.Any(
+                          a => a.DocumentId == x.t.DocumentId && a.PeriodKey == x.t.PeriodKeyValue && a.SheetCopyId == null
+                               && a.Status == Domain.Enums.DocumentStatus.Approved),
+                  })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

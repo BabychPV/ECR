@@ -7,6 +7,7 @@ using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using NSubstitute;
 using Xunit;
@@ -78,6 +79,7 @@ public sealed class DocumentVersionMovesTests
         Assert.Equal(expected.Split('|'), move.TypedColumns);
         Assert.Equal(omitted, move.TypedColumnsOmitted);
         Assert.Equal(("1", "2", (int?)null, "Olena Koval", At), (move.FromVersion, move.ToVersion, move.FromPeriodKey, move.ByDisplayName, move.At));
+        Assert.True(move.WholeProject);
     }
 
     /// <summary>A move that begins after the open month did not touch it, and one of another template did not touch this document.</summary>
@@ -96,6 +98,46 @@ public sealed class DocumentVersionMovesTests
 
         Assert.Equal(shown ? 1 : 0, answer.Moves.Count);
         await world.Access.DidNotReceive().ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>()).ConfigureAwait(true);
+    }
+
+    /// <summary>The first month of a move follows the months of the role, as the columns do: it is named when the role has it, else there is none.</summary>
+    /// <remarks>Mutation: <c>FromPeriodKey</c> as the record has it.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Finding", "F191")]
+    [InlineData(209907, null)]
+    [InlineData(209910, 209910)]
+    public async Task The_first_month_of_a_move_is_one_of_the_months_of_the_role(int from, int? named)
+    {
+        const int October = 209910;
+        var world = new World(denied: false, Entry(new VersionMoveRecord(TemplateId, true, "1", "2", from, [], 0)));
+        world.ReadBy(NarrowedReader.Of(October, October), October);
+
+        var move = Assert.Single((await world.Handler.HandleAsync(DocumentId, October, year: false, CancellationToken.None)).Moves);
+
+        Assert.Equal(("1", "2", named, false), (move.FromVersion, move.ToVersion, move.FromPeriodKey, move.WholeProject));
+    }
+
+    /// <summary>
+    /// The months of a year are those in which the role sees a sheet this document has. In November the role has no sheet of it, only one of the
+    /// template that the document was made without: a move from November on touched nothing the reader sees.
+    /// </summary>
+    /// <remarks>Mutation: <c>VisiblePeriodsAsync</c> without the sheets of the document.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Finding", "F191")]
+    [InlineData(209910, true)]
+    [InlineData(209911, false)]
+    public async Task The_months_of_a_year_are_those_with_a_sheet_of_the_document_for_the_role(int from, bool shown)
+    {
+        const int October = 209910;
+        var world = new World(denied: false, Entry(new VersionMoveRecord(TemplateId, true, "1", "2", from, [], 0)));
+        world.YearOf(October, closed: 209911);
+
+        var answer = await world.Handler.HandleAsync(DocumentId, October, year: true, CancellationToken.None);
+
+        int[] expected = shown ? [from] : [];
+        Assert.Equal(expected, answer.Moves.Select(m => m.FromPeriodKey ?? 0));
     }
 
     [Theory]
@@ -169,6 +211,11 @@ public sealed class DocumentVersionMovesTests
     /// <summary>A document of the main template with the columns OPEN and SECRET, and a journal with these entries.</summary>
     private sealed class World
     {
+        private readonly IMonthColumnRouter _router = Substitute.For<IMonthColumnRouter>();
+        private readonly IDocumentStore _sheets = Substitute.For<IDocumentStore>();
+        private readonly int _sheetId;
+        private readonly int _versionId;
+
         public World(bool denied, params StructureChangeView[] entries)
             : this(denied, templateId: null, At, entries)
         {
@@ -177,10 +224,14 @@ public sealed class DocumentVersionMovesTests
         public World(bool denied, int? templateId, DateTime created, params StructureChangeView[] entries)
         {
             var template = new TemplateBuilder();
-            var table = template.Table(template.Sheet("S1"), "T1");
+            var sheet = template.Sheet("S1");
+            var table = template.Table(sheet, "T1");
+            template.Sheet("S2");
             template.Column(table, "OPEN");
             var secret = template.Column(table, "SECRET");
             var snapshot = template.Build();
+            (_sheetId, _versionId) = (sheet.Id, snapshot.TemplateVersionId);
+            _sheets.GetIncludedSheetIdsAsync(DocumentId, Arg.Any<CancellationToken>()).Returns<IReadOnlyList<int>>([sheet.Id]);
 
             var profile = new AccessBuilder { UserId = UserId }
                 .Permission("Document.View")
@@ -208,11 +259,39 @@ public sealed class DocumentVersionMovesTests
             documents.FindAsync(DocumentId, Arg.Any<CancellationToken>())
                 .Returns(new Document(AccessBuilder.ProjectId, "D", createdByUserId: 1, created, templateId));
 
-            Handler = new GetDocumentVersionMovesHandler(audit, documents, Access, user);
+            Handler = new GetDocumentVersionMovesHandler(audit, documents, Access, user, _router, _sheets);
         }
 
         public IAccessDecisionService Access { get; } = Substitute.For<IAccessDecisionService>();
 
         public GetDocumentVersionMovesHandler Handler { get; }
+
+        /// <summary>
+        /// The document keeps its year in one table with the calendar October and the closed month. The reader sees the project, but not the sheet
+        /// of the document in the closed month.
+        /// </summary>
+        public void YearOf(int month, int closed)
+        {
+            _router.Enabled.Returns(true);
+            _router.GetDocumentAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+                .Returns(new MonthRoutingDocument(DocumentId, AccessBuilder.ProjectId, _versionId));
+            _router.RoutesComputedVersion(_versionId).Returns(true);
+            _router.YearPeriodKeysAsync(AccessBuilder.ProjectId, month / 100, Arg.Any<CancellationToken>())
+                .Returns<IReadOnlyList<int>>([month, closed]);
+            var basis = new AccessBuilder { UserId = UserId }
+                .Permission("Document.View")
+                .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read)
+                .Build();
+            Access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
+                .Returns(NarrowedReader.ClosedIn(basis, closed, $"{ResourceKind.Sheet}:{_sheetId}"));
+        }
+
+        /// <summary>Another reader, whose role has only this month.</summary>
+        public void ReadBy(AccessProfile reader, int month)
+        {
+            Access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>()).Returns(reader);
+            Access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>())
+                .Returns(call => call.ArgAt<int>(2) == month ? EditDecision.Allow() : EditDecision.Deny(EditDenyReason.NoGrant));
+        }
     }
 }

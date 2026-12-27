@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;
@@ -711,10 +712,10 @@ public sealed class ConsistencyCheckJob(
     /// of the source lands as it is. New mappings take the unit of the cell, so these were set up before that, or their field fills
     /// cells with different units. One finding per mapping, with its first such cell; only templates that projects work with.
     /// </summary>
-    /// <remarks>Price: one command per run over the settings of the integration; no data of documents is read.</remarks>
+    /// <remarks>Price: two commands per run over the settings: the versions in use and the integration; no data of documents is read.</remarks>
     private async Task<List<ConsistencyIssue>> SourceUnitsNotOfCellAsync(CancellationToken ct)
     {
-        var archived = (byte)ProjectStatus.Archived;
+        var versions = JsonSerializer.Serialize(await LiveTemplateVersions(db).Distinct().ToListAsync(ct).ConfigureAwait(false));
         var whole = (byte)CellDataType.Int;
         var fraction = (byte)CellDataType.Decimal;
         var found = await db.Database
@@ -740,16 +741,7 @@ public sealed class ConsistencyCheckJob(
                           JOIN uom.Unit AS u ON u.Id = COALESCE(c.UnitId, r.UnitId)
                           LEFT JOIN uom.Unit AS mu ON mu.Id = m.TargetUnitId
                          WHERE (m.TargetUnitId IS NULL OR m.TargetUnitId <> u.Id)
-                           AND s.TemplateVersionId IN (
-                                SELECT p.TemplateVersionId FROM doc.Project AS p WHERE p.Status <> {archived}
-                                UNION ALL
-                                SELECT pt.CurrentTemplateVersionId
-                                  FROM doc.ProjectTemplate AS pt
-                                  JOIN doc.Project AS p ON p.Id = pt.ProjectId AND p.Status <> {archived}
-                                UNION ALL
-                                SELECT pv.TemplateVersionId
-                                  FROM doc.ProjectTemplateVersion AS pv
-                                  JOIN doc.Project AS p ON p.Id = pv.ProjectId AND p.Status <> {archived})) AS f
+                           AND s.TemplateVersionId IN (SELECT CAST(v.[value] AS int) FROM OPENJSON({versions}) AS v)) AS f
                  WHERE f.Place = 1
                  ORDER BY f.MapId
                 """)

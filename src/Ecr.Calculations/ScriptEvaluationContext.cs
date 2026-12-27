@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
 using Ecr.Expressions;
@@ -971,10 +972,10 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
 
     /// <summary>
     /// Whether a month can be worked out once more for the record: not one that depends on the row of the table, and not one that would work out
-    /// a value of a library, which is a step.
+    /// a value of a library, which is a step. One too deep to look through is not worked out again.
     /// </summary>
     private bool IsPlain(AstNode month)
-        => month switch
+        => RuntimeHelpers.TryEnsureSufficientExecutionStack() && month switch
         {
             LiteralNode or PeriodPropertyNode or SymbolReferenceNode { Kind: SymbolKind.Argument } => true,
             SymbolReferenceNode { Kind: SymbolKind.Formula } symbol

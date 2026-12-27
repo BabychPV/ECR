@@ -1,4 +1,6 @@
 // src/Ecr.Application/Ports/ISharedReadChanges.cs
+using Ecr.Domain.ValueObjects;
+
 namespace Ecr.Application.Ports;
 
 /// <summary>What the shared numbers of a year read that changed after a moment.</summary>
@@ -74,4 +76,19 @@ public interface ISharedReadChanges
     /// <param name="question">What is asked; the columns are of the template version of the first month.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task<SharedReadChanges> FindAsync(SharedReadQuestion question, CancellationToken ct);
+
+    /// <summary>
+    /// Which totals may still count a row that was added after the approval of the first month: the last calculation since the row was added
+    /// has written them and doesn't say that such rows are left out (<see cref="Security.LateRows.LeftOutReason"/>). A total that was
+    /// not calculated since then doesn't count the row. If the journal no longer knows when the row was added, every total without that word may.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="firstPeriod">First month of the year.</param>
+    /// <param name="firstLateRow">The late row with the smallest id: the one that was added first.</param>
+    /// <param name="totals">Calculated cells of the first month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>The default (test doubles) can't tell: every total may.</remarks>
+    public Task<IReadOnlySet<CellAddress>> CountedWithLateRowsAsync(
+        long documentId, PeriodKey firstPeriod, long firstLateRow, IReadOnlyCollection<CellAddress> totals, CancellationToken ct)
+        => Task.FromResult<IReadOnlySet<CellAddress>>(new HashSet<CellAddress>(totals));
 }

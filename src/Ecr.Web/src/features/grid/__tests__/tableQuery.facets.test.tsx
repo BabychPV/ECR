@@ -186,7 +186,7 @@ describe('«N of M rows» and the status bar count rows of data', () => {
       const view = { ...table, rows: order.map((key2) => byKey.get(key2)!) };
       render(
         <MantineProvider>
-          <GridStatusBar tableInstanceId={1} periodKey={202601} slice={view} columns={[]} rows={[]} />
+          <GridStatusBar unitName={String} tableInstanceId={1} periodKey={202601} slice={view} columns={[]} rows={[]} />
         </MantineProvider>,
       );
       const status = screen.getByTestId('grid-status-size').textContent ?? '';

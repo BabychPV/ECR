@@ -881,6 +881,7 @@ public static class DependencyInjection
         services.AddScoped<IExcelExportJob, Jobs.ExcelExportJob>();
         services.AddScoped<IExcelImportJob, Jobs.ExcelImportJob>();
         services.AddScoped<IMigrateDocumentVersionJob, Jobs.MigrateDocumentVersionJob>();
+        services.AddScoped<IUnarchiveProjectJob, Jobs.UnarchiveProjectJob>();
 
         // Сховища Етапу 5.
         services.AddScoped<IJobProgressStore, JobProgressStore>();
@@ -893,6 +894,7 @@ public static class DependencyInjection
         services.AddScoped<IRowWindowMapStore, RowWindowMapStore>(); // HSE301 A1
         services.AddScoped<ICellSourceBindingStore, CellSourceBindingStore>(); // D-603
         services.AddScoped<IFieldMapConversionStore, FieldMapConversionStore>(); // D-603 крок 10
+        services.AddScoped<IProjectVersionPath, ProjectVersionPaths>(); // F187
         services.AddScoped<ICellFillers, CellFillers>();
         services.AddScoped<ICollectionScheduleStore, CollectionScheduleStore>();
         services.AddScoped<IDataSourceStore, DataSourceStore>();

@@ -150,6 +150,8 @@ public sealed partial class UserFacingMessageLanguageTests
         "audit.reason.permitDraftDeleted",
         "audit.reason.permitRenewed",
         "audit.reason.projectCloned",
+        "audit.reason.versionPath",
+        "audit.reason.versionPathCut",
         "audit.reason.registryCsvImported",
         "audit.reason.flaringRegistryProvisioned",
         "audit.reason.flertMirrorProvisioned",

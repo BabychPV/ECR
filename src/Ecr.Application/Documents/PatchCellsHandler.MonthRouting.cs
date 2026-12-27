@@ -268,6 +268,7 @@ public sealed partial class PatchCellsHandler
 
         context.MirrorInstances = null;
         context.MirrorAnchor = null;
+        context.ClosedToNewRows = null;
 
         if (RowsToCreate(context).Count == 0 || monthRouter is not { Enabled: true } || context.Instance.SheetCopyId is not null
             || !monthRouter.AppliesToTable(context.Table)
@@ -294,12 +295,13 @@ public sealed partial class PatchCellsHandler
     {
         var keys = creations.Select(r => RowKey.Create(r.RowKey)).ToList();
         // R4: a month approved before the row doesn't get it, as with an added empty row.
-        var (batches, _) = await MirroredRowCreation
+        var (batches, _, closed) = await MirroredRowCreation
             .BatchesAsync(
                 rowStore, mirror, keys, ordinal: 0, ct,
                 new MirroredRowCreation.ApprovedMonths(
                     context.Table.SheetDefId, [context.Instance.TableInstanceId, context.MirrorAnchor!.TableInstanceId]))
             .ConfigureAwait(false);
+        context.ClosedToNewRows = closed;
         var created = await rowStore.CreateRowsBatchAsync(batches, ct).ConfigureAwait(false);
 
         var own = batches.FindIndex(b => b.TableInstanceId == context.Instance.TableInstanceId);

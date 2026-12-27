@@ -17,11 +17,13 @@ function MoveRow({ move }: { readonly move: VersionMove }): JSX.Element {
           <Timestamp value={move.at} />
         </Text>
         <Text size="sm">{t('workflow.versionMove', { from: move.fromVersion, to: move.toVersion })}</Text>
-        <Text size="sm" c="dimmed">
-          {move.fromPeriodKey === null
-            ? t('workflow.versionMoveWhole')
-            : t('workflow.versionMoveFrom', { period: periodName(move.fromPeriodKey) })}
-        </Text>
+        {(move.wholeProject || move.fromPeriodKey !== null) && (
+          <Text size="sm" c="dimmed">
+            {move.fromPeriodKey === null
+              ? t('workflow.versionMoveWhole')
+              : t('workflow.versionMoveFrom', { period: periodName(move.fromPeriodKey) })}
+          </Text>
+        )}
         <Text size="sm">{move.byDisplayName}</Text>
       </Group>
       {(move.typedColumns.length > 0 || move.typedColumnsOmitted) && (

@@ -535,6 +535,7 @@ export type CreateRowRequest = Schemas['CreateRowRequest'];
 
 /** Створений рядок: ключ і задача формул SHEETNAME нового рядка (`recalculationJobId`). */
 export type RowKeyResponse = Schemas['RowKeyResponse'];
+export type RowsLeftOutDto = Schemas['RowsLeftOutDto'];
 
 /** Видалення рядка динамічної таблиці (`D3-A`). */
 export type DeleteRowResponse = Schemas['DeleteRowResponse'];

@@ -632,6 +632,7 @@ public sealed class ListJobsHandler(
                                  ?? JobCompletionWarning.EffectiveStateOf(item.State, item.Message),
                 ResultUrl = JobResultUrl.For(
                     profile, item.JobId, item.JobCode, item.State, item.Message, item.DocumentId),
+                CanRepeat = string.Equals(item.State, "Failed", StringComparison.Ordinal) && RestartJobHandler.Offers(profile, userId, item),
             }),
         ];
     }
@@ -888,6 +889,41 @@ public sealed class RestartJobHandler(
         var dash = jobId.AsSpan().IndexOfAny('-', '~');
         return dash > 0 ? jobId[..dash] : jobId;
     }
+
+    /// <summary>
+    /// Whether a list shows "Repeat" for this failed job: the rule of <see cref="HandleAsync"/> as far as it can be told without a command for each row,
+    /// so that nobody is offered a button that answers 403. A kind the author may not repeat (the return of a project from the archive: its own page
+    /// starts a new one) has no button for him.
+    /// </summary>
+    /// <remarks>
+    /// Two things stay for the press itself: a right in the document alone (here the right in its project counts), and a recalculation whose payload names
+    /// approved months.
+    /// </remarks>
+    /// <param name="profile">Rights of the reader.</param>
+    /// <param name="userId">The reader.</param>
+    /// <param name="job">Job of the list.</param>
+    internal static bool Offers(AccessProfile profile, int userId, JobSummary job)
+    {
+        var allowed = job.CreatedByUserId == userId
+            ? PermissionCheck.IsGranted(profile, GetJobStatusHandler.Permission) || OffersOwn(profile, job)
+            : PermissionCheck.IsGranted(profile, CancelJobHandler.ForeignJobPermission);
+
+        return allowed
+               && (DangerousActionPermission(job.JobId) is not { } action || PermissionCheck.IsGranted(profile, action))
+               && (!job.JobId.Contains(Calculations.CalculationTrigger.DependentsApprovedSuffix, StringComparison.Ordinal)
+                   || PermissionCheck.IsGranted(profile, Workflow.SourceImpactCheck.RecalculateApprovedPermission));
+    }
+
+    /// <summary><see cref="MayRepeatOwnAsync"/> without a command.</summary>
+    private static bool OffersOwn(AccessProfile profile, JobSummary job)
+        => JobCodeOf(job.JobId) switch
+        {
+            nameof(IRecalculationJob) or nameof(IFormulaRecalculationJob)
+                => job.DocumentId is not null && job.ProjectId is { } project
+                   && PermissionCheck.IsGrantedIn(profile, Documents.RecalculateDocumentHandler.Permission, project),
+            nameof(IExcelExportJob) or nameof(IExcelImportJob) => true,
+            _ => DangerousActionPermission(job.JobId) is not null,
+        };
 
     /// <summary>
     /// Чи ще має автор право на САМУ дію задачі (L1-19): за типом задачі (префікс

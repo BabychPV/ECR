@@ -211,8 +211,8 @@ export function canRestartJob(
  * The comparison was left to the CALLER deliberately, not because of a technical impossibility:
  * both existing call sites already know ownership from their own context
  * without comparing ids — in the "My tasks" drawer the list is narrowed by the server to
- * `mine=true` (`Q-156`, `MyTasksDrawer.tsx` passes `isOwnJob` literally
- * `true`), while `/admin/jobs` shows other people's jobs too, so it compares by itself
+ * `mine=true` (`Q-156`) and says for each row whether its author may repeat it (`canRepeat`,
+ * passed as `isOwnJob`), while `/admin/jobs` shows other people's jobs too, so it compares by itself
  * (`isOwnJobOf` with the session) and passes `hasRunJob` from the profile: after S-2
  * (`D-496`) `System.ViewHealth` on this screen gives view-only access. The server
  * (`RestartJobHandler`) re-checks the owner anyway during the request —

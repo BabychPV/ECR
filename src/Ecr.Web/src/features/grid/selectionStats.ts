@@ -1,6 +1,6 @@
-import type { TableSliceDto } from '@/api/types';
+import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { cellKey } from './permissions';
-import { addendOf, isTotalableColumn, scaledOf, showsTotal, unscale, type ColumnTotal, type TotalsEdit } from './gridTotals';
+import { addendOf, isTotalableColumn, scaledOf, showsTotal, unitOf, unscale, type ColumnTotal, type TotalsEdit } from './gridTotals';
 import { isPlaceholderRow } from './paging/pagedSource';
 import type { GridSelection } from './selection';
 
@@ -12,6 +12,35 @@ export interface SelectionStats {
   readonly sum: string;
   /** Average — a canonical decimal string, rounded to `AverageExtraDigits` digits beyond the scale. */
   readonly average: string;
+  /**
+   * E06: the numbers have different units - a sum and an average for each, in the order they come in the selection. Then `sum` and `average` are
+   * over all of them and are never shown.
+   */
+  readonly units?: readonly UnitStats[];
+}
+
+/** The numbers of one unit; `unitId: null` - no unit is known for them. */
+export interface UnitStats {
+  readonly unitId: number | null;
+  readonly count: number;
+  readonly sum: string;
+  readonly average: string;
+}
+
+/** Numbers of one unit: single ones, or ready sums of `cells` numbers. */
+interface UnitAddends {
+  readonly addends: string[];
+  cells: number;
+}
+
+function add(byUnit: Map<number | null, UnitAddends>, unitId: number | null, addend: string, cells: number): void {
+  const known = byUnit.get(unitId);
+  if (known === undefined) {
+    byUnit.set(unitId, { addends: [addend], cells });
+  } else {
+    known.addends.push(addend);
+    known.cells += cells;
+  }
 }
 
 /** How many decimal places the average has beyond the largest scale of the addends. */
@@ -32,13 +61,15 @@ interface SelectionStatsInput {
 export function wholeColumnStats({ slice, columns, range }: SelectionStatsInput, totals: ReadonlyMap<string, ColumnTotal>): SelectionStats | null {
   if (range === null) return null;
   const props = new Set(columns.slice(range.fromColumn, range.toColumn + 1).map((column) => String(column.prop)));
-  const chosen = slice.columns.flatMap((column) => {
+  const byUnit = new Map<number | null, UnitAddends>();
+  for (const column of slice.columns) {
     const total = props.has(column.code) && isTotalableColumn(column) ? totals.get(column.code) : undefined;
+    if (total === undefined) continue;
+    const units = total.units ?? [{ unitId: column.unitId ?? total.unit ?? null, sum: total.sum, count: total.count }];
+    for (const unit of units) add(byUnit, unit.unitId, unit.sum, unit.count);
+  }
 
-    return total === undefined ? [] : [total];
-  });
-
-  return statsOf(chosen.map((total) => total.sum), chosen.reduce((sum, total) => sum + total.count, 0));
+  return statsByUnit(byUnit);
 }
 
 /** Every row of the table on the screen is selected. */
@@ -72,6 +103,9 @@ export const hasRowsNotLoaded = ({ slice, range }: SelectionStatsInput): boolean
  * (do not become zero), as in the totals row. The row-label column, columns
  * without a slice code and columns that are not summed (`Lookup`, `Unit`, text) are skipped.
  *
+ * E06: numbers of different units are not added together: one sum for each unit, that of the column or of the row (`unitOf`), as in the
+ * totals row.
+ *
  * ⚠ `null` — no summary: a single-cell selection (the mockup then shows
  * the table size) or fewer than two numbers in the range.
  */
@@ -83,35 +117,45 @@ export function selectionStats(input: SelectionStatsInput): SelectionStats | nul
   // ⛔ N3-03: only columns that the totals row also sums (`isTotalableColumn`).
   // Previously any column with a numeric value got here — `Lookup` (reference
   // Id), `Unit` (unit Id) and the text "123": a sum of Ids looked like a measurement.
-  const codes = new Set(
-    slice.columns.filter((column) => isTotalableColumn(column)).map((column) => column.code),
+  const summed = new Map<string, ColumnDto>(
+    slice.columns.filter((column) => isTotalableColumn(column)).map((column) => [column.code, column]),
   );
-  const addends: string[] = [];
+  const byUnit = new Map<number | null, UnitAddends>();
 
   for (let columnIndex = range.fromColumn; columnIndex <= range.toColumn; columnIndex += 1) {
     const prop = columns[columnIndex]?.prop;
-    if (prop === undefined || !codes.has(String(prop))) continue;
-
-    const code = String(prop);
+    const column = prop === undefined ? undefined : summed.get(String(prop));
+    if (column === undefined) continue;
 
     for (let rowIndex = range.fromRow; rowIndex <= range.toRow; rowIndex += 1) {
       const row = slice.rows[rowIndex];
       const model = rows[rowIndex];
       if (row === undefined || model === undefined) continue;
 
-      const edit = pending?.get(cellKey(row.rowKey, code));
-      const addend = addendOf(edit === undefined ? model[code] : edit.value);
-      if (addend !== null) addends.push(addend);
+      const valueOf = (code: string): unknown => {
+        const edit = pending?.get(cellKey(row.rowKey, code));
+
+        return edit === undefined ? model[code] : edit.value;
+      };
+      const addend = addendOf(valueOf(column.code));
+      if (addend !== null) add(byUnit, column.unitId ?? unitOf(row, column, valueOf), addend, 1);
     }
   }
 
-  return statsOf(addends, addends.length);
+  return statsByUnit(byUnit);
 }
 
-/** Sum and average of `cells` numbers given by their (partial) sums; fewer than two numbers - nothing to say. */
-function statsOf(addends: readonly string[], cells: number): SelectionStats | null {
-  if (cells < 2) return null;
+/** Fewer than two numbers - nothing to say; one unit, known or not - one sum, as ever. */
+function statsByUnit(byUnit: ReadonlyMap<number | null, UnitAddends>): SelectionStats | null {
+  const units = [...byUnit].map(([unitId, { addends, cells }]) => ({ unitId, ...statsOf(addends, cells) }));
+  const count = units.reduce((sum, unit) => sum + unit.count, 0);
+  if (count < 2) return null;
 
+  return { ...statsOf(units.map((unit) => unit.sum), count), ...(units.length === 1 ? {} : { units }) };
+}
+
+/** Sum and average of `cells` numbers given by their (partial) sums. */
+function statsOf(addends: readonly string[], cells: number): Omit<UnitStats, 'unitId'> {
   // ⛔ Not `Math.max(...addends)`: spreading hundreds of thousands of arguments (Ctrl+A on
   // a large table) throws RangeError — the call stack has a limit.
   let scale = 0;

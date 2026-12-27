@@ -272,6 +272,7 @@ import {
   trackFocusedCell,
   trackSelection,
   type GridSelection,
+  type TotalsSelection,
 } from './selection';
 import { publishFocus } from './focusStore';
 import { publishSelection, useSelectedRange } from './selectionStore';
@@ -289,10 +290,13 @@ import { useLoadingRowGuard, type LoadingPlace } from './loadingRowGuard';
 import { GridStatusBar } from './GridStatusBar';
 import { useOutOfWindowMarks } from './outOfWindowMarks';
 import {
+  isCounted,
   isTotalableColumn,
   showsTotal,
   isTotalsRow,
-  totalsRow,
+  totalOfModel,
+  totalsRows,
+  unitOfTotal,
   type ColumnTotal,
   type GridTotalsRow,
   type TotalsView,
@@ -732,7 +736,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    */
   const selection = useRef<GridSelection | null>(null);
   /** The columns selected in the pinned total row; `null` - the selection is in the table (`selection`). */
-  const totalsSelection = useRef<{ readonly from: number; readonly to: number } | null>(null);
+  const totalsSelection = useRef<TotalsSelection | null>(null);
 
   /**
    * Unsaved edits of THIS slice — a view over the document store
@@ -1751,6 +1755,22 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     return (serverTotals?.status === 'ready' && loaded !== undefined ? serverTotals.view?.(loaded, pending, overrides) : undefined) ?? new Map();
   }, [totalsStatus, serverTotals, localTotals, filteredView, fullSlice, paged.view, pending, overrides]);
 
+  // E06: sums by the units of the rows are named also where no column holds a unit; the same request as above. A long table: its rows may not be
+  // here yet, the totals know it.
+  const rowUnits = useMemo(() => baseView?.rows.some((row) => row.unitId != null) === true, [baseView]);
+  const totalUnits = useMemo(() => [...totals.values()].some((total) => total.units !== undefined || total.unit !== undefined), [totals]);
+  useQuery({
+    queryKey: queryKeys.units.all(),
+    queryFn: () => apiFetch<UnitRef[]>('/api/v1/units'),
+    enabled: rowUnits || totalUnits,
+    staleTime: 60 * 60 * 1000,
+  });
+  // The unit of a whole column needs no list: its name came with the table.
+  const unitName = useCallback(
+    (unitId: number) => baseView?.columns.find((column) => column.unitId === unitId)?.unitSymbol ?? unitCellDisplay(unitId, units.data),
+    [baseView, units.data],
+  );
+
   // ⛔ `P2`: columns do NOT depend on the totals map directly. It is needed only by the totals cell
   // tooltip, and a new map (deferred computation, every edit) would rebuild
   // 232 column definitions and make RevoGrid process them again. We read the tooltip at the moment of
@@ -1800,8 +1820,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     () =>
       view === undefined || queryView.result === null || queryView.busy
         ? null
-        : { view, query: tableQuery, result: queryView.result, totals: longTable ? totals : null, overlay: { pending: deferredPending, overrides } },
-    [longTable, totals, view, queryView.result, queryView.busy, tableQuery, deferredPending, overrides],
+        : { view, query: tableQuery, result: queryView.result, totals: longTable ? totals : null, overlay: { pending: deferredPending, overrides }, unitName },
+    [unitName, longTable, totals, view, queryView.result, queryView.busy, tableQuery, deferredPending, overrides],
   );
   queryContextRef.current = {
     pending,
@@ -2229,14 +2249,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     () =>
       data === undefined || (totalsStatus === 'local' ? totals.size === 0 : !data.columns.some(showsTotal))
         ? []
-        : [
-            totalsRow(
-              data,
-              totals,
-              totalsCaption,
-              hasRowLabels(data) ? RowLabelProp : null,
-            ),
-          ],
+        : totalsRows(data, totals, totalsCaption, hasRowLabels(data) ? RowLabelProp : null),
     [data, totals, totalsStatus, totalsCaption],
   );
 
@@ -3007,12 +3020,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   /** The selected cells of the total row, as text; `null` - there is no total row. */
   const totalsText = useCallback(
-    (chosen: { readonly from: number; readonly to: number }): string | null => {
-      const sums = pinnedTotals[0];
-      if (data === undefined || sums === undefined) return null;
+    (chosen: TotalsSelection): string | null => {
+      const [first, last] = chosen.rows ?? [0, 0];
+      const sums = pinnedTotals.slice(first, last + 1);
+      if (data === undefined || sums.length === 0) return null;
       const codes = [...(hasRowLabels(data) ? [RowLabelProp] : []), ...data.columns.map((column) => column.code)];
 
-      return toClipboard([codes.slice(chosen.from, chosen.to + 1).map((code) => cellText(sums[code]))]);
+      return toClipboard(sums.map((row) => codes.slice(chosen.from, chosen.to + 1).map((code) => cellText(row[code]))));
     },
     [data, pinnedTotals],
   );
@@ -4437,6 +4451,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           shownSum={shownSum}
           totals={longTable ? totals : null}
           totalsNote={totalsNote}
+          unitName={unitName}
         />
       )}
 
@@ -4832,7 +4847,12 @@ export function gridColumns(
       ...(lookupEntries !== null || !isNumericColumn(column)
         ? {}
         : {
-            cellTemplate: (_h, props: { value?: unknown }) => display(props.value),
+            cellTemplate: (_h, props: { value?: unknown; model?: unknown }) => {
+              // E06: a column whose rows have different units has a total for each, so the total itself says its unit.
+              const unit = isTotalsRow(props.model) ? unitOfTotal(totalOfModel(totals.get(column.code), props.model)) : null;
+
+              return unit === null ? display(props.value) : `${display(props.value)} ${unitCellDisplay(unit, units)}`;
+            },
           }),
 
       // ⛔ `V-07`: a boolean cell is a "yes / no / empty" list, not
@@ -4881,7 +4901,7 @@ export function gridColumns(
         // error markers, no permission hints: all of this would concern
         // a row the user did not enter.
         if (isTotalsRow(model)) {
-          const total = totals.get(column.code);
+          const total = totalOfModel(totals.get(column.code), model);
           // ✎ UAT-p3 №2: the totals cell is read-only VISIBLY (a lock, like the others; no hatching since UAT 08.11), and with the reason as
           // text: before, with no total in the column (an empty cell next to "Total") there was neither a sign nor a
           // tooltip, and the set silently did nothing.
@@ -4892,8 +4912,8 @@ export function gridColumns(
           // column. A sum under a column aligned differently from itself
           // reads as a foreign row.
           const totalsClass = numericClass === null ? cellStateClass('readOnly') : `${cellStateClass('readOnly')} ${numericClass}`;
-          // grid-total-mixed-units: the slice knows a unit only by column; without one the sum may add tonnes to cubic metres.
-          const unitHint = column.unitSymbol === null ? `${t('grid.totalsNoUnitHint')} ` : '';
+          // grid-total-mixed-units: no unit is known, neither of the column nor of these rows: the sum may add tonnes to cubic metres.
+          const unitHint = column.unitSymbol === null && unitOfTotal(total) === null ? `${t('grid.totalsNoUnitHint')} ` : '';
           const switchedOff = isTotalableColumn(column) && !showsTotal(column);
           const totalsTitle = switchedOff
             ? t('grid.totalSwitchedOff')
@@ -4973,9 +4993,12 @@ export function gridColumns(
         const calcError = calcErrorOf(slice, rowKey, column.code);
         // A row added after the first month of the year was approved has no number: the same line, and the words say which month holds it.
         const emptyYearHint = calcError === null ? (emptyYearCells.get(waitingCellKey(rowKey, column.code)) ?? null) : null;
+        // F13: a row its approved month does not have. The number stays, the sums of that month leave it out, and the words say why.
+        const lateRow = rowIndexOf(slice).get(rowKey);
+        const notCountedHint = lateRow === undefined || isCounted(lateRow, column) ? null : t('grid.rowAfterApproval');
         const calcErrorClass =
-          emptyYearHint !== null || calcError?.kind === 'Blocked' ? 'ecr-cell-calc-stale' : calcError === null ? null : 'ecr-cell-calc-error';
-        const calcErrorHintText = calcError === null ? emptyYearHint : calcErrorHint(calcError);
+          (calcError === null && notCountedHint !== null) || emptyYearHint !== null || calcError?.kind === 'Blocked' ? 'ecr-cell-calc-stale' : calcError === null ? null : 'ecr-cell-calc-error';
+        const calcErrorHintText = calcError === null ? (emptyYearHint ?? notCountedHint) : calcErrorHint(calcError);
 
         // The source has another value than the approved one: a corner on top of the state, the words in `title`.
         const sourceWaits = waitingCells.size > 0 && waitingCells.has(waitingCellKey(rowKey, column.code));

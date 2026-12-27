@@ -115,7 +115,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         // Not left to the other tests of the queue.
         await ExecAsync("UPDATE itg.JobProgress SET State = N'Cancelled' WHERE JobId = @id;", _lastCascade);
         Assert.Equal(1, insideSwitch);
-        Assert.IsType<JobDeferredException>(refused);
+        // The step names what stalled the database and keeps the answer of the job inside (NamingTheStallAsync).
+        Assert.IsType<JobDeferredException>(refused?.InnerException);
         Assert.Equal(Months, await CurrentPeriodsAsync(document.DocumentId));
         Assert.Equal([202603], await CurrentPeriodsStartedAtAsync(document.DocumentId, Press));
     }

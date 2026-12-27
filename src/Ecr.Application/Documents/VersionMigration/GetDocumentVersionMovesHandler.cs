@@ -12,15 +12,19 @@ namespace Ecr.Application.Documents.VersionMigration;
 /// <param name="ByDisplayName">Who moved it; <c>#id</c> when the user is no longer there.</param>
 /// <param name="FromVersion">Number of the version before.</param>
 /// <param name="ToVersion">Number of the version after.</param>
-/// <param name="FromPeriodKey">The first month that moved; <c>null</c> - the whole project.</param>
+/// <param name="FromPeriodKey">
+/// The first month that moved, when it is one of the months the reader sees; <c>null</c> - it is not, or the whole project moved
+/// (<paramref name="WholeProject"/>).
+/// </param>
 /// <param name="TypedColumns">
 /// Columns with numbers people typed that the next load of a source may replace, as the move knew them: <c>SHEET.TABLE.COLUMN</c>, "old → new" where
 /// the move changed the code. They are those of all documents of the project. Only columns the reader may see.
 /// </param>
 /// <param name="TypedColumnsOmitted">There were others: the record has a limit, or it cannot be told whether the reader may see them.</param>
+/// <param name="WholeProject">The whole project moved, not from some month on.</param>
 public sealed record DocumentVersionMoveDto(
     DateTime At, string ByDisplayName, string FromVersion, string ToVersion, int? FromPeriodKey, IReadOnlyList<string> TypedColumns,
-    bool TypedColumnsOmitted);
+    bool TypedColumnsOmitted, bool WholeProject);
 
 /// <summary>Moves of the project of the document to other versions of the template, newest first (F191).</summary>
 /// <param name="Moves">The moves since the document was created; empty - none since the system began to keep them.</param>
@@ -98,16 +102,22 @@ public sealed class GetDocumentVersionMovesHandler(
             }
         }
 
-        var names = touched.Exists(t => t.Move.TypedColumns.Count > 0)
-            ? new ReadableNames(
-                await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false), touched.SelectMany(t => t.Move.TypedColumns))
+        var limits = touched.Exists(t => t.Move.TypedColumns.Count > 0)
+            ? await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)
             : null;
+        var names = limits is null ? null : new ReadableNames(limits, touched.SelectMany(t => t.Move.TypedColumns));
 
-        return new DocumentVersionMovesDto([.. touched.Select(t => Shown(t.Entry, t.Move, months, names))], olderOmitted);
+        // The first months too are named by the rule of every answer that names months; no command for a reader without limits.
+        var firstMonths = await DocumentVisibility
+            .VisiblePeriodsAsync(
+                access, profile, sheets, documentId, [.. touched.Select(t => t.Move.FromPeriodKey).Where(m => m != 0).Distinct()], ct, (limits, null))
+            .ConfigureAwait(false);
+
+        return new DocumentVersionMovesDto([.. touched.Select(t => Shown(t.Entry, t.Move, months, firstMonths, names))], olderOmitted);
     }
 
     private static DocumentVersionMoveDto Shown(
-        StructureChangeView entry, VersionMoveRecord move, IReadOnlyList<int> months, ReadableNames? names)
+        StructureChangeView entry, VersionMoveRecord move, IReadOnlyList<int> months, IReadOnlyList<int> firstMonths, ReadableNames? names)
     {
         List<string> columns = [];
         var omitted = move.TypedColumnCount > move.TypedColumns.Count;
@@ -124,7 +134,8 @@ public sealed class GetDocumentVersionMovesHandler(
 
         return new DocumentVersionMoveDto(
             entry.ChangedAt, entry.ChangedByDisplayName ?? "#" + entry.ChangedByUserId.ToString(CultureInfo.InvariantCulture),
-            move.FromVersion, move.ToVersion, move.FromPeriodKey == 0 ? null : move.FromPeriodKey, columns, omitted);
+            move.FromVersion, move.ToVersion, firstMonths.Contains(move.FromPeriodKey) ? move.FromPeriodKey : null, columns, omitted,
+            WholeProject: move.FromPeriodKey == 0);
     }
 
     /// <summary>Which of the kept names the reader may see. The names are found in the structure of the document once.</summary>

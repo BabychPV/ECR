@@ -1115,6 +1115,9 @@ public sealed partial class PatchCellsHandler(
         /// <summary>F110: placeholder ids of missing rows a source only clears cells of (<see cref="ClearedOnlyRows"/>); they are not created.</summary>
         public HashSet<long> ClearedOnly { get; set; } = [];
 
+        /// <summary>F13: the approved months that do not take the new rows (this attempt); <c>null</c> - no such row was created.</summary>
+        public IReadOnlySet<int>? ClosedToNewRows { get; set; }
+
         /// <summary>The instances for mirrored rows were found under the locks of the document (this attempt of the transaction).</summary>
         public bool MirrorIsPrepared { get; set; }
 
@@ -4714,7 +4717,17 @@ public sealed partial class PatchCellsHandler(
         var newVersions = await TouchedRowVersionsAsync(request.TableInstanceId, context, changes, ct)
             .ConfigureAwait(false);
 
-        return ToResponse(changes, messages, recalculationJobId, newVersions, OutOfWindowKeys(context, changes));
+        var response = ToResponse(changes, messages, recalculationJobId, newVersions, OutOfWindowKeys(context, changes));
+        return context.ClosedToNewRows is not { Count: > 0 } closed
+            ? response
+            : response with
+            {
+                LeftOut = await RowsLeftOut
+                    .ToldAsync(
+                        rowStore, access, periods, context.Profile, context.Instance, context.Table, closed,
+                        [.. RowsToCreate(context).Select(row => row.RowKey)], currentUser.Language, ct)
+                    .ConfigureAwait(false),
+            };
     }
 
     /// <summary>

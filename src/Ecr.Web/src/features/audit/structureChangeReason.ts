@@ -151,6 +151,11 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('audit.reason.permitRenewed', params);
     case 'audit.reason.projectCloned':
       return t('audit.reason.projectCloned', params);
+    // F187: which columns a move of a project renamed; the record itself holds ids for the system.
+    case 'audit.reason.versionPath':
+      return t('audit.reason.versionPath', params);
+    case 'audit.reason.versionPathCut':
+      return t('audit.reason.versionPathCut', params);
     // ✎ project-window (stage 5): the next year's project was created by the year transition (`ProjectSuccessorFactory`).
     case 'audit.reason.projectRolledOver':
       return t('audit.reason.projectRolledOver', params);

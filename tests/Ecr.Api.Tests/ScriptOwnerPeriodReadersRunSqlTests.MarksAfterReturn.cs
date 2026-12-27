@@ -1,11 +1,17 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Application.Recalculation;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -28,8 +34,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
     /// <summary>
     /// February is the control of the return: it has no row of its own until the return adds one, and that is recorded. The first month holds
-    /// the rows of the year and gets none, so its return records the rows it left out until then. The number stands in the column of the month: one of the
-    /// whole year counts the added row anyway.
+    /// the rows of the year and gets none, so its return records the rows it left out until then.
     /// </summary>
     [Theory]
     [InlineData(1, LateRowStory.ReadSheetReturned)]
@@ -104,14 +109,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>
-    /// The read sheet of January is approved with a row of 10 and stays so; a row of 20 is added to the year after it. January neither shows nor
-    /// counts the new row (<c>LateRowRule</c>), so a number of January on another, open sheet does not count it either. The page of the year does
-    /// show it, and a number of the year is calculated only with January: it counts the rows of the whole year.
+    /// The read sheet of January is approved with a row of 10 and stays so; a row of 20 is added to the year after it. January does not count the new
+    /// row (<c>LateRowRule</c>), so no number of another, open sheet does before January is returned to work: neither one of January nor one of the
+    /// year, which stands in January (F13).
     /// </summary>
-    /// <remarks>
-    /// Mutations: one list of rows for all outputs - the first two cases or the others are red, whichever list it is; only the
-    /// outputs of the script are asked for their columns - the visible var counts the added row; only the columns are asked - the output without one does.
-    /// </remarks>
     [Theory]
     [InlineData(FilledColumns.OfTheMonth)]
     [InlineData(FilledColumns.OfTheYear)]
@@ -121,7 +122,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", LateRows)]
-    public async Task An_open_sheet_counts_a_row_added_after_the_approval_of_the_sheet_it_reads_only_in_a_number_of_the_year(FilledColumns filled)
+    public async Task An_open_sheet_counts_no_row_added_after_the_approval_of_the_sheet_it_reads(FilledColumns filled)
     {
         var world = await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns);
         var read = await AddTableAsync(world, TableLayoutKind.MonthsInColumns, ownSheet: false, [], "V");
@@ -159,7 +160,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
         await RunMonthAsync(world, 1, minutes: 2);
 
-        var wanted = (ofMonth ? "M|20 " : string.Empty) + (ofYear ? "Z|90 " : string.Empty);
+        var wanted = (ofMonth ? "M|20 " : string.Empty) + (ofYear ? "Z|30 " : string.Empty);
         var found = (ofMonth ? await ReaderValueAsync(world, 1, "M") + " " : string.Empty) + (ofYear ? await ReaderValueAsync(world, 1) + " " : string.Empty);
         Assert.True(
             found == wanted,
@@ -168,6 +169,159 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>One more output of the script, bound to a column of the table that the script goes through, or to none.</summary>
+    /// <summary>
+    /// The same total of the year three times on an open sheet - by a script, by a formula and by a relation - over the rows of an approved sheet
+    /// that has got a row after its approval: one number, without the late row.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F13")]
+    public async Task A_script_a_formula_and_a_relation_give_one_total_over_an_approved_sheet_with_a_late_row()
+    {
+        var world = await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns);
+        var read = await AddTableAsync(world, TableLayoutKind.MonthsInColumns, ownSheet: false, [], "V");
+        await PublishOnAsync(
+            world, world.Doc.TableDefId, await ColumnIdAsync(world, "ZRES"), "Z",
+            $"rows from {world.TableCode};\ntable Src = {read.Code};\noutput Z: kg = Sum(Src.V);");
+        var (byFormula, byRelation) = await AddTotalsAsync(world, read);
+        await SetCellAsync(world, read, month: 1, row: 0, "V", 10m);
+        await ApproveWithMarkAsync(world, read.SheetDefId, 1);
+        await AddLateRowAsync(world, read, 20m);
+
+        await RunMonthAsync(world, 1, minutes: 2);
+        await using (var harness = new Harness(sql.ConnectionString, Now.AddMinutes(5)))
+        {
+            await harness.RefreshRegistryAsync();
+            await harness.UseAsync(services => services.GetRequiredService<RecalculationService>()
+                .RecalculateAllAsync(world.Doc.DocumentId, Key(1), CancellationToken.None));
+        }
+
+        await using var db = world.Builder.CreateContext();
+        var row = world.Rows[1];
+        var numbers = await db.CellValues.AsNoTracking()
+            .Where(c => c.TableRowId == row && (c.ColumnDefId == byFormula || c.ColumnDefId == byRelation))
+            .ToDictionaryAsync(c => c.ColumnDefId, c => c.ValueNumeric);
+        var found = FormattableString.Invariant(
+            $"script {await ReaderValueAsync(world, 1)}, formula {numbers.GetValueOrDefault(byFormula):0.##}, relation {numbers.GetValueOrDefault(byRelation):0.##}");
+        Assert.Equal("script Z|10, formula 10, relation 10", found);
+    }
+
+    /// <summary>
+    /// A document without an approved sheet has no late row, and its run knows that from the read of its tables: no command asks for them. With an
+    /// approved sheet one does.
+    /// </summary>
+    /// <param name="ownSheet">The script reads a table of its own sheet; that one approved, the month is not calculated.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F13")]
+    public async Task A_script_asks_for_late_rows_only_when_a_sheet_of_the_month_is_approved(bool ownSheet)
+    {
+        var world = await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns);
+        var read = await AddTableAsync(world, TableLayoutKind.MonthsInColumns, ownSheet, [], "V");
+        await PublishOnAsync(
+            world, world.Doc.TableDefId, await ColumnIdAsync(world, "ZRES"), "Z",
+            $"rows from {world.TableCode};\ntable Src = {read.Code};\noutput Z: kg = Sum(Src.V);");
+        await SetCellAsync(world, read, month: 1, row: 0, "V", 10m);
+
+        using var questions = new LateRowQuestions(world.Instances[1]);
+        await RunMonthAsync(world, 1, minutes: 0);
+        Assert.Equal("Z|10", await ReaderValueAsync(world, 1));
+        Assert.Empty(questions.Seen);
+        if (ownSheet)
+        {
+            return;
+        }
+
+        await ApproveWithMarkAsync(world, read.SheetDefId, 1);
+        await RunMonthAsync(world, 1, minutes: 2);
+        Assert.NotEmpty(questions.Seen);
+    }
+
+    /// <summary>A formula and a relation that add up V of another sheet, each in its own column of the year.</summary>
+    /// <returns>The two columns.</returns>
+    private static async Task<(int ByFormula, int ByRelation)> AddTotalsAsync(World world, AddedTable read)
+    {
+        await using var db = world.Builder.CreateContext();
+        var sheet = await db.SheetDefs.AsNoTracking().Where(x => x.Id == read.SheetDefId).Select(x => x.Code).SingleAsync();
+        var byFormula = new ColumnDef(world.Doc.TableDefId, EcrCode.Create("FTOTAL"), Name("By formula"), 201, CellDataType.Formula);
+        var byRelation = new ColumnDef(world.Doc.TableDefId, EcrCode.Create("RTOTAL"), Name("By relation"), 202, CellDataType.Formula);
+        db.ColumnDefs.AddRange(byFormula, byRelation);
+        await db.SaveChangesAsync();
+
+        var formula = new FormulaDef(
+            world.Doc.TableDefId, FormulaScope.Column, $"SUM([{sheet}].[{read.Code}].[WHERE [V] >= 0].[V])", ExpressionDialect.Template);
+        formula.AssignColumn(byFormula.Id);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync();
+        db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+            formula.Id, dependsOnKind: 0, read.TableDefId, rowKey: null, read.Columns["V"], """{"where":"[V] >= 0"}""", periodOffset: null, sortOrder: 0));
+
+        var relation = new TableRelationDef(
+            EcrCode.Create($"RL{Guid.NewGuid():N}"[..12].ToUpperInvariant()), read.TableDefId, world.Doc.TableDefId, TableRelationKind.Rollup,
+            """{"keys":[]}""");
+        relation.Update(
+            read.TableDefId, world.Doc.TableDefId, TableRelationKind.Rollup, relation.MatchJson,
+            """{"sourceColumn":"V","targetColumn":"RTOTAL","aggregate":"sum"}""", TableRelationDef.OnSourceChangeRecalc, isActive: true);
+        db.Add(relation);
+        await db.SaveChangesAsync();
+        return (byFormula.Id, byRelation.Id);
+    }
+
+    /// <summary>The commands that ask for the late rows (<c>LateRowReader</c>) of one table instance, or of several with it.</summary>
+    private sealed class LateRowQuestions : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
+    {
+        private readonly string _instance;
+        private readonly ConcurrentBag<IDisposable> _subscriptions = [];
+        private readonly ConcurrentQueue<string> _seen = new();
+
+        public LateRowQuestions(long tableInstanceId)
+        {
+            _instance = tableInstanceId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            _subscriptions.Add(DiagnosticListener.AllListeners.Subscribe(this));
+        }
+
+        public IReadOnlyList<string> Seen => [.. _seen];
+
+        public void OnNext(DiagnosticListener value)
+        {
+            if (value.Name == "SqlClientDiagnosticListener")
+            {
+                _subscriptions.Add(value.Subscribe(this));
+            }
+        }
+
+        public void OnNext(KeyValuePair<string, object?> value)
+        {
+            if (value.Key.EndsWith("WriteCommandBefore", StringComparison.Ordinal)
+                && value.Value?.GetType().GetProperty("Command")?.GetValue(value.Value) is SqlCommand command
+                && command.CommandText.Contains("r.Id > t.ApprovedRowMark", StringComparison.Ordinal)
+                && command.Parameters.Cast<SqlParameter>().Any(p => p.Value is string ids && ids.Contains(_instance, StringComparison.Ordinal)))
+            {
+                _seen.Enqueue(command.CommandText);
+            }
+        }
+
+        public void OnCompleted()
+        {
+        }
+
+        public void OnError(Exception error)
+        {
+        }
+
+        public void Dispose()
+        {
+            foreach (var subscription in _subscriptions)
+            {
+                subscription.Dispose();
+            }
+        }
+    }
+
     private static async Task AddOutputAsync(World world, int methodologyId, string output, int? columnId)
     {
         await using var db = world.Builder.CreateContext();
