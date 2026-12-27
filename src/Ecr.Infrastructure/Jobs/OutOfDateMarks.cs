@@ -74,14 +74,19 @@ public static class OutOfDateMarks
     private const string GoingHere = "/*without a run: going on*/";
 
     /// <summary>
-    /// The runs of the project that go on. ⛔ Read before the current ones and not in one condition with them: a run that ends in between is found by one of the
+    /// The runs of the project and of the documents asked for that go on; the runs of its other documents are not kept. ⛔ Read before the current ones and not in one condition with them: a run that ends in between is found by one of the
     /// two. A run that begins later waits for the documents entered here (<see cref="JournalOrder"/>) and reads the change.
     /// </summary>
     private const string GoingRead = """
         DECLARE @going TABLE (DocumentId bigint NULL, PeriodKey int NOT NULL);
         INSERT @going (DocumentId, PeriodKey)
+        SELECT NULL, r.PeriodKey
+          FROM calc.CalculationRun AS r WITH (FORCESEEK (IX_CalculationRun_Running (StartedAt)))
+         WHERE r.Status = N'Running' AND r.StartedAt >= '20000101' AND r.ProjectId = @project AND r.PeriodKey IS NOT NULL AND r.DocumentId IS NULL
+         UNION ALL
         SELECT r.DocumentId, r.PeriodKey
           FROM calc.CalculationRun AS r WITH (FORCESEEK (IX_CalculationRun_Running (StartedAt)))
+         INNER HASH JOIN (SELECT DISTINCT o.d FROM OPENJSON(@sheets) WITH (d bigint) AS o) AS asked ON asked.d = r.DocumentId
          WHERE r.Status = N'Running' AND r.StartedAt >= '20000101' AND r.ProjectId = @project AND r.PeriodKey IS NOT NULL;
         """;
 
