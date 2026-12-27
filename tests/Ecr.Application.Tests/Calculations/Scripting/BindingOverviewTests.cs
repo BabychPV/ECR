@@ -254,7 +254,7 @@ public sealed class BindingOverviewTests
         Assert.Equal(["T2"], Assert.Single(version.Issues, i => i.State == BindingState.OtherUnit).TableCodes);
 
         _facts.Clear();
-        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(PublishAsync);
+        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(() => PublishAsync());
         Assert.Equal("err.ECR-CALC-0422.outputUnitOfOtherDimension", refusal.Details!["messageKey"]);
         Assert.Equal("T2", refusal.Details["table"]);
         Assert.Equal("1." + Current, refusal.Details["version"]);
@@ -273,7 +273,7 @@ public sealed class BindingOverviewTests
         AddLive(
             100, "T1", Column(1, "OUT_A") with { UnitId = ScriptTestKit.Kg }, Column(2, "OUT_A_M02", 2) with { UnitId = ScriptTestKit.Tonne });
 
-        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(PublishAsync);
+        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(() => PublishAsync());
 
         Assert.Equal("err.ECR-CALC-0422.outputColumnsOfTwoUnits", refusal.Details!["messageKey"]);
         Assert.Equal([1], _facts.Select(f => f.ColumnDefId));
@@ -308,7 +308,7 @@ public sealed class BindingOverviewTests
 
         if (!isOld)
         {
-            await Assert.ThrowsAsync<BusinessRuleException>(PublishAsync);
+            await Assert.ThrowsAsync<BusinessRuleException>(() => PublishAsync());
             return;
         }
 
