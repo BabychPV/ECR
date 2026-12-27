@@ -26,18 +26,18 @@ public sealed class RegistryMissTests
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     [InlineData("1 / 0")]
-    [InlineData("IFERROR(REGFIND('STREAMS', 'Gas B'), 1) / 0")]
+    [InlineData("IFERROR(REGFIND('STREAMS', 'Gas B'), 1) / 0", ExpressionDialect.Template)]
     [InlineData("REGFIND('NOWHERE', 'Gas B')")]
     [InlineData("REGFIND('STREAMS', 'Gas A')")]
-    public void Another_error_and_a_found_record_name_no_search(string formula)
-        => Assert.Null(MissOf(Eval(formula)));
+    public void Another_error_and_a_found_record_name_no_search(string formula, ExpressionDialect dialect = ExpressionDialect.Methodology)
+        => Assert.Null(MissOf(Eval(formula, dialect)));
 
     /// <summary>The key comes from a registry, so the error stays the plain one; also through a condition and for each row of an aggregate.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     [InlineData("REGFIND('STREAMS', REGFIELD(REGFIND('STREAMS', 'Gas A'), 'PREFIX'))", ExpressionDialect.Methodology)]
     [InlineData("regfind('STREAMS', regfield(regfind('STREAMS', 'Gas A'), 'PREFIX'))", ExpressionDialect.Template)]
-    [InlineData("REGFIND('RATES', 2026, IFERROR(REGFIELD(REGFIND('STREAMS', 'Gas A'), 'PREFIX'), 'none'))", ExpressionDialect.Methodology)]
+    [InlineData("REGFIND('RATES', 2026, IFERROR(REGFIELD(REGFIND('STREAMS', 'Gas A'), 'PREFIX'), 'none'))", ExpressionDialect.Template)]
     [InlineData("REGCOUNT('STREAMS', REGFIND('STREAMS', ROW.PREFIX) = 1)", ExpressionDialect.Methodology)]
     public void A_search_inside_a_search_keeps_the_short_text(string formula, ExpressionDialect dialect)
     {

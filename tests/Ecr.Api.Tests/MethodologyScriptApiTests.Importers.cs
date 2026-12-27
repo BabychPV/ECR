@@ -138,10 +138,10 @@ public sealed partial class MethodologyScriptApiTests
     /// <summary>How long the first one holds its transaction open for the second to get through, if nothing stops it.</summary>
     private static readonly TimeSpan RaceWindow = TimeSpan.FromSeconds(2);
 
-    private static Task<HttpResponseMessage> PublishEditionAsync(HttpClient publisher, Importer seeded, int draft)
+    private static Task<HttpResponseMessage> PublishEditionAsync(HttpClient publisher, Importer seeded, int draft, int year = 2099)
         => PostAsync(
             publisher, $"/api/v1/methodologies/{seeded.LibraryId}/versions/{draft}/publish",
-            new { changeReason = "next edition", effectiveFrom = "2099-03-01" });
+            new { changeReason = "next edition", effectiveFrom = $"{year}-03-01" });
 
     private async Task BringAreaBackAsync(Importer seeded)
     {
@@ -173,7 +173,7 @@ public sealed partial class MethodologyScriptApiTests
     /// Registries: an entry of the third one points to the second (P1) and to the first (P2). The library returns the entry
     /// behind P1; the importer reads Area of whatever the library returns.
     /// </summary>
-    private async Task<Importer> SeedImporterAsync()
+    private async Task<Importer> SeedImporterAsync(int year = 2099)
     {
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         await using var db = Context();
@@ -197,7 +197,7 @@ public sealed partial class MethodologyScriptApiTests
         await db.SaveChangesAsync().ConfigureAwait(false);
 
         var seeded = new Importer(library.Code, library.Id, first.Code, first.DefinitionVersion);
-        await SeedEditionAsync(seeded, "1.0", "P1", new DateOnly(2099, 1, 1)).ConfigureAwait(false);
+        await SeedEditionAsync(seeded, "1.0", "P1", new DateOnly(year, 1, 1)).ConfigureAwait(false);
 
         var text = $"import {library.Code};\nrows from T1;\n"
                    + $"output O : kg = REGFIELD({library.Code}.up(REGFIND(\"{third.Code}\", \"x\")), \"Area\");";
@@ -206,7 +206,7 @@ public sealed partial class MethodologyScriptApiTests
         version.SetScript(text, ScriptCompiler.Hash(text));
         db.MethodologyVersions.Add(version);
         await db.SaveChangesAsync().ConfigureAwait(false);
-        version.Publish(2, "test", new DateOnly(2099, 1, 1), testsPassed: true, Seeded);
+        version.Publish(2, "test", new DateOnly(year, 1, 1), testsPassed: true, Seeded);
         db.MethodologyImports.Add(new MethodologyImport(version.Id, library.Id, importer.Id));
         db.RegistryUses.AddRange(
             RegistryUse.ForMethodologyFormula(version.Id, "SCRIPT", third.Id, fieldPath: null),
