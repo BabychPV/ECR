@@ -2,6 +2,7 @@
 using Ecr.Adapters.PiAf;
 using Ecr.Adapters.Sql;
 using Ecr.Application.Errors;
+using Ecr.Application.Integration;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
