@@ -2,9 +2,11 @@ using System.Data.Common;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -17,7 +19,7 @@ namespace Ecr.Api.Tests;
 /// </summary>
 /// <remarks>
 /// MUTATIONS (each turns a test here red): the unit of the first pair for all of them; the default unit of another pair; the rows of a unit
-/// counted over all pairs; one statement for each pair.
+/// counted over all pairs; one statement for each pair; the unit cell looked up for each number instead of each row.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -56,6 +58,95 @@ public sealed class TableTotalsUnitColumnsCostTests(PagingDatabase database) : I
         {
             Assert.Equal(Expected(pair, read.Units), read.Totals[pair - 1]);
         }
+    }
+
+    /// <summary>
+    /// Sixty number columns before one unit column: the unit of a row is looked up once, not for each number. The last two columns show that
+    /// columns with other units, or with none but that of the template row, are not mixed up with them.
+    /// </summary>
+    [Fact]
+    public async Task Number_columns_that_share_a_unit_column_do_not_look_it_up_again()
+    {
+        const int shared = 60;
+        const int rows = 200;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(202601, columnCount: shared + 5, rowCount: rows).ConfigureAwait(true);
+        int[] amounts = [.. doc.ColumnDefIds.Skip(1).Take(shared)];
+        var (firstUnit, other, secondUnit, last) = (
+            doc.ColumnDefIds[shared + 1], doc.ColumnDefIds[shared + 2], doc.ColumnDefIds[shared + 3], doc.ColumnDefIds[shared + 4]);
+        await using var db = builder.CreateContext();
+        var units = (await db.Database.SqlQuery<int>($"SELECT TOP (3) Id AS Value FROM uom.Unit ORDER BY Id").ToListAsync().ConfigureAwait(true)).ToArray();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Unit} WHERE Id IN ({firstUnit}, {secondUnit});
+            UPDATE cfg.RowDef SET UnitId = {units[0]} WHERE Id = {doc.RowDefIds[0]};
+            """).ConfigureAwait(true);
+        for (var row = 1; row <= rows; row++)
+        {
+            foreach (var column in amounts.Append(other).Append(last))
+            {
+                Add(row, column, new CellValueData { ValueNumeric = row });
+            }
+
+            Add(row, firstUnit, new CellValueData { ValueUnitId = units[row % 3] });
+            Add(row, secondUnit, new CellValueData { ValueUnitId = units[(row + 1) % 3] });
+        }
+
+        await db.SaveChangesAsync().ConfigureAwait(true);
+
+        List<UnitOfColumn> ofShared = [.. amounts.Select(id => new UnitOfColumn(id, firstUnit, null, WithRows: false))];
+        List<UnitOfColumn> all = [.. ofShared, new(other, secondUnit, null, WithRows: false), new(last, null, null, WithRows: false)];
+        await db.Database.OpenConnectionAsync().ConfigureAwait(true);
+        var reader = new TableTotalsReader(db);
+        var (one, _) = await ReadAsync([ofShared[0]]).ConfigureAwait(true);
+        var (sixty, groups) = await ReadAsync(ofShared).ConfigureAwait(true);
+        var (mixed, groupsOfAll) = await ReadAsync(all).ConfigureAwait(true);
+
+        (int? Unit, decimal Sum, int Count)[] first = [Of(1, 0), Of(2, 0), Of(0, 0)];
+        foreach (var column in amounts)
+        {
+            Assert.Equal(first, UnitsOf(groups, column));
+            Assert.Equal(first, UnitsOf(groupsOfAll, column));
+        }
+
+        (int? Unit, decimal Sum, int Count)[] ofOther = [Of(2, 1), Of(0, 1), Of(1, 1)];
+        (int? Unit, decimal Sum, int Count)[] ofLast = [(units[0], 1m, 1), (null, (rows * (rows + 1) / 2) - 1m, rows - 1)];
+        Assert.Equal(ofOther, UnitsOf(groupsOfAll, other));
+        Assert.Equal(ofLast, UnitsOf(groupsOfAll, last));
+
+        var pages = $"pages: 1 column {one}, {shared} columns {sixty}, columns with three places of the unit {mixed}";
+        Assert.True(sixty <= one * 3 / 2, pages);
+        Assert.True(mixed <= one * 3, pages);
+
+        void Add(int row, int column, CellValueData value)
+            => db.CellValues.Add(new CellValue(new CellAddress(doc.PeriodKey, doc.RowIds[row - 1], column), doc.TableDefId, value));
+
+        // The rows whose unit is units[index]; the unit column is `shift` further on.
+        (int? Unit, decimal Sum, int Count) Of(int index, int shift)
+        {
+            var own = Enumerable.Range(1, rows).Where(row => (row + shift) % 3 == index).ToList();
+            return (units[index], own.Sum(), own.Count);
+        }
+
+        static (int? Unit, decimal Sum, int Count)[] UnitsOf(IReadOnlyList<UnitCellGroup> groups, int column)
+            => [.. groups.Where(g => g.ColumnDefId == column).Select(g => (g.UnitId, g.Sum, g.Numbers))];
+
+        // The second of two equal readings, by the counter of the session.
+        async Task<(long Pages, IReadOnlyList<UnitCellGroup> Groups)> ReadAsync(List<UnitOfColumn> columns)
+        {
+            await AskAsync().ConfigureAwait(false);
+            var before = await PagesAsync().ConfigureAwait(false);
+            var result = await AskAsync().ConfigureAwait(false);
+            return (await PagesAsync().ConfigureAwait(false) - before, result);
+
+            async Task<IReadOnlyList<UnitCellGroup>> AskAsync()
+                => (await reader
+                    .UnitGroupsAsync(doc.TableInstanceId, doc.PeriodKey, doc.TableDefId, columns, rowIds: null, [], CancellationToken.None)
+                    .ConfigureAwait(false))!;
+        }
+
+        Task<long> PagesAsync()
+            => db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
     }
 
     /// <summary>Every second pair has a number by default, every third a unit by default.</summary>
