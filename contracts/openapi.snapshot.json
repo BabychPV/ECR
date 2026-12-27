@@ -8242,6 +8242,11 @@
             },
             "type": "array"
           },
+          "mayMissEntries": {
+            "default": false,
+            "description": "Some entries may be missing: the moves of the project leave it open to which column they belong.",
+            "type": "boolean"
+          },
           "nextCursor": {
             "description": "Cursor of the next page; `null` — the end.",
             "type": [
@@ -41548,6 +41553,11 @@
               "$ref": "#/components/schemas/SheetActivityItem"
             },
             "type": "array"
+          },
+          "mayMissEntries": {
+            "default": false,
+            "description": "Some entries may be missing: the moves of the project leave it open to which column they belong.",
+            "type": "boolean"
           },
           "nextCursor": {
             "description": "Непрозорий курсор наступної сторінки; `null` — далі нічого немає.",

@@ -46,8 +46,9 @@ public static class AuditExportRunner
     /// <param name="tab">Вкладка.</param>
     /// <param name="from">Початок вікна.</param>
     /// <param name="to">Кінець вікна.</param>
-    public static string FileNameOf(string tab, DateTime from, DateTime to)
-        => $"audit-{tab}-{from:yyyyMMdd'T'HHmmss'Z'}-{to:yyyyMMdd'T'HHmmss'Z'}.csv";
+    /// <param name="note">What the person has to know about the file, at the end of its name.</param>
+    public static string FileNameOf(string tab, DateTime from, DateTime to, string note = "")
+        => $"audit-{tab}-{from:yyyyMMdd'T'HHmmss'Z'}-{to:yyyyMMdd'T'HHmmss'Z'}{note}.csv";
 
     /// <summary>Підготовка експорту.</summary>
     /// <param name="fetch">Читає сторінку за курсором (<c>null</c> — перша); несе право й перевірки вікна.</param>
@@ -161,13 +162,21 @@ public sealed class ExportCellChangesHandler(
     /// <param name="filter">Ті самі вікно, фільтри й порядок, що в переліку.</param>
     /// <param name="maxRows">Жорстка стеля рядків.</param>
     /// <param name="ct">Токен скасування.</param>
-    public Task<AuditExport<CellChangeView>> PrepareAsync(CellChangeFilter filter, int maxRows, CancellationToken ct)
+    /// <returns>The file; its name says when some entries may be missing (<see cref="CellChangePage.MayMissEntries"/>): a line about it would be a row of data.</returns>
+    public async Task<AuditExport<CellChangeView>> PrepareAsync(CellChangeFilter filter, int maxRows, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(filter);
 
+        var mayMiss = false;
+
         // TotalCount першої сторінки — те, що читач ВИДИТЬ (межі читання S6 застосовано), а не сума вікна.
-        return AuditExportRunner.PrepareAsync(
-            cursor => pages.HandleAsync(filter, new CursorRequest(CursorRequest.MaxLimit, cursor), ct),
+        var export = await AuditExportRunner.PrepareAsync(
+            async cursor =>
+            {
+                var page = await pages.PageAsync(filter, new CursorRequest(CursorRequest.MaxLimit, cursor), ct).ConfigureAwait(false);
+                mayMiss |= page.MayMissEntries;
+                return new PagedResult<CellChangeView>(page.Items, page.NextCursor, page.TotalCount);
+            },
             first => Task.FromResult(first.TotalCount ?? first.Items.Count),
             maxRows,
             ExportedEventType,
@@ -188,7 +197,10 @@ public sealed class ExportCellChangesHandler(
                 rows = total,
             },
             AuditExportRunner.FileNameOf("cells", filter.From, filter.To),
-            writer, clock, currentUser, ct);
+            writer, clock, currentUser, ct).ConfigureAwait(false);
+        return mayMiss
+            ? export with { FileName = AuditExportRunner.FileNameOf("cells", filter.From, filter.To, "-entries-may-be-missing") }
+            : export;
     }
 
     /// <summary>Рядок CSV для однієї зміни.</summary>

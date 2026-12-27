@@ -83,9 +83,35 @@ internal sealed record ImporterFault(string? Library, string MessageKey, IReadOn
 /// <param name="Formulas">Those that are calculated by formulas; a library is not among them, it has no months of its own.</param>
 /// <param name="From">First day of the edition.</param>
 /// <param name="Until">The day on which a later edition of the library takes over; <c>null</c> - none.</param>
+/// <param name="Months">First days of the months not approved yet, for each importer that counts only through them; the newest version of a methodology is not
+/// here, it counts on every day.</param>
 internal sealed record LibraryImporters(
     IReadOnlyList<MethodologyReaderVersion> All, IReadOnlyList<MethodologyReaderVersion> Versions,
-    IReadOnlyList<MethodologyReaderVersion> Formulas, DateOnly From, DateOnly? Until);
+    IReadOnlyList<MethodologyReaderVersion> Formulas, DateOnly From, DateOnly? Until,
+    IReadOnlyDictionary<int, IReadOnlyList<DateOnly>> Months)
+{
+    /// <summary>
+    /// Those of the days whose state some calculation can still meet: a month that is not approved has a day between this one and the next. A calculation
+    /// takes the versions of the last day of the month, or of the day of a row.
+    /// </summary>
+    /// <param name="versionId">Importer.</param>
+    /// <param name="days">Days of the edition on which something changes for it, in order.</param>
+    /// <param name="next">The first day of the next version of the importer; <c>null</c> - none.</param>
+    public List<DateOnly> Counted(int versionId, List<DateOnly> days, DateOnly? next)
+    {
+        if (!Months.TryGetValue(versionId, out var months))
+        {
+            return days;
+        }
+
+        var end = next is null || Until < next ? Until : next;
+        return [.. days.Where((day, i) =>
+        {
+            var last = i + 1 < days.Count ? days[i + 1] : end;
+            return months.Any(month => day < month.AddMonths(1) && (last is null || month < last));
+        })];
+    }
+}
 
 /// <summary>An importer on one day on which the edition is in force.</summary>
 /// <param name="Version">The importer.</param>
@@ -439,9 +465,10 @@ public sealed class RegistryFieldReaders(
         {
             var from = version.EffectiveFrom!.Value;
             var dates = new List<DateOnly> { from };
+            DateOnly? next = null;
             if (sources[version.Id].Imports)
             {
-                var next = all
+                next = all
                     .Where(v => v.MethodologyId == version.MethodologyId && v.EffectiveFrom > from)
                     .Min(v => v.EffectiveFrom);
                 dates.AddRange(editions.Where(d => d > from && (next is null || d < next)));
@@ -453,7 +480,8 @@ public sealed class RegistryFieldReaders(
 
             return edition is null
                 ? [.. dates.Distinct().Order()]
-                : [.. dates.Where(d => d >= edition.From && (edition.Until is null || d < edition.Until)).Distinct().Order()];
+                : edition.Counted(
+                    version.Id, [.. dates.Where(d => d >= edition.From && (edition.Until is null || d < edition.Until)).Distinct().Order()], next);
         }
 
         // What is known from the hashes; only the rest needs its text.
@@ -610,19 +638,22 @@ public sealed class RegistryFieldReaders(
         var importing = await store.ListImporterVersionsAsync(libraryId, ct).ConfigureAwait(false);
         if (importing.Count == 0)
         {
-            return new LibraryImporters([], [], [], from, Until: null);
+            return new LibraryImporters([], [], [], from, Until: null, new Dictionary<int, IReadOnlyList<DateOnly>>());
         }
 
         var all = await store.ListMethodologyVersionsAsync([], ct).ConfigureAwait(false);
         var months = await store.ListUnapprovedMonthsAsync(clock.UtcNow, ct).ConfigureAwait(false);
-        var current = CurrentMethodologyVersions.Of(all, [.. months.Select(m => m.Start)])
-            .Select(v => v.Version).Where(v => importing.Contains(v.Id)).ToList();
+        var counted = CurrentMethodologyVersions.Of(all, [.. months.Select(m => m.Start)])
+            .Where(v => importing.Contains(v.Version.Id)).ToList();
+        var newest = CurrentMethodologyVersions.Of(all, []).Select(v => v.Version.Id).ToHashSet();
+        var current = counted.ConvertAll(v => v.Version);
         return new LibraryImporters(
             all,
             [.. current.Where(v => v.IsScript)],
             [.. current.Where(v => v is { IsScript: false, IsLibrary: false })],
             from,
-            all.Where(v => v.MethodologyId == libraryId && v.EffectiveFrom > from).Min(v => v.EffectiveFrom));
+            all.Where(v => v.MethodologyId == libraryId && v.EffectiveFrom > from).Min(v => v.EffectiveFrom),
+            counted.Where(v => !newest.Contains(v.Version.Id)).ToDictionary(v => v.Version.Id, v => v.Months));
     }
 
     /// <summary>

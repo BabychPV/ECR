@@ -94,6 +94,13 @@ export function SheetLog({ documentId, periodKey, sheet, onOpenCell, year = fals
         <Empty title={t('inspector.sheetHistoryTitle')} hint={t('inspector.sheetHistoryEmpty')} />
       )}
 
+      {/* F183L1: the project was moved between versions, and of some entries it is not certain to which column they belong. */}
+      {log.data?.pages[0]?.mayMissEntries && (
+        <Text size="xs" c="dimmed" px="sm" pb="xs" data-inspector-may-miss="">
+          {t('inspector.sheetHistoryMayMiss')}
+        </Text>
+      )}
+
       {items.length > 0 && (
         <div role="list" aria-label={t('inspector.sheetHistoryTitle')}>
           {items.map((item, index) => (

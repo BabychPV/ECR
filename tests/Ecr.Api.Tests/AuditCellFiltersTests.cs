@@ -350,6 +350,52 @@ public sealed class AuditCellFiltersTests(SqlServerFixture sql)
         Assert.Equal((0, false), await SaidAsync(app, arranged, $"&columnDefId={C(3)}"));
     }
 
+    /// <summary>
+    /// The same moves, read in the log of the sheet, in the changes since its submission and in the file: each of them says that an entry may be missing.
+    /// </summary>
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(5, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183L1")]
+    public async Task The_log_of_a_sheet_the_changes_since_submission_and_the_file_say_that_an_entry_may_be_missing(int renamedTo, bool mayMiss)
+    {
+        using var app = new EcrApiFactory(sql);
+        var (arranged, secondA) = await ArrangeMovesAsync(app, renamedTo);
+        await WriteChangeAsync(arranged.DocumentId, "R1", secondA, author: 1, UserEdit, late: false);
+        int sheetId;
+        await using (var db = Context())
+        {
+            var column = C(1);
+            sheetId = await db.TableDefs.Where(t => db.ColumnDefs.Any(c => c.Id == column && c.TableDefId == t.Id))
+                .Select(t => t.SheetDefId).SingleAsync();
+            var state = new ApprovalState(arranged.DocumentId, sheetId, 202601);
+            state.Submit(1, DateTime.UtcNow);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        var sheet = $"/api/v1/documents/{arranged.DocumentId}/sheets/{sheetId}";
+        Assert.Equal(mayMiss, await MayMissAsync(app, arranged.Client, $"{sheet}/activity?periodKey=202601&includeSystem=true&limit=50"));
+        Assert.Equal(mayMiss, await MayMissAsync(app, arranged.Client, $"{sheet}/changes-since-submission?periodKey=202601&limit=50"));
+
+        using var file = await arranged.Client.GetAsync(
+            new Uri(Url($"documentId={arranged.DocumentId}").Replace("/audit/cells?", "/audit/cells/export.csv?", StringComparison.Ordinal), UriKind.Relative));
+        Assert.True(file.IsSuccessStatusCode, $"{file.StatusCode}: {app.ErrorsText}");
+        Assert.Equal(
+            mayMiss,
+            file.Content.Headers.ContentDisposition?.ToString().Contains("-entries-may-be-missing.csv", StringComparison.Ordinal));
+    }
+
+    private static async Task<bool> MayMissAsync(EcrApiFactory app, HttpClient client, string url)
+    {
+        using var response = await client.GetAsync(new Uri(url, UriKind.Relative));
+        Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode} {url}: {app.ErrorsText}");
+        var page = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return page.TryGetProperty("mayMissEntries", out var said) && said.GetBoolean();
+    }
+
     /// <summary>Version 1 has the column <paramref name="renamedTo"/>, version 2 has column 1; the project moved from 2 to 1 with this rename.</summary>
     private async Task<(Arrangement Arranged, int SecondA)> ArrangeMovesAsync(EcrApiFactory app, int renamedTo)
     {

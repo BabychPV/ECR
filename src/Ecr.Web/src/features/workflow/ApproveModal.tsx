@@ -135,6 +135,11 @@ export function ApproveModal({
             {t('workflow.noChangesSinceSubmission')}
           </Text>
         )}
+        {first?.mayMissEntries && (
+          <Text size="xs" c="dimmed" data-approve-may-miss="">
+            {t('inspector.sheetHistoryMayMiss')}
+          </Text>
+        )}
         {totals && (items.length > 0 || list.hasNextPage) && (
           <>
             <Text size="sm" fw={500} data-approve-totals="">
