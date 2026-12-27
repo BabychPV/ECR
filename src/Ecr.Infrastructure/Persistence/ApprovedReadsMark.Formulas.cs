@@ -200,7 +200,12 @@ internal static partial class ApprovedReadsMark
             .AsNoTracking()
             .ExceptWorkflowNone(db)
             .Where(a => a.DocumentId == documentId && a.Status == DocumentStatus.Approved)
-            .Join(db.SheetDefs, a => a.SheetDefId, s => s.Id, (a, s) => s.TemplateVersionId)
+            .Join(db.SheetDefs, a => a.SheetDefId, s => s.Id, (a, s) => new
+            {
+                Id = s.TemplateVersionId,
+                ByMonths = db.Documents.Any(d => d.Id == a.DocumentId
+                                                   && db.Projects.Any(p => p.Id == d.ProjectId && p.PeriodKind == PeriodKind.Monthly)),
+            })
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -209,16 +214,20 @@ internal static partial class ApprovedReadsMark
         // The setting says which columns are kept once a year, so what was made without it is not the answer with it.
         var kind = router is { AllVersions: true } ? FormulasKind + "-setting" : FormulasKind;
         var formulas = new Dictionary<int, FormulasOfVersion>();
-        foreach (var id in versions)
+        foreach (var version in versions)
         {
+            // C06: nothing is kept once a year in a project that does not go by months, and the number of its period is no month.
+            var id = version.Id;
+            var ofYear = version.ByMonths;
             formulas[id] = await metadata
                 .GetDerivedAsync(
                     id,
-                    kind,
+                    ofYear ? kind : kind + "-periods",
                     async token => FormulasOfVersion.Of(
                         await metadata.GetAsync(id, token).ConfigureAwait(false),
                         await graph.ListFormulaDependenciesAsync(id, token).ConfigureAwait(false),
-                        router),
+                        router,
+                        ofYear),
                     ct)
                 .ConfigureAwait(false);
         }
@@ -354,7 +363,7 @@ internal static partial class ApprovedReadsMark
         }
 
         public static FormulasOfVersion Of(
-            TemplateVersionSnapshot snapshot, IReadOnlyList<FormulaDependency> dependencies, IMonthColumnRouter? router)
+            TemplateVersionSnapshot snapshot, IReadOnlyList<FormulaDependency> dependencies, IMonthColumnRouter? router, bool mayBeOfYear)
         {
             var tables = snapshot.Sheets.SelectMany(s => s.Tables).Where(t => !t.IsDeleted).ToDictionary(t => t.Id);
             var formulas = tables.Values
@@ -380,7 +389,8 @@ internal static partial class ApprovedReadsMark
                 {
                     if (!columns.TryGetValue(column.Id, out var read))
                     {
-                        columns[column.Id] = read = new ColumnRead(column, source.SheetDefId == sheet, snapshot, router);
+                        columns[column.Id] = read = new ColumnRead(
+                            column, source.SheetDefId == sheet, snapshot, router, mayBeOfYear && snapshot.YearLayout);
                     }
 
                     read.Add(cells.Read(formula, tables[formula.TableDefId], dependency, source, column), dependency.RowKey);
@@ -486,14 +496,14 @@ internal static partial class ApprovedReadsMark
     }
 
     /// <summary>A column that formulas of one sheet read.</summary>
-    private sealed class ColumnRead(ColumnDef column, bool ownSheet, TemplateVersionSnapshot snapshot, IMonthColumnRouter? router)
+    private sealed class ColumnRead(ColumnDef column, bool ownSheet, TemplateVersionSnapshot snapshot, IMonthColumnRouter? router, bool ofYear)
     {
         /// <summary>The rows of each way to read the column, by name; <c>null</c> - any row.</summary>
         private readonly Dictionary<Edge, HashSet<string>?> _edges = [];
-        private readonly bool _ofYear = snapshot.YearLayout;
+        private readonly bool _ofYear = ofYear;
         private readonly bool _setting = router is { AllVersions: true };
-        private readonly bool _shared = SharedMonthColumns.IsShared(router, snapshot.YearLayout, routed: false, snapshot, column);
-        private readonly bool _sharedIfRouted = SharedMonthColumns.IsShared(router, snapshot.YearLayout, routed: true, snapshot, column);
+        private readonly bool _shared = SharedMonthColumns.IsShared(router, ofYear, routed: false, snapshot, column);
+        private readonly bool _sharedIfRouted = SharedMonthColumns.IsShared(router, ofYear, routed: true, snapshot, column);
         private readonly int? _month = column.IsMonthColumn ? column.MonthNumber : null;
 
         /// <summary>Table of the column.</summary>
