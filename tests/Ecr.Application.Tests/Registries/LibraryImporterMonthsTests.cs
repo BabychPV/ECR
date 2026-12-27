@@ -1,0 +1,89 @@
+using System.Globalization;
+using Ecr.Application.Ports;
+using Ecr.Application.Registries.Retirement;
+using Ecr.TestKit;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Application.Tests.Registries;
+
+/// <summary>
+/// The edition of a library names an importer only for months that will still be calculated: an approved month keeps its number, whatever the
+/// library is then.
+/// </summary>
+public sealed class LibraryImporterMonthsTests
+{
+    private const int Library = 1;
+    private const int Importer = 2;
+
+    /// <summary>
+    /// The first version of the importer reads a formula that the edition of March 2099 doesn't have; from June on a second version reads nothing.
+    /// </summary>
+    /// <param name="unapproved">Months not approved yet.</param>
+    /// <param name="named">The first version loses a result.</param>
+    [Theory]
+    [InlineData("2099-02-01", false)]
+    [InlineData("2099-02-01 2099-07-01", false)]
+    [InlineData("2099-02-01 2099-05-01", true)]
+    [InlineData("2099-03-01", true)]
+    public async Task An_older_version_is_named_only_for_a_month_that_is_not_approved(string unapproved, bool named)
+    {
+        var faults = await FaultsAsync(unapproved, hasLaterVersion: true, new DateOnly(2099, 3, 1)).ConfigureAwait(true);
+
+        Assert.Equal(named, faults.Any(f => f.Version.Id == 21));
+    }
+
+    /// <summary>The edition starts in the middle of a month that is not approved: the run takes the version of its last day.</summary>
+    [Fact]
+    public async Task An_edition_that_starts_inside_an_unapproved_month_names_the_older_version()
+    {
+        var faults = await FaultsAsync("2099-02-01", hasLaterVersion: true, new DateOnly(2099, 2, 15)).ConfigureAwait(true);
+
+        Assert.Contains(faults, f => f.Version.Id == 21);
+    }
+
+    /// <summary>The newest version counts without any month: the next one will take it.</summary>
+    [Fact]
+    public async Task The_newest_version_is_named_without_a_month()
+    {
+        var faults = await FaultsAsync(string.Empty, hasLaterVersion: false, new DateOnly(2099, 3, 1)).ConfigureAwait(true);
+
+        Assert.Contains(faults, f => f.Version.Id == 21);
+    }
+
+    private static async Task<IReadOnlyList<ImporterDay>> FaultsAsync(string unapproved, bool hasLaterVersion, DateOnly edition)
+    {
+        List<MethodologyReaderVersion> versions =
+        [
+            Version(11, Library, "1.0", new DateOnly(2099, 1, 1)),
+            Version(12, Library, "2.0", edition),
+            Version(21, Importer, "1.0", new DateOnly(2099, 1, 1)),
+        ];
+        if (hasLaterVersion)
+        {
+            versions.Add(Version(22, Importer, "2.0", new DateOnly(2099, 6, 1)));
+        }
+
+        List<FormulaText> formulas = [new(1, 11, "GONE", "2 + 2"), new(2, 21, "OUT", "!GONE * 2"), new(3, 22, "OUT", "1 + 1")];
+        var months = unapproved.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select(m => DateOnly.Parse(m, CultureInfo.InvariantCulture))
+            .Select(m => new UnapprovedMonth(1, null, (m.Year * 100) + m.Month, m))
+            .ToList();
+        var store = Substitute.For<IRegistryFieldReaderStore>();
+        store.ListImporterVersionsAsync(Library, Arg.Any<CancellationToken>()).Returns(new HashSet<int> { 21, 22 });
+        store.ListMethodologyVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(versions);
+        store.ListUnapprovedMonthsAsync(Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(months);
+        store.ListImportsAsync(Arg.Any<CancellationToken>())
+            .Returns(new[] { 21, 22 }.ToLookup(version => version, _ => Library));
+        store.ListFormulaTextsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(call => formulas.Where(f => call.Arg<IReadOnlyCollection<int>>().Contains(f.VersionId)).ToList());
+
+        // The importers are calculated by formulas: scripts and rules are not asked for.
+        var readers = new RegistryFieldReaders(store, scripts: null!, new RealFormulaEngine(), ruleCompiler: null!, Substitute.For<IClock>());
+        var importers = await readers.ListImportersAsync(Library, edition, CancellationToken.None).ConfigureAwait(false);
+        return await readers.FormulaFaultsAsync(importers, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private static MethodologyReaderVersion Version(int id, int methodology, string number, DateOnly from)
+        => new(id, methodology, methodology == Library ? "L" : "M", number, from, IsScript: false, MayReadField: false, IsLibrary: methodology == Library);
+}
