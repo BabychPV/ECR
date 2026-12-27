@@ -286,12 +286,13 @@ public sealed partial class DocumentSourceStateScanTests(SqlServerFixture sql)
         try
         {
             var world = new DocumentSourceStateScanTests(database);
-            var document = await world.BuildAsync(Period(1));
+            // With month columns: only such tables have the part of the numbers of other months (MonthCopiesSql).
+            var document = await world.BuildAsync(Period(1), monthColumns: 2);
             var tables = new List<int> { document.TableDefId };
             for (var i = 1; i < 20; i++)
             {
                 tables.Add((await new TestDocumentBuilder(database.ConnectionString)
-                    .AddTableAsync(document, TableLayoutKind.PerPeriodInstance, 0)).TableDefId);
+                    .AddTableAsync(document, TableLayoutKind.PerPeriodInstance, 2)).TableDefId);
             }
 
             await world.FillYearAsync(document.DocumentId, document.ProjectId, tables);
@@ -505,7 +506,7 @@ public sealed partial class DocumentSourceStateScanTests(SqlServerFixture sql)
     }
 
     private async Task<(long Token, long Fingerprint)> BothReadsAsync(Source[] sources)
-        => (await ReadsAsync(DocumentSourceIssues.SourceTokenSql, sources), await ReadsAsync(DocumentSourceIssues.SourceFingerprintSql, sources));
+        => (await ReadsAsync(DocumentSourceIssues.SourceTokenSql, sources), await ReadsAsync(DocumentSourceIssues.SourceFingerprintSql + "\n" + DocumentSourceIssues.MonthCopiesSql, sources));
 
     /// <summary>
     /// Pages the statement reads from the tables (from one of them if named; never the work tables), with a plan compiled for their present size. As STATISTICS IO counts them, table by
