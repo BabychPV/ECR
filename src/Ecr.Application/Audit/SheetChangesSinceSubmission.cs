@@ -20,9 +20,10 @@ namespace Ecr.Application.Audit;
 /// <param name="OutOfDate">
 /// The numbers don't hold their inputs any more, and why; <c>null</c> - they do. Only on the first page of a submitted sheet.
 /// </param>
+/// <param name="MayMissEntries">Some entries may be missing: the moves of the project leave it open to which column they belong.</param>
 public sealed record ChangesSinceSubmissionPage(
     DateTime? SubmittedAt, string? Token, ChangesSinceSubmissionTotals? Totals, IReadOnlyList<SheetActivityItem> Items, string? NextCursor,
-    Workflow.OutOfDateFacts? OutOfDate = null);
+    Workflow.OutOfDateFacts? OutOfDate = null, bool MayMissEntries = false);
 
 /// <summary>How much changed in a sheet since it was submitted.</summary>
 /// <param name="Cells">Cells whose value differs from the submitted one.</param>
@@ -116,7 +117,7 @@ public sealed class SheetChangesSinceSubmission(
         if (ActivityCursor.Decode(cursor) is { } after)
         {
             var more = await ReadPageAsync(scope, size, new JournalPosition(after.At, after.Id), ct).ConfigureAwait(false);
-            return new ChangesSinceSubmissionPage(at, null, null, more.Items, more.Next);
+            return new ChangesSinceSubmissionPage(at, null, null, more.Items, more.Next, MayMissEntries: scope.MayMissEntries);
         }
 
         // The token first: what is written between the reads makes it older than the list, so the approval asks to look again; the
@@ -132,7 +133,7 @@ public sealed class SheetChangesSinceSubmission(
             at, seen.ToString(),
             new ChangesSinceSubmissionTotals(
                 page.Count, page.MoreCells, mark.ResultChanges, mark.RowsWaitToAdd, mark.RowsWaitToRemove),
-            page.Items, page.Next, stale);
+            page.Items, page.Next, stale, scope.MayMissEntries);
     }
 
     /// <summary>
@@ -209,13 +210,13 @@ public sealed class SheetChangesSinceSubmission(
         var owners = await OwnerPeriodColumns
             .CollectAsync(monthRouter, metadata, anyPeriod, documentId, key, columns, ct, sheetDefId: sheetDefId, closed: closed)
             .ConfigureAwait(false);
-        (columns, owners) = await GetSheetActivityHandler
+        (columns, owners, var mayMiss) = await GetSheetActivityHandler
             .WithLineageAsync(columnPaths, columns, owners, documentId, ct).ConfigureAwait(false);
         var otherMonths = sheetCopyId is null
             ? (await RowMonthsAsync(documentId, sheetDefId, key, ct).ConfigureAwait(false))
                 .Where(r => r.Month != key.Value % 100).Select(r => r.Row).ToList()
             : null;
-        return new SubmittedSheetScope(documentId, sheetDefId, key.Value, sheetCopyId, default, columns, owners, otherMonths);
+        return new SubmittedSheetScope(documentId, sheetDefId, key.Value, sheetCopyId, default, columns, owners, otherMonths) { MayMissEntries = mayMiss };
     }
 
     /// <summary>

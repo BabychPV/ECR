@@ -425,7 +425,7 @@ public sealed class GetCellChangesHandler(
         return (result, shown, lineages, MayMiss(asked, inDoubt, listed));
     }
 
-    private static bool MayMiss(IEnumerable<int> asked, IReadOnlyDictionary<int, IReadOnlyList<int>> inDoubt, HashSet<int> listed)
+    internal static bool MayMiss(IEnumerable<int> asked, IReadOnlyDictionary<int, IReadOnlyList<int>> inDoubt, HashSet<int> listed)
         => asked.Any(c => inDoubt.GetValueOrDefault(c) is { } open && open.Any(id => !listed.Contains(id)));
 
     /// <summary>

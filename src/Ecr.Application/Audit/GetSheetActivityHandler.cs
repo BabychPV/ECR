@@ -117,7 +117,7 @@ public sealed class GetSheetActivityHandler(
 
         // ✎ B73 (V-4 для журналу аркуша): `aud.CellChange` незмінний і після переносу проєкту лишається на Id колонок
         // старої версії — межі журналу = видимі колонки поточної версії РАЗОМ з їхнім родоводом (і в парах власників).
-        (columns, owners) = await WithLineageAsync(columnPaths, columns, owners, documentId, ct).ConfigureAwait(false);
+        (columns, owners, var mayMiss) = await WithLineageAsync(columnPaths, columns, owners, documentId, ct).ConfigureAwait(false);
 
         // ✎ B102: так само `aud.RowChange` лишається на TableDefId старої версії — межі журналу рядків = видимі таблиці
         // РАЗОМ з їхнім родоводом (лише від уже видимих: схована таблиця не дає й свого родоводу).
@@ -133,7 +133,7 @@ public sealed class GetSheetActivityHandler(
             yearPeriods = widened;
         }
 
-        return await query
+        var page = await query
             .ReadAsync(
                 new SheetActivityScope(documentId, periodKey, sheetCode, columns, byUserId, includeSystem, tables, owners)
                 {
@@ -143,6 +143,7 @@ public sealed class GetSheetActivityHandler(
                 },
                 size, cursor, ct)
             .ConfigureAwait(false);
+        return page with { MayMissEntries = mayMiss };
     }
 
     /// <summary>
@@ -191,22 +192,23 @@ public sealed class GetSheetActivityHandler(
 
     /// <summary>
     /// ✎ B73: видимі колонки аркуша й колонки пар «період-власник» — разом з Id тих самих колонок у інших версіях шаблону
-    /// (<see cref="Ports.IColumnPathMapper.LineageAsync"/>, ОДИН виклик на запит).
+    /// (<see cref="Ports.IColumnPathMapper.LineageWithDoubtAsync"/>, ОДИН виклик на запит).
+    /// <c>MayMiss</c>: of some id of a former version it is not certain that it is one of these columns, and it is left out.
     /// </summary>
     /// <remarks>
     /// ⛔ Лише розширення від ВЖЕ видимих: колонка під Deny (чи поза межею D-214 власника) у <paramref name="columns"/> /
     /// <paramref name="owners"/> не потрапила, тож і її родоводу немає — правки до переносу так само приховані.
     /// Без маппера чи без інших версій — набори дослівно як були.
     /// </remarks>
-    internal static async Task<(IReadOnlyList<int> Columns, IReadOnlyList<Ports.CellChangeOwnerColumns>? Owners)> WithLineageAsync(
+    internal static async Task<(IReadOnlyList<int> Columns, IReadOnlyList<Ports.CellChangeOwnerColumns>? Owners, bool MayMiss)> WithLineageAsync(
         Ports.IColumnPathMapper? columnPaths, IReadOnlyList<int> columns, IReadOnlyList<Ports.CellChangeOwnerColumns>? owners, long documentId, CancellationToken ct)
     {
         if (columnPaths is null || columns.Count == 0)
         {
-            return (columns, owners);
+            return (columns, owners, false);
         }
 
-        var lineage = await columnPaths.LineageAsync(columns, documentId, ct).ConfigureAwait(false);
+        var (lineage, inDoubt) = await columnPaths.LineageWithDoubtAsync(columns, documentId, ct).ConfigureAwait(false);
 
         IReadOnlyList<int> Widen(IEnumerable<int> ids)
             => [.. ids.SelectMany(id => lineage.GetValueOrDefault(id) ?? [id]).Distinct().Order()];
@@ -216,7 +218,7 @@ public sealed class GetSheetActivityHandler(
             ? null
             : (IReadOnlyList<Ports.CellChangeOwnerColumns>)[.. owners.Select(o => o with { ColumnDefIds = Widen(o.ColumnDefIds) })];
 
-        return (widened, widenedOwners);
+        return (widened, widenedOwners, GetCellChangesHandler.MayMiss(columns, inDoubt, widened.ToHashSet()));
     }
 
     /// <summary>

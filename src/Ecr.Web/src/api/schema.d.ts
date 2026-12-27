@@ -46375,6 +46375,11 @@ export interface components {
         ChangesSinceSubmissionPage: {
             /** @description Cells, the submitted value against the present one; newest first. */
             items: components["schemas"]["SheetActivityItem"][];
+            /**
+             * @description Some entries may be missing: the moves of the project leave it open to which column they belong.
+             * @default false
+             */
+            mayMissEntries: boolean;
             /** @description Cursor of the next page; `null` — the end. */
             nextCursor: null | string;
             outOfDate?: null | components["schemas"]["OutOfDateFacts"];
@@ -62026,6 +62031,11 @@ export interface components {
         SheetActivityPage: {
             /** @description Рядки, найновіші перші. */
             items: components["schemas"]["SheetActivityItem"][];
+            /**
+             * @description Some entries may be missing: the moves of the project leave it open to which column they belong.
+             * @default false
+             */
+            mayMissEntries: boolean;
             /** @description Непрозорий курсор наступної сторінки; `null` — далі нічого немає. */
             nextCursor: null | string;
         };
