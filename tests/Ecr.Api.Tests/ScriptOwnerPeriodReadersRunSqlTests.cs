@@ -1083,7 +1083,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         /// <param name="keepsRuns">
         /// Replaced runs stay, for a test that counts them. A host removes such a run right after the switch, so the number of the rows stays the same.
         /// </param>
-        public Harness(string connectionString, DateTime now, bool running = false, bool allMonthColumns = false, bool keepsRuns = false)
+        /// <param name="replace">Puts a service of the test in the place of a real one.</param>
+        public Harness(
+            string connectionString, DateTime now, bool running = false, bool allMonthColumns = false, bool keepsRuns = false,
+            Action<IServiceCollection>? replace = null)
         {
             var configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?>
@@ -1126,6 +1129,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
             _clock = new TestClock(now);
             services.AddSingleton<Ecr.Domain.Abstractions.IClock>(running ? new RunningClock(_clock) : _clock);
             services.AddSingleton(scheduler);
+            replace?.Invoke(services);
             _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
             StandaloneQuartz.DetachLog();
         }

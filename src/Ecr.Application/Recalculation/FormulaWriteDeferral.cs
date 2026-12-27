@@ -58,7 +58,11 @@ public sealed class FormulaWriteDeferral : IDisposable
     /// Sheets of a period whose computed values are never written by this job (approved sheets the run skips): their values
     /// stay out of the overlay, so other readers of the step keep seeing what stays in the database.
     /// </summary>
-    /// <remarks>A sheet and each of its copies are approved on their own: one says nothing about the other.</remarks>
+    /// <remarks>
+    /// A sheet and each of its copies are approved on their own: one says nothing about the other. A copy that is returned to work before the switch
+    /// is written, though its values were left out: only its own later months read a copy, and they are calculated after the switch of this one
+    /// (the job opens the scope for one month). What reads an original in the same month is why a returned original starts the job again.
+    /// </remarks>
     /// <param name="originals">Period key to sheet definition ids of originals.</param>
     /// <param name="copies">Approved copies.</param>
     public void NeverWritten(

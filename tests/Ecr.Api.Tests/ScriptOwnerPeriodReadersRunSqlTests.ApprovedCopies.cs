@@ -1,6 +1,7 @@
 // tests/Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.ApprovedCopies.cs
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -212,14 +213,14 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         var source = await AddSheetAsync(world);
         var pages = await SheetsAsync(world, 2);
         var column = await AddFormulaOfOtherSheetAsync(world, source);
-        await SetSourceAsync(5m);
+        await SetSourceAsync(world, source, 5m);
         await RunMonthAsync(world, 2, minutes: 1);
         Assert.Equal("M02|20", await ReaderValueAsync(world, 2, "M02"));
         decimal?[] calculated = [15m, 15m, 15m];
         Assert.Equal(calculated, await NumbersAsync());
         await ApproveSheetAsync(world, 2, pages[1]);
 
-        await SetSourceAsync(7m);
+        await SetSourceAsync(world, source, 7m);
         await JournalOtherAsync(world, source, 2, "5", "7", minutes: 5);
         if (edit)
         {
@@ -247,17 +248,6 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Equal(
             (FormulaError.ApprovedCode, pages[1].CopyId, pages[1].Rows[2], column), (mark.ErrorCode, mark.SheetCopyId, mark.TableRowId, mark.ColumnDefId));
 
-        async Task SetSourceAsync(decimal value)
-        {
-            await using var context = world.Builder.CreateContext();
-            var (period, row) = (Period(2), source.Rows[2]);
-            await context.CellValues.Where(c => c.PeriodKeyValue == period && c.TableRowId == row).ExecuteDeleteAsync();
-            var table = await context.TableDefs.Where(t => t.Code == source.TableCode).Select(t => t.Id).SingleAsync();
-            context.CellValues.Add(new CellValue(
-                new CellAddress(Key(2), row, source.ColumnDefId), table, new CellValueData { ValueNumeric = value }));
-            await context.SaveChangesAsync();
-        }
-
         async Task<long> SourceInstanceAsync()
         {
             await using var context = world.Builder.CreateContext();
@@ -272,6 +262,75 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             var stored = await context.CellValues.AsNoTracking().Where(c => c.PeriodKeyValue == period && c.ColumnDefId == column)
                 .ToDictionaryAsync(c => c.TableRowId, c => c.ValueNumeric);
             return [.. pages.Select(p => stored.GetValueOrDefault(p.Rows[2]))];
+        }
+    }
+
+    /// <summary>
+    /// The run of the year reads that February of the copy is approved, and before it writes February the copy is returned to work. February gets its new
+    /// number, and March of the same copy, which reads it, is made of that number and not of the old one.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ApprovedCopies)]
+    public async Task A_copy_returned_during_the_run_gives_its_new_number_to_its_next_month()
+    {
+        var world = await ArrangeAsync(layout: TemplateLayout.PerMonthCopies);
+        await SetInputAsync(world, month: 2, 10m);
+        var source = await AddSheetAsync(world);
+        var pages = await SheetsAsync(world, 2, 3);
+        var column = await AddFormulaOfOtherSheetAsync(world, source);
+        var next = await AddNumberAsync(world, "FNEXT", month: null, "[Period:-1].[FOTHER] * 2", []);
+        await using (var db = world.Builder.CreateContext())
+        {
+            var formula = await db.FormulaDefs.Where(f => f.ColumnDefId == next).Select(f => f.Id).SingleAsync();
+            db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+                formula, MonthsBack, world.Doc.TableDefId, rowKey: null, column, filterJson: null, periodOffset: -1, sortOrder: 0));
+            await db.SaveChangesAsync();
+        }
+
+        await SetSourceAsync(world, source, 5m);
+        await using (var first = new Harness(sql.ConnectionString, Now.AddMinutes(1)))
+        {
+            await first.RefreshRegistryAsync();
+            await first.RunAsync(world, periodKey: null);
+        }
+
+        Assert.Equal((15m, 30m), await NumbersAsync());
+        await ApproveSheetAsync(world, 2, pages[1]);
+        await SetSourceAsync(world, source, 7m);
+        await JournalOtherAsync(world, source, 2, "5", "7", minutes: 5);
+
+        var step = new CrossSheetFormulaRecalculationTests.SheetLockStep(world.Doc.SheetDefId, pages[1].CopyId);
+        step.Arm(async () =>
+        {
+            await using var db = world.Builder.CreateContext();
+            var (copyId, period) = (pages[1].CopyId, Period(2));
+            var state = await db.ApprovalStates.SingleAsync(
+                a => a.DocumentId == world.Doc.DocumentId && a.PeriodKey == period && a.SheetCopyId == copyId);
+            state.Reopen(6, "correction", Now.AddMinutes(10));
+            await db.SaveChangesAsync();
+        });
+        await using (var harness = new Harness(
+            sql.ConnectionString, Now.AddMinutes(10),
+            replace: services => CrossSheetFormulaRecalculationTests.StepAtSheetLock.Register(services, step)))
+        {
+            await harness.RefreshRegistryAsync();
+            await harness.RunAsync(world, periodKey: null);
+        }
+
+        Assert.True(step.Fired, "The copy was not returned during the run.");
+        Assert.Equal((21m, 42m), await NumbersAsync());
+
+        async Task<(decimal? February, decimal? March)> NumbersAsync()
+            => (await NumberAsync(2, column), await NumberAsync(3, next));
+
+        async Task<decimal?> NumberAsync(int month, int ofColumn)
+        {
+            await using var db = world.Builder.CreateContext();
+            var (period, row) = (Period(month), pages[1].Rows[month]);
+            return await db.CellValues.Where(c => c.PeriodKeyValue == period && c.TableRowId == row && c.ColumnDefId == ofColumn)
+                .Select(c => c.ValueNumeric).SingleOrDefaultAsync();
         }
     }
 
@@ -353,6 +412,18 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         var rowKey = await db.TableRows.Where(r => r.PeriodKeyValue == period && r.Id == row).Select(r => r.RowKeyValue).SingleAsync();
         return await AddNumberAsync(
             world, "FOTHER", month: null, $"[{sheet}].[{table.Code}].[{rowKey}].[{source.ColumnCode}] * 3", [source.ColumnDefId], from: table.Id);
+    }
+
+    /// <summary>The cell of <paramref name="source"/> in February.</summary>
+    private static async Task SetSourceAsync(World world, OtherSheet source, decimal value)
+    {
+        await using var db = world.Builder.CreateContext();
+        var (period, row) = (Period(2), source.Rows[2]);
+        await db.CellValues.Where(c => c.PeriodKeyValue == period && c.TableRowId == row).ExecuteDeleteAsync();
+        var table = await db.TableDefs.Where(t => t.Code == source.TableCode).Select(t => t.Id).SingleAsync();
+        db.CellValues.Add(new CellValue(
+            new CellAddress(Key(2), row, source.ColumnDefId), table, new CellValueData { ValueNumeric = value }));
+        await db.SaveChangesAsync();
     }
 
     /// <summary>The pages of a sheet of the document by month.</summary>

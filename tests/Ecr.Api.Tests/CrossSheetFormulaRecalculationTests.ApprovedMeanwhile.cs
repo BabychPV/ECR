@@ -65,7 +65,9 @@ public sealed partial class CrossSheetFormulaRecalculationTests
     }
 
     /// <summary>What happens once, right before a pass asks for the lock of a sheet.</summary>
-    internal sealed class SheetLockStep(int sheetDefId)
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="sheetCopyId">Copy; <c>null</c> - the original.</param>
+    internal sealed class SheetLockStep(int sheetDefId, long? sheetCopyId = null)
     {
         private Func<Task>? _before;
         private int _fired;
@@ -74,9 +76,10 @@ public sealed partial class CrossSheetFormulaRecalculationTests
 
         public void Arm(Func<Task> before) => _before = before;
 
-        public Func<Task>? Take(object? sheet)
+        /// <param name="args">Arguments of the gate: document, sheet, month and, for a copy, its id.</param>
+        public Func<Task>? Take(object?[]? args)
         {
-            if (sheet is not int id || id != sheetDefId || Interlocked.Exchange(ref _before, null) is not { } before)
+            if (args is not [_, int id, _, var last, ..] || id != sheetDefId || (last as long?) != sheetCopyId || Interlocked.Exchange(ref _before, null) is not { } before)
             {
                 return null;
             }
@@ -109,7 +112,8 @@ public sealed partial class CrossSheetFormulaRecalculationTests
         {
             ArgumentNullException.ThrowIfNull(targetMethod);
             return targetMethod.Name is nameof(ISheetEditGate.EnterEditAsync) or nameof(ISheetEditGate.EnterEditNoWaitAsync)
-                   && _step.Take(args?[1]) is { } before
+                       or nameof(ISheetEditGate.EnterCopyEditAsync) or nameof(ISheetEditGate.EnterCopyEditNoWaitAsync)
+                   && _step.Take(args) is { } before
                 ? AfterAsync(before, () => (Task<DocumentStatus>)Call(targetMethod, args)!)
                 : Call(targetMethod, args);
         }
