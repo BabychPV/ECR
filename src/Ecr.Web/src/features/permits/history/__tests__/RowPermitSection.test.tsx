@@ -56,10 +56,10 @@ const entries = [
   { id: 12, code: 'KZ05TST00000005', display: 'KZ05TST00000005', validFrom: '2026-02-15', validTo: '2031-02-14' },
 ];
 
-function show(cell: Partial<RowPermitCell>, rows = [seaWaterRow()], hasHidden = false): void {
+function show(cell: Partial<RowPermitCell>, rows = [seaWaterRow()], hasHidden = false, rights: Partial<TableSliceDto> = {}): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   // ✎ Paging: the rows the grid has loaded (frame + page).
-  seedSlice(client, slice as unknown as TableSliceDto);
+  seedSlice(client, { ...slice, ...rights } as unknown as TableSliceDto);
   client.setQueryData(queryKeys.registries.lookupTargets(), [{ id: 90, code: 'PRM_WATER', kind: 'PermitType', nameL10n: {} }]);
   client.setQueryData([...queryKeys.registries.entries('PRM_WATER'), 'document', 3], entries);
   client.setQueryData(permitHistoryKey(3, 202602), { ...historyOf(...rows), hasHidden });
@@ -231,6 +231,24 @@ describe('RowPermitSection (j1)', () => {
     expect(document.querySelector('[data-permit-split-info]')?.textContent).toContain('permits.divide.why');
     fireEvent.click(screen.getByRole('button', { name: 'permits.divide.open' }));
     expect(cellSplitRequest()).toMatchObject({ rowKey: 'R1', columnCode: 'Feb' });
+  });
+
+  it.each([
+    ['the whole table', { canStyle: false, deniedReason: 'InsufficientGrantLevel' }, 'deny.InsufficientGrantLevel'],
+    ['this cell', { canStyle: true, deniedReason: null, styleDeniedCells: { 'R1:Feb': 'RowLocked' } }, 'deny.RowLocked'],
+    ['the column', { canStyle: true, deniedReason: null, styleDeniedColumnCodes: ['Feb'] }, 'permits.divide.noRight'],
+  ])('F07: who may not change the cell sees the reason at a closed button before typing any part (%s)', (_, access, reason) => {
+    const month = seaWaterRow().splitMonths[0]!;
+    const cell = { columnCode: 'Feb', total: '12.4', parts: [null, null], isSplit: false, isCalculated: true };
+    show(
+      { columnCode: 'Feb', value: '12.4', isCalculated: true, isReadOnly: true },
+      [seaWaterRow({ splitMonths: [{ ...month, columnCodes: [], cells: [cell] }] })],
+      false,
+      { cellPermissions: { 'R1:Feb': 'CalculatedCell' }, styleAccess: { styleDeniedRowKeys: [], styleDeniedColumnCodes: [], styleDeniedCells: {}, truncated: false, ...access } },
+    );
+
+    expect((screen.getByRole('button', { name: 'permits.divide.open' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(document.querySelector('[data-permit-split-denied]')?.textContent).toBe(reason);
   });
 
   it.each([['Total', '0.0000'], ['Sum', '3']])('no such note for a zero or a formula (%s, %s)', (columnCode, value) => {
