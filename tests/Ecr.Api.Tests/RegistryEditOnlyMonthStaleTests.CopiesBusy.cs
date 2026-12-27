@@ -88,11 +88,25 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         await TheThirdMonthFollowsAsync(copyFails: null, markFails: new StrongBox<bool>(), stop).ConfigureAwait(true);
     }
 
+    /// <summary>
+    /// The same three months; month two is closed for input and its sheets are drafts. Its original is written, then its copy fails. Whoever opens the
+    /// month has to read that it was recalculated after input was closed: the job that comes again finds the original unchanged.
+    /// </summary>
+    /// <remarks>Mutation: write the note only when the whole month has succeeded - there is none.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "recalc-window")]
+    public Task A_closed_month_whose_copy_fails_says_that_its_original_was_recalculated()
+        => TheThirdMonthFollowsAsync(copyFails: new StrongBox<bool>(), markFails: null, closed: true);
+
     /// <summary>Without a failure the copy of month two is being submitted while the job runs; with one the job fails there.</summary>
     /// <param name="copyFails">The copy of month two cannot be written.</param>
     /// <param name="markFails">The mark of month two fails once.</param>
     /// <param name="stop">Cancels the job where the mark would fail; it isn't run again.</param>
-    private async Task TheThirdMonthFollowsAsync(StrongBox<bool>? copyFails, StrongBox<bool>? markFails, CancellationTokenSource? stop = null)
+    /// <param name="closed">Month two is closed for input and has no submitted sheet.</param>
+    private async Task TheThirdMonthFollowsAsync(
+        StrongBox<bool>? copyFails, StrongBox<bool>? markFails, CancellationTokenSource? stop = null, bool closed = false)
     {
         var s = await ArrangeAsync(rowCount: 1, indirect: true).ConfigureAwait(true);
         var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
@@ -140,9 +154,19 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         Assert.Equal(((decimal?)Input, (decimal?)Input), (await NumberAsync(two, s.IndirectColumnId.Value).ConfigureAwait(true), await NumberAsync(three, last).ConfigureAwait(true)));
         await using (var db = s.Builder.CreateContext())
         {
+            if (closed)
+            {
+                var period = await db.Periods.SingleAsync(p => p.ProjectId == s.Document.ProjectId && p.PeriodKeyValue == two.PeriodKey).ConfigureAwait(true);
+                period.AdvanceTo(PeriodState.Closed, DateTime.UtcNow);
+            }
+
             var state = new ApprovalState(s.Document.DocumentId, s.Document.SheetDefId, two.PeriodKey);
             state.Submit(userId: 1, DateTime.UtcNow);
-            db.ApprovalStates.Add(state);
+            if (!closed)
+            {
+                db.ApprovalStates.Add(state);
+            }
+
             _ = await db.SaveChangesAsync().ConfigureAwait(true);
         }
 
@@ -157,7 +181,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
             if (stop is not null)
             {
                 Assert.IsAssignableFrom<OperationCanceledException>(error);
-                Assert.Equal((1, 1), (await MarksAfterSubmissionAsync(two).ConfigureAwait(true), await LostSheetsAsync(three).ConfigureAwait(true)));
+                Assert.Equal((1, 1), (await MarksAsync(two, RecalculationSkips.AuditRecalculatedAfterSubmission).ConfigureAwait(true), await LostSheetsAsync(three).ConfigureAwait(true)));
                 return;
             }
 
@@ -179,10 +203,11 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
 
         Assert.Equal(OutWithTwoEntries, await OutAsync(two, b with { RowId = busy.RowId }).ConfigureAwait(true));
         var number = await NumberAsync(three, last).ConfigureAwait(true);
-        var marks = await MarksAfterSubmissionAsync(two).ConfigureAwait(true);
+        var marks = await MarksAsync(
+            two, closed ? RecalculationSkips.AuditRecalculatedAfterInputClosed : RecalculationSkips.AuditRecalculatedAfterSubmission).ConfigureAwait(true);
         Assert.True(
             (number, marks) == (2 * Input, 1),
-            $"the third month reads {2 * Input} of month two and shows {ShowNumber(number)}; the submitted sheet of month two has {marks} marks, expected 1");
+            $"the third month reads {2 * Input} of month two and shows {ShowNumber(number)}; sheet A of month two has {marks} marks, expected 1");
 
         static async Task<decimal?> NumberAsync(Scenario month, int columnId)
         {
@@ -203,14 +228,14 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
                 """).ToListAsync().ConfigureAwait(false)).Single();
         }
 
-        static async Task<int> MarksAfterSubmissionAsync(Scenario month)
+        static async Task<int> MarksAsync(Scenario month, string operation)
         {
             var (sheet, ofMonth) = (month.Document.SheetDefId, $"%\"periodKey\":{month.PeriodKey}%");
             await using var db = month.Builder.CreateContext();
             return (await db.Database.SqlQuery<int>($"""
                 SELECT COUNT(*) AS [Value] FROM aud.StructureChange
                  WHERE EntityType = {RecalculationSkips.AuditEntityType} AND EntityId = {sheet}
-                   AND Operation = {RecalculationSkips.AuditRecalculatedAfterSubmission} AND NewJson LIKE {ofMonth}
+                   AND Operation = {operation} AND NewJson LIKE {ofMonth}
                 """).ToListAsync().ConfigureAwait(false)).Single();
         }
     }
