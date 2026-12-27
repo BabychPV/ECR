@@ -188,9 +188,12 @@ internal sealed class ScriptStand
     public int ColumnId(string table, string column)
         => ColumnId(_tables.First(t => t.Code == table), column);
 
-    // By the definition: tables of two sheets may have one code.
+    // By the definition: tables of two sheets may have one code, and the copy of a sheet has the columns of the original.
     private int ColumnId(StandTable table, string column)
-        => 100 + ((_tables.FindIndex(t => t.TableDefId == table.TableDefId) + 1) * 100) + table.Columns.FindIndex(c => c.Code == column);
+    {
+        var index = _tables.FindIndex(t => t.TableDefId == table.TableDefId);
+        return 100 + ((index + 1) * 100) + _tables[index].Columns.FindIndex(c => c.Code == column);
+    }
 
     public ScriptStand WithText(string text)
     {
