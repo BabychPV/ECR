@@ -1466,9 +1466,11 @@ public sealed partial class RecalculationJob(
                         }
                     }
 
-                    // H20: the same rows are not written again. Not where numbers of the present run stay on purpose.
+                    // H20: the same rows are not written again. Not where numbers of the present run stay on purpose. A month approved
+                    // meanwhile is refused before the comparison is settled (GuardYearResultsAsync).
                     if (request.DocumentId > 0 && previousRunIds.GetValueOrDefault(period) is { } presentRunId
-                        && !carryOvers.ContainsKey(period) && !yearHolds.ContainsKey(period))
+                        && !carryOvers.ContainsKey(period)
+                        && (!yearHolds.TryGetValue(period, out var yearStays) || yearStays.TrueForAll(h => h.Approvals.Count == 0 && h.Results.Count == 0)))
                     {
                         await runs.CompareWithPresentAsync(run.Id, presentRunId, ct).ConfigureAwait(false);
                     }
@@ -1713,7 +1715,8 @@ public sealed partial class RecalculationJob(
                                             .ConfigureAwait(false);
                                     }
 
-                                    if (yearHolds.TryGetValue(period, out var ofYear))
+                                    // The new run has no rows of its own then: every number of the year would count as vanished.
+                                    if (!presentStays && yearHolds.TryGetValue(period, out var ofYear))
                                     {
                                         await YearResultChangesAsync(run.Id, period, ofYear, request, heldSheets, attemptChanges, changedNumbers, token)
                                             .ConfigureAwait(false);

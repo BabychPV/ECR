@@ -96,6 +96,60 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.True(told > 0 == expected, $"{facts}, expected {(expected ? "at least one" : "none")}");
     }
 
+    /// <summary>
+    /// February is submitted, calculated with the condition it has. Then the category of the row and the condition change, and the cell shows what it showed:
+    /// both are put back, or both are renamed alike. The next calculation finds no changed number, so the history of the sheet gets no row.
+    /// </summary>
+    /// <param name="last">Category of the row and of the condition at the end; "gas" - put back.</param>
+    [Theory]
+    [InlineData("gas")]
+    [InlineData("coal")]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", VanishedNumber)]
+    public async Task A_submitted_month_is_told_nothing_when_category_and_condition_change_and_every_number_stays(string last)
+    {
+        var world = await ArrangeReadersAsync(Change.InputOfTheYear, Library.None);
+        await CalculateYearAsync(world);
+        var category = await AddCategoryAsync(world, "gas");
+        string Condition(string value)
+            => JsonSerializer.Serialize(new Dictionary<string, string> { [category.ToString(CultureInfo.InvariantCulture)] = value });
+
+        await using (var db = world.Builder.CreateContext())
+        {
+            // As if it had always been so: the settings have no record of a change.
+            var binding = await db.CalculationBindings.SingleAsync(b => b.TableDefId == world.Doc.TableDefId && b.OutputCode == "M02");
+            binding.Update(Condition("gas"), isActive: true);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var again = new Harness(sql.ConnectionString, Now.AddSeconds(30)))
+        {
+            await again.RefreshRegistryAsync();
+            for (var month = 1; month <= 3; month++)
+            {
+                await again.RunAsync(world, periodKey: Period(month));
+                await again.RunPassesAsync(world);
+            }
+        }
+
+        await CloseFebruaryAsync(world, approved: false);
+        await ChangeCategoryAsync(world, category, "gas", "oil", minutes: 1);
+        await SwitchSourceAsync(world, isActive: true, Now.AddMinutes(2), Condition("oil"));
+        await SwitchSourceAsync(world, isActive: true, Now.AddMinutes(3), Condition(last));
+        await ChangeCategoryAsync(world, category, "oil", last, minutes: 4);
+
+        await using (var press = new Harness(sql.ConnectionString, Now.AddMinutes(10), running: true))
+        {
+            await press.RefreshRegistryAsync();
+            await press.RunAsync(world, periodKey: Period(2));
+            await press.RunPassesAsync(world);
+        }
+
+        Assert.Equal("M02|20", await ReaderValueAsync(world, 2, "M02"));
+        Assert.Equal(0, await ChangedNumbersToldAsync(world));
+    }
+
     /// <summary>The rows of the history of February that say that numbers changed after the submission.</summary>
     private static async Task<int> ChangedNumbersToldAsync(World world)
     {

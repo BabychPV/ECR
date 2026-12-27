@@ -66,7 +66,7 @@ public sealed partial class FormulaRecalculationJob(
         var adminClosedPeriods = new HashSet<int>();
         // ✎ огляд 7b: правка людини — на (період, екземпляр таблиці); колонки насіння — лише з таких екземплярів.
         var humanEdits = new HashSet<(int Period, long Instance)>();
-        var seedCells = new List<(int Period, long Instance, int Column)>();
+        var seedCells = new List<(int Period, long Instance, int Column, long Row)>();
         foreach (var cell in request.Cells)
         {
             var cellPeriod = cell.PeriodKey ?? request.PeriodKey;
@@ -102,7 +102,7 @@ public sealed partial class FormulaRecalculationJob(
             var seed = new CellAddress(new PeriodKey(cellPeriod), cell.RowId, cell.ColumnDefId);
             item.Dirty.Add(seed);
             item.AddDirty(seedInstance, seed);
-            seedCells.Add((cellPeriod, seedInstance, cell.ColumnDefId));
+            seedCells.Add((cellPeriod, seedInstance, cell.ColumnDefId, cell.RowId));
             item.InstanceId = item.InstanceId != 0 ? item.InstanceId : seedInstance;
 
             // ✎ D-442: подані аркуші, правлені погоджувачем поточного кроку (позначка з насіння PATCH): каскад пише їх
@@ -699,7 +699,7 @@ public sealed partial class FormulaRecalculationJob(
         // A failure here fails the job: the next attempt has the same cells. Swallowed, it would leave the months without the mark.
         if (readerMonths is not null)
         {
-            await readerMonths.OnMonthInputsAsync(seedCells.Select(c => (documentId, c.Period, c.Column)), ct).ConfigureAwait(false);
+            await readerMonths.OnMonthInputsAsync(seedCells.Select(c => (documentId, c.Period, c.Column, c.Row)), ct).ConfigureAwait(false);
         }
 
         // ✎ D-577 (Q2): прохід із НАСІННЯМ (правка людини) — тихий автоперерахунок методологій документа за періоди правки

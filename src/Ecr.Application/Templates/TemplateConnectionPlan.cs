@@ -63,12 +63,14 @@ public sealed record TemplateConnectionPlan(
     }
 
     /// <summary>What was connected, for the journal of publications; <c>null</c> - nothing.</summary>
+    /// <remarks>⛔ <c>tableDefIds</c> is read when a project opens again: its months are older than the connection of these tables.</remarks>
     public string? ToJournal()
         => Connected.Count == 0
             ? null
             : JsonSerializer.Serialize(new
             {
                 connectedColumns = Connected.Count,
+                tableDefIds = Connected.Select(c => c.Column.TableDefId).Distinct().Order(),
                 connected = Connected
                     .GroupBy(c => (c.Column.TableCode, c.Fits[0].Methodology.Code, c.Fits[0].OutputCode))
                     .Select(g => new { table = g.Key.TableCode, methodology = g.Key.Code, output = g.Key.OutputCode, columns = g.Count() }),

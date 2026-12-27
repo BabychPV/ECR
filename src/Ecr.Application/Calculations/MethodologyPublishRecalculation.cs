@@ -119,6 +119,27 @@ public static partial class MethodologyPublishRecalculation
             .Select(g => new PublishRecalculationPart(g.Key.DocumentId, g.Key.Year, [.. g.Select(t => t.PeriodKey.Value).Order()], methodology.Id))];
     }
 
+    /// <summary>
+    /// The plan with the months that are being calculated for the first time: they have no numbers yet, so the plan does not know them, and their
+    /// calculation may end with what the publication has replaced.
+    /// </summary>
+    /// <param name="plan">The plan.</param>
+    /// <param name="going">Months of calculations that went on during the publication; the approved ones are left out.</param>
+    /// <param name="methodologyId">The published methodology.</param>
+    /// <returns>One line per document and year, in order; <paramref name="plan"/> itself when it has them all.</returns>
+    internal static IReadOnlyList<PublishRecalculationPart> WithGoing(
+        IReadOnlyList<PublishRecalculationPart> plan, IEnumerable<CalculatedTableMonth> going, int methodologyId)
+    {
+        var known = plan.SelectMany(p => p.PeriodKeys.Select(k => (p.DocumentId, PeriodKey: k))).ToHashSet();
+        var missing = going.Where(m => !m.Approved && !known.Contains((m.DocumentId, m.PeriodKey))).Select(m => (m.DocumentId, m.PeriodKey)).Distinct().ToList();
+        return missing.Count == 0
+            ? plan
+            : [.. known.Concat(missing)
+                .GroupBy(m => (m.DocumentId, Year: m.PeriodKey / 100))
+                .OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year)
+                .Select(g => new PublishRecalculationPart(g.Key.DocumentId, g.Key.Year, [.. g.Select(m => m.PeriodKey).Order()], methodologyId))];
+    }
+
     /// <summary>Queues the recalculation of the version's range — one job per document and year; never throws.</summary>
     /// <param name="bindings">Binding store (candidate periods).</param>
     /// <param name="trigger">Calculation trigger (writable periods, coalesced per-document-year job).</param>

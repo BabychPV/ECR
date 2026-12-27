@@ -7,6 +7,7 @@ using Ecr.Application.Templates.Dto;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Services;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Templates;
 
@@ -35,7 +36,8 @@ public sealed class TemplateOutputConnector(
     IDependencyGraphProvider? dependencyGraph = null,
     IRecalcOutbox? outbox = null,
     IBindingMonthStore? bindingMonths = null,
-    IUnitCatalog? units = null)
+    IUnitCatalog? units = null,
+    ICalculationTrigger? recalculation = null)
 {
     /// <summary>The commit follows the stored intent sooner than this.</summary>
     private static readonly TimeSpan CommitTakes = TimeSpan.FromMinutes(1);
@@ -95,6 +97,9 @@ public sealed class TemplateOutputConnector(
     /// <remarks>
     /// Inside the transaction of the publication, after the bindings are saved. An approved month keeps its bindings (R4). The months are marked last:
     /// a job that ends without a result does not leave a month that looks calculated, and a calculation that began before does not take the mark away.
+    /// ⛔ G08: a month that may not be calculated (its project is archived or its window is over) is neither marked nor queued: nobody there could take
+    /// the mark away. What tells it when the project opens again is the journal of the publication
+    /// (<see cref="TemplateConnectionPlan.ToJournal"/>, read by <see cref="IUnlockedMonthRecalculation"/>).
     /// </remarks>
     /// <param name="plan">Plan.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -117,8 +122,10 @@ public sealed class TemplateOutputConnector(
 
         // Before the calculated months are listed: a first calculation that ends after that is found as one that went on.
         var asked = clock.UtcNow;
+        var methodologiesOfPlan = MethodologiesOf(plan);
+        var tables = TablesOf(plan);
         var months = new Dictionary<(long DocumentId, int PeriodKey), int>();
-        foreach (var methodologyId in plan.Connected.Select(c => c.Fits[0].Methodology.MethodologyId).Distinct().Order())
+        foreach (var methodologyId in methodologiesOfPlan.Order())
         {
             var own = plan.Versions.Where(v => v.MethodologyId == methodologyId).ToList();
             var calculated = await bindings
@@ -130,27 +137,28 @@ public sealed class TemplateOutputConnector(
             }
         }
 
-        await outbox.AddDueAsync(
-            RecalcIntents.MethodologyDocument,
-            [
-                .. months
-                    .GroupBy(m => (m.Key.DocumentId, Year: m.Key.PeriodKey / 100))
-                    .OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year)
-                    .Select(g => RecalcIntents.ForMethodologyDocument(new PublishRecalculationPart(
-                        g.Key.DocumentId, g.Key.Year, [.. g.Select(m => m.Key.PeriodKey).Order()], g.Min(m => m.Value)))),
-            ],
-            ct).ConfigureAwait(false);
+        IReadOnlyList<CalculatedTableMonth> going = bindingMonths is null
+            ? []
+            : await GoingInReachAsync(
+                bindingMonths, plan.TemplateVersionId, methodologiesOfPlan, plan.Versions, tables, years, asked, clock.UtcNow, ct).ConfigureAwait(false);
+        var calculable = await RecalculableAsync([.. months.Keys, .. going.Select(m => (m.DocumentId, m.PeriodKey))], ct).ConfigureAwait(false);
+        months = months.Where(m => calculable.Contains(m.Key)).ToDictionary(m => m.Key, m => m.Value);
+        going = [.. going.Where(m => calculable.Contains((m.DocumentId, m.PeriodKey)))];
+        var withNumbers = months.Keys.ToHashSet();
+        foreach (var month in going.Where(m => !m.Approved))
+        {
+            months.TryAdd((month.DocumentId, month.PeriodKey), methodologiesOfPlan.Min());
+        }
+
+        await QueueMonthsAsync(outbox, months, ct).ConfigureAwait(false);
         if (bindingMonths is null)
         {
             return null;
         }
 
-        var tables = TablesOf(plan);
-        var going = await GoingInReachAsync(
-            bindingMonths, plan.TemplateVersionId, MethodologiesOf(plan), plan.Versions, tables, years, asked, clock.UtcNow, ct).ConfigureAwait(false);
-        var calculatedMonths = months.Count == 0
+        var calculatedMonths = withNumbers.Count == 0
             ? []
-            : (await bindingMonths.ListCalculatedAsync(tables, ct).ConfigureAwait(false)).Where(m => months.ContainsKey((m.DocumentId, m.PeriodKey)));
+            : (await bindingMonths.ListCalculatedAsync(tables, ct).ConfigureAwait(false)).Where(m => withNumbers.Contains((m.DocumentId, m.PeriodKey)));
         var marked = calculatedMonths.Concat(going).DistinctBy(m => (m.DocumentId, m.PeriodKey)).ToList();
         if (marked.Count > 0)
         {
@@ -160,7 +168,7 @@ public sealed class TemplateOutputConnector(
         return await outbox
             .AddAsync(
                 RecalcIntents.ForTemplateConnected(
-                    new RecalcIntents.TemplateConnectedPayload(plan.TemplateVersionId, tables, [.. MethodologiesOf(plan).Order()], asked, clock.UtcNow)),
+                    new RecalcIntents.TemplateConnectedPayload(plan.TemplateVersionId, tables, [.. methodologiesOfPlan.Order()], asked, clock.UtcNow)),
                 ct)
             .ConfigureAwait(false);
     }
@@ -196,13 +204,14 @@ public sealed class TemplateOutputConnector(
         var tables = TablesOf(plan);
         var reached = await GoingInReachAsync(
             bindingMonths, plan.TemplateVersionId, MethodologiesOf(plan), plan.Versions, tables, years: null, since, until, ct).ConfigureAwait(false);
+        reached = await OnlyRecalculableAsync(reached, ct).ConfigureAwait(false);
         if (reached.Count > 0)
         {
             await bindingMonths.MarkAsync(tables, reached, ct).ConfigureAwait(false);
         }
     }
 
-    /// <summary>The mark of the stored intent. One command when nothing ran, two more otherwise.</summary>
+    /// <summary>The mark of the stored intent, and the recalculation of the marked months. One command when nothing ran, three more otherwise.</summary>
     /// <remarks>
     /// Repeated much later it must not mark a month that was calculated since with the new bindings: only a run counts that began before the commit, which
     /// follows the storing of the intent at once (<see cref="CommitTakes"/>).
@@ -221,11 +230,53 @@ public sealed class TemplateOutputConnector(
                 bindingMonths, connected.TemplateVersionId, [.. connected.Methodologies], versions: null, [.. connected.Tables], years: null,
                 connected.Since, committed < now ? committed : now, ct)
             .ConfigureAwait(false);
+        reached = await OnlyRecalculableAsync(reached, ct).ConfigureAwait(false);
         if (reached.Count > 0)
         {
             await bindingMonths.MarkAsync(connected.Tables, reached, ct).ConfigureAwait(false);
+            if (outbox is not null)
+            {
+                // Those the publication has queued already are queued once more: the calculation that is waiting takes them in.
+                var methodologyId = connected.Methodologies.Min();
+                await QueueMonthsAsync(
+                    outbox, reached.Where(m => !m.Approved).ToDictionary(m => (m.DocumentId, m.PeriodKey), _ => methodologyId), ct).ConfigureAwait(false);
+            }
         }
     }
+
+    /// <summary>The months that may be calculated, by the rule of the queue. No months or no trigger (direct constructors in tests) - no command.</summary>
+    /// <param name="months">Documents and months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<HashSet<(long DocumentId, int PeriodKey)>> RecalculableAsync(
+        HashSet<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
+        => recalculation is null || months.Count == 0
+            ? months
+            : [.. (await recalculation
+                    .FilterRecalculableAsync([.. months.Select(m => new CalculationTarget(m.DocumentId, new PeriodKey(m.PeriodKey)))], ct)
+                    .ConfigureAwait(false))
+                .Select(t => (t.DocumentId, t.PeriodKey.Value))];
+
+    private async Task<IReadOnlyList<CalculatedTableMonth>> OnlyRecalculableAsync(IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
+    {
+        var calculable = await RecalculableAsync([.. months.Select(m => (m.DocumentId, m.PeriodKey))], ct).ConfigureAwait(false);
+        return [.. months.Where(m => calculable.Contains((m.DocumentId, m.PeriodKey)))];
+    }
+
+    /// <summary>One part for each document and year; the dispatcher queues it. Nothing - no command.</summary>
+    /// <param name="outbox">Outbox.</param>
+    /// <param name="months">Months with the methodology the refusal of a submission names.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private static Task QueueMonthsAsync(IRecalcOutbox outbox, Dictionary<(long DocumentId, int PeriodKey), int> months, CancellationToken ct)
+        => outbox.AddDueAsync(
+            RecalcIntents.MethodologyDocument,
+            [
+                .. months
+                    .GroupBy(m => (m.Key.DocumentId, Year: m.Key.PeriodKey / 100))
+                    .OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year)
+                    .Select(g => RecalcIntents.ForMethodologyDocument(new PublishRecalculationPart(
+                        g.Key.DocumentId, g.Key.Year, [.. g.Select(m => m.Key.PeriodKey).Order()], g.Min(m => m.Value)))),
+            ],
+            ct);
 
     private static HashSet<int> MethodologiesOf(TemplateConnectionPlan plan)
         => [.. plan.Connected.Select(c => c.Fits[0].Methodology.MethodologyId)];
