@@ -95,7 +95,7 @@ public interface IReportDatasetStore
         int datasetId, ReportDatasetSpec spec, byte[]? rowVersion, DateTime utcNow, CancellationToken ct);
 
     /// <summary>Публікує чернетку: вона стає діючою, попередня діюча — заміненою. Одна транзакція.</summary>
-    /// <returns>Опублікована редакція; <c>null</c> — чернетку тим часом змінено чи опубліковано.</returns>
+    /// <returns>Опублікована редакція; <c>null</c> — чернетку тим часом змінено чи опубліковано, або її потік став тінню.</returns>
     public Task<ReportDatasetRevisionInfo?> PublishDraftAsync(
         int datasetId, byte[] rowVersion, int userId, string reason, DateTime utcNow, CancellationToken ct);
 

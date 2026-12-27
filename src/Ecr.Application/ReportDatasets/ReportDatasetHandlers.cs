@@ -833,8 +833,18 @@ public sealed class PublishReportDatasetHandler(
         }
 
         var now = clock.UtcNow;
-        var published = await store.PublishDraftAsync(datasetId, rowVersion, profile.UserId, request.Reason.Trim(), now, ct).ConfigureAwait(false)
-            ?? throw ReportDatasetChecker.DraftChanged(datasetId);
+        var published = await store.PublishDraftAsync(datasetId, rowVersion, profile.UserId, request.Reason.Trim(), now, ct).ConfigureAwait(false);
+        if (published is null)
+        {
+            // The draft was changed, or a stream became a shadow after the check: a second check names it.
+            var since = await checker.CheckAsync(draft.Spec, datasetId, ct).ConfigureAwait(false);
+            if (since.Any(d => d.Level == DatasetDiagnosticLevel.Error))
+            {
+                throw ReportDatasetChecker.Invalid(since);
+            }
+
+            throw ReportDatasetChecker.DraftChanged(datasetId);
+        }
 
         await audit.WritePublicationEventAsync(
             new PublicationEventRecord(
