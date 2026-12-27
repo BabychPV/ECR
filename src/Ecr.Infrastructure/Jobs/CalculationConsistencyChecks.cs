@@ -161,6 +161,10 @@ internal sealed class CalculationConsistencyChecks(
         return outcomes;
     }
 
+    /// <summary>Months whose results are read from the archive.</summary>
+    private Task<List<int>> SnapshotPeriodsAsync(CancellationToken ct)
+        => db.Database.SqlQueryRaw<int>("SELECT PeriodKey AS Value FROM arc.CalcSnapshotPeriod").ToListAsync(ct);
+
     /// <summary>
     /// R1: група результатів актуального прогону (документ × період × версія), чия версія — не чинна для періоду.
     /// </summary>
@@ -174,10 +178,12 @@ internal sealed class CalculationConsistencyChecks(
     {
         var context = await ContextAsync(ct).ConfigureAwait(false);
 
+        var archived = await SnapshotPeriodsAsync(ct).ConfigureAwait(false);
         var groups = await (
                 from result in db.CalculationResults.AsNoTracking()
                 join run in db.CalculationRuns.AsNoTracking() on result.CalculationRunId equals run.Id
                 where run.Status == CalculationRun.CurrentStatus
+                      && !archived.Contains(result.PeriodKey) // H04: live rows of an archived month wait for their removal, nobody reads them
                       && result.DocumentId != null && run.ProjectId != null // ✎ integ-calc-subject: результати суб'єктів — не документні
                 group result by new
                 {
@@ -295,10 +301,7 @@ internal sealed class CalculationConsistencyChecks(
 
         // ⛔ F-11: результати прогону документа в періоді зі знімком перенесення прибрало в arc.CalculationResult —
         // «без жодного результату» в calc.* там норма, а не мовчання (і без фільтра такі прогони з'їдали б стелю вибірки).
-        var snapshotPeriods = await db.Database
-            .SqlQueryRaw<int>("SELECT PeriodKey AS Value FROM arc.CalcSnapshotPeriod")
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var snapshotPeriods = await SnapshotPeriodsAsync(ct).ConfigureAwait(false);
 
         var silent = await db.CalculationRuns.AsNoTracking()
             .Where(r => r.Status == CalculationRun.CurrentStatus && r.PeriodKey != null

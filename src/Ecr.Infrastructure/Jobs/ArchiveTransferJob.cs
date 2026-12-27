@@ -93,7 +93,10 @@ public sealed partial class ArchiveTransferJob(
     public const string RefusedStatus = "Refused";
 
     /// <summary>Номери <c>THROW</c> запобіжників <c>arc.usp_ArchiveYear</c>, що спрацьовують ДО будь-якого запису.</summary>
-    public static readonly IReadOnlySet<int> GuardErrorNumbers = new HashSet<int> { 50012, 50013, 50016, 50017 };
+    public static readonly IReadOnlySet<int> GuardErrorNumbers = new HashSet<int> { 50012, 50013, 50016, 50017, 50025 };
+
+    /// <summary>A live result of an archived month differs from its archive copy: this month waits for a person, the others go on.</summary>
+    private const int ArchivedResultsDiffer = 50019;
 
     private const string RunningState = "Running";
 
@@ -151,6 +154,16 @@ public sealed partial class ArchiveTransferJob(
             LogManualRun(log, run.RequestedBy, manual.AnnounceLead, manual.DrainTimeout);
         }
 
+        await RunNightAsync(ct).ConfigureAwait(false);
+
+        // H04: every night, with or without a transfer, and after the pause: small transactions that nobody waits for.
+        await RemoveLiveResultsAsync(ct).ConfigureAwait(false);
+        await progress.ReportAsync(100, null, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    /// <summary>Plan, announcement, pause, returns, transfers.</summary>
+    private async Task RunNightAsync(CancellationToken ct)
+    {
         var started = clock.UtcNow;
         var plan = await planning.PlanAsync(started, ct).ConfigureAwait(false);
         IReadOnlyList<ArchiveRestoreRequest> pending = restores is null || unarchiving is null
@@ -167,7 +180,6 @@ public sealed partial class ArchiveTransferJob(
                     .ConfigureAwait(false);
             }
 
-            await progress.ReportAsync(100, null, ct).ConfigureAwait(false);
             return;
         }
 
@@ -181,7 +193,6 @@ public sealed partial class ArchiveTransferJob(
         var candidates = plan.Candidates.Where(c => !restoring.Contains(c.Year)).ToList();
         if (candidates.Count == 0 && pending.Count == 0)
         {
-            await progress.ReportAsync(100, null, ct).ConfigureAwait(false);
             return;
         }
 
@@ -258,8 +269,55 @@ public sealed partial class ArchiveTransferJob(
             // ⛔ Стан видаляється ЗАВЖДИ — і на збої, і на скасуванні: пауза не має пережити диригента.
             await ClearStateAsync().ConfigureAwait(false);
         }
+    }
 
-        await progress.ReportAsync(100, null, CancellationToken.None).ConfigureAwait(false);
+    /// <summary>
+    /// H04: the live calculation results of archived months go in portions, also those a stop left behind on another night. A step of the journal
+    /// for each month that had some; a failure touches neither the archive nor the night: the rows are invisible and stay for the next one.
+    /// </summary>
+    private async Task RemoveLiveResultsAsync(CancellationToken ct)
+    {
+        var removal = new ArchivedResultRemoval(db);
+        int? month = null;
+        try
+        {
+            var leftovers = await removal.MonthsAsync(ct).ConfigureAwait(false);
+            var wait = ArchivedResultRemoval.WaitFor(leftovers);
+            if (wait > TimeSpan.Zero)
+            {
+                await steps.Delay(wait, ct).ConfigureAwait(false);
+            }
+
+            foreach (var next in leftovers)
+            {
+                month = next.PeriodKey;
+                try
+                {
+                    if (await removal.RemoveAsync(next.PeriodKey, ct).ConfigureAwait(false) is { } removed)
+                    {
+                        await StepAsync("resultsRemoved", "Succeeded", new { period = next.PeriodKey, rows = removed }, ct).ConfigureAwait(false);
+                    }
+                }
+                catch (SqlException ex) when (ex.Number == ArchivedResultsDiffer)
+                {
+                    await RemovalFailedAsync(next.PeriodKey, ex).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            await RemovalFailedAsync(month, ex).ConfigureAwait(false);
+        }
+    }
+
+    private async Task RemovalFailedAsync(int? month, Exception ex)
+    {
+        LogRemovalFailed(log, month, ex);
+        await StepAsync(
+                "resultsNotRemoved", MaintenanceRunFailure.FailedStatus,
+                new { period = month, errorNumber = (ex as SqlException)?.Number, error = ex.GetType().Name },
+                CancellationToken.None)
+            .ConfigureAwait(false);
     }
 
     /// <summary>Під паузою: план ще раз (між 03:45 і 04:00 рік міг перестати бути готовим) і перенесення кандидатів.</summary>
@@ -679,6 +737,9 @@ public sealed partial class ArchiveTransferJob(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Archive transfer: manual run rejected - it is disabled ({Key} != true); nothing changed.")]
     private static partial void LogManualDisabled(ILogger logger, string key);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Archive transfer: live calculation results of the archived month {PeriodKey} were not all removed. The archive is complete and is what everybody reads; the next night goes on.")]
+    private static partial void LogRemovalFailed(ILogger logger, int? periodKey, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Archive transfer: step {Step} - {Status}.")]
     private static partial void LogStep(ILogger logger, string step, string status);

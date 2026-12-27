@@ -19,6 +19,7 @@ public sealed class ArchivePortionedRemovalTests(SqlServerFixture sql)
     private const int JournalPeriod = 204203;
     private const int ReturnPeriod = 204204;
     private const int SwitchPeriod = 204205;
+    private const int BusyPeriod = 204206;
 
     /// <summary>More locks than this in one statement and SQL Server locks the whole table.</summary>
     private const int EscalationThreshold = 5000;
@@ -227,6 +228,47 @@ public sealed class ArchivePortionedRemovalTests(SqlServerFixture sql)
             await ExecuteAsync("DROP TRIGGER IF EXISTS arc.TR_H04Switch;");
             await RestoreAsync(doc.ProjectId, SwitchPeriod);
         }
+    }
+
+    /// <summary>
+    /// Another session transfers, returns or removes: the second transfer would clear the archive after the first emptied the source.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "H04")]
+    public async Task Of_two_at_once_the_second_is_refused_and_nothing_is_changed()
+    {
+        var (doc, seed) = await ArrangeAsync(BusyPeriod, 0);
+        try
+        {
+            await using (var other = new SqlConnection(sql.ConnectionString + ";Pooling=false"))
+            {
+                await other.OpenAsync();
+                await using var hold = other.CreateCommand();
+                hold.CommandText = "EXEC sp_getapplock @Resource = N'arc.transfer', @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0;";
+                await hold.ExecuteNonQueryAsync();
+
+                Assert.Equal(50025, (await Assert.ThrowsAsync<SqlException>(() => ArchiveAsync(doc.ProjectId, BusyPeriod))).Number);
+                Assert.Equal(50025, (await Assert.ThrowsAsync<SqlException>(() => RestoreAsync(doc.ProjectId, BusyPeriod))).Number);
+                Assert.Equal(0, await ScalarAsync<int>($"SELECT COUNT(*) FROM itg.ArchiveRun WHERE ProjectId = {doc.ProjectId}"));
+                Assert.Equal(0, await ScalarAsync<int>($"SELECT CAST(IsArchiving AS int) FROM doc.Project WHERE Id = {doc.ProjectId}"));
+                Assert.Equal(2, await CountAsync("doc.CellValue", BusyPeriod));
+            }
+
+            // The other session has ended: its lock went with it.
+            await ExecuteAsync($"EXEC arc.usp_ArchiveYear {doc.ProjectId}, {BusyPeriod}, {BusyPeriod}, @RemoveResults = 0;");
+            Assert.Equal(2, await LiveCountAsync(seed));
+            await RemoveAsync(BusyPeriod);
+            Assert.Equal(0, await LiveCountAsync(seed));
+        }
+        finally
+        {
+            await RestoreAsync(doc.ProjectId, BusyPeriod);
+        }
+
+        // Every way out gives the lock back, also on the connections of the pool.
+        Assert.Equal(1, await ScalarAsync<int>("SELECT APPLOCK_TEST('public', 'arc.transfer', 'Exclusive', 'Session')"));
     }
 
     private async Task AssertArchivedAsync(TestDocument doc, int period, int results, string report)

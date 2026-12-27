@@ -303,6 +303,41 @@ public sealed class ArchiveTransferJobTests(SqlServerFixture sql)
         Assert.Equal(Now, run.Clock.UtcNow);
     }
 
+    /// <summary>H04: a stop left live results of an archived month; a night with nothing to transfer removes them, the next one finds none.</summary>
+    [Fact]
+    [Trait("Finding", "H04")]
+    public async Task A_night_without_a_transfer_goes_on_with_the_removal_that_was_stopped()
+    {
+        const int leftYear = 2040;
+        const int emptyYear = 2048;
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(leftYear), Key(leftYear));
+        var doc = await ReadyProjectAsync(leftYear, 3m);
+        var seed = await CalcSnapshotSeed.CreateAsync(sql, doc);
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear {doc.ProjectId}, {Key(leftYear)}, {Key(leftYear)}, @RemoveResults = 0;");
+        try
+        {
+            var live = $"SELECT COUNT(*) FROM calc.CalculationResult WHERE CalculationRunId = {seed.CurrentRunId}";
+            Assert.Equal(2, await ScalarAsync<int>(live));
+            var fromId = await LastStepIdAsync();
+            var run = Arrange(emptyYear);
+
+            await run.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            Assert.Equal(0, await ScalarAsync<int>(live));
+            Assert.Equal([("resultsRemoved", "Succeeded")], await StepsAsync(fromId));
+            // Not before the other processes know that the month is the archive's.
+            Assert.InRange(run.Clock.UtcNow - Now, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(61));
+            Assert.Empty(run.Mails);
+
+            await Arrange(emptyYear).Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+            Assert.Single(await StepsAsync(fromId));
+        }
+        finally
+        {
+            await RestoreAsync(doc.ProjectId, leftYear);
+        }
+    }
+
     // ── Збирання ─────────────────────────────────────────────────────────────
 
     private static readonly ArchiveTransferManualRunOptions Manual = ArchiveTransferManualRunOptions.Disabled with { Enabled = true };

@@ -157,6 +157,8 @@ eff AS (
       FROM cur AS r
       JOIN calc.CalculationResult AS cr ON cr.CalculationRunId = r.Id
      WHERE cr.DocumentId IS NOT NULL
+       -- H04: the live rows of an archived month wait for their removal; its tables are gone and nobody reads the rows.
+       AND NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = cr.PeriodKey)
        AND (r.DocumentId = cr.DocumentId
             OR (r.DocumentId IS NULL
                 AND NOT EXISTS (SELECT 1 FROM cur AS own WHERE own.DocumentId = cr.DocumentId AND own.PeriodKey = cr.PeriodKey)))),
