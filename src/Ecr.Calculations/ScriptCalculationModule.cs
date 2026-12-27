@@ -156,6 +156,13 @@ public sealed class ScriptCalculationModule(
                     Key("period", documentId, periodKey.Value, methodology.CalendarMode),
                     () => CalculationSteps.PeriodAsync(periods, calendar, methodology, documentId, periodKey, ct))
                 .ConfigureAwait(false);
+
+        // `period.Month` of a script is a month of the calendar. The number of the period is one only in a project of months: 2 is also April-June.
+        if (period.Sequence != period.Start.Month)
+        {
+            period = calendar.Build(period.Start, period.End, period.Mode, period.Year, (byte)period.Start.Month);
+        }
+
         var program = await LoadProgramAsync(methodology, period.End, options, ct).ConfigureAwait(false);
         var script = program.Main;
 
