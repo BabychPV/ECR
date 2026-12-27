@@ -131,7 +131,7 @@ public sealed class OutboundConnectionPolicyTests
         OwnDb("src/Ecr.Infrastructure/Jobs/DocumentRecalcMarks.cs", 1),          // integ-recalc-coalesce: позначки перерахунку, рядок з'єднання EcrDbContext
         OwnDb("src/Ecr.Infrastructure/Localization/UiStringCatalogStore.cs", 11), // +1 PSS-29: ревізія читається окремо від зрізу (мемо 5 с)
         OwnDb("src/Ecr.Infrastructure/Persistence/ConsistencyIssueReader.cs", 2),
-        OwnDb("src/Ecr.Infrastructure/Persistence/AuditReader.cs", 15),        // +1: підсумок журналу (UI-38 C2); +3: підрахунок безпеки/погодження для стелі експорту, журнал погодження; +2 (P-1124-4): варіанти фільтрів (типи у вікні), автори; +1 (AC-8): змінені колонки документа
+        OwnDb("src/Ecr.Infrastructure/Persistence/AuditReader.cs", 16),        // +1: whether the archive holds a change of the structure since a day (own database); +1: підсумок журналу (UI-38 C2); +3: підрахунок безпеки/погодження для стелі експорту, журнал погодження; +2 (P-1124-4): варіанти фільтрів (типи у вікні), автори; +1 (AC-8): змінені колонки документа
         OwnDb("src/Ecr.Infrastructure/Persistence/AuditReader.Lineage.cs", 1), // B49: значок поза вікном з родоводом колонки (база застосунку)
         OwnDb("src/Ecr.Infrastructure/Persistence/AuditReader.ChangedCellMarks.cs", 1), // cells changed since the submission: one read
         OwnDb("src/Ecr.Infrastructure/Persistence/AuditReader.SubmittedSheet.cs", 3), // changes since the submission: totals, rows, cells
