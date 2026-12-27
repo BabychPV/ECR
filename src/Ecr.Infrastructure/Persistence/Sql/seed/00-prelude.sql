@@ -1751,7 +1751,7 @@ DELETE t
     -- p3-1110: «1 rows» — замінено ключами з кількістю узгодженою формою (permits.header.bannerSplitTitle/bannerTableRows/dialogSplitTitle + permits.headerRows.*).
     (N'permits.header.bannerTitle', N'en', N'{month} must be split in {count} rows (header permit changed on {date})'),
     (N'permits.header.bannerTitle', N'ru', N'{month} нужно разделить в {count} строках (разрешение шапки сменилось {date})'),
-    (N'permits.header.bannerTitle', N'kz', N'{month} кезеңін {count} жолда бөлу керек (тақырып рұқсаты {date} ауысты)'),
+    (N'permits.header.bannerTitle', N'kz', N'{month} айын {count} жолда бөлу керек (тақырып рұқсаты {date} ауысты)'),
     (N'permits.header.bannerTable', N'en', N'{table} — {count} rows'),
     (N'permits.header.bannerTable', N'ru', N'{table} — строк: {count}'),
     (N'permits.header.bannerTable', N'kz', N'{table} — жолдар: {count}'),

@@ -18,11 +18,11 @@ public sealed partial class SeedTextUpdateTests
             "err.ECR-SCHM-0422.migrateNonMonthConflict", "err.ECR-SCHM-0422.migrateNonMonthConflictMore", "grid.calcError.yearNumber",
             "inspector.history.ownerPeriodNote", "inspector.issues.calc.yearHeld.*", "inspector.issues.calc.yearMissing.why",
             "inspector.issues.calc.yearNumber.*", "inspector.issues.calc.yearOutdated.why", "sheet.inputClosedYearTotalHint",
-            "sourceImpact.wholeYear.*", "sourceImpact.why.annualAnchor",
+            "sourceImpact.wholeYear.*",
         ],
         ["sources are read by calendar months"] =
         [
-            "coverageEvents.event*", "err.ECR-INT-0409.bindingRoutedTable", "err.ECR-INT-0422.*", "err.ECR-REQ-0422.dryRunInvalid",
+            "coverageEvents.event*", "err.ECR-INT-0422.*", "err.ECR-REQ-0422.dryRunInvalid",
             "err.ECR-REQ-0422.sourceColumnsStart", "piBinding.*", "piEvents.*", "piWizard.*", "sourceEvents.*", "sources.*",
         ],
         ["calculation streams are kept by calendar months"] =
@@ -72,10 +72,6 @@ public sealed partial class SeedTextUpdateTests
             "calcResults.exportPivot", "calcResults.gridLabel", "calcResults.legend.picked", "calcResults.notAdditive", "calcResults.subtitle",
             "calcResults.totalOf", "document.strip.label", "documents.months", "documents.strip.legend", "documents.yearOnlyNote",
             "documents.yearStripLabel", "health.facts.hse400Source.approvedMonths",
-        ],
-        ["says a month or a quarter"] =
-        [
-            "nav.periods.description",
         ],
     };
 

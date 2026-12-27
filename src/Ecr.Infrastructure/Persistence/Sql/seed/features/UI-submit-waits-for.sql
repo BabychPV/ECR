@@ -17,9 +17,9 @@ GO
 INSERT INTO #UiRemoved ([Key], Lang, OldVal)
 SELECT v.[Key], v.Lang, v.OldVal
   FROM (VALUES
-    (N'document.notices.submitWaitsOtherMonths', N'en', N'Other periods of the document are still being recalculated — the sheet can be submitted or approved as soon as they finish (usually within a minute)'),
-    (N'document.notices.submitWaitsOtherMonths', N'ru', N'Другие периоды документа ещё пересчитываются — лист можно будет подать или утвердить сразу после окончания (обычно в течение минуты)'),
-    (N'document.notices.submitWaitsOtherMonths', N'kz', N'Құжаттың басқа кезеңдері әлі қайта есептелуде — аяқталған соң парақты бірден тапсыруға немесе бекітуге болады (әдетте бір минут ішінде)')
+    (N'document.notices.submitWaitsOtherMonths', N'en', N'Other months of the document are still being recalculated — the sheet can be submitted or approved as soon as they finish (usually within a minute)'),
+    (N'document.notices.submitWaitsOtherMonths', N'ru', N'Другие месяцы документа ещё пересчитываются — лист можно будет подать или утвердить сразу после окончания (обычно в течение минуты)'),
+    (N'document.notices.submitWaitsOtherMonths', N'kz', N'Құжаттың басқа айлары әлі қайта есептелуде — аяқталған соң парақты бірден тапсыруға немесе бекітуге болады (әдетте бір минут ішінде)')
        ) AS v ([Key], Lang, OldVal)
 OPTION (RECOMPILE);
 GO

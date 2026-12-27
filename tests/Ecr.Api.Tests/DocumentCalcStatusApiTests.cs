@@ -696,7 +696,7 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
     /// <summary>
     /// F80: the page keeps the answer that was read later, and the answers may come from two web servers. The moment is of the clock they share,
     /// so a server whose clock is ahead does not hold the answers of the others back. The clock of a server is ours here, as it is while the
-    /// difference to the database is not known.
+    /// difference to the database is not known. Each server is asked once: a second answer of one may come from its memory, and is as old as that.
     /// </summary>
     /// <remarks>Mutation: take the moment from the clock of the program - the second answer is ten minutes older than the first.</remarks>
     [Theory]
@@ -710,19 +710,22 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
         var id = $"IRecalculationJob~doc{Num(s.Document.DocumentId)}-p{Num(s.Document.PeriodKey.Value)}~{Guid.NewGuid():N}";
         try
         {
+            using var ahead = Server(TimeSpan.FromMinutes(5));
+            using var behind = Server(TimeSpan.FromMinutes(-5));
+            using var aheadToo = Server(TimeSpan.FromMinutes(5));
+            using var first = await SignedInAsync(ahead, s.UserName).ConfigureAwait(true);
+            using var second = await SignedInAsync(behind, s.UserName).ConfigureAwait(true);
+            using var third = await SignedInAsync(aheadToo, s.UserName).ConfigureAwait(true);
+
+            // After the start of the servers: one whose clock is ahead takes a job from before it for one that was left behind.
             if (busy)
             {
                 await QueuedAsync(s, id, JobListKinds.RecalculationJobCode, payload: null).ConfigureAwait(true);
             }
 
-            using var ahead = Server(TimeSpan.FromMinutes(5));
-            using var behind = Server(TimeSpan.FromMinutes(-5));
-            using var first = await SignedInAsync(ahead, s.UserName).ConfigureAwait(true);
-            using var second = await SignedInAsync(behind, s.UserName).ConfigureAwait(true);
-
             var from = await DatabaseNowAsync().ConfigureAwait(true);
             var read = new List<DateTime>();
-            foreach (var client in new[] { first, second, first })
+            foreach (var client in new[] { first, second, third })
             {
                 var answer = await StatusAsync(client, s.Document.DocumentId, s.Document.PeriodKey.Value).ConfigureAwait(true);
                 Assert.Equal(busy ? 1 : 0, answer.GetProperty("activeJobs").GetArrayLength());

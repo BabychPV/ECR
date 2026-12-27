@@ -134,16 +134,16 @@ SELECT v.[Key], v.Lang, v.OldVal
      N'Тек рұқсаттар тарихында қолданылады'),
     (N'permits.usage.historyOnlyHint',
      N'ru',
-     N'Разрешение задано в документе как более позднее «с даты» или для части периода. Откройте документ — история разрешений показана в шапке документа и в инспекторе строки.'),
+     N'Разрешение задано в документе как более позднее «с даты» или для части месяца. Откройте документ — история разрешений показана в шапке документа и в инспекторе строки.'),
     (N'permits.usage.historyOnlyHint',
      N'kz',
-     N'Рұқсат құжатта кейінгі «күннен бастап» немесе кезеңнің бір бөлігі үшін берілген. Құжатты ашыңыз — рұқсаттар тарихы құжат тақырыбында және жол инспекторында көрсетілген.'),
+     N'Рұқсат құжатта кейінгі «күннен бастап» немесе айдың бір бөлігі үшін берілген. Құжатты ашыңыз — рұқсаттар тарихы құжат тақырыбында және жол инспекторында көрсетілген.'),
     (N'permits.usage.historyOnlyTitle',
      N'en',
      N'Used only in permit history'),
     (N'permits.usage.historyOnlyHint',
      N'en',
-     N'The document sets this permit as a later permit «from date» or for part of a period. Open the document: the permit history is shown in the document header and in the row inspector.')
+     N'The document sets this permit as a later permit «from date» or for part of a month. Open the document: the permit history is shown in the document header and in the row inspector.')
        ) AS v ([Key], Lang, OldVal)
 OPTION (RECOMPILE);
 GO

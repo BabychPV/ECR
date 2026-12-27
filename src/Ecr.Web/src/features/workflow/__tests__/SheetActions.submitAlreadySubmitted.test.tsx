@@ -148,7 +148,7 @@ describe('SheetActions: подання місяця, який уже подан�
   });
 
   it('текст є в каталозі en', () => {
-    expect(readSeedEnCatalog()).toContain("N'workflow.submitAlreadySubmitted', N'en', N'This month is already submitted");
+    expect(readSeedEnCatalog()).toContain("N'workflow.submitAlreadySubmitted', N'en', N'This period is already submitted");
   });
 });
 

@@ -168,7 +168,7 @@ describe('useDocumentPeriodReopen', () => {
 
   it('i6 (приймальна P2): причина відмови — словами, без коду права', () => {
     const text = Catalog['document.reopen.noPermission'];
-    expect(text).toBe('Only a user allowed to reopen periods in this project can reopen a locked month. Ask your period manager.');
+    expect(text).toBe('Only a user allowed to reopen periods in this project can reopen a locked period. Ask your period manager.');
     expect(text).not.toMatch(/Period\.Reopen/);
   });
 
