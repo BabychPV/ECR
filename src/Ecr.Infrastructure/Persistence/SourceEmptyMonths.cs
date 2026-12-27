@@ -243,12 +243,15 @@ public sealed class SourceEmptyMonths(
 
         var instances = JsonSerializer.Serialize(found.Select(r => (r.PeriodKey, r.InstanceId)).Distinct().Select(i => new { p = i.PeriodKey, i = i.InstanceId }));
         var tables = await db.Database.SqlQuery<InstanceTable>($"""
-                SELECT i.Id, i.TableDefId, i.SheetCopyId, t.Code, CAST(CASE WHEN v.Layout = {(int)TemplateLayout.YearWithMonthColumns} THEN 1 ELSE 0 END AS bit) AS YearLayout
+                SELECT i.Id, i.TableDefId, i.SheetCopyId, t.Code,
+                       CAST(CASE WHEN v.Layout = {(int)TemplateLayout.YearWithMonthColumns} AND p.PeriodKind = {(int)PeriodKind.Monthly} THEN 1 ELSE 0 END AS bit) AS YearLayout
                   FROM OPENJSON({instances}) WITH (P int '$.p', I bigint '$.i') AS a
                  INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id))) ON i.PeriodKey = a.P AND i.Id = a.I
                  INNER JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
                  INNER JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
                  INNER JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                 INNER JOIN doc.Document AS d ON d.Id = i.DocumentId
+                 INNER JOIN doc.Project AS p ON p.Id = d.ProjectId
                 """)
             .ToDictionaryAsync(i => i.Id, ct).ConfigureAwait(false);
         var reads = await ReadersAsync(
@@ -266,7 +269,7 @@ public sealed class SourceEmptyMonths(
             return [];
         }
 
-        // The cells of the wanted rows alone. In the year layout the static columns live in the first month, so all months of the year are read.
+        // The cells of the wanted rows alone. In the year layout of a project of months the static columns live in the first month, so all months of the year are read.
         var rows = JsonSerializer.Serialize(wanted
             .GroupBy(w => (w.DocumentId, tables[w.InstanceId].TableDefId, Year: w.PeriodKey / 100))
             .Select(g => new
