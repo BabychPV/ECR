@@ -118,6 +118,8 @@ public sealed partial class DenyLeakGuardTests
             (6, "the same address, as the key of a planned cell. The sixth: the same set of cells without a row of their own month"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | s.SheetCode"] =
             (1, "fx-integration-approved-month: the sheet whose approved month holds a value of a source back, for the coverage journal of the integration (its readers see the collected values as well); not a refusal to a person"),
+        ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | EntriesUnderCodesOfToday.StayValuesSql"] =
+            (1, "a constant piece of the text of a query: the defaults of the bounds of a stay; no name and no value of a cell, and not a text for a person"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | target.PeriodKey.Value"] =
             (1, "the period of the request of the job, in the error about a table instance that does not exist"),
         ["src/Ecr.Infrastructure/Persistence/DocumentStore.cs | текст | templateCode"] =
