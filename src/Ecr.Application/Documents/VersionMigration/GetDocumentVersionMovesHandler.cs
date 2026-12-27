@@ -43,7 +43,10 @@ public sealed class GetDocumentVersionMovesHandler(
     IRepository<Document, long> documents,
     IAccessDecisionService access,
     ICurrentUser currentUser,
-    IMonthColumnRouter? monthRouter = null)
+    IMonthColumnRouter? monthRouter = null,
+
+    // The sheets of the document, for the months of a year; `null` - factories of tests.
+    IDocumentStore? sheets = null)
 {
     /// <summary>The right of reading the document; <see cref="DocumentVisibility.RequireCardAsync"/> checks it.</summary>
     public const string Permission = ListDocumentsHandler.Permission;
@@ -75,7 +78,7 @@ public sealed class GetDocumentVersionMovesHandler(
         var calendar = year ? await YearDocumentPeriods.ResolveAsync(monthRouter, documentId, key, ct).ConfigureAwait(false) : null;
         var months = calendar is null
             ? [periodKey]
-            : await DocumentVisibility.VisiblePeriodsAsync(access, profile, documentId, calendar, ct).ConfigureAwait(false);
+            : await DocumentVisibility.VisiblePeriodsAsync(access, profile, sheets, documentId, calendar, ct).ConfigureAwait(false);
 
         // One command: the template and the age of the document.
         var document = await documents.FindAsync(documentId, ct).ConfigureAwait(false) ?? throw DocumentVisibility.NotFound(documentId);
