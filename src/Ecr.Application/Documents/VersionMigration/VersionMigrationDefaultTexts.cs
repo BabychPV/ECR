@@ -8,12 +8,12 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Application.Documents.VersionMigration;
 
 /// <summary>
-/// Changed default values of a row, for a person: "column: was → becomes" of each changed column, in the language of the reader. The plan has
-/// them as they are stored, one JSON text of codes for the row.
+/// Changed default values for a person, in the language of the reader. Those of a row are "column: was → becomes" of each changed column: the plan
+/// has them as they are stored, one JSON text of codes. That of a column keeps its two values: an entry of a registry by its name, a unit by its symbol.
 /// </summary>
 public static class VersionMigrationDefaultTexts
 {
-    /// <summary>Property of such an item. Its <c>NewValue</c> is the whole text, <c>OldValue</c> is empty.</summary>
+    /// <summary>Property of the item of a row. Its <c>NewValue</c> is the whole text, <c>OldValue</c> is empty.</summary>
     public const string RowDefaultsField = "RowDefaults";
 
     /// <summary>Not more columns than this in one text; the rest is a number.</summary>
@@ -26,45 +26,69 @@ public static class VersionMigrationDefaultTexts
 
     private sealed record Change(ColumnDef? From, ColumnDef? To, string Code, string? Before, string? After);
 
-    /// <summary>The same items; those of a row with changed defaults have the text. One query for each registry the values come from.</summary>
+    /// <summary>The same items; those with changed defaults say them for a person. One query for each registry the values come from.</summary>
     /// <param name="items">Items of the report.</param>
     /// <param name="from">Source version.</param>
     /// <param name="to">Target version.</param>
     /// <param name="plan">Pairs of tables, columns and rows.</param>
     /// <param name="units">Units; <c>null</c> - a unit stays as it is.</param>
     /// <param name="registries">Registries.</param>
+    /// <param name="isHidden">Whether the reader may not see the registry with this id: its entries are not named and not read.</param>
     /// <param name="language">Language of the reader.</param>
     /// <param name="ct">Cancellation.</param>
     public static async Task<IReadOnlyList<VersionMigrationItem>> ResolveAsync(
         IReadOnlyList<VersionMigrationItem> items, TemplateVersionSnapshot from, TemplateVersionSnapshot to, VersionMigrationPlan plan,
-        IUnitCatalog? units, IRegistryStore registries, string language, CancellationToken ct)
+        IUnitCatalog? units, IRegistryStore registries, Func<int, bool> isHidden, string language, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(from);
         ArgumentNullException.ThrowIfNull(to);
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(registries);
+        ArgumentNullException.ThrowIfNull(isHidden);
 
-        // The path of a row is "sheet.table#row"; a column has no "#".
-        var paths = items.Where(IsOfRow).Select(i => i.Path).ToHashSet(StringComparer.Ordinal);
+        var paths = items.Where(i => i.Field == nameof(ColumnDef.DefaultValue)).Select(i => i.Path).ToHashSet(StringComparer.Ordinal);
         if (paths.Count == 0)
         {
             return items;
         }
 
-        var changes = ChangesOf(paths, from, to, plan);
-        var shown = changes.Values.SelectMany(c => c.Take(MaxColumns)).ToList();
-        var entries = await EntryNamesAsync(shown, registries, language, ct).ConfigureAwait(false);
-        var unitsByCode = units is not null && shown.Exists(c => (c.To ?? c.From)?.DataType == CellDataType.Unit)
-            ? (await units.GetAsync(ct).ConfigureAwait(false)).Units
+        var rows = RowsOf(paths, from, to, plan);
+        var columns = ColumnsOf(paths, from, to, plan);
+        List<(ColumnDef? Column, string? Text)> shown =
+        [
+            .. rows.Values.SelectMany(r => r.Take(MaxColumns)).SelectMany(c => new[] { (c.From, c.Before), (c.To, c.After) }),
+            .. items.Where(i => i.Field == nameof(ColumnDef.DefaultValue) && columns.ContainsKey(i.Path))
+                .SelectMany(i => new[] { (columns[i.Path].From, i.OldValue), (columns[i.Path].To, i.NewValue) }),
+        ];
+        var entries = await EntryNamesAsync(shown, registries, isHidden, language, ct).ConfigureAwait(false);
+        var unitsById = units is not null && shown.Exists(v => v.Column?.DataType == CellDataType.Unit && !string.IsNullOrWhiteSpace(v.Text))
+            ? (await units.GetAsync(ct).ConfigureAwait(false)).Units.Values.ToDictionary(u => u.Id)
             : null;
 
-        return
-        [
-            .. items.Select(i => IsOfRow(i) && changes.TryGetValue(i.Path, out var row) && row.Count > 0
-                ? i with { Field = RowDefaultsField, OldValue = null, NewValue = Text(row) }
-                : i),
-        ];
+        return [.. items.Select(Said)];
+
+        VersionMigrationItem Said(VersionMigrationItem item)
+        {
+            if (item.Field != nameof(ColumnDef.DefaultValue))
+            {
+                return item;
+            }
+
+            // Never the stored text of a row: it has the codes of every registry.
+            if (rows.TryGetValue(item.Path, out var row))
+            {
+                return item with { Field = RowDefaultsField, OldValue = null, NewValue = row.Count > 0 ? Text(row) : null };
+            }
+
+            return columns.TryGetValue(item.Path, out var pair)
+                ? item with
+                {
+                    OldValue = string.IsNullOrWhiteSpace(item.OldValue) ? item.OldValue : Value(pair.From, item.OldValue),
+                    NewValue = string.IsNullOrWhiteSpace(item.NewValue) ? item.NewValue : Value(pair.To, item.NewValue),
+                }
+                : item;
+        }
 
         string Text(List<Change> row)
         {
@@ -83,18 +107,61 @@ public static class VersionMigrationDefaultTexts
             var text = value.Trim();
             var name = column switch
             {
-                { DataType: CellDataType.Lookup, LookupRegistryDefId: { } registry } => entries.GetValueOrDefault((registry, text)),
-                { DataType: CellDataType.Unit } => unitsByCode?.GetValueOrDefault(text) is { } unit ? UnitSymbolText.Of(unit).Get(language) : null,
+                { DataType: CellDataType.Lookup, LookupRegistryDefId: { } registry } =>
+                    isHidden(registry) ? VersionMigrationItemNames.NoAccess : entries.GetValueOrDefault((registry, text)),
+
+                // A column of units keeps the id of the unit, as its cells do; a row can't have a default there (ValidateCellDefaultsAsync).
+                { DataType: CellDataType.Unit } => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                    && unitsById?.GetValueOrDefault(id) is { } unit ? UnitSymbolText.Of(unit).Get(language) : null,
                 _ => null,
             };
             return Short(string.IsNullOrWhiteSpace(name) ? text : name);
         }
     }
 
-    private static bool IsOfRow(VersionMigrationItem item)
-        => item.Field == nameof(ColumnDef.DefaultValue) && item.Path.Contains('#', StringComparison.Ordinal);
+    /// <summary>The column of the old and of the new version for each path of a column: a paired one has both, an added one only the new.</summary>
+    private static Dictionary<string, (ColumnDef? From, ColumnDef? To)> ColumnsOf(
+        HashSet<string> paths, TemplateVersionSnapshot from, TemplateVersionSnapshot to, VersionMigrationPlan plan)
+    {
+        var targetTables = to.Sheets.SelectMany(s => s.Tables).ToDictionary(t => t.Id);
+        var targetOf = plan.Columns.DistinctBy(c => c.SourceColumnDefId).ToDictionary(c => c.SourceColumnDefId, c => c.TargetColumnDefId);
+        var result = new Dictionary<string, (ColumnDef? From, ColumnDef? To)>(StringComparer.Ordinal);
+        foreach (var sheet in from.Sheets.Where(s => !s.IsDeleted))
+        {
+            foreach (var table in sheet.Tables.Where(t => !t.IsDeleted))
+            {
+                if (!plan.Tables.TryGetValue(table.Id, out var targetId) || !targetTables.TryGetValue(targetId, out var target))
+                {
+                    continue;
+                }
 
-    private static Dictionary<string, List<Change>> ChangesOf(
+                // The path has the code of the old version, that of an added column the code of the new one.
+                foreach (var column in table.Columns.Where(c => !c.IsDeleted && targetOf.ContainsKey(c.Id)))
+                {
+                    Add(column.Code, column, target.Columns.FirstOrDefault(c => c.Id == targetOf[column.Id]));
+                }
+
+                foreach (var added in target.Columns.Where(c => !c.IsDeleted))
+                {
+                    Add(added.Code, null, added);
+                }
+
+                void Add(string code, ColumnDef? source, ColumnDef? next)
+                {
+                    var path = $"{sheet.Code}.{table.Code}.{code}";
+                    if (paths.Contains(path))
+                    {
+                        result.TryAdd(path, (source, next));
+                    }
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>The changes of each row whose path, "sheet.table#row", is asked for.</summary>
+    private static Dictionary<string, List<Change>> RowsOf(
         HashSet<string> paths, TemplateVersionSnapshot from, TemplateVersionSnapshot to, VersionMigrationPlan plan)
     {
         var targetTables = to.Sheets.SelectMany(s => s.Tables).ToDictionary(t => t.Id);
@@ -161,7 +228,8 @@ public static class VersionMigrationDefaultTexts
         {
             var own = row.CellDefaults.GetValueOrDefault(source?.Code ?? code);
             var ownNext = next.CellDefaults.GetValueOrDefault(target?.Code ?? code);
-            if (seen.Add(target?.Code ?? code) && !string.Equals(own, ownNext, StringComparison.Ordinal))
+            var renamed = source is not null && target is not null && !string.Equals(source.Code, target.Code, StringComparison.Ordinal);
+            if (seen.Add(target?.Code ?? code) && (renamed || !string.Equals(own, ownNext, StringComparison.Ordinal)))
             {
                 changes.Add(new Change(source, target, code, own ?? source?.DefaultValue, ownNext ?? target?.DefaultValue));
             }
@@ -172,10 +240,10 @@ public static class VersionMigrationDefaultTexts
     }
 
     private static async Task<Dictionary<(int Registry, string Code), string?>> EntryNamesAsync(
-        List<Change> changes, IRegistryStore registries, string language, CancellationToken ct)
+        List<(ColumnDef? Column, string? Text)> shown, IRegistryStore registries, Func<int, bool> isHidden, string language, CancellationToken ct)
     {
-        var wanted = changes.SelectMany(c => new[] { (Column: c.From, Text: c.Before), (Column: c.To, Text: c.After) })
-            .Where(v => v.Column is { DataType: CellDataType.Lookup, LookupRegistryDefId: not null } && !string.IsNullOrWhiteSpace(v.Text))
+        var wanted = shown
+            .Where(v => v.Column is { DataType: CellDataType.Lookup, LookupRegistryDefId: { } id } && !isHidden(id) && !string.IsNullOrWhiteSpace(v.Text))
             .Select(v => (Registry: v.Column!.LookupRegistryDefId!.Value, Code: v.Text!.Trim()))
             .Distinct()
             .GroupBy(v => v.Registry, v => v.Code);

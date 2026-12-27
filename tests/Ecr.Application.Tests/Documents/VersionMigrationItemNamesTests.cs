@@ -13,7 +13,7 @@ namespace Ecr.Application.Tests.Documents;
 /// <summary>J01: units and registries in the preview of a move have names, each catalogue is read once.</summary>
 /// <remarks>
 /// Mutations: look a unit up only by its id - the declared relabel is red; leave out <c>FindDefinitionByIdAsync</c> - the switched off
-/// registry is red; take the first name instead of the reader's language - ru is red.
+/// registry is red; leave out <c>isHidden</c> - the hidden one is red; take the first name instead of the reader's language - ru is red.
 /// </remarks>
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 public sealed class VersionMigrationItemNamesTests
@@ -66,8 +66,22 @@ public sealed class VersionMigrationItemNamesTests
         await _registries.Received(1).FindDefinitionByIdAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>A registry the reader may not see has neither a name nor an id here, whether it is in use, switched off or gone.</summary>
+    [Theory]
+    [InlineData("5")]
+    [InlineData("7")]
+    [InlineData("404")]
+    public async Task A_hidden_registry_is_not_told(string id)
+    {
+        var item = Assert.Single(await VersionMigrationItemNames.ResolveAsync(
+            [Item("LookupRegistryDefId", id, "6")], _units, _registries, i => i != 6, "en", CancellationToken.None));
+
+        Assert.Equal(("{noAccess}", "NAMELESS"), (item.OldValue, item.NewValue));
+        await _registries.DidNotReceive().FindDefinitionByIdAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
     private Task<IReadOnlyList<VersionMigrationItem>> NamedAsync(string language, params VersionMigrationItem[] items)
-        => VersionMigrationItemNames.ResolveAsync(items, _units, _registries, language, CancellationToken.None);
+        => VersionMigrationItemNames.ResolveAsync(items, _units, _registries, _ => false, language, CancellationToken.None);
 
     private static VersionMigrationItem Item(string field, string? old, string? next)
         => new("S.T.C", "Modified", ChangeClass.Guarded, 1, field, old, next);

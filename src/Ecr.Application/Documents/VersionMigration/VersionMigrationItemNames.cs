@@ -11,17 +11,26 @@ namespace Ecr.Application.Documents.VersionMigration;
 /// </summary>
 public static class VersionMigrationItemNames
 {
+    /// <summary>
+    /// Stands for the name of a registry, or of an entry of one, that the reader may not see. A word of the code, as <c>optional</c> or <c>none</c>:
+    /// the client says it in the language of the reader. The id and the code are not told either.
+    /// </summary>
+    public const string NoAccess = "{noAccess}";
+
     /// <summary>The same items with names. Reads the units and the registries once each, and only when an item needs them.</summary>
     /// <param name="items">Items of the report.</param>
     /// <param name="units">Units; <c>null</c> - they stay as they are.</param>
     /// <param name="registries">Registries.</param>
+    /// <param name="isHidden">Whether the reader may not see the registry with this id.</param>
     /// <param name="language">Language of the reader.</param>
     /// <param name="ct">Cancellation.</param>
     public static async Task<IReadOnlyList<VersionMigrationItem>> ResolveAsync(
-        IReadOnlyList<VersionMigrationItem> items, IUnitCatalog? units, IRegistryStore registries, string language, CancellationToken ct)
+        IReadOnlyList<VersionMigrationItem> items, IUnitCatalog? units, IRegistryStore registries, Func<int, bool> isHidden, string language,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(registries);
+        ArgumentNullException.ThrowIfNull(isHidden);
 
         var named = new Dictionary<(string Field, string Value), string>();
         if (units is not null && ValuesOf(items, nameof(ColumnDef.UnitId)) is { Count: > 0 } unitValues)
@@ -46,6 +55,12 @@ public static class VersionMigrationItemNames
             {
                 if (IdOf(value) is not { } id)
                 {
+                    continue;
+                }
+
+                if (isHidden(id))
+                {
+                    named[(nameof(ColumnDef.LookupRegistryDefId), value)] = NoAccess;
                     continue;
                 }
 

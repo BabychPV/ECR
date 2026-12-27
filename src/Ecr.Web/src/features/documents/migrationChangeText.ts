@@ -15,6 +15,8 @@ export function migrationChangeText(field: string, oldValue: string | null | und
   return `${fieldLabel(field)}: ${valueText(field, oldValue)} → ${valueText(field, newValue)}`;
 }
 
+const NAMED_FIELDS: ReadonlySet<string> = new Set(['DefaultValue', 'RowDefaults', 'LookupRegistryDefId']);
+
 function fieldLabel(field: string): string {
   switch (field) {
     case 'Name':
@@ -71,6 +73,8 @@ function fieldLabel(field: string): string {
 
 function valueText(field: string, value: string | null | undefined): string {
   if (value === null || value === undefined || value === '') return '—';
+  // A registry the reader may not see: the server sends this word in place of its name and of the names of its entries (`VersionMigrationItemNames`).
+  if (NAMED_FIELDS.has(field)) return value.replaceAll('{noAccess}', () => t('campaign.att.noAccess'));
   switch (field) {
     case 'DataType':
     case 'IsRequired':

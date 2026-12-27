@@ -584,7 +584,7 @@ public sealed class MigrateDocumentVersionHandler(
         {
             var planned = await PlanAsync(
                 documentId, request.ProjectId, request.SourceVersionId, request.Target, mode, request.Archived,
-                dryRun: true, renames, acceptGuardedOverwrite, lookupRemaps, allowLockedDocuments, ct).ConfigureAwait(false);
+                dryRun: true, renames, acceptGuardedOverwrite, lookupRemaps, allowLockedDocuments, ct, reader: request.Profile).ConfigureAwait(false);
             return (await SeenByAsync(request.Profile, planned.Dto, planned.DifferenceColumns, ct).ConfigureAwait(false)).Dto;
         }
 
@@ -1127,7 +1127,7 @@ public sealed class MigrateDocumentVersionHandler(
 
             planned = await PlanAsync(
                 documentId, projectId, current, target, mode, archived, dryRun: false, renames,
-                acceptGuardedOverwrite, lookupRemaps, allowLockedDocuments, innerCt, prepared, typedNumbers).ConfigureAwait(false);
+                acceptGuardedOverwrite, lookupRemaps, allowLockedDocuments, innerCt, prepared, typedNumbers, profile).ConfigureAwait(false);
             var (dto, plan, foreignKeys) = (planned.Dto, planned.Plan, planned.ForeignKeys);
             var sheetNames = dto.CanApply && planned.HeaderMonths is not { Count: > 0 }
                 ? new Dictionary<string, LocalizedText>()
@@ -1960,7 +1960,7 @@ public sealed class MigrateDocumentVersionHandler(
         VersionMigrationMode mode, bool archived, bool dryRun,
         IReadOnlyList<VersionMigrationTableRename>? renames, bool acceptGuardedOverwrite,
         IReadOnlyList<VersionMigrationLookupRemap>? lookupRemaps, bool allowLockedDocuments, CancellationToken ct,
-        PreparedAnchorFill? prepared = null, PreparedTypedNumbers? typedNumbers = null)
+        PreparedAnchorFill? prepared = null, PreparedTypedNumbers? typedNumbers = null, AccessProfile? reader = null)
     {
         var source = await versions.GetAsync(sourceVersionId, ct).ConfigureAwait(false);
         var from = await metadata.GetAsync(sourceVersionId, ct).ConfigureAwait(false);
@@ -2276,9 +2276,10 @@ public sealed class MigrateDocumentVersionHandler(
 
         // F82: above all of them, the dialog shows only the first items. The numbers are not counted: that would read every cell of the project.
         ordered = [.. ordered.OrderByDescending(i => i.Kind == VersionMigrationPlanner.UnitLimitsEnforcedKind)];
-        var shown = await VersionMigrationItemNames.ResolveAsync([.. ordered.Take(MaxItems)], units, registries, currentUser.Language, ct)
-            .ConfigureAwait(false);
-        shown = await VersionMigrationDefaultTexts.ResolveAsync(shown, from, to, plan, units, registries, currentUser.Language, ct).ConfigureAwait(false);
+        var shown = await VersionMigrationItemNames.ResolveAsync([.. ordered.Take(MaxItems)], units, registries,
+            id => reader is null || Registries.RegistryAccess.IsDeniedIn(reader, id, projectId), currentUser.Language, ct).ConfigureAwait(false);
+        shown = await VersionMigrationDefaultTexts.ResolveAsync(shown, from, to, plan, units, registries,
+            id => reader is null || Registries.RegistryAccess.IsDeniedIn(reader, id, projectId), currentUser.Language, ct).ConfigureAwait(false);
         IReadOnlyList<VersionMigrationWarning>? warnings = typed.Count == 0
             ? range.Warnings
             : [.. range.Warnings ?? [], new VersionMigrationWarning(TypedNotRecognisedWarning, "documents.migrateWarnTypedNotRecognised")];
