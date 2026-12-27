@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
@@ -6,6 +7,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Tests.Jobs;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -95,6 +97,57 @@ public sealed class DeletedCopyLateResultsTests(SqlServerFixture sql)
         await ofDeletion.CommitAsync();
 
         Assert.Equal([10], await SeenAsync(w));
+    }
+
+    /// <summary>
+    /// The deletion of copy 2 gives its number to copy 3 while a run with numbers of both becomes current: both sides take the rows of the copies
+    /// in the order of their ids, so neither waits for what the other holds.
+    /// </summary>
+    /// <remarks>
+    /// The table of copy 3 has the lower id: a switch that goes by the tables would hold copy 3 and wait for copy 2, which the deletion has, and the
+    /// deletion would then wait for copy 3 (1205).
+    /// </remarks>
+    [Fact]
+    public async Task The_deletion_that_renumbers_the_next_copy_and_the_switch_do_not_block_each_other()
+    {
+        var w = await ArrangeAsync();
+        var third = -w.Copy;
+        await ExecuteAsync($"""
+            DECLARE @copy TABLE (Id bigint NOT NULL);
+            INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId, CopyOfId, CopyOrdinal) OUTPUT inserted.Id INTO @copy
+            SELECT DocumentId, SheetDefId, CopyOfId, 3 FROM doc.DocumentSheet WHERE Id = {w.CopyId};
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
+            SELECT ti.PeriodKey, {third}, ti.DocumentId, ti.TableDefId, ti.CreatedAt, ti.ModifiedAt, c.Id
+              FROM doc.TableInstance AS ti CROSS JOIN @copy AS c WHERE ti.PeriodKey = {Period} AND ti.Id = {w.Copy}
+            """);
+        var late = await RunAsync(w, current: false);
+        await ResultsAsync(w, late, (10, w.Original), (30, w.Copy), (40, third));
+
+        var pause = new PauseAtTheTables();
+        await using var switching = sql.CreateContext();
+        await using var ofSwitch = await switching.Database.BeginTransactionAsync();
+        await using var deleting = sql.CreateContext(pause);
+        await using var ofDeletion = await deleting.Database.BeginTransactionAsync();
+        var (waiting, holding) = (await SessionAsync(switching), await SessionAsync(deleting));
+
+        var deleted = new DocumentSheetCopyStore(deleting).DeleteCopyAsync(w.DocumentId, w.CopyId, CancellationToken.None);
+        await pause.Reached.WaitAsync(NotBlocked);
+        var switched = SwitchAsync(switching, late);
+        try
+        {
+            await UntilWaitsAsync(waiting, holding, switched);
+        }
+        finally
+        {
+            pause.GoOn();
+        }
+
+        await deleted.WaitAsync(NotBlocked);
+        await ofDeletion.CommitAsync();
+        await switched.WaitAsync(NotBlocked);
+        await ofSwitch.CommitAsync();
+
+        Assert.Equal([10, 40], await SeenAsync(w));
     }
 
     /// <summary>
@@ -262,6 +315,30 @@ public sealed class DeletedCopyLateResultsTests(SqlServerFixture sql)
     {
         await using var db = sql.CreateContext();
         await db.Database.ExecuteSqlRawAsync(text);
+    }
+
+    /// <summary>Holds the deletion before it deletes the tables of the copy: it has the row of the copy by then and has renumbered nothing yet.</summary>
+    private sealed class PauseAtTheTables : DbCommandInterceptor
+    {
+        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _goOn = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Reached => _reached.Task;
+
+        public void GoOn() => _goOn.TrySetResult();
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.StartsWith("DELETE", StringComparison.Ordinal)
+                && command.CommandText.Contains("\nFROM [doc].[TableInstance]", StringComparison.Ordinal))
+            {
+                _reached.TrySetResult();
+                await _goOn.Task.WaitAsync(NotBlocked, cancellationToken);
+            }
+
+            return result;
+        }
     }
 
     private sealed record World(
