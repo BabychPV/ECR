@@ -2064,13 +2064,14 @@ public sealed class RowStore(
     /// через <see cref="FindTableInstancesAsync{TResult}"/>, яка для таких
     /// (і для неіснуючих) <c>Id</c> повторює колишній пошук без ключа.
     /// </remarks>
+    /// <param name="tables">Where the instances are read, with a hint of the caller; <c>null</c> - the table itself.</param>
     public static IQueryable<TableInstance> TableInstancesByIdQuery(
-        EcrDbContext db, IReadOnlyCollection<long> tableInstanceIds)
+        EcrDbContext db, IReadOnlyCollection<long> tableInstanceIds, IQueryable<TableInstance>? tables = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(tableInstanceIds);
 
-        return db.TableInstances
+        return (tables ?? db.TableInstances)
             .AsNoTracking()
             .Where(t => db.Periods.Select(p => p.PeriodKeyValue).Contains(t.PeriodKeyValue)
                         && tableInstanceIds.Contains(t.Id));
@@ -2091,13 +2092,14 @@ public sealed class RowStore(
     /// <see cref="TableInstancesByIdQuery"/> на 90 <c>Id</c> робить 24 × 90
     /// seek'ів (4 321 читання) — дорожче за скан, який він мав прибрати.
     /// </remarks>
+    /// <param name="tables">Where the instances are read, with a hint of the caller; <c>null</c> - the table itself.</param>
     public static IQueryable<TableInstance> TableInstancesInPeriodQuery(
-        EcrDbContext db, IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey)
+        EcrDbContext db, IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, IQueryable<TableInstance>? tables = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(tableInstanceIds);
 
-        return db.TableInstances
+        return (tables ?? db.TableInstances)
             .AsNoTracking()
             .Where(t => t.PeriodKeyValue == periodKey.Value && tableInstanceIds.Contains(t.Id));
     }

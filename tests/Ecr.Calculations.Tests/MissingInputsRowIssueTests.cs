@@ -306,11 +306,11 @@ public sealed class MissingInputsRowIssueTests
     [Trait("Finding", "F245")]
     public async Task The_run_of_the_second_quarter_does_not_read_the_value_of_February()
     {
-        // The step fails only if it gets a value: an input without one leaves no failed step.
-        var profile = await RunAsync("@Qty / \"abc\"", [5m], monthly: new Monthly(
+        // With the value of February the row would have a result and nothing would be missing.
+        var profile = await RunAsync("@Qty * 2", [5m], monthly: new Monthly(
             Key: 202602, Dates: new PeriodBounds(new DateOnly(2026, 4, 1), new DateOnly(2026, 6, 30))));
 
-        Assert.Empty(profile.StepErrorRows);
+        Assert.Equal(["Qty"], profile.MissingArgumentsOf(Assert.Single(profile.MissingInputRows)));
     }
 
     /// <param name="TypeByRow">Values of the column without a month.</param>

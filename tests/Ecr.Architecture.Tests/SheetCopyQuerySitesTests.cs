@@ -190,6 +190,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/FailedFormulaJobMarks.cs"] =
             "the document of ONE instance by its id, the original or a copy; the marks it asks for are per sheet and month, the original and "
             + "its copies together, because one run calculates all of them (ReaderMonthMarksTests.SheetCopies)",
+        ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs"] =
+            "Only on which template versions a month stands is read: a copy has the tables of the version of its original, so originals and copies are read together",
         ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.OfRun.cs"] =
             "approvals of the originals (SheetCopyId == null): an approved original gets no pass of its own; the marks themselves are per sheet and month",
         ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.Header.cs"] =

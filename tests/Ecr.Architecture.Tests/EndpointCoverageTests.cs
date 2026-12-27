@@ -395,6 +395,10 @@ public sealed partial class EndpointCoverageTests
     /// </remarks>
     private static readonly DynamicKeySite[] DynamicKeySites =
     [
+        new("features/permits/history/RowPermitSection.tsx", "whole", 1, "features/permits/history/splitModel.ts", WholeNumberKeys,
+            "Why a calculated number is not divided between permits: beside the cell (WholeNumberKey)."),
+        new("features/permits/history/gridPermitMarks.ts", "whole", 1, "features/permits/history/splitModel.ts", WholeNumberKeys,
+            "The same reason in the hint of the cell."),
         new("app/AppLayout.tsx", "route.handle.labelKey", 1, "app/routes.ts", RouteLabelKeys,
             "Пункт меню: labelKey маршруту."),
         new("app/Breadcrumbs.tsx", "handle.labelKey", 1, "app/routes.ts", RouteLabelKeys,
@@ -869,6 +873,8 @@ public sealed partial class EndpointCoverageTests
 
     // ⚠ Властивості, а не поля: `DynamicKeySites` вище ініціалізується раніше
     // за поля, оголошені нижче, і побачив би в них `null`.
+    private static string[] WholeNumberKeys => ["permits.history.calculatedNotSplit", "permits.history.placeUnknown"];
+
     private static string[] RouteLabelKeys =>
     [
         "nav.documents", "password.title", "nav.templates", "version.title", "tables.relationsTitle",

@@ -309,13 +309,24 @@ public sealed partial class DocumentPermitHistoryTests
     /// (measured by <c>Numbers_of_methodologies_take_the_same_commands_for_any_number_of_rows</c>). Saving reads three times: under the lock, for the check it runs
     /// again, for the history it answers with.
     /// </summary>
+    /// <remarks>
+    /// The check asks five commands more of any sheet with a methodology, divided or not, and a sheet of formulas has nothing to ask there. Whether the inputs a
+    /// methodology requires are filled in (<c>RequiredInputsScanner</c>): the days of the period and the published versions. Whether its numbers are out of date
+    /// (<c>SubmitBlockChecks.FreshnessOfSheetAsync</c>): the methodologies whose results it reads, the tables it reads, the state of the calculation.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "F200")]
     public async Task Numbers_of_methodologies_are_read_with_the_same_commands_for_any_number_of_rows()
     {
         const int reading = 5;
-        var readings = new Dictionary<string, int> { ["save"] = 3, ["history"] = 1, ["check"] = 1 };
+        const int checkOfMethodology = 5;
+        var allowed = new Dictionary<string, int>
+        {
+            ["save"] = (3 * reading) + checkOfMethodology,
+            ["history"] = reading,
+            ["check"] = reading + checkOfMethodology,
+        };
         var (small, _, smallVersion) = await ArrangeResultAsync(rowBase: null).ConfigureAwait(true);
         var (large, _, largeVersion) = await ArrangeResultAsync(rowBase: null).ConfigureAwait(true);
         await AddRowsAsync(large, 202601).ConfigureAwait(true);
@@ -331,7 +342,7 @@ public sealed partial class DocumentPermitHistoryTests
         foreach (var (action, commands) in one)
         {
             Assert.True(
-                commands.Total == many[action].Total && commands.Total <= plain[action].Total + (readings[action] * reading),
+                commands.Total == many[action].Total && commands.Total <= plain[action].Total + allowed[action],
                 $"{action}: {commands.Total} commands for one row, {many[action].Total} for {ManyRows + 1}, {plain[action].Total} for a formula.\n"
                 + $"One:\n{commands.Format()}\nMany:\n{many[action].Format()}\nFormula:\n{plain[action].Format()}");
         }
