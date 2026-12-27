@@ -371,12 +371,14 @@ public sealed partial class EntityFieldMapUnitDimensionTests
     }
 
     /// <summary>The mappings go away with the test: another run of the check in the same database must not find them.</summary>
+    /// <remarks>Only the test deletes a binding, so it first deletes what the queue has already folded for it; the product switches a binding off.</remarks>
     private async Task RemoveMapsAsync(int entityId)
     {
         await using var db = NewDb();
-        await db.CellSourceBindings
-            .Where(b => db.EntityFieldMaps.Any(m => m.Id == b.EntityFieldMapId && m.SourceEntityId == entityId))
-            .ExecuteDeleteAsync().ConfigureAwait(false);
+        var bindings = db.CellSourceBindings.Where(b => db.EntityFieldMaps.Any(m => m.Id == b.EntityFieldMapId && m.SourceEntityId == entityId));
+        await db.CellSourceValues.Where(v => bindings.Any(b => b.Id == v.BindingId)).ExecuteDeleteAsync().ConfigureAwait(false);
+        await db.CellFormulaOverrides.Where(o => bindings.Any(b => b.Id == o.BindingId)).ExecuteDeleteAsync().ConfigureAwait(false);
+        await bindings.ExecuteDeleteAsync().ConfigureAwait(false);
         await db.EntityFieldMaps.Where(m => m.SourceEntityId == entityId).ExecuteDeleteAsync().ConfigureAwait(false);
         await DeactivateAsync(entityId).ConfigureAwait(false);
     }

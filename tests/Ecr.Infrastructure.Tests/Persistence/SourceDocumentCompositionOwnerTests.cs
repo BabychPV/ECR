@@ -9,6 +9,7 @@ using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Xunit;
+using SourceDocumentCell = Ecr.Application.Registries.SourceDocumentCell;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
 
