@@ -164,7 +164,7 @@ public sealed partial class DocumentCellsByPermitViewTests
     }
 
     /// <summary>The bindings with the versions of their methodologies, the approvals that keep older ones, the present run, its results.</summary>
-    private const int NumbersCommands = 0;
+    private const int NumbersCommands = 5;
 
     private Task<List<string>> ByPermitAsync(Kit kit)
         => LinesAsync($"""

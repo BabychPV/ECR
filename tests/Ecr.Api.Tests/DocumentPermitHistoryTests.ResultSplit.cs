@@ -192,13 +192,19 @@ public sealed partial class DocumentPermitHistoryTests
         Assert.Equal(["5.0000000000000000|YEAR|Valid", "7.0000000000000000|MIDJAN|Valid"], await ReportedAsync(s).ConfigureAwait(true));
     }
 
-    /// <summary>The price: the same number of commands for one row and for 301, and a bounded number more than for the number of a formula.</summary>
+    /// <summary>
+    /// The price: the same number of commands for one row and for 301, and that of the readings of the numbers more than for a formula. One reading is five commands
+    /// (measured by <c>Numbers_of_methodologies_take_the_same_commands_for_any_number_of_rows</c>). Saving reads three times: under the lock, for the check it runs
+    /// again, for the history it answers with. One command more is the list of archived months, kept for 30 seconds.
+    /// </summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "F200")]
     public async Task Numbers_of_methodologies_are_read_with_the_same_commands_for_any_number_of_rows()
     {
-        const int more = 20;
+        const int reading = 5;
+        const int archivedMonths = 1;
+        var readings = new Dictionary<string, int> { ["save"] = 3, ["history"] = 1, ["check"] = 1 };
         var (small, _, smallVersion) = await ArrangeResultAsync(rowBase: null).ConfigureAwait(true);
         var (large, _, largeVersion) = await ArrangeResultAsync(rowBase: null).ConfigureAwait(true);
         await AddRowsAsync(large, 202601).ConfigureAwait(true);
@@ -214,7 +220,7 @@ public sealed partial class DocumentPermitHistoryTests
         foreach (var (action, commands) in one)
         {
             Assert.True(
-                commands.Total == many[action].Total && commands.Total <= plain[action].Total + more,
+                commands.Total == many[action].Total && commands.Total <= plain[action].Total + (readings[action] * reading) + archivedMonths,
                 $"{action}: {commands.Total} commands for one row, {many[action].Total} for {ManyRows + 1}, {plain[action].Total} for a formula.\n"
                 + $"One:\n{commands.Format()}\nMany:\n{many[action].Format()}\nFormula:\n{plain[action].Format()}");
         }
