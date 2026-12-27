@@ -1,6 +1,8 @@
 // tests/Ecr.Api.Tests/CellSourceOverrideHttpFlowTests.Removed.cs
 using System.Net;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Xunit;
 
@@ -16,6 +18,14 @@ public sealed partial class CellSourceOverrideHttpFlowTests
     public async Task A_cell_whose_binding_is_taken_away_keeps_its_number_until_a_person_types()
     {
         var s = await ArrangeAsync(rows: 1, bound: [0], stored: [0], forbidden: []).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            // What the job wrote.
+            db.CellValues.Add(new CellValue(
+                new CellAddress(s.Document.PeriodKey, s.Document.RowIds[0], s.ColumnId), s.Document.TableDefId, new CellValueData { ValueNumeric = StoredPi }));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
         var manager = await NewUserAsync(s, GrantLevel.Manage, "Integration.Manage").ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var client = await SignInAsync(app, manager).ConfigureAwait(true);

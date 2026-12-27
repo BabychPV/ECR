@@ -63,8 +63,8 @@ public sealed partial class MethodologyScriptEndToEndTests
     /// binding refuse such a pair; publishing the methodology must not make it either: with one approved month it holds back the number of the year.
     /// </summary>
     [Theory]
-    [InlineData(209913, true)]
-    [InlineData(209914, false)]
+    [InlineData(209701, true)]
+    [InlineData(209702, false)]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "P41")]
