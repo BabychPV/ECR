@@ -643,13 +643,16 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql) : Depe
     /// <param name="approved">January is approved before the row is deleted.</param>
     /// <param name="alias">The column the row holds a value in: shared, or of an open month.</param>
     /// <param name="deleted">The row is deleted.</param>
+    /// <param name="kind">Kind of the periods of the project: the refusal names the first quarter as a quarter (J17).</param>
     [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
     [InlineData(true, Free, false)]
     [InlineData(false, Free, true)]
     [InlineData(true, "M10", true)]
-    public async Task Row_with_a_shared_value_is_not_deleted_once_a_month_is_approved(bool approved, string alias, bool deleted)
+    [InlineData(true, Free, false, PeriodKind.Quarterly)]
+    public async Task Row_with_a_shared_value_is_not_deleted_once_a_month_is_approved(
+        bool approved, string alias, bool deleted, PeriodKind kind = PeriodKind.Monthly)
     {
         const string NewKey = "NEWROW2";
         var s = await ArrangeAsync().ConfigureAwait(true);
@@ -660,6 +663,13 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql) : Depe
         {
             // Later than the row: the row is a part of what was approved.
             await SetStatusAsync(s, month: 1, DocumentStatus.Approved, at: DateTime.UtcNow.AddSeconds(1)).ConfigureAwait(true);
+        }
+
+        if (kind != PeriodKind.Monthly)
+        {
+            await using var project = s.Builder.CreateContext();
+            await project.Projects.Where(p => p.Id == s.Doc.ProjectId)
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.PeriodKind, kind)).ConfigureAwait(true);
         }
 
         using var response = await client.DeleteAsync(new Uri(
@@ -675,7 +685,7 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql) : Depe
             Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
             // The value is of the whole year, not of a month: the reason, the months and the next step are its own.
             Assert.Contains("err.ECR-ROW-0409.sharedValueOfApprovedMonths", body, StringComparison.Ordinal);
-            Assert.Contains($"01.{Year}", body, StringComparison.Ordinal);
+            Assert.Contains(kind == PeriodKind.Quarterly ? $": Q1 {Year}" : $"01.{Year}", body, StringComparison.Ordinal);
         }
     }
 
