@@ -1125,7 +1125,9 @@ BEGIN
                            ISNULL(sb.n, 0) AS sb, ISNULL(CONVERT(varchar(40), sb.s), '0') AS sbh,
                            ISNULL(sm.n, 0) AS sm, ISNULL(CONVERT(varchar(40), sm.s), '0') AS smh,
                            -- ✎ D-603: вид джерела ручних значень і прив'язка (os); еталон без них звіряється без них.
-                           ISNULL(os.n, 0) AS os, ISNULL(CONVERT(varchar(40), os.s), '0') AS osh
+                           ISNULL(os.n, 0) AS os, ISNULL(CONVERT(varchar(40), os.s), '0') AS osh,
+                           -- F200: the results the parts divide (pn); a reference without them is compared without them.
+                           ISNULL(pn.n, 0) AS pn, ISNULL(CONVERT(varchar(40), pn.s), '0') AS pnh
                       FROM k
                       LEFT JOIN agg AS c ON c.PeriodKey = k.p AND c.Kind = 1
                       LEFT JOIN agg AS r ON r.PeriodKey = k.p AND r.Kind = 2
@@ -1138,6 +1140,7 @@ BEGIN
                       LEFT JOIN agg AS sb ON sb.PeriodKey = k.p AND sb.Kind = 9
                       LEFT JOIN agg AS sm ON sm.PeriodKey = k.p AND sm.Kind = 10
                       LEFT JOIN agg AS os ON os.PeriodKey = k.p AND os.Kind = 11
+                      LEFT JOIN agg AS pn ON pn.PeriodKey = k.p AND pn.Kind = 12
                      ORDER BY k.p
                      FOR JSON PATH) AS periods
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);

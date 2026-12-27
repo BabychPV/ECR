@@ -57,6 +57,9 @@ namespace Ecr.Infrastructure.Jobs;
 /// прийом — еталон без нього звіряється без нього й доповнюється.
 /// </para>
 /// <para>
+/// F200: kind 12 is the result a part divides (<c>arc.CellPermitPart</c>), in the same way: a reference without it is compared without it and completed.
+/// </para>
+/// <para>
 /// ⚠ Бюджет часу на прохід (<see cref="Budget"/>) і ротація початку за днем: рік прод-обсягу (~108 млн комірок)
 /// перераховується хвилинами, і на кількох роках прохід не має права з'їсти ніч. Перевіряється щонайменше один період
 /// за прохід; що не вклалося — наступної ночі починається з іншого місця, тож кожен період перевіряється принаймні
@@ -312,6 +315,7 @@ internal sealed class ArchiveTamperCheck(EcrDbContext db)
         var bindings = Part(9);
         var marker = Part(10);
         var overrideSources = Part(11);
+        var partResults = Part(12);
 
         return new PeriodPrint(periodKey, cells.Total, cells.Digest, rows.Total, rows.Digest, instances.Total, instances.Digest)
         {
@@ -331,6 +335,8 @@ internal sealed class ArchiveTamperCheck(EcrDbContext db)
             Smh = marker.Digest,
             Os = overrideSources.Total,
             Osh = overrideSources.Digest,
+            Pn = partResults.Total,
+            Pnh = partResults.Digest,
         };
     }
 
@@ -459,13 +465,19 @@ internal sealed record PeriodPrint(int P, long C, string Ch, long R, string Rh, 
     /// <summary>Сума хешів виду 11.</summary>
     public string? Osh { get; init; }
 
+    /// <summary>F200: how many parts name the result they divide (kind 12); <c>null</c> - a reference from before F200.</summary>
+    public long? Pn { get; init; }
+
+    /// <summary>The sum of the hashes of kind 12.</summary>
+    public string? Pnh { get; init; }
+
     /// <summary>
     /// Чи несе відбиток усі види B87 і P4 (інакше це еталон до B87/P4, який варто доповнити — той самий прийом).
     /// </summary>
     public bool CoversAllKinds
         => Covers(Pp, Pph) && Covers(S, Sh) && Covers(O, Oh)
            && Covers(Cr, Crh) && Covers(Sr, Srh) && Covers(Sb, Sbh) && Covers(Sm, Smh)
-           && Covers(Os, Osh);
+           && Covers(Os, Osh) && Covers(Pn, Pnh);
 
     /// <summary>
     /// Ті самі дані (період не порівнюється — його задає ключ пошуку). Викликається на ЕТАЛОНІ: вид B87, якого еталон не
@@ -485,7 +497,8 @@ internal sealed record PeriodPrint(int P, long C, string Ch, long R, string Rh, 
            && SameKind(Sr, Srh, other.Sr, other.Srh)
            && SameKind(Sb, Sbh, other.Sb, other.Sbh)
            && SameKind(Sm, Smh, other.Sm, other.Smh)
-           && SameKind(Os, Osh, other.Os, other.Osh);
+           && SameKind(Os, Osh, other.Os, other.Osh)
+           && SameKind(Pn, Pnh, other.Pn, other.Pnh);
 
     private static bool Covers(long? count, string? digest) => count is not null || digest is not null;
 

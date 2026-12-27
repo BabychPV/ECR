@@ -656,11 +656,7 @@ SELECT CAST(4 AS tinyint),
            pp.ColumnDefId, N'|', pp.PartNo, N'|', pp.RegistryEntryId, N'|',
            CONVERT(nvarchar(10), pp.DayFrom, 23), N'|',
            CONVERT(nvarchar(10), pp.DayTo, 23), N'|',
-           ISNULL(CONVERT(nvarchar(60), pp.ValueNumeric), N'~'),
-           -- F200: only where they are filled: the row of every other part gives the text, and the hash, it gave before.
-           CASE WHEN pp.MethodologyId IS NOT NULL
-                THEN CONCAT(N'|', pp.MethodologyId, N'|', DATALENGTH(pp.OutputCode), N':', pp.OutputCode, N'|',
-                            ISNULL(CONVERT(nvarchar(12), pp.SubstanceEntryId), N'~')) END)), 1, 8) AS bigint)
+           ISNULL(CONVERT(nvarchar(60), pp.ValueNumeric), N'~'))), 1, 8) AS bigint)
   FROM arc.CellPermitPart AS pp
 UNION ALL
 SELECT CAST(5 AS tinyint),
@@ -734,7 +730,18 @@ SELECT CAST(11 AS tinyint),
        CAST(SUBSTRING(HASHBYTES('SHA2_256', CONCAT(
            o.TableRowId, N'|', o.ColumnDefId, N'|', o.SourceKind, N'|',
            ISNULL(CONVERT(nvarchar(12), o.BindingId), N'~'))), 1, 8) AS bigint)
-  FROM arc.CellFormulaOverride AS o;
+  FROM arc.CellFormulaOverride AS o
+-- F200: the result a part divides, a kind of its own over the same rows of arc.CellPermitPart. Not in kind 4: its references lie in live databases, and the
+-- older version, after a way back, would find a change nobody made. A reference without kind 12 is compared without it.
+UNION ALL
+SELECT CAST(12 AS tinyint),
+       pn.PeriodKey,
+       CAST(SUBSTRING(HASHBYTES('SHA2_256', CONCAT(
+           pn.Id, N'|', pn.MethodologyId, N'|',
+           DATALENGTH(pn.OutputCode), N':', pn.OutputCode, N'|',
+           ISNULL(CONVERT(nvarchar(12), pn.SubstanceEntryId), N'~'))), 1, 8) AS bigint)
+  FROM arc.CellPermitPart AS pn
+ WHERE pn.MethodologyId IS NOT NULL;
 GO
 
 -- R-1 (audit 2026-11, D-498): the SSRS views (05-rpt-views.sql) read archived years from arc.* with the same per-row

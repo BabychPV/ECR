@@ -3494,7 +3494,7 @@ public interface IDocumentPeriodReopenStore
 — частини місячного значення між дозволами (`ps_ByPeriodKey`, архівуються з періодом у `arc.CellPermitPart`); місячна
 комірка тримає суму частин. ✎ 2026-12-27 (F200, міграція `PP01CellPermitPartResult`): частина числа методики називає результат,
 який ділить (`MethodologyId`, `OutputCode`, `SubstanceEntryId`; у частин введених чисел і формул - `NULL`). Частина рахується, лише поки
-результат комірки той самий і частини дають його точно; звіт - `rpt.v_CalculationResultByPermit`.
+результат комірки той самий і частини дають його точно; звіт - `rpt.v_CalculationResultByPermit`. `Down` тримає такі частини в `doc.KeptResultPart`, наступний `Up` повертає їх.
 
 ```csharp
 public interface IPermitHistoryStore
