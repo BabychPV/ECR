@@ -134,7 +134,7 @@ public sealed class ApprovalRouteHttpTests(SqlServerFixture sql)
         {
             var json = $$"""{"en":"{{name}}"}""";
             var changed = await db.Database
-                .ExecuteSqlAsync($"UPDATE doc.Project SET NameL10n = {json} WHERE ProjectId = {stand.ProjectId}")
+                .ExecuteSqlAsync($"UPDATE doc.Project SET NameL10n = {json} WHERE Id = {stand.ProjectId}")
                 .ConfigureAwait(true);
             Assert.Equal(1, changed);
         }
