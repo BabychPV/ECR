@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
 import { testTheme } from '@/test/render';
+import { DocumentPeriodContext } from '@/features/documents/documentPeriod';
 import { DocumentInspector, type SheetLogTarget } from '../DocumentInspector';
 import { clearInspectedCell, inspectedCell, publishInspectedCell, type InspectedCell } from '../inspectedCell';
 
@@ -454,7 +455,12 @@ describe('інспектор документа (UI-25)', () => {
       return fetchMock(input);
     });
     vi.stubGlobal('fetch', owner);
-    render(<Harness entry="/documents/1?panel=history" />);
+    // A project of quarters: the owner period is a quarter, not January.
+    render(
+      <DocumentPeriodContext.Provider value={{ periodKey: 202609, kind: 'Quarterly', start: null, end: null }}>
+        <Harness entry="/documents/1?panel=history" />
+      </DocumentPeriodContext.Provider>,
+    );
     act(() => publishInspectedCell(Cell));
     const cellRadio = screen.getByRole('radio', { name: '⟦inspector.history.modeCell⟧' }) as HTMLInputElement;
     await waitFor(() => expect(cellRadio.disabled).toBe(false));
@@ -465,6 +471,7 @@ describe('інспектор документа (UI-25)', () => {
     const note = document.querySelector('[data-inspector-owner-period]');
     expect(note?.getAttribute('data-inspector-owner-period')).toBe('202601');
     expect(note?.textContent).toContain('inspector.history.ownerPeriodNote');
+    expect(note?.textContent).toContain('periods.quarterOf (quarter=1, year=2026)');
     // Примітка — поза списком змін: у `role="list"` лише `listitem`.
     expect(note?.closest('[role="list"]')).toBeNull();
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
