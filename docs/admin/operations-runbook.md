@@ -1583,9 +1583,11 @@ attempt of this first deployment (skip)» на кроці бази (майсте
 ⚠ Видалення — одна транзакція на діапазон: на великому році (мільйони результатів) журнал транзакцій росте на їхній
 обсяг; заміряйте на обсязі замовника разом із кроком 2.
 
-**Наслідки для SSRS** (R-1, `D-498`). Заархівований рік лишається видимим у стабільних вʼюхах
-`rpt.v_<Шаблон>_<Аркуш>_<Таблиця>` і в `rpt.v_DocumentCells` / `rpt.v_DocumentCellsByPermit` з `_IsArchived` /
-`IsArchived = 1`; у вʼюхах `_v<Версія>` він зникає; зрізи `rpt.ReportSnapshot` лишаються. Крок 2 архівації тримає
+**Наслідки для SSRS** (R-1, `D-498`). Заархівований рік лишається видимим з `_IsArchived = 1` у стабільних вʼюхах
+`rpt.v_<Шаблон>_<Аркуш>_<Таблиця>` і вʼюхах версій `…_v<Версія>` (разом з їхніми
+`…_m` і `…_p`) та у вʼюхах наборів даних, з `IsArchived = 1` — у `rpt.v_DocumentCells`,
+`rpt.v_DocumentCellsByPermit`, `rpt.v_DocumentNumbersByPermit`, `rpt.v_CalculationResult`,
+`rpt.v_CalculationResultByPermit` і `rpt.v_CalculationRowStatus`; зрізи `rpt.ReportSnapshot` лишаються. Крок 2 архівації тримає
 блокування зміни схеми (Sch-M) на `doc.CellValue` / `doc.TableRow` до кінця перевірки обмежень `WITH CHECK` (скан
 усієї таблиці): усі читання й записи, зокрема SSRS, на цей час чекають — виконуйте лише у вікні обслуговування
 (`D-117`). Обрив `usp_ArchiveYear` до блоку `CATCH` (розрив зʼєднання, зупинка сервера) лишає запис журналу `Running` і
