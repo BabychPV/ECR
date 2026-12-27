@@ -221,7 +221,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
 
     /// <summary>The mark. The rows first: a record written in between makes the mark older than the sheet, never newer.</summary>
     internal const string SubmittedMarkSql = TablesOfTheSheet + $"""
-        -- By itself and with the index named: left to the server, it read what all documents wrote since the submission.
+        -- By itself and with the index named: the price must not hang on what the server expects of the journal of the others.
         DECLARE @records bigint = (
             SELECT COUNT_BIG(*)
               FROM (SELECT DISTINCT CAST([value] AS int) AS PeriodKey FROM OPENJSON(@periods)) AS m

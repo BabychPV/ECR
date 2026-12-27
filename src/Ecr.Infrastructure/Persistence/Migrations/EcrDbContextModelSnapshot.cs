@@ -895,6 +895,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex(new[] { "StartedAt" }, "IX_CalculationRun_Running")
                         .HasFilter("[Status] = 'Running'");
 
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "StartedAt" }, "IX_CalculationRun_Running"), new[] { "ProjectId", "PeriodKey", "DocumentId" });
+
                     b.ToTable("CalculationRun", "calc", t =>
                         {
                             t.HasCheckConstraint("CK_CalculationRun_Owner", "([ProjectId] IS NOT NULL AND [CalcSubjectId] IS NULL) OR ([ProjectId] IS NULL AND [CalcSubjectId] IS NOT NULL)");

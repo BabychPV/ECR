@@ -208,15 +208,19 @@ public sealed partial class CalculationResultStore
                         AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS x
                                          WHERE x.Status = N'Running' AND x.ProjectId = r.ProjectId AND x.PeriodKey = r.PeriodKey
                                            AND (x.DocumentId = r.DocumentId OR x.DocumentId IS NULL) AND x.Id > r.Id AND x.Id <> n.Id)
+                        -- Two conditions: joined by OR, every run of the project since was looked up for its document, not the failed ones alone.
+                        AND (SELECT COUNT(*)
+                               FROM (SELECT TOP ({MaxRunsSince + 1}) 1 AS One
+                                       FROM calc.CalculationRun AS x WITH (FORCESEEK (IX_CalculationRun_Project_FinishedAt (ProjectId, FinishedAt)))
+                                      WHERE x.ProjectId = r.ProjectId AND x.FinishedAt >= DATEADD(second, -{DecisionSkewSeconds}, r.StartedAt)) AS s) <= {MaxRunsSince}
                         AND NOT EXISTS (SELECT 1
-                                          FROM (SELECT TOP ({MaxRunsSince + 1}) x.Id, x.PeriodKey, x.Status, ROW_NUMBER() OVER (ORDER BY x.FinishedAt) AS Nr
+                                          FROM (SELECT TOP ({MaxRunsSince + 1}) x.Id, x.PeriodKey, x.Status
                                                   FROM calc.CalculationRun AS x WITH (FORCESEEK (IX_CalculationRun_Project_FinishedAt (ProjectId, FinishedAt)))
                                                  WHERE x.ProjectId = r.ProjectId AND x.FinishedAt >= DATEADD(second, -{DecisionSkewSeconds}, r.StartedAt)
                                                  ORDER BY x.FinishedAt) AS s
-                                         WHERE s.Nr > {MaxRunsSince}
-                                            OR (s.Status = N'Failed' AND s.PeriodKey = r.PeriodKey AND s.Id > r.Id
-                                                AND EXISTS (SELECT 1 FROM calc.CalculationRun AS f
-                                                             WHERE f.Id = s.Id AND (f.DocumentId = r.DocumentId OR f.DocumentId IS NULL))))
+                                          JOIN calc.CalculationRun AS f WITH (FORCESEEK) ON f.Id = s.Id
+                                         WHERE s.Status = N'Failed' AND s.PeriodKey = r.PeriodKey AND s.Id > r.Id
+                                           AND (f.DocumentId = r.DocumentId OR f.DocumentId IS NULL))
                      """)
                 .SingleOrDefaultAsync(ct);
 
