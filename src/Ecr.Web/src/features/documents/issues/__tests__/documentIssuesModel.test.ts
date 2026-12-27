@@ -100,7 +100,7 @@ describe('buildDocumentIssues', () => {
     );
 
     expect(items.map((item) => item.count).sort((a, b) => a - b)).toEqual([1, 37]);
-    expect(issueTotals(buildDocumentIssues(sources({ messages: [finding({ rowKey: null, columnCode: null, numbers: 37 })] })), null).errors).toBe(37);
+    expect(issueTotals(buildDocumentIssues(sources({ messages: [finding({ rowKey: null, columnCode: null, numbers: 37 })] })), null).documentErrors).toBe(37);
   });
 
   it('fx-approved-month-mark: numbers of an approved month that would be others today — one WARNING, counted by cells, apart from errors', () => {

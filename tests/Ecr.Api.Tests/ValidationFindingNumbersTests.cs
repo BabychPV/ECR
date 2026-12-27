@@ -25,6 +25,7 @@ public sealed class ValidationFindingNumbersTests
         using var json = JsonSerializer.SerializeToDocument(finding);
 
         Assert.True(json.RootElement.TryGetProperty("Numbers", out var numbers), "the answer has no number");
-        Assert.Equal(expected, numbers.ValueKind == JsonValueKind.Null ? null : numbers.GetInt32());
+        int? answered = numbers.ValueKind == JsonValueKind.Null ? null : numbers.GetInt32();
+        Assert.Equal(expected, answered);
     }
 }
