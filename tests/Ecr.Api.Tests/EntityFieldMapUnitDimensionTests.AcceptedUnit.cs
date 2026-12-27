@@ -129,7 +129,8 @@ public sealed partial class EntityFieldMapUnitDimensionTests
                 .Where(key => key.StartsWith(start, StringComparison.Ordinal))
                 .Select(key => int.Parse(key[start.Length..].Split(':')[0], CultureInfo.InvariantCulture))
                 .ToList();
-            Assert.Equal(collectedInIt ? [202601] : [], months);
+            List<int> expected = collectedInIt ? [202601] : [];
+            Assert.Equal(expected, months);
         }
         finally
         {
