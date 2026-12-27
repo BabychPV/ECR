@@ -51,7 +51,29 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-copy-reads-edited-sheet")]
-    public async Task A_reader_month_that_is_put_off_for_its_copy_keeps_no_later_month_on_the_old_number()
+    public Task A_reader_month_that_is_put_off_for_its_copy_keeps_no_later_month_on_the_old_number()
+        => TheThirdMonthFollowsAsync(copyFails: null, markFails: null);
+
+    /// <summary>The same three months; the copy of month two is free, but its write ends in an error after the original of month two is committed.</summary>
+    /// <remarks>Mutation: tell what is committed only when the month is put off - the third month keeps 21, and sheet A of month two has no mark.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "Z01-F94")]
+    public Task A_reader_month_whose_copy_fails_keeps_no_later_month_on_the_old_number()
+        => TheThirdMonthFollowsAsync(copyFails: new StrongBox<bool>(), markFails: null);
+
+    /// <summary>The same three months; month two is written, and the mark of its submitted sheet fails once, as when the server picks it as a deadlock victim.</summary>
+    /// <remarks>Mutation: tell once - the third month keeps 21, and sheet A of month two has no mark.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "G16")]
+    public Task A_mark_that_fails_once_keeps_no_later_month_on_the_old_number()
+        => TheThirdMonthFollowsAsync(copyFails: null, markFails: new StrongBox<bool>());
+
+    /// <summary>Without a failure the copy of month two is being submitted while the job runs; with one the job fails there.</summary>
+    private async Task TheThirdMonthFollowsAsync(StrongBox<bool>? copyFails, StrongBox<bool>? markFails)
     {
         var s = await ArrangeAsync(rowCount: 1, indirect: true).ConfigureAwait(true);
         var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
@@ -69,7 +91,22 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
             last = column.Id;
         }
 
-        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var app = new EcrApiFactory(sql)
+        {
+            LayoutRegistry = EmptyLayoutRegistry.Instance,
+            ExtraServices = services =>
+            {
+                if (copyFails is not null)
+                {
+                    FailingCopies(services, copyFails);
+                }
+
+                if (markFails is not null)
+                {
+                    services.AddScoped(sp => MarkThatFailsOnce.Wrap(ActivatorUtilities.CreateInstance<AuditWriter>(sp), markFails));
+                }
+            },
+        };
         using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
         var ofOne = MonthRead(s, two, byNumberOfMonth: true);
         await SaveFormulaAsync(
@@ -91,8 +128,18 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         }
 
         var payload = await StoredEditAsync(s).ConfigureAwait(true);
-        await using (var submission = s.Builder.CreateContext())
+        if ((copyFails ?? markFails) is { } failing)
         {
+            failing.Value = true;
+            var error = await Record.ExceptionAsync(() => RunEditAsync(app, payload)).ConfigureAwait(true);
+            Assert.True(copyFails is null ? !failing.Value : error is InvalidOperationException, $"nothing has failed: {error}");
+            failing.Value = false;
+            Assert.Equal(2 * Input, await NumberAsync(two, s.IndirectColumnId.Value).ConfigureAwait(true));
+            await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        }
+        else
+        {
+            await using var submission = s.Builder.CreateContext();
             await using var held = await submission.Database.BeginTransactionAsync().ConfigureAwait(true);
             await new SheetEditGate(submission).EnterCopySubmitAsync(
                 s.Document.DocumentId, b.SheetDefId, new PeriodKey(two.PeriodKey), busy.SheetCopyId, CancellationToken.None).ConfigureAwait(true);
@@ -159,15 +206,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         using var app = new EcrApiFactory(sql)
         {
             LayoutRegistry = EmptyLayoutRegistry.Instance,
-            ExtraServices = services =>
-            {
-                var registered = services.Last(d => d.ServiceType == typeof(ISheetEditGate));
-                services.Remove(registered);
-                services.AddScoped(sp => CopyThatFails.Wrap(
-                    (ISheetEditGate)(registered.ImplementationFactory?.Invoke(sp)
-                                     ?? ActivatorUtilities.CreateInstance(sp, registered.ImplementationType!)),
-                    failing));
-            },
+            ExtraServices = services => FailingCopies(services, failing),
         };
         using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
         await SaveFormulaAsync(
@@ -276,6 +315,16 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         }
     }
 
+    private static void FailingCopies(IServiceCollection services, StrongBox<bool> failing)
+    {
+        var registered = services.Last(d => d.ServiceType == typeof(ISheetEditGate));
+        services.Remove(registered);
+        services.AddScoped(sp => CopyThatFails.Wrap(
+            (ISheetEditGate)(registered.ImplementationFactory?.Invoke(sp)
+                             ?? ActivatorUtilities.CreateInstance(sp, registered.ImplementationType!)),
+            failing));
+    }
+
     /// <summary>The second value of C2 is stored; the job of that edit is run by the test.</summary>
     private static async Task<string> StoredEditAsync(Scenario s)
     {
@@ -322,6 +371,37 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         _ = await db.SaveChangesAsync().ConfigureAwait(false);
         var table = await db.TableDefs.Where(t => t.Id == second.TableDefId).Select(t => t.Code).SingleAsync().ConfigureAwait(false);
         return $"[{s.Document.SheetCode}].[{table}].[{row}].[SUM]";
+    }
+}
+
+/// <summary>The real journal; once the box says so, the next record of a recalculation is refused.</summary>
+#pragma warning disable CA1852 // DispatchProxy derives from it at run time.
+internal class MarkThatFailsOnce : DispatchProxy
+#pragma warning restore CA1852
+{
+    private IAuditWriter _inner = null!;
+    private StrongBox<bool> _failing = null!;
+
+    public static IAuditWriter Wrap(IAuditWriter inner, StrongBox<bool> failing)
+    {
+        var proxy = Create<IAuditWriter, MarkThatFailsOnce>();
+        var self = (MarkThatFailsOnce)(object)proxy;
+        self._inner = inner;
+        self._failing = failing;
+        return proxy;
+    }
+
+    /// <inheritdoc />
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+    {
+        ArgumentNullException.ThrowIfNull(targetMethod);
+        if (_failing.Value && targetMethod.Name is nameof(IAuditWriter.WriteStructureChangeAsync) or nameof(IAuditWriter.WriteStructureChangesAsync))
+        {
+            _failing.Value = false;
+            throw new InvalidOperationException("a mark that fails");
+        }
+
+        return targetMethod.Invoke(_inner, args);
     }
 }
 
