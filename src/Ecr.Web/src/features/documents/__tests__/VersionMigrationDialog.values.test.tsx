@@ -42,6 +42,10 @@ const items = [
   change('LINK', 'MonthLink', 'GAS', 'OIL'),
   // The server says these column by column.
   change('ROWDEF', 'RowDefaults', null, 'Flow: 1 → 2; Status: — → Stopped'),
+  // A registry the reader may not see: words, not a code.
+  change('DENIED', 'LookupRegistryDefId', '{noAccess}', 'Open list'),
+  change('DENIEDROW', 'RowDefaults', null, 'State: {noAccess} → {noAccess}'),
+  change('DENIEDCOL', 'DefaultValue', null, '{noAccess}'),
 ];
 
 const expected: Record<string, Record<string, string>> = {
@@ -53,6 +57,7 @@ const expected: Record<string, Record<string, string>> = {
     LAYOUT2: 'Layout: Static (independent of period) → Separate instance per period', MONTH: 'Column month: Not tied to a month → March',
     LOCK: 'Read-only: no → yes', OPEN: 'Read-only: yes → no', CODE: 'Code: OLD → NEW', COUNT: 'Formulas: — → 4', BOUND: 'Bindings: M1: OUT → —',
     BLANK: 'Name: — → en: New', LINK: 'Linked to the name: GAS → OIL', ROWDEF: 'Default value: Flow: 1 → 2; Status: — → Stopped',
+    DENIED: 'Registry: No access → Open list', DENIEDROW: 'Default value: State: No access → No access', DENIEDCOL: 'Default value: — → No access',
   },
   ru: {
     MUST: 'Обязательный: Необязательный → Обязательный', TYPE: 'Тип данных: Текст → Число', SUM: 'Показывать итог: нет → да',
@@ -62,6 +67,7 @@ const expected: Record<string, Record<string, string>> = {
     LAYOUT2: 'Макет: Статичный (не зависит от периода) → Отдельный экземпляр на каждый период', MONTH: 'Месяц столбца: Не привязан к месяцу → Март',
     LOCK: 'Только чтение: нет → да', OPEN: 'Только чтение: да → нет', CODE: 'Код: OLD → NEW', COUNT: 'Формулы: — → 4', BOUND: 'Привязки: M1: OUT → —',
     BLANK: 'Название: — → en: New', LINK: 'Связан с именем: GAS → OIL', ROWDEF: 'Значение по умолчанию: Flow: 1 → 2; Status: — → Stopped',
+    DENIED: 'Справочник: Нет доступа → Open list', DENIEDROW: 'Значение по умолчанию: State: Нет доступа → Нет доступа', DENIEDCOL: 'Значение по умолчанию: — → Нет доступа',
   },
   kz: {
     MUST: 'Міндетті: Міндетті емес → Міндетті', TYPE: 'Деректер түрі: Мәтін → Сан', SUM: 'Жиынын көрсету: жоқ → иә', HIDE: 'Жасырын: жоқ → иә', CELL: 'Формула: Қолмен енгізу → Формула', NAME: 'Тақырыбы: required → formula',
@@ -71,6 +77,7 @@ const expected: Record<string, Record<string, string>> = {
     LAYOUT2: 'Орналасуы: Статикалық (кезеңге тәуелсіз) → Әр кезеңге жеке дана', MONTH: 'Баған айы: Айға байланыстырылмаған → Наурыз',
     LOCK: 'Тек оқу: жоқ → иә', OPEN: 'Тек оқу: иә → жоқ', CODE: 'Код: OLD → NEW', COUNT: 'Формулалар: — → 4', BOUND: 'Байланыстырулар: M1: OUT → —',
     BLANK: 'Атауы: — → en: New', LINK: 'Байланысқан атауы: GAS → OIL', ROWDEF: 'Әдепкі мән: Flow: 1 → 2; Status: — → Stopped',
+    DENIED: 'Анықтамалық: Қолжетімділік жоқ → Open list', DENIEDROW: 'Әдепкі мән: State: Қолжетімділік жоқ → Қолжетімділік жоқ', DENIEDCOL: 'Әдепкі мән: — → Қолжетімділік жоқ',
   },
 };
 
@@ -83,7 +90,7 @@ const report = {
 
 /** The seed rows of these keys in one language. */
 function seedCatalog(lang: string): Record<string, string> {
-  const row = new RegExp(`\\(N'((?:documents|columns|enum|rows|mapping|version|common|sheets|tableDef|periods|methodologies)\\.[^']+)',\\s*N'${lang}',\\s*N'((?:[^']|'')*)'\\s*(?:,\\s*\\d+\\s*)?\\)`, 'g');
+  const row = new RegExp(`\\(N'((?:documents|columns|enum|rows|campaign|mapping|version|common|sheets|tableDef|periods|methodologies)\\.[^']+)',\\s*N'${lang}',\\s*N'((?:[^']|'')*)'\\s*(?:,\\s*\\d+\\s*)?\\)`, 'g');
   return Object.fromEntries([...readSeedSql().matchAll(row)].map((m) => [m[1] ?? '', (m[2] ?? '').replaceAll("''", "'")]));
 }
 
