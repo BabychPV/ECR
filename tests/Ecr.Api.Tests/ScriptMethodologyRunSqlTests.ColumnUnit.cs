@@ -58,6 +58,34 @@ public sealed partial class ScriptMethodologyRunSqlTests
         Assert.Equal(["Y|14|t", "Y|20000|kg"], await ShapeWithUnitsAsync(f));
     }
 
+    /// <summary>
+    /// Bindings from before the check: one result goes to a column in t and to one in kg of the same table. The column in the unit of the result showed the
+    /// right number, and a conversion for the other column must not take it away.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_column_in_the_unit_of_the_result_keeps_its_number_when_another_column_has_another_unit()
+    {
+        var f = await ArrangeAsync(209911);
+        await InsertValuesAsync(f, ("gas", 10m));
+        var second = await AddCalculatedColumnAsync(f, $"OUT2_{f.Tag}", ordinal: 12);
+        await SetColumnUnitAsync(f, f.OutAColumnId, "t");
+        await SetColumnUnitAsync(f, second, "kg");
+        var (methodologyId, versionId) = await PublishScriptAsync(
+            f, "W", $"rows from {f.TableCode} where row.{f.C1} == \"gas\";\noutput Y: t = row.{f.C2} * 2;", [("Y", f.OutAColumnId)]);
+        await SetOutputUnitAsync(f, versionId, "t");
+        await using (var db = f.Builder.CreateContext())
+        {
+            db.CalculationBindings.Add(new CalculationBinding(f.Document.TableDefId, second, methodologyId, "Y", "{}"));
+            await db.SaveChangesAsync();
+        }
+
+        await RunJobAsync(f.Document, sheetDefId: null);
+
+        Assert.Equal(["Y|20|t"], await ShapeWithUnitsAsync(f));
+    }
+
     private static async Task SetColumnUnitAsync(Fixture f, int columnId, string? unitCode)
     {
         if (unitCode is null)

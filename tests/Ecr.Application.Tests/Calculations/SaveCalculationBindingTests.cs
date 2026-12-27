@@ -115,6 +115,45 @@ public sealed class SaveCalculationBindingTests
         _bindings.DidNotReceiveWithAnyArgs().Add(null!);
     }
 
+    /// <summary>
+    /// The result already goes to a column in t of the same table. One number is stored for a row and a result, so a second column in kg would show the
+    /// number of the first. The same unit, another table, a switched off binding or a removed column is no reason to refuse.
+    /// </summary>
+    [Theory]
+    [InlineData(6, TableDefId, true, false, true)]
+    [InlineData(5, TableDefId, true, false, false)]
+    [InlineData(6, TableDefId + 1, true, false, false)]
+    [InlineData(6, TableDefId, false, false, false)]
+    [InlineData(6, TableDefId, true, true, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task A_result_does_not_go_to_two_columns_of_a_table_in_different_units(
+        int columnUnitId, int boundTableId, bool isActive, bool isRemoved, bool isRefused)
+    {
+        _bindings.FindColumnAsync(ColumnDefId, Arg.Any<CancellationToken>())
+            .Returns(new BoundColumnRef(TableDefId, "Volume", CellDataType.Calculated, UnitId: columnUnitId));
+        _bindings.ListBindingFactsAsync(MethodologyId, Arg.Any<CancellationToken>())
+            .Returns(new List<BindingFact>
+            {
+                new(1, boundTableId, ColumnDefId + 1, "Mass", CellDataType.Calculated, false, null, isRemoved, "out1", "{}", isActive, 5),
+            });
+
+        var save = () => Handler(Units()).HandleAsync(MethodologyId, ColumnDefId, "OUT1", "{}", isActive: true, CancellationToken.None);
+
+        if (!isRefused)
+        {
+            Assert.True((await save()).IsActive);
+            return;
+        }
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(save);
+        Assert.Equal("err.ECR-CALC-0422.outputColumnsOfTwoUnits", error.Details!["messageKey"]);
+        Assert.Equal(
+            ("OUT1", "Mass", "t", "Volume", "kg"),
+            ((string)error.Details["output"]!, (string)error.Details["bound"]!, (string)error.Details["boundUnit"]!,
+                (string)error.Details["column"]!, (string)error.Details["columnUnit"]!));
+        _bindings.DidNotReceiveWithAnyArgs().Add(null!);
+    }
+
     private static IUnitCatalog Units()
     {
         var units = Substitute.For<IUnitCatalog>();

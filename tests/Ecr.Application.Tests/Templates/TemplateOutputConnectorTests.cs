@@ -181,6 +181,24 @@ public sealed class TemplateOutputConnectorTests
         Assert.Equal([expected], await ReasonsAsync());
     }
 
+    /// <summary>One number is stored for a row and a result: columns of a table in kg and in t cannot both show it, so neither is connected.</summary>
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(1, true)]
+    [InlineData(null, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public async Task Columns_of_a_table_in_different_units_do_not_take_one_result(int? secondUnitId, bool areConnected)
+    {
+        Column(1, "OUT_A", unitId: 1);
+        Column(2, "OUT_A_M02", month: 2, unitId: secondUnitId);
+        Script(5, "rows from T1;\noutput OUT_A: kg = 1;");
+
+        var reasons = await ReasonsAsync();
+
+        Assert.Equal(2, reasons.Length);
+        Assert.All(reasons, reason => Assert.Equal(areConnected, reason is null));
+    }
+
     private static IUnitCatalog Units()
     {
         var units = Substitute.For<IUnitCatalog>();

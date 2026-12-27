@@ -259,6 +259,24 @@ public sealed class BindingOverviewTests
         Assert.Equal([1], _facts.Select(f => f.ColumnDefId));
     }
 
+    /// <summary>
+    /// OUT_A goes to a column in kg and to one in t of the same table: only one number is stored, so one of them would be wrong. The publication refuses
+    /// to connect the second one.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task A_second_column_in_another_unit_of_the_same_table_is_not_connected()
+    {
+        Script(Text);
+        AddLive(
+            100, "T1", Column(1, "OUT_A") with { UnitId = ScriptTestKit.Kg }, Column(2, "OUT_A_M02", 2) with { UnitId = ScriptTestKit.Tonne });
+
+        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(PublishAsync);
+
+        Assert.Equal("err.ECR-CALC-0422.outputColumnsOfTwoUnits", refusal.Details!["messageKey"]);
+        Assert.Equal([1], _facts.Select(f => f.ColumnDefId));
+    }
+
     /// <summary>The same problem in several tables is one line; another set of outputs is another line.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
