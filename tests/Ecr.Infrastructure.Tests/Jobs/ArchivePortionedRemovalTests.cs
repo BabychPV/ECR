@@ -95,6 +95,13 @@ public sealed class ArchivePortionedRemovalTests(SqlServerFixture sql)
             var left = await LiveCountAsync(seed);
             Assert.InRange(left, 1, extra + 1);
 
+            // The rows that wait for their removal have lost their tables, and that is no finding of the nightly check.
+            await using (var db = sql.CreateContext())
+            {
+                var outcomes = await new DataIntegrityInvariantChecks(db, DateTime.UtcNow).RunAllAsync(100, CancellationToken.None, projectId: doc.ProjectId);
+                Assert.DoesNotContain(outcomes.SelectMany(o => o.Findings), f => f.RuleCode == DataIntegrityInvariantChecks.OrphanCurrentResultRule);
+            }
+
             for (var turn = 0; left > 0; turn++)
             {
                 Assert.True(turn < 20, "the removal does not go on");

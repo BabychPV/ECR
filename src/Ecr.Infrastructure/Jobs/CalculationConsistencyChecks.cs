@@ -178,12 +178,13 @@ internal sealed class CalculationConsistencyChecks(
     {
         var context = await ContextAsync(ct).ConfigureAwait(false);
 
-        var archived = await SnapshotPeriodsAsync(ct).ConfigureAwait(false);
+        var archived = db.Database.SqlQueryRaw<long>(
+            "SELECT s.Id AS Value FROM arc.CalcSnapshotRun AS s JOIN arc.CalcSnapshotPeriod AS m ON m.PeriodKey = s.PeriodKey");
         var groups = await (
                 from result in db.CalculationResults.AsNoTracking()
                 join run in db.CalculationRuns.AsNoTracking() on result.CalculationRunId equals run.Id
                 where run.Status == CalculationRun.CurrentStatus
-                      && !archived.Contains(result.PeriodKey) // H04: live rows of an archived month wait for their removal, nobody reads them
+                      && !archived.Contains(run.Id) // H04: live rows of a run in the archive wait for their removal, nobody reads them
                       && result.DocumentId != null && run.ProjectId != null // ✎ integ-calc-subject: результати суб'єктів — не документні
                 group result by new
                 {
