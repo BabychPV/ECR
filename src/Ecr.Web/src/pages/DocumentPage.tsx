@@ -17,6 +17,7 @@ import { problemText } from '@/shared/ui/problemText';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { apiFetch, EcrApiError } from '@/api/client';
 import type {
+  DocumentOpeningDto,
   DocumentPeriodRequest,
   DocumentSummary,
   DocumentTableDto,
@@ -50,7 +51,7 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError } from '@/shared/ui/notify';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { HeaderRowPending, headSlotRef } from '@/features/documents/header/headSlots';
-import { currentProjectPeriodKey, useProjectCurrentPeriodDefault } from '@/features/documents/useProjectCurrentPeriodDefault';
+import { useProjectCurrentPeriodDefault } from '@/features/documents/useProjectCurrentPeriodDefault';
 import {
   isYearLayout,
   yearAggregatePeriodState,
@@ -325,53 +326,52 @@ function useSheetTablesModule(): GridModuleState & { readonly reload: () => void
  * стан. Grid отримував `undefined` замість екземпляра таблиці.
  */
 /**
- * ⚡ b32 docopen-followup (AC-1): документ без `?periodKey` раніше одразу вантажив ПЕРІОД-ЗАМІНУ (календарний місяць, у проді
- * 202612) — картку, таблиці, перевірку, `submission-target` ×20 і решту, ~40 запитів, — і лише після календаря проєкту
- * переходив на кінцевий період (поточний, а для документа «рік» — якір його року). Ті запити відкидались, але займали з'єднання
- * браузера й сервер. Тому без періоду в адресі спершу з'ясовуємо його: картка БЕЗ періоду (проєкт, розкладка) і календар проєкту,
- * ті самі запити й ключі кешу, що в самій сторінці; період дописується в адресу (той самий перехід, що робив
- * `useProjectCurrentPeriodDefault`), і лише тоді монтується сторінка. Немає картки, календаря чи позначки поточного
- * періоду — сторінка монтується як було (тимчасове значення, T2-12).
+ * C06: a link without `?periodKey` (search, my tasks, a list) opens the document on the current month of its project, a year document on the
+ * first month of that year. The month used to be found by two requests, and only then two more went for it; now one read says the month and
+ * brings the calendar, the card and the tables. They are put where the page looks for them, the month goes into the address, and the page is
+ * mounted with nothing of this left to ask for.
+ *
+ * No answer or no current month: the page is mounted at once and finds the month by itself (`useProjectCurrentPeriodDefault`).
  */
 export function DocumentPage(): JSX.Element {
   const { id } = useParams();
   const documentId = Number(id);
+  const queryClient = useQueryClient();
   const [urlPeriod, setUrlPeriod] = useUrlNumber('periodKey');
   const unresolved = urlPeriod === null;
-  const base = useQuery({
-    queryKey: ['document', documentId, 'base'],
-    queryFn: () => apiFetch<DocumentSummary>(`/api/v1/documents/${documentId}`),
+  const opening = useQuery({
+    queryKey: ['document', documentId, 'opening'],
+    queryFn: async () => {
+      const read = await apiFetch<DocumentOpeningDto>(`/api/v1/documents/${documentId}/opening`);
+      if (read.periodKey === null || read.periodKey === undefined) return null;
+      queryClient.setQueryData(['periods', read.calendar.projectId], read.calendar);
+      if (read.document !== null) {
+        queryClient.setQueryData(['document', documentId, read.periodKey], read.document);
+        queryClient.setQueryData(['document-tables', documentId, read.periodKey], read.tables);
+      }
+
+      return read.periodKey;
+    },
     enabled: unresolved,
+    // Its parts live under their own keys; the month is asked anew by every such link, for it may have changed meanwhile.
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
   });
-  const gateProjectId = base.data?.projectId ?? null;
-  const gateCalendar = useQuery({
-    queryKey: ['periods', gateProjectId],
-    queryFn: () => apiFetch<PeriodCalendarDto>(`/api/v1/projects/${String(gateProjectId ?? 0)}/periods`),
-    enabled: unresolved && gateProjectId !== null,
-  });
-  const gateYear = isYearLayout(base.data?.templateLayout, base.data?.periodKind);
-  const resolved = currentProjectPeriodKey(
-    gateYear ? yearAnchorCalendar(gateCalendar.data?.periods) : gateCalendar.data?.periods,
-  );
+  const resolved = opening.data ?? null;
 
   useEffect(() => {
     if (unresolved && resolved !== null) setUrlPeriod(resolved);
   }, [unresolved, resolved, setUrlPeriod]);
 
-  // Ні картка, ні календар не дали періоду (немає проєкту в картці, помилка, порожній календар, повільна відповідь) —
-  // сторінка монтується як було, а не чекає вічно.
+  // A slow answer does not hold the page for ever; when it comes, it still leads to the month.
   const [gateGaveUp, setGateGaveUp] = useState(false);
   useEffect(() => {
     if (!unresolved) return undefined;
     const timer = window.setTimeout(() => setGateGaveUp(true), 4000);
     return () => window.clearTimeout(timer);
   }, [unresolved]);
-  const settled =
-    gateGaveUp ||
-    base.isError ||
-    gateCalendar.isError ||
-    (base.data !== undefined && gateProjectId === null) ||
-    (gateCalendar.data !== undefined && resolved === null);
+  const settled = gateGaveUp || opening.isError || opening.data === null;
   if (unresolved && !settled) return <Skeleton h="60vh" radius="sm" data-document-period-pending="" />;
 
   return <DocumentPageBody />;

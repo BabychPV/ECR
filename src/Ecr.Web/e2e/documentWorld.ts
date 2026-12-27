@@ -26,7 +26,7 @@ export async function openDocument(page: Page, world: DocumentWorld, language: L
   const user = { userId: 1, userName: 'stand', displayName: 'Stand User', language, denies: [], grants: { 'Project:1': 'Manage' }, mustChangePassword: false, isSimulation: false, simulatedForUserId: null };
   const permissions = ['Document.View', 'Document.Edit', 'Document.Submit', 'Document.Approve', 'Document.Export', 'Document.Import', 'Document.Validate', 'Calculation.Recalculate', 'Calculation.View', 'Registry.View', 'Project.View'];
   const status = (key: number): string => ((world.submittedBy !== undefined && (world.year || key === FirstMonth)) || (world.year && key === FirstMonth) ? 'Submitted' : 'Draft');
-  await serveWorld(page, world, language, (at) => {
+  const answer = (at: string): unknown => {
     if (at === '/me') return { ...user, permissions };
     if (at === '/projects/1/periods') {
       return {
@@ -45,6 +45,10 @@ export async function openDocument(page: Page, world: DocumentWorld, language: L
           sheets: [{ code: 'S1', nameL10n: { values: world.sheet }, state: world.year ? 'Submitted' : status(FirstMonth), recalculatedAfterSubmission: false, recalculatedAfterInputClosed: false, inputClosedMarks: world.closedMarks }],
         }),
       };
+    }
+    if (own === '/opening') {
+      const document = `/documents/${String(WorldDocument)}`;
+      return { periodKey: FirstMonth, calendar: answer('/projects/1/periods'), document: answer(document), tables: answer(`${document}/tables`) };
     }
     if (own === '/header') {
       return { documentId: WorldDocument, version: '1', recalculationJobs: null, fields: (world.header ?? []).map((field, i) => ({ headerFieldDefId: i + 1, isRequired: false, lookupRegistryDefId: null, ...field, label: { values: { en: field.label } } })) };
@@ -78,7 +82,8 @@ export async function openDocument(page: Page, world: DocumentWorld, language: L
     }
 
     return undefined;
-  });
+  };
+  await serveWorld(page, world, language, answer);
   await page.goto(`/documents/${String(WorldDocument)}`);
   const grid = page.locator('revo-grid').first();
   await expect(grid.locator('revogr-data[type="rgRow"] .rgCell').first()).toBeVisible({ timeout: 100_000 });

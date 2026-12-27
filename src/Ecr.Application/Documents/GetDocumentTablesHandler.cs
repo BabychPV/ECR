@@ -46,10 +46,14 @@ public sealed class GetDocumentTablesHandler(
     /// <param name="documentId">Документ.</param>
     /// <param name="periodKey">Період; екземпляри існують окремо на кожен.</param>
     /// <param name="ct">Скасування.</param>
+    /// <param name="known">
+    /// C06: the profile of a reader for whom the caller has already checked in this request that he sees the document; <c>null</c> - both are
+    /// done here.
+    /// </param>
     public async Task<IReadOnlyList<DocumentTableDto>> HandleAsync(
-        long documentId, int periodKey, CancellationToken ct)
+        long documentId, int periodKey, CancellationToken ct, AccessProfile? known = null)
     {
-        var profile = await PermissionCheck
+        var profile = known ?? await PermissionCheck
             .RequireInAnyProjectAsync(access, currentUser, Permission, ct)
             .ConfigureAwait(false);
 
@@ -61,7 +65,10 @@ public sealed class GetDocumentTablesHandler(
         // ще не відкривали, — власним записом).
         // ⛔ B-08: невидимий документ — 404, як і `GET /documents/{id}`, а не 403
         // «NoGrant»: різниця відповідей сама розкривала б, що документ існує.
-        await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
+        if (known is null)
+        {
+            await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
+        }
 
         var key = PeriodKey.Parse(periodKey);
 

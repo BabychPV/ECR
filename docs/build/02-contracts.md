@@ -6037,6 +6037,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/years` | `Document.View` (✎ b27: роки періодів проєктів, які викликач бачить — межа `ReadableProjects` переліку; → `{ years: [int] }`, від новішого; варіанти фільтра «Year») | 6 |
 | `POST` | `/api/v1/documents` | `Document.Create` | 1 |
 | `GET` | `/api/v1/documents/{id}` | `Document.View` | 1 |
+| `GET` | `/api/v1/documents/{id}/opening` | `Document.View` (C06: what a link without a month opens on; → `DocumentOpeningDto { periodKey, calendar, document, tables }`: the current month of the project, for a year document the first month of that year, and for it the same answers as `GET /projects/{id}/periods`, `GET /documents/{id}?periodKey=` and `GET /documents/{id}/tables?periodKey=`; no current month - `periodKey` and `document` are `null`) | 1 |
 | `DELETE` | `/api/v1/documents/{id}` | `Document.Delete` | 6 |
 | `POST` | `/api/v1/documents/{id}/business-key` | `Document.ChangeKey` | 6 |
 | `GET` | `/api/v1/documents/{id}/migrate-version` | `Template.Edit` | 8 |
