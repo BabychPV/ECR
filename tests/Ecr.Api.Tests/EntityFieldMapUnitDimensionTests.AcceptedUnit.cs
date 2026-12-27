@@ -98,44 +98,93 @@ public sealed partial class EntityFieldMapUnitDimensionTests
                 db.EntityFieldMaps.Add(map);
                 await db.SaveChangesAsync().ConfigureAwait(true);
                 mapId = map.Id;
-                var code = (await db.Units.AsNoTracking().SingleAsync(u => u.Id == changed).ConfigureAwait(true)).Code;
-                var declared = (await db.Units.AsNoTracking().SingleAsync(u => u.Id == units.Mass).ConfigureAwait(true)).Code;
-                var store = new CollectionStore(db, new TestClock(new DateTime(2026, 9, 18, 3, 0, 0, DateTimeKind.Utc)));
-                var from = new DateTime(2026, 1, 10, 0, 0, 0, DateTimeKind.Utc);
-                var runId = await store
-                    .StartRunAsync(entityId, from, from.AddDays(1), isCatchUp: false, triggeredByUserId: null, CancellationToken.None)
-                    .ConfigureAwait(true);
-                await store.UpsertRawPointsAsync(
-                    runId, entityId,
-                    [new SourceDataPoint("Noticed", from.AddHours(1), 10m, null, collectedInIt ? code : declared, "Good")],
-                    CancellationToken.None).ConfigureAwait(true);
-                await store.PauseForSourceUnitChangeAsync(mapId, code, changed, CancellationToken.None).ConfigureAwait(true);
             }
 
-            using var app = new EcrApiFactory(sql);
-            var jobs = Substitute.For<IBackgroundJobScheduler>();
-            using var watched = app.WithWebHostBuilder(
-                b => b.ConfigureTestServices(services => services.AddSingleton(jobs)));
-            using var signedIn = await ManagerAsync(app, chain.ProjectId, watched.CreateClient).ConfigureAwait(true);
-
-            await AcceptAsync(signedIn, app, mapId, null).ConfigureAwait(true);
-
-            var asked = jobs.ReceivedCalls().ToList();
-            Assert.Contains(asked, c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueAsync));
-            var start = string.Create(CultureInfo.InvariantCulture, $"materialize:{entityId}:{chain.ProjectId}:");
-            var months = asked
-                .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync))
-                .Select(c => (string)c.GetArguments()[0]!)
-                .Where(key => key.StartsWith(start, StringComparison.Ordinal))
-                .Select(key => int.Parse(key[start.Length..].Split(':')[0], CultureInfo.InvariantCulture))
-                .ToList();
             List<int> expected = collectedInIt ? [202601] : [];
-            Assert.Equal(expected, months);
+            var point = new DateTime(2026, 1, 10, 1, 0, 0, DateTimeKind.Utc);
+            Assert.Equal(expected, await MonthsAfterNoticedUnitAsync(chain, entityId, mapId, changed, collectedInIt ? changed : units.Mass, point).ConfigureAwait(true));
         }
         finally
         {
             await RemoveMapsAsync(entityId).ConfigureAwait(true);
         }
+    }
+
+    /// <summary>The cell of February takes the points from the 26th of January to the 26th of February: a point of the 28th of January is its own.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_noticed_unit_is_applied_to_the_month_whose_window_has_the_points_and_not_to_the_month_of_the_calendar()
+    {
+        var units = await UnitsAsync().ConfigureAwait(true);
+        var changed = await UnitAsync(units.MassDimension, "kg5", 0.01m).ConfigureAwait(true);
+        var (chain, rowKeys) = await ChainWithRowUnitAsync(units.MassOther, monthColumns: 2).ConfigureAwait(true);
+        await OpenTwoMonthsAsync(chain).ConfigureAwait(true);
+        var entityId = await SourceEntityAsync().ConfigureAwait(true);
+
+        try
+        {
+            int mapId;
+            await using (var db = NewDb())
+            {
+                var map = Map(entityId, "Noticed", chain.ColumnDefIds[^1], null, units.Mass, units.MassOther);
+                db.EntityFieldMaps.Add(map);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                mapId = map.Id;
+                foreach (var column in chain.ColumnDefIds.TakeLast(2))
+                {
+                    db.CellSourceBindings.Add(CellSourceBinding.Create(
+                        mapId, chain.TableDefId, column, rowKeys[0], AggregationKind.Avg, isStep: false,
+                        CellWindowSpec.Custom(-1, 26, 0, 0, 26, 0), allowManualOverride: true, createdByUserId: 1,
+                        new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc)));
+                }
+
+                await db.SaveChangesAsync().ConfigureAwait(true);
+            }
+
+            var point = new DateTime(2026, 1, 28, 12, 0, 0, DateTimeKind.Utc);
+            Assert.Equal([202602], await MonthsAfterNoticedUnitAsync(chain, entityId, mapId, changed, changed, point).ConfigureAwait(true));
+        }
+        finally
+        {
+            await RemoveMapsAsync(entityId).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>The collection reads one point and stops at another unit, a person accepts it: the months put into the queue.</summary>
+    private async Task<List<int>> MonthsAfterNoticedUnitAsync(
+        TestDocument chain, int entityId, int mapId, int noticedUnitId, int pointUnitId, DateTime point)
+    {
+        await using (var db = NewDb())
+        {
+            var codes = await db.Units.AsNoTracking().Where(u => u.Id == noticedUnitId || u.Id == pointUnitId)
+                .ToDictionaryAsync(u => u.Id, u => u.Code).ConfigureAwait(false);
+            var store = new CollectionStore(db, new TestClock(new DateTime(2026, 9, 18, 3, 0, 0, DateTimeKind.Utc)));
+            var runId = await store
+                .StartRunAsync(entityId, point.AddHours(-1), point.AddDays(1), isCatchUp: false, triggeredByUserId: null, CancellationToken.None)
+                .ConfigureAwait(false);
+            await store.UpsertRawPointsAsync(
+                runId, entityId, [new SourceDataPoint("Noticed", point, 10m, null, codes[pointUnitId], "Good")], CancellationToken.None)
+                .ConfigureAwait(false);
+            await store.PauseForSourceUnitChangeAsync(mapId, codes[noticedUnitId], noticedUnitId, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        using var watched = app.WithWebHostBuilder(
+            b => b.ConfigureTestServices(services => services.AddSingleton(jobs)));
+        using var signedIn = await ManagerAsync(app, chain.ProjectId, watched.CreateClient).ConfigureAwait(false);
+
+        await AcceptAsync(signedIn, app, mapId, null).ConfigureAwait(false);
+
+        var asked = jobs.ReceivedCalls().ToList();
+        Assert.Contains(asked, c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueAsync));
+        var start = string.Create(CultureInfo.InvariantCulture, $"materialize:{entityId}:{chain.ProjectId}:");
+        return [.. asked
+            .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync))
+            .Select(c => (string)c.GetArguments()[0]!)
+            .Where(key => key.StartsWith(start, StringComparison.Ordinal))
+            .Select(key => int.Parse(key[start.Length..].Split(':')[0], CultureInfo.InvariantCulture))];
     }
 
     private static async Task AcceptAsync(HttpClient client, EcrApiFactory app, int mapId, int? unitId)

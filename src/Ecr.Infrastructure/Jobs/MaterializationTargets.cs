@@ -3,8 +3,11 @@ using System.Data;
 using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -567,7 +570,10 @@ internal static class MaterializationTargets
     /// <summary>The open months into which a field mapping writes, by itself or through its cell bindings, the newest first.</summary>
     /// <param name="db">Context.</param>
     /// <param name="fieldMapId">Mapping.</param>
-    /// <param name="collectedInItOnly">Only the months between the first and the last point in the declared unit of the source.</param>
+    /// <param name="collectedInItOnly">
+    /// Only the months whose window reaches between the first and the last point in the declared unit of the source. The window is that of the
+    /// binding: one from the 26th to the 26th has points of the month before.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<List<MaterializationTarget>> FindOpenOfFieldMapAsync(
         EcrDbContext db, int fieldMapId, bool collectedInItOnly, CancellationToken ct)
@@ -576,21 +582,31 @@ internal static class MaterializationTargets
 
         var found = (await FindAsync(db, null, null, null, null, null, ct, fieldMapId: fieldMapId).ConfigureAwait(false))
             .FindAll(t => t.State is PeriodState.Open or PeriodState.Grace);
-        var bindingIds = await db.CellSourceBindings
-            .AsNoTracking()
-            .Where(b => b.EntityFieldMapId == fieldMapId && b.IsActive)
-            .Select(b => b.Id)
+        var reads = found.ConvertAll(t => (Target: t, Window: t.UtcBounds()));
+        var bindings = await (
+                from b in db.CellSourceBindings.AsNoTracking()
+                where b.EntityFieldMapId == fieldMapId && b.IsActive
+                join c in db.ColumnDefs.AsNoTracking() on b.ColumnDefId equals c.Id
+                select new { Binding = b, Month = c.IsMonthColumn ? c.MonthNumber : null })
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        if (bindingIds.Count > 0)
+        if (bindings.Count > 0)
         {
-            found.AddRange(await FindOpenOfBindingsAsync(db, bindingIds, ct).ConfigureAwait(false));
+            var bound = await FindOpenOfBindingsAsync(db, [.. bindings.Select(b => b.Binding.Id)], ct).ConfigureAwait(false);
+            found.AddRange(bound);
+            reads.AddRange(
+                from t in bound
+                from b in bindings
+                where b.Binding.TableDefId == t.TableDefId
+                let window = WindowOf(t, b.Binding, b.Month)
+                where window != null
+                select (t, window.Value));
         }
 
-        if (collectedInItOnly && found.Count > 0)
+        if (collectedInItOnly && reads.Count > 0)
         {
-            // Bounded by the open months: the archive of a field can hold years of points.
-            var start = found.Min(t => t.UtcBounds().StartUtc);
+            // Bounded by the windows of the open months: the archive of a field can hold years of points.
+            var start = reads.Min(r => r.Window.StartUtc);
             var span = await (
                     from m in db.EntityFieldMaps.AsNoTracking()
                     where m.Id == fieldMapId
@@ -603,10 +619,32 @@ internal static class MaterializationTargets
                 .ConfigureAwait(false);
             found = span is null
                 ? []
-                : found.FindAll(t => t.UtcBounds() is var month && month.StartUtc <= span.Last && span.First < month.EndUtc);
+                : [.. reads.Where(r => r.Window.StartUtc <= span.Last && span.First < r.Window.EndUtc).Select(r => r.Target).Distinct()];
         }
 
         return [.. found.OrderByDescending(t => t.PeriodKey)];
+    }
+
+    /// <summary>
+    /// The window of a bound cell in the month of the target; <c>null</c> - it has none there. A cell without a month column goes by the month of
+    /// the period, as in the job. A row changed past the domain has the month of the calendar: the job itself tells what is wrong with it.
+    /// </summary>
+    private static Domain.Entities.Documents.Period.UtcRange? WindowOf(MaterializationTarget target, CellSourceBinding binding, int? columnMonth)
+    {
+        var oneMonth = target.PeriodStart.Year == target.PeriodEnd.Year && target.PeriodStart.Month == target.PeriodEnd.Month;
+        var zone = Domain.ValueObjects.SiteTimeZone.Create(target.TimeZoneId).ToTimeZoneInfo();
+        CellWindowSpec? spec;
+        try
+        {
+            spec = binding.Window;
+        }
+        catch (DomainException)
+        {
+            spec = null;
+        }
+
+        return CellWindowRule.Resolve(
+            target.PeriodStart, target.PeriodEnd, columnMonth ?? (oneMonth ? target.PeriodStart.Month : null), spec, zone);
     }
 
     /// <summary>

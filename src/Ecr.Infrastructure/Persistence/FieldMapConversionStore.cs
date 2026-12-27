@@ -156,10 +156,23 @@ public sealed partial class FieldMapConversionStore(
         SELECT f.ColumnDefId, f.RowKey, COUNT(*) AS Cells FROM @found AS f GROUP BY f.ColumnDefId, f.RowKey;
         """;
 
+    private const string InsertMarksSql = """
+        INSERT INTO doc.CellFormulaOverride WITH (ROWLOCK)
+            (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt, SourceKind, BindingId)
+        SELECT m.PeriodKey, m.TableRowId, m.ColumnDefId, m.TableInstanceId, @reason, m.SetByUserId, @at, 1, m.BindingId
+          FROM @mark AS m
+         WHERE m.Place BETWEEN @from AND @from + @portion - 1
+        """;
+
+    private const string SameMarkSql = "o.PeriodKey = m.PeriodKey AND o.TableRowId = m.TableRowId AND o.ColumnDefId = m.ColumnDefId";
+
     /// <summary>Marks them as manual values instead of PI, those that have no mark yet; answers how many numbers stay for each binding.</summary>
     /// <remarks>
     /// The marks go in portions of <c>@portion</c>, each a statement of its own in the transaction of the caller (the nightly mark has none). A statement with about 5,000 locks takes the
     /// whole table instead, until the commit, and a recalculation of any other project then waits and is told "busy".
+    /// A mark that another command has set meanwhile stays: the key is looked at under a lock that waits for its commit. Outside a transaction (two folds
+    /// of one table) the place of a missing key is held too, until the end of the statement. Inside one it is not: it would keep others from
+    /// setting marks beside it until the commit, and only a mark set in the instant between the look and the insert could still meet the key.
     /// ⛔ The first error ends the loop: a wait for a lock that is too long ends only its own statement, and every portion would wait as long again.
     /// </remarks>
     internal const string KeepHumanCellsSql = $"""
@@ -176,11 +189,14 @@ public sealed partial class FieldMapConversionStore(
         DECLARE @from int = 1, @last int = (SELECT MAX(m.Place) FROM @mark AS m);
         WHILE @from <= @last
         BEGIN
-            INSERT INTO doc.CellFormulaOverride WITH (ROWLOCK)
-                (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt, SourceKind, BindingId)
-            SELECT m.PeriodKey, m.TableRowId, m.ColumnDefId, m.TableInstanceId, @reason, m.SetByUserId, @at, 1, m.BindingId
-              FROM @mark AS m
-             WHERE m.Place BETWEEN @from AND @from + @portion - 1;
+            IF @@TRANCOUNT = 0
+                {InsertMarksSql}
+                   AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o WITH (UPDLOCK, HOLDLOCK, ROWLOCK, FORCESEEK) WHERE {SameMarkSql})
+                 ORDER BY m.Place;
+            ELSE
+                {InsertMarksSql}
+                   AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o WITH (UPDLOCK, ROWLOCK, FORCESEEK) WHERE {SameMarkSql})
+                 ORDER BY m.Place;
             IF @@ERROR <> 0 BREAK;
             SET @from += @portion;
         END;
@@ -349,10 +365,21 @@ public sealed partial class FieldMapConversionStore(
         }
     }
 
+    /// <inheritdoc />
+    public async Task KeepHumanCellsOfFoldAsync(
+        IReadOnlyCollection<ConvertedCellTarget> cells, int projectId, int fromPeriodKey, int toPeriodKey, DateTime at, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(cells);
+        if (cells.Count > 0)
+        {
+            _ = await KeepAsync(cells, CreateCellBindingsHandler.ManualReason, null, at, (fromPeriodKey, toPeriodKey, projectId), ct).ConfigureAwait(false);
+        }
+    }
+
     private async Task<Dictionary<int, int>> KeepAsync(
         IReadOnlyCollection<ConvertedCellTarget> cells, string reason, int? userId, DateTime at, (int From, int To, int? ProjectId)? range, CancellationToken ct)
     {
-        var renamed = await RenamedParameterAsync(cells, ct).ConfigureAwait(false);
+        var renamed = await RenamedParameterAsync(cells, ct, range?.ProjectId).ConfigureAwait(false);
         var rows = await db.Database
             .SqlQueryRaw<MarkedCount>(
                 KeepHumanCellsSql,
@@ -388,13 +415,15 @@ public sealed partial class FieldMapConversionStore(
     /// The former columns of the tables under their codes of today, for each project that has such a table: <c>p</c> project, <c>e</c> its columns as
     /// <see cref="EntriesUnderCodesOfToday.OfTablesAsync"/> gives them. A rename holds only in the project whose move made it.
     /// </summary>
-    private async Task<SqlParameter> RenamedParameterAsync(IReadOnlyCollection<ConvertedCellTarget> cells, CancellationToken ct)
+    private async Task<SqlParameter> RenamedParameterAsync(
+        IReadOnlyCollection<ConvertedCellTarget> cells, CancellationToken ct, int? ofProject = null)
     {
         var tables = cells.Select(c => c.TableDefId).Distinct().ToList();
         var used = await (
                 from i in db.TableInstances.AsNoTracking().OriginalOnly()
                 where tables.Contains(i.TableDefId)
                 join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
+                where ofProject == null || d.ProjectId == ofProject
                 group d.Id by new { d.ProjectId, i.TableDefId } into g
                 select new { g.Key.ProjectId, g.Key.TableDefId, DocumentId = g.Min() })
             .ToListAsync(ct)

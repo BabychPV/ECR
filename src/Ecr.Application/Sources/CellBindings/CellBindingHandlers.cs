@@ -303,7 +303,7 @@ public sealed class CreateCellBindingsHandler(
                     reason: IntegrationConfigAudit.Reason("integrationAudit.fieldMapCreated", ("field", map.SourceField), ("entity", map.SourceEntityId)),
                     innerCt).ConfigureAwait(false);
             }
-            else if (existingMap is { SourceUnitId: null, TargetUnitId: null, TargetRowKey: null })
+            else if (existingMap is { TargetKind: FieldTargetKind.Column, SourceUnitId: null, TargetUnitId: null, TargetRowKey: null })
             {
                 await DeclareUnitAsync(existingMap.Id, ordered[0], rowKey, innerCt).ConfigureAwait(false);
             }
@@ -384,14 +384,14 @@ public sealed class CreateCellBindingsHandler(
 
     /// <summary>
     /// A field that is collected already, without units, and fills no cell yet takes the unit of the cell, as a new one does: without it the
-    /// number of the source would land as it is. A field that fills other cells keeps its units: they would change there too.
+    /// number of the source would land as it is. A field that fills other cells or a registry keeps its units: they would change there too.
     /// </summary>
     private async Task DeclareUnitAsync(int fieldMapId, ColumnDef column, string rowKey, CancellationToken ct)
     {
         if (await UnitOfCellAsync(column, rowKey, ct).ConfigureAwait(false) is not { } unitId
             || await store.FieldMapHasBindingsAsync(fieldMapId, ct).ConfigureAwait(false)
             || await sources.FindFieldMapAsync(fieldMapId, ct).ConfigureAwait(false)
-                is not { SourceUnitId: null, TargetUnitId: null, TargetRowKey: null } map)
+                is not { TargetKind: FieldTargetKind.Column, SourceUnitId: null, TargetUnitId: null, TargetRowKey: null } map)
         {
             return;
         }

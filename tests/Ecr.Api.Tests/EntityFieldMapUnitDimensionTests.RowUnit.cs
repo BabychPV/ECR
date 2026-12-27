@@ -228,6 +228,55 @@ public sealed partial class EntityFieldMapUnitDimensionTests
         }
     }
 
+    /// <summary>
+    /// The field fills a registry, and the registry takes the number as it is. With the unit of a cell it would be converted there too as soon
+    /// as the source names another one.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_field_that_fills_a_registry_keeps_its_own_unit_when_a_cell_is_bound_to_it()
+    {
+        var units = await UnitsAsync().ConfigureAwait(true);
+        var (chain, rowKeys) = await ChainWithRowUnitAsync(units.MassOther).ConfigureAwait(true);
+        var entityId = await SourceEntityAsync().ConfigureAwait(true);
+
+        try
+        {
+            await using (var db = NewDb())
+            {
+                var registryField = await db.RegistryFieldDefs.AsNoTracking().OrderBy(f => f.Id).Select(f => f.Id).FirstAsync().ConfigureAwait(true);
+                db.EntityFieldMaps.Add(EntityFieldMap.ToRegistryField(entityId, "Of_registry", registryField));
+                await db.SaveChangesAsync().ConfigureAwait(true);
+            }
+
+            using var app = new EcrApiFactory(sql);
+            using var client = await ManagerAsync(app, chain.ProjectId).ConfigureAwait(true);
+            using var bound = await client.PostAsJsonAsync(
+                new Uri("/api/v1/cell-bindings", UriKind.Relative),
+                new
+                {
+                    rowKey = rowKeys[0],
+                    columnDefIds = new[] { chain.ColumnDefIds[^1] },
+                    sourceEntityId = entityId,
+                    sourceField = "Of_registry",
+                    aggregation = "Avg",
+                    isStep = false,
+                    dryRun = false,
+                }).ConfigureAwait(true);
+            Assert.True(bound.StatusCode == HttpStatusCode.Created, $"{bound.StatusCode}: {app.ErrorsText}");
+
+            await using var after = NewDb();
+            var stored = await after.EntityFieldMaps.AsNoTracking().SingleAsync(m => m.SourceEntityId == entityId).ConfigureAwait(true);
+            Assert.Null(stored.SourceUnitId);
+            Assert.Null(stored.TargetUnitId);
+        }
+        finally
+        {
+            await RemoveMapsAsync(entityId).ConfigureAwait(true);
+        }
+    }
+
     /// <summary>The finding names the buttons as they stand on the screen and says what becomes of the numbers.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -254,10 +303,10 @@ public sealed partial class EntityFieldMapUnitDimensionTests
     }
 
     /// <summary>A table whose rows have a unit, except the second one, and whose columns have none; the last column is a month column.</summary>
-    private async Task<(TestDocument Chain, IReadOnlyList<string> RowKeys)> ChainWithRowUnitAsync(int unitId)
+    private async Task<(TestDocument Chain, IReadOnlyList<string> RowKeys)> ChainWithRowUnitAsync(int unitId, int monthColumns = 1)
     {
         var chain = await new TestDocumentBuilder(sql.ConnectionString)
-            .BuildAsync(monthColumns: 1, ct: CancellationToken.None).ConfigureAwait(false);
+            .BuildAsync(monthColumns: monthColumns, ct: CancellationToken.None).ConfigureAwait(false);
         var free = chain.RowDefIds[1];
         await using var db = NewDb();
         await db.RowDefs.Where(r => r.TableDefId == chain.TableDefId && r.Id != free)
