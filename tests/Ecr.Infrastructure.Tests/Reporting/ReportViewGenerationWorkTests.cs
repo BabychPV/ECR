@@ -4,6 +4,7 @@ using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Reporting;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -356,6 +357,45 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
         Assert.Equal(["Skipped"], after.Template);
         Assert.Equal(["Skipped"], after.Stable.Select(x => x.Action));
         Assert.Equal(dates, await ModifyDatesAsync(views));
+    }
+
+    /// <summary>
+    /// A view without room for names says so in its first lines, and the health card learns it from every run: also from the one after a restart
+    /// that finds nothing changed, of one template or of all.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "rpt-names-row-size")]
+    public async Task Views_without_room_for_names_are_told_again_when_nothing_changed()
+    {
+        var a = await CreateTemplateAsync("UN", [
+            (TemplateLayout.YearWithMonthColumns, TableLayoutKind.MonthsInColumns, [.. Enumerable.Range(1, 430).Select(i => new Col($"D{i:000}", CellDataType.Decimal))]),
+        ], extraYearTable: true);
+        var view = $"v_{a.TemplateCode}_SH_TB";
+        async Task<IReadOnlyList<KeyValuePair<string, int>>> SaidAsync(Func<ReportViewGenerator, Task> run)
+        {
+            var status = new ReportViewStatus();
+            await using var db = _sql.CreateContext();
+            await run(new ReportViewGenerator(db, status));
+            return status.NamesLeftOut();
+        }
+
+        var made = await SaidAsync(g => g.GenerateAllAsync(onlyIfChanged: false, default));
+        var dates = await ModifyDatesAsync([view]);
+
+        var one = Assert.Single(made);
+        Assert.Equal(view, one.Key);
+        Assert.True(one.Value > 0);
+        Assert.Equal(made, await SaidAsync(g => g.GenerateAllAsync(onlyIfChanged: true, default)));
+        Assert.Equal(made, await SaidAsync(g => g.GenerateStableViewsAsync(a.TemplateId, a.VersionIds[0], default)));
+        Assert.Equal(dates, await ModifyDatesAsync([view]));
+
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT LEFT(OBJECT_DEFINITION(OBJECT_ID(N'rpt.[{view}]')), 1000)";
+        var head = (string)(await command.ExecuteScalarAsync())!;
+        Assert.Contains($"-- No room: {one.Value} names of links, sheets or rows left out", head, StringComparison.Ordinal);
+        Assert.Contains("_SheetName_en", head, StringComparison.Ordinal);
     }
 
     /// <summary>

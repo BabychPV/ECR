@@ -286,6 +286,7 @@ GO
 
 
 -- F170: the name of the record (@Kind 5) or of the unit (7) whose key is @Value, in one language: that language, else the default one, else the code.
+-- @Value NULL - only the name of nm, for a query that has already found the record.
 -- Text that is no JSON is no name: that record shows its code, and the view is read.
 CREATE OR ALTER FUNCTION rpt.fn_LinkNameSql (@Kind tinyint, @Value nvarchar(max), @Language nvarchar(8), @DefaultLanguage nvarchar(8))
 RETURNS nvarchar(max)
@@ -293,9 +294,11 @@ AS
 BEGIN
     DECLARE @names nvarchar(20) = CASE @Kind WHEN 5 THEN N'nm.DisplayL10n' WHEN 7 THEN N'nm.NameL10n' END;
     DECLARE @json nvarchar(100) = N'CASE WHEN ISJSON(' + @names + N') = 1 THEN ' + @names + N' END';
-    RETURN N'(SELECT COALESCE(NULLIF(JSON_VALUE(' + @json + N', N''$."' + @Language + N'"''), N''''), '
+    DECLARE @name nvarchar(max) = N'COALESCE(NULLIF(JSON_VALUE(' + @json + N', N''$."' + @Language + N'"''), N''''), '
            + CASE WHEN @DefaultLanguage IS NULL OR @DefaultLanguage = @Language THEN N'' ELSE N'NULLIF(JSON_VALUE(' + @json + N', N''$."' + @DefaultLanguage + N'"''), N''''), ' END
-           + N'nm.Code) FROM ' + CASE @Kind WHEN 5 THEN N'dic.RegistryEntry' ELSE N'uom.Unit' END + N' AS nm WHERE nm.Id = ' + @Value + N')';
+           + N'nm.Code)';
+    RETURN CASE WHEN @Value IS NULL THEN @name
+                ELSE N'(SELECT ' + @name + N' FROM ' + CASE @Kind WHEN 5 THEN N'dic.RegistryEntry' ELSE N'uom.Unit' END + N' AS nm WHERE nm.Id = ' + @Value + N')' END;
 END;
 GO
 
@@ -306,8 +309,29 @@ AS
 BEGIN
     DECLARE @list nvarchar(max) = STUFF((SELECT N', ' + n.Name FROM (SELECT CAST(j.[key] AS int) AS No, JSON_VALUE(j.[value], N'$.n') AS Name FROM OPENJSON(@Names) AS j) AS n
                                           ORDER BY n.No FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'');
-    RETURN CAST((SELECT COUNT(*) FROM OPENJSON(@Names)) AS nvarchar(10)) + N' names of links, sheets or rows left out, the view has no room for them (1024 columns): '
+    RETURN CAST((SELECT COUNT(*) FROM OPENJSON(@Names)) AS nvarchar(10)) + N' names of links, sheets or rows left out, the view has no room for them (1024 columns, a row of 8060 bytes): '
            + CASE WHEN LEN(@list) > 1200 THEN LEFT(@list, 1200) + N'...' ELSE @list END;
+END;
+GO
+
+-- The same as one line for the head of the view, where whoever writes a report finds it, and out of the head again: a run that finds nothing changed
+-- does not count the names anew and still has to tell the health card. NULL - the view has all its names.
+CREATE OR ALTER FUNCTION rpt.fn_NamesLeftOutLine (@LeftOut nvarchar(1500))
+RETURNS nvarchar(1700)
+AS
+BEGIN
+    RETURN COALESCE(N'
+-- No room: ' + REPLACE(REPLACE(@LeftOut, CHAR(13), N' '), CHAR(10), N' ') + N'. Join rpt.v_RegistryEntryName or rpt.v_UnitName by the id; the name of the sheet is in _SheetDisplayName.', N'');
+END;
+GO
+
+CREATE OR ALTER FUNCTION rpt.fn_NamesLeftOutOf (@View sysname)
+RETURNS nvarchar(1500)
+AS
+BEGIN
+    DECLARE @head nvarchar(4000) = LEFT(OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(@View), N'V')), 4000);
+    DECLARE @p int = CHARINDEX(N'-- No room: ', @head);
+    RETURN CASE WHEN @p > 0 THEN SUBSTRING(@head, @p + 12, CHARINDEX(N'. Join ', @head + N'. Join ', @p) - @p - 12) END;
 END;
 GO
 
@@ -316,10 +340,15 @@ GO
 -- They come last, all in one list: a name the view has keeps its place, whatever kind it is, and new ones follow. A column of the template
 -- with such a name keeps it, ours is left out; so does the key or the text the view gives beside a column (<Code>_Id, <Code>_Text), whatever the
 -- letters: @Columns - the text of the columns of the view so far. Left out is also what does not fit: @Room - how many fit beside the other columns (a view holds 1024).
--- @Links - the links and units, JSON of c (code), k (5 link, 7 unit), e (the value in the view). A name is looked up by the key of its record
--- in the list of columns, so a report that does not ask for it reads nothing.
-CREATE OR ALTER FUNCTION rpt.fn_NameColumnsSql (@TableDefIds nvarchar(max), @ViewName sysname, @Room int, @Links nvarchar(max), @Columns nvarchar(max))
-RETURNS @r TABLE (Sql nvarchar(max) NOT NULL, LeftOut nvarchar(1500) NULL)
+-- @Bytes - the bytes a filled row has left for names (rpt.fn_ViewRowBytes): a report that sorts or groups by a tool keeps rows of 8,060 bytes at most
+-- (error 511), whatever the type of the column, so a name that would not fit is left out, never a number. 150 bytes a name: 74 letters. A name goes in
+-- all languages or in none. The names of rows (they were there before the others) and a name the view has already stay.
+-- @Links - the links and units, JSON of c (code), k (5 link, 7 unit), e (the value in the view).
+-- Joins - one lookup for all links of the table and one for all its units, whatever the number of columns and languages: they go last in the
+-- FROM of the view. Each gives exactly one line, so a report that asks for no name reads nothing. A lookup for each name in the list of columns
+-- was one more join for the server to place: with 6 links in 3 languages it needed 93 s for the plan of a wide view instead of 9.
+CREATE OR ALTER FUNCTION rpt.fn_NameColumnsSql (@TableDefIds nvarchar(max), @ViewName sysname, @Room int, @Bytes int, @Links nvarchar(max), @Columns nvarchar(max))
+RETURNS @r TABLE (Sql nvarchar(max) NOT NULL, LeftOut nvarchar(1500) NULL, Joins nvarchar(max) NOT NULL)
 AS
 BEGIN
     DECLARE @old int = OBJECT_ID(N'rpt.' + QUOTENAME(@ViewName), N'V');
@@ -368,26 +397,50 @@ BEGIN
       FROM @lang AS l LEFT JOIN @lang AS d ON d.Language = l.Def
      WHERE l.Language <> N'' AND (l.IsActive = 1 OR EXISTS (SELECT 1 FROM sys.columns AS o WHERE o.object_id = @old AND o.name COLLATE DATABASE_DEFAULT = N'_SheetName_' + l.Language));
 
-    INSERT INTO @c (Name, Grp, Ord, LangOrd, Expr)
-    SELECT n.Name, 2, k.No, l.Ordinal, x.Expr
-      FROM (SELECT CAST(j.[key] AS int) AS No, i.c AS Code, i.k AS Kind, i.e AS Value
-              FROM OPENJSON(COALESCE(@Links, N'[]')) AS j CROSS APPLY OPENJSON(j.[value]) WITH (c nvarchar(128), k tinyint, e nvarchar(max)) AS i) AS k
-     CROSS JOIN @lang AS l
+    -- LangNo - the language in the lookup; a name is <lookup>.n<link>_<language>.
+    DECLARE @n TABLE (Name nvarchar(200) NOT NULL PRIMARY KEY, Kind tinyint NOT NULL, LinkNo int NOT NULL, LangNo int NOT NULL);
+    INSERT INTO @n (Name, Kind, LinkNo, LangNo)
+    SELECT n.Name, k.Kind, k.No, l.No
+      FROM (SELECT CAST(j.[key] AS int) AS No, i.c AS Code, i.k AS Kind
+              FROM OPENJSON(COALESCE(@Links, N'[]')) AS j CROSS APPLY OPENJSON(j.[value]) WITH (c nvarchar(128), k tinyint) AS i) AS k
+     CROSS JOIN (SELECT x.Language, x.IsActive, CAST(ROW_NUMBER() OVER (ORDER BY x.Ordinal, x.Language) AS int) AS No FROM @lang AS x WHERE x.Language <> N'') AS l
      CROSS APPLY (SELECT k.Code + N'_Name_' + l.Language AS Name) AS n
-     CROSS APPLY (SELECT rpt.fn_LinkNameSql(k.Kind, k.Value, l.Language, l.Def) AS Expr) AS x
-     WHERE l.Language <> N'' AND LEN(n.Name) <= 128 AND x.Expr IS NOT NULL
+     WHERE LEN(n.Name) <= 128 AND k.Kind IN (5, 7)
        AND (l.IsActive = 1 OR EXISTS (SELECT 1 FROM sys.columns AS o WHERE o.object_id = @old AND o.name COLLATE DATABASE_DEFAULT = n.Name))
        AND NOT EXISTS (SELECT 1 FROM cfg.ColumnDef AS cd JOIN @t AS t ON t.Id = cd.TableDefId WHERE cd.IsDeleted = 0 AND cd.Code = n.Name)
        AND CHARINDEX(N' AS ' + QUOTENAME(n.Name), COALESCE(@Columns, N'')) = 0;
+    INSERT INTO @c (Name, Grp, Ord, LangOrd, Expr)
+    SELECT n.Name, 2, n.LinkNo, n.LangNo, CONCAT(CASE n.Kind WHEN 5 THEN N'lnr' ELSE N'lnu' END, N'.n', n.LinkNo, N'_', n.LangNo) FROM @n AS n;
 
-    DECLARE @o TABLE (No int NOT NULL PRIMARY KEY, Name nvarchar(200) NOT NULL, Expr nvarchar(max) NOT NULL);
-    INSERT INTO @o (No, Name, Expr)
-    SELECT ROW_NUMBER() OVER (ORDER BY COALESCE(o.column_id, 100000), c.Grp, c.Ord, c.LangOrd, c.Name), c.Name, c.Expr
+    DECLARE @o TABLE (No int NOT NULL PRIMARY KEY, Name nvarchar(200) NOT NULL, Expr nvarchar(max) NOT NULL, Grp int NOT NULL, Ord int NOT NULL, Stays bit NOT NULL, LeftOut bit NOT NULL);
+    INSERT INTO @o (No, Name, Expr, Grp, Ord, Stays, LeftOut)
+    SELECT ROW_NUMBER() OVER (ORDER BY COALESCE(o.column_id, 100000), c.Grp, c.Ord, c.LangOrd, c.Name), c.Name, c.Expr, c.Grp, c.Ord,
+           CASE WHEN c.Grp = 0 OR o.column_id IS NOT NULL THEN 1 ELSE 0 END, 0
       FROM @c AS c LEFT JOIN sys.columns AS o ON o.object_id = @old AND o.name COLLATE DATABASE_DEFAULT = c.Name;
-    INSERT INTO @r (Sql, LeftOut)
+    UPDATE @o SET LeftOut = 1 WHERE No > @Room OR (Stays = 0 AND No * 150 > @Bytes);
+    UPDATE o SET LeftOut = 1 FROM @o AS o WHERE o.Stays = 0 AND EXISTS (SELECT 1 FROM @o AS x WHERE x.Grp = o.Grp AND x.Ord = o.Ord AND x.LeftOut = 1);
+    DELETE n FROM @n AS n JOIN @o AS o ON o.Name = n.Name WHERE o.LeftOut = 1;
+    -- By FORCESEEK, as the fixed rows: a record is searched by its key, also where the server expects few of them.
+    DECLARE @joins nvarchar(max) = COALESCE((
+        SELECT CONCAT(CAST(N'' AS nvarchar(max)), N'
+OUTER APPLY (SELECT ', STUFF((SELECT CONCAT(N', MAX(CASE WHEN k.N = ', n.LinkNo, N' THEN k.l', n.LangNo, N' END) AS n', n.LinkNo, N'_', n.LangNo) AS [text()]
+                               FROM @n AS n WHERE n.Kind = s.Kind ORDER BY n.LinkNo, n.LangNo FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N''), N'
+               FROM (SELECT v.N', (SELECT CONCAT(N', ', rpt.fn_LinkNameSql(s.Kind, NULL, l.Language, l.Def), N' AS l', l.No) AS [text()]
+                                     FROM (SELECT x.Language, x.Def, CAST(ROW_NUMBER() OVER (ORDER BY x.Ordinal, x.Language) AS int) AS No FROM @lang AS x WHERE x.Language <> N'') AS l
+                                    WHERE EXISTS (SELECT 1 FROM @n AS n WHERE n.Kind = s.Kind AND n.LangNo = l.No)
+                                    ORDER BY l.No FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'
+                       FROM (VALUES ', STUFF((SELECT CONCAT(N', (', CAST(j.[key] AS int), N', ', i.e, N')') AS [text()]
+                                                FROM OPENJSON(COALESCE(@Links, N'[]')) AS j CROSS APPLY OPENJSON(j.[value]) WITH (e nvarchar(max)) AS i
+                                               WHERE EXISTS (SELECT 1 FROM @n AS n WHERE n.Kind = s.Kind AND n.LinkNo = CAST(j.[key] AS int))
+                                               ORDER BY CAST(j.[key] AS int) FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N''), N') AS v (N, Id)
+                       JOIN ', s.Source, N' AS nm WITH (FORCESEEK) ON nm.Id = v.Id) AS k) AS ', s.Alias) AS [text()]
+          FROM (VALUES (5, N'dic.RegistryEntry', N'lnr'), (7, N'uom.Unit', N'lnu')) AS s (Kind, Source, Alias)
+         WHERE EXISTS (SELECT 1 FROM @n AS n WHERE n.Kind = s.Kind)
+         ORDER BY s.Kind FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'');
+    INSERT INTO @r (Sql, LeftOut, Joins)
     SELECT COALESCE((SELECT N',
-       ' + o.Expr + N' AS ' + QUOTENAME(o.Name) FROM @o AS o WHERE o.No <= @Room ORDER BY o.No FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
-           rpt.fn_NamesLeftOut((SELECT o.Name AS n FROM @o AS o WHERE o.No > @Room ORDER BY o.No FOR JSON PATH));
+       ' + o.Expr + N' AS ' + QUOTENAME(o.Name) FROM @o AS o WHERE o.LeftOut = 0 ORDER BY o.No FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
+           rpt.fn_NamesLeftOut((SELECT o.Name AS n FROM @o AS o WHERE o.LeftOut = 1 ORDER BY o.No FOR JSON PATH)), @joins;
     RETURN;
 END;
 GO
@@ -970,7 +1023,7 @@ BEGIN
             -- ✎ D-573: генератор вʼюх «місяць - рядок» (_m) теж входить: зміна його тексту => перегенерація.
             N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateMonthView')), N''),
             -- ✎ P5: джерела гарячої й архівної гілок.
-            N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_YearTables')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ColumnsAddedLater')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LateColumnSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_RowColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NameColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LinkNameSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewRowBytes')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockPack')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockRefs')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockLists')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_BlockViewName')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
+            N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_YearTables')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ColumnsAddedLater')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LateColumnSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_RowColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NameColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NamesLeftOut')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NamesLeftOutLine')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LinkNameSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewRowBytes')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockPack')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockRefs')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockLists')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_BlockViewName')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
         -- D-474: розкладка версії (Layout = 1 - маршрутизація місяців лише для неї) входить у відбиток: зміна => перегенерація.
         -- B138: режим погодження версії (_WorkflowMode - літерал у тексті вʼюх) теж входить у відбиток.
         N';lg=', CAST((SELECT l.Language AS c, l.Ordinal AS o, l.IsActive AS a, l.DefaultLanguage AS d FROM rpt.fn_Languages() AS l ORDER BY l.Language FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),   -- F170: the names in every language
@@ -1041,7 +1094,7 @@ WITH g AS (
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateStableViews')), N''), N'|',
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewsFingerprintOf')), N''), N'|',
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateMonthView')), N''), N'|',
-            COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_YearTables')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ColumnsAddedLater')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LateColumnSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_RowColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NameColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LinkNameSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewRowBytes')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockPack')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockRefs')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockLists')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_BlockViewName')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
+            COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_YearTables')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ColumnsAddedLater')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LateColumnSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_RowColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NameColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NamesLeftOut')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NamesLeftOutLine')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LinkNameSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewRowBytes')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockPack')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockRefs')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockLists')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_BlockViewName')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
         N';lg=', CONVERT(varchar(64), HASHBYTES('SHA2_256', CAST((SELECT l.Language AS c, l.Ordinal AS o, l.IsActive AS a, l.DefaultLanguage AS d FROM rpt.fn_Languages() AS l ORDER BY l.Language FOR XML RAW(N'r'), TYPE) AS nvarchar(max))), 2),
         N';rn=', CONVERT(varchar(64), HASHBYTES('SHA2_256', CAST((SELECT r.FromColumnDefId AS f, r.ToColumnDefId AS t, r.IsLegacyGlobal AS g
                                                                      FROM cfg.ColumnRename AS r ORDER BY r.FromColumnDefId, r.ToColumnDefId
@@ -1459,7 +1512,8 @@ GO
 -- @Cols: one object a column: n slot, w column of doc.CellValue with its value ('' - text made of several), u number, f / c the layers fam / sc,
 -- s its text is in the view too, t typed values apart, r / o results (rv / orv), i given once more as <Code>_Id, fa / pa / ca / ra fragments.
 -- Bytes - the row as it is, BlockBytes - with the blocks, OutBytes - the row the view gives (OutLimit: above it a source of one row a year
--- would have to carry the numbers as text, up to 30 bytes each). Sizes come from doc.CellValue itself.
+-- would have to carry the numbers as text, up to 30 bytes each). NameBytes - what that row has left for names (rpt.fn_NameColumnsSql) when each text
+-- column of the table is filled (70 bytes, 35 letters); below zero - nothing. Sizes come from doc.CellValue itself.
 CREATE OR ALTER FUNCTION rpt.fn_ViewRowBytes (@Cols nvarchar(max))
 RETURNS TABLE
 AS
@@ -1473,7 +1527,8 @@ RETURN
     k AS (
         SELECT COALESCE(SUM(W * (1 + f + c + t + r + o) + 2 * s * (1 + f)), 0) AS Bytes,
                COALESCE(SUM(CASE WHEN u = 0 THEN W * (1 + f + c) ELSE 0 END + 2 * s * (1 + f)), 0) AS Others,
-               COALESCE(SUM(W * (1 + i) + 2 * s), 0) AS OutBytes
+               COALESCE(SUM(W * (1 + i) + 2 * s), 0) AS OutBytes,
+               COALESCE(SUM(CASE WHEN W = 2 THEN 70 ELSE 0 END), 0) AS TextBytes
           FROM j),
     -- A block that went off-row leaves a pointer of 24 bytes. Numbers a block: ten, more only where ten do not fit - a query for one number
     -- puts its whole block together, for every row (three columns of 696: CPU +18 % with blocks of ten, +53 % with fifty).
@@ -1484,7 +1539,8 @@ RETURN
                          FROM j CROSS JOIN (VALUES (10), (20), (50)) AS x (Size) WHERE j.u = 1 GROUP BY x.Size, (j.n - 1) / x.Size) AS g ON g.Size = z.Size
            GROUP BY z.Size)
     -- 600: keys, codes and service columns of the row and the bitmaps of empty values (a row is refused at run time too, error 511).
-    SELECT TOP (1) 600 + k.Bytes AS Bytes, 600 + k.Others + b.Bytes AS BlockBytes, b.Size AS BlockSize, 600 + k.OutBytes AS OutBytes, 8060 AS Limit, 6600 AS OutLimit
+    SELECT TOP (1) 600 + k.Bytes AS Bytes, 600 + k.Others + b.Bytes AS BlockBytes, b.Size AS BlockSize, 600 + k.OutBytes AS OutBytes, 8060 AS Limit, 6600 AS OutLimit,
+           8060 - 600 - k.OutBytes - k.TextBytes AS NameBytes
       FROM k CROSS JOIN b
      ORDER BY CASE WHEN 600 + k.Others + b.Bytes <= 8060 THEN b.Size ELSE 1000 - b.Size END;
 GO
@@ -1882,7 +1938,7 @@ BEGIN
             @plainAgg nvarchar(max), @plainCnt int, @numRef nvarchar(max), @strRef nvarchar(max),
             @famAgg nvarchar(max), @pkExpr nvarchar(16), @rvRef nvarchar(8), @fromSql nvarchar(max), @tiAp nvarchar(max), @rowApply nvarchar(max);
     -- RS (копії аркушів): службові колонки _SheetCopyOrdinal/_SheetDisplayName — у КІНЦІ списку (адитивні, як <Код>_Text).
-    DECLARE @sheetNameLit nvarchar(max), @copyCols nvarchar(max), @rowCols nvarchar(max), @sheetGroupJoin nvarchar(max), @links nvarchar(max), @nameCols nvarchar(max), @namesOut nvarchar(1500), @lead nvarchar(20) = N',
+    DECLARE @sheetNameLit nvarchar(max), @copyCols nvarchar(max), @rowCols nvarchar(max), @sheetGroupJoin nvarchar(max), @links nvarchar(max), @nameCols nvarchar(max), @nameJoins nvarchar(max), @namesOut nvarchar(1500), @lead nvarchar(20) = N',
        ';
     -- Q-17.slotmap: агрегати за слотом (pc / sc), літерал імені вʼюхи, бажані рядки rpt.ViewSlot і чи їх треба переписати.
     DECLARE @plainAggS nvarchar(max), @scAggS nvarchar(max), @vnLit nvarchar(300), @useSlots bit, @mapDiff bit, @ddl bit;
@@ -2528,7 +2584,7 @@ LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId' + @sheetGroupJoin
         SET @links = (SELECT c.Code AS c, c.DataType AS k, SUBSTRING(t.Txt, LEN(@lead + N'.'), LEN(t.Txt) - LEN(@lead + N'.') + 1 - LEN(N' AS ' + QUOTENAME(c.Code))) AS e
                         FROM @cf AS c JOIN @acc AS a ON a.Seq = c.Seq CROSS APPLY (SELECT a.Sel AS Txt) AS t
                        WHERE c.DataType IN (5, 7) AND c.IsMonth = 0 ORDER BY c.Seq FOR JSON PATH);
-        SELECT @nameCols = n.Sql, @namesOut = n.LeftOut FROM rpt.fn_NameColumnsSql(CAST(@id AS nvarchar(10)), @view, 1006 - @limCols - @limText, @links, CONCAT(@select, @selectText)) AS n;
+        SELECT @nameCols = n.Sql, @namesOut = n.LeftOut, @nameJoins = n.Joins FROM rpt.fn_NameColumnsSql(CAST(@id AS nvarchar(10)), @view, 1006 - @limCols - @limText, (SELECT w.NameBytes FROM rpt.fn_ViewRowBytes(@vc) AS w), @links, CONCAT(@select, @selectText)) AS n;
 
         -- ✎ P5: текст гілки SELECT..WHERE (джерела - підстановками, rpt.fn_ViewBranchSources); вʼюха - гаряча UNION ALL архівна нижче.
         SET @body = CONCAT(N'SELECT p.Id AS _ProjectId, p.Code AS _ProjectCode,
@@ -2540,7 +2596,7 @@ LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId' + @sheetGroupJoin
 LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id', @lateJoin, @sheetGroupJoin, @joins, CASE WHEN @rowCols <> N'' THEN N'
 LEFT JOIN cfg.RowDef AS rwd WITH (FORCESEEK (UQ_RowDef (TableDefId, RowKey))) ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
 OUTER APPLY rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rup
-LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id' ELSE N'' END, N'
+LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id' ELSE N'' END, @nameJoins, N'
 WHERE ti.TableDefId = ', CAST(@id AS nvarchar(10)),
 -- b14 (D-579, review L-7): a PerPeriodInstance table of a YearWithMonthColumns version is year-scoped (all values live in
 -- the year anchor); the empty rows mirrored into a lazily created month instance (GET periodKey=202611) are not data.
@@ -2575,7 +2631,7 @@ WHERE ti.TableDefId = ', CAST(@id AS nvarchar(10)),
         SET @sql = CONCAT(
 N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
 AS
-', @marker, N': ', @header, N'. Не редагувати руками.
+', @marker, N': ', @header, N'. Не редагувати руками.', rpt.fn_NamesLeftOutLine(@namesOut), N'
 ', REPLACE(rpt.fn_ViewBranchSources(@body, 0), N'{ISARC}', N'0'), N'
   AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey
 UNION ALL
@@ -2777,7 +2833,7 @@ GO
 -- Idempotent: the text is a pure function of the structure; an equal existing view is left alone (Unchanged).
 -- Result set: ViewName, Action (Created / Altered / Unchanged), Warning (nullable).
 -- AN-155d: @OnlyIfChanged = 1 — як у rpt.usp_GenerateTemplateViews (власна розширена властивість `ecr.stableviews.fingerprint`);
--- пропуск повертає один рядок (N'', N'Skipped', NULL).
+-- пропуск повертає один рядок (N'', N'Skipped', JSON of the views without room for names or NULL).
 -- ⛔ B126 (D-NEW): записувачі стабільних вʼюх ШАБЛОНУ серіалізуються. Раніше прогін «усі шаблони» (старт застосунку) знімав
 -- перелік опублікованих версій на початку, а вʼюху шаблону писав через секунди-хвилини, у циклі по всіх шаблонах; паралельна
 -- генерація шаблону після публікації писала свіжий стан РАНІШЕ, і застарілий знімок перетирав її (вʼюха без нової версії до
@@ -3117,7 +3173,7 @@ BEGIN
             DELETE FROM rpt.ViewFingerprint WHERE Kind = 'W' AND Id = @tid;
         COMMIT TRANSACTION;
         INSERT INTO @result (ViewName, Action, Warning)
-        SELECT LEFT(gg.ViewName, 128), N'Skipped', NULL FROM @groups AS gg WHERE gg.TemplateId = @tid;
+        SELECT LEFT(gg.ViewName, 128), N'Skipped', rpt.fn_NamesLeftOutOf(LEFT(gg.ViewName, 128)) FROM @groups AS gg WHERE gg.TemplateId = @tid;
         IF @Nested = 1
             SET @ResultJson = (SELECT ViewName, Action, Warning FROM @result FOR JSON PATH, INCLUDE_NULL_VALUES);
         ELSE
@@ -3145,7 +3201,10 @@ BEGIN
                            ON dep.referencing_id = OBJECT_ID(N'rpt.' + QUOTENAME(gg.ViewName), N'V') AND dep.referenced_id = OBJECT_ID(N'rpt.ViewSlot', N'U')
                         WHERE NOT EXISTS (SELECT 1 FROM rpt.ViewSlot AS vs WHERE vs.ViewName = gg.ViewName))
     BEGIN
-        SELECT CAST(N'' AS sysname) AS ViewName, CAST(N'Skipped' AS nvarchar(16)) AS Action, CAST(NULL AS nvarchar(2000)) AS Warning;
+        -- One row for all of them; the views without room for names in it as JSON of v (view), w (what was said).
+        SELECT CAST(N'' AS sysname) AS ViewName, CAST(N'Skipped' AS nvarchar(16)) AS Action,
+               (SELECT x.v, x.w FROM (SELECT gg.ViewName AS v, rpt.fn_NamesLeftOutOf(LEFT(gg.ViewName, 128)) AS w FROM @groups AS gg) AS x
+                 WHERE x.w IS NOT NULL ORDER BY x.v FOR JSON PATH) AS Warning;
         RETURN;
     END
 
@@ -3185,7 +3244,7 @@ BEGIN
                                            AND NOT EXISTS (SELECT 1 FROM rpt.ViewSlot AS vs WHERE vs.ViewName = gg.ViewName))))
             BEGIN
                 INSERT INTO @result (ViewName, Action, Warning)
-                SELECT LEFT(gg.ViewName, 128), N'Skipped', NULL FROM @groups AS gg WHERE gg.TemplateId = @dTid;
+                SELECT LEFT(gg.ViewName, 128), N'Skipped', rpt.fn_NamesLeftOutOf(LEFT(gg.ViewName, 128)) FROM @groups AS gg WHERE gg.TemplateId = @dTid;
                 FETCH NEXT FROM cur_tpl INTO @dTid, @dAnchor, @dCode;
                 CONTINUE;
             END
@@ -3289,7 +3348,7 @@ BEGIN
     DECLARE @rvPred bit, @rvRef nvarchar(8), @conflictCodes nvarchar(1500), @hasText bit, @hasId bit, @extra int;
     DECLARE @limText int, @lastRc bit;   -- B6 L8 / B170: column budget; Rc of the latest version of the code
     -- RS (копії аркушів): службові колонки _SheetCopyOrdinal/_SheetDisplayName — у КІНЦІ списку (адитивні).
-    DECLARE @sheetNameCase nvarchar(max), @copyCols nvarchar(max), @rowCols nvarchar(max), @sheetGroupJoin nvarchar(max), @links nvarchar(max), @nameCols nvarchar(max), @namesOut nvarchar(1500), @lead nvarchar(20) = N',
+    DECLARE @sheetNameCase nvarchar(max), @copyCols nvarchar(max), @rowCols nvarchar(max), @sheetGroupJoin nvarchar(max), @links nvarchar(max), @nameCols nvarchar(max), @nameJoins nvarchar(max), @namesOut nvarchar(1500), @lead nvarchar(20) = N',
        ';
     -- Q-17.slotmap: як у rpt.usp_GenerateTemplateViews - агрегати за слотом і бажані рядки rpt.ViewSlot (усі Id коду й аліасів).
     DECLARE @plainAggS nvarchar(max), @scAggS nvarchar(max), @vnLit nvarchar(300), @useSlots bit, @mapDiff bit, @ddl bit, @slotAgg nvarchar(max);
@@ -3393,7 +3452,7 @@ BEGIN
                     WHERE s.Kind = 'T' AND s.Id = (SELECT MIN(x.TableDefId) FROM @gt AS x WHERE x.GroupId = @g) AND s.Fingerprint = @tfp
                       AND s.ViewsSig = rpt.fn_ViewsSig((SELECT @view AS n FOR JSON PATH)))
         BEGIN
-            INSERT INTO @result VALUES (@view, N'Skipped', NULL);
+            INSERT INTO @result VALUES (@view, N'Skipped', rpt.fn_NamesLeftOutOf(@view));
             GOTO next_group;
         END
         SELECT @select = N'', @selectText = N'', @joins = N'', @n = 0, @plainCnt = 0, @plainAgg = N'', @ownerRows = N'', @ownerCells = N'',
@@ -4116,7 +4175,19 @@ N'SELECT p.Id AS _ProjectId, p.Code AS _ProjectCode,
         SET @links = (SELECT c.Code AS c, c.LastType AS k, SUBSTRING(t.Txt, LEN(@lead + N'.'), LEN(t.Txt) - LEN(@lead + N'.') + 1 - LEN(N' AS ' + QUOTENAME(c.Code))) AS e
                         FROM @cols AS c JOIN @acc AS a ON a.Seq = c.Seq CROSS APPLY (SELECT a.Sel AS Txt) AS t
                        WHERE c.LastType IN (5, 7) AND c.LastIsMonth = 0 AND c.Conflict = 0 ORDER BY c.Seq FOR JSON PATH);
-        SELECT @nameCols = n.Sql, @namesOut = n.LeftOut FROM rpt.fn_NameColumnsSql(@tids, @view, 1005 - @n - @extra, @links, CONCAT(@select, @selectText)) AS n;
+        -- The names of month columns with any other code: rpt.<view>_mm gives each a column of its own BESIDE all columns of this view, as long as a
+        -- number also where it is empty. Its rows are sorted too, so the names here leave room for them.
+        DELETE FROM @mf;
+        IF EXISTS (SELECT 1 FROM @ci WHERE IsMonth = 1)
+        BEGIN
+            DECLARE @groupIds nvarchar(max) = N'[' + @tids + N']';
+            INSERT INTO @mf (Code, Name, Mo, Born)
+            SELECT f.Code, f.Name, f.MonthNumber, f.Born FROM rpt.fn_MonthNames(@groupIds) AS f WHERE f.RuleNo > 0;
+        END
+        DECLARE @nameBytes int = (SELECT w.NameBytes FROM rpt.fn_ViewRowBytes(@vc) AS w)
+            - COALESCE((SELECT SUM(f.W) FROM (SELECT MAX(CASE WHEN c.LastType = 0 OR c.Conflict = 1 THEN 72 ELSE 19 END) AS W
+                                                FROM @mf AS m JOIN @cols AS c ON c.Code = m.Code GROUP BY m.Name) AS f), 0);
+        SELECT @nameCols = n.Sql, @namesOut = n.LeftOut, @nameJoins = n.Joins FROM rpt.fn_NameColumnsSql(@tids, @view, 1005 - @n - @extra, @nameBytes, @links, CONCAT(@select, @selectText)) AS n;
         SET @tail = CONCAT(N' AS bit) AS _IsArchived,
        ', @wfCase, N' AS _WorkflowMode,
        ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission', @rowCols, @nameCols, N'
@@ -4124,7 +4195,7 @@ N'SELECT p.Id AS _ProjectId, p.Code AS _ProjectCode,
 LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id', @lateJoin, @sheetGroupJoin, @joins, CASE WHEN @rowCols <> N'' THEN N'
 LEFT JOIN cfg.RowDef AS rwd WITH (FORCESEEK (UQ_RowDef (TableDefId, RowKey))) ON rwd.TableDefId = ti.TableDefId AND rwd.RowKey = r.RowKey
 OUTER APPLY rpt.fn_MonthUnder(rwd.ParentRowDefId) AS rup
-LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id' ELSE N'' END, N'
+LEFT JOIN rpt.fn_TotalRows() AS tot ON tot.RowDefId = rwd.Id' ELSE N'' END, @nameJoins, N'
 WHERE ti.TableDefId IN (', @tids, N')',
              -- b14 (D-579, review L-7): empty mirror rows of year-scoped PerPeriodInstance tables, and what the page does not show (as in the versioned view)
              CASE WHEN @ysTids IS NULL THEN N'' ELSE CONCAT(N'
@@ -4154,7 +4225,7 @@ WHERE ti.TableDefId IN (', @tids, N')',
         SET @sql = CONCAT(
 N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
 AS
-', @marker, N': ', @header, N'. Не редагувати руками.
+', @marker, N': ', @header, N'. Не редагувати руками.', rpt.fn_NamesLeftOutLine(@namesOut), N'
 ', @selHead, N'0', @tail, N'
 UNION ALL
 ', @selHead, N'1', @tailArc, N';');
@@ -4249,7 +4320,7 @@ UNION ALL
             END
         END
         IF @namesOut IS NOT NULL
-            SET @warning = LEFT(CONCAT(@warning + N'; ', @namesOut), 2000);
+            SET @warning = LEFT(CONCAT(@namesOut, N'; ' + @warning), 2000);   -- first: the health card reads the count
         SET @warning = CASE WHEN @tight IS NULL THEN @warning ELSE LEFT(@tight + COALESCE(N'; ' + @warning, N''), 2000) END;
         SET @existing = OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V'));
         SET @pos = CHARINDEX(@marker, @existing);
@@ -4266,13 +4337,6 @@ UNION ALL
                             THEN 1 ELSE 0 END;
         -- ✎ D-573: вʼюха «місяць - рядок» rpt.<вʼюха>_m поряд (rpt.usp_GenerateMonthView): місяць і тип - ОСТАННЬОЇ версії коду
         -- (@cols, як колонки широкої). Широка без змін - спершу питання, чи _m потрібен DDL.
-        DELETE FROM @mf;
-        IF EXISTS (SELECT 1 FROM @ci WHERE IsMonth = 1)
-        BEGIN
-            DECLARE @groupIds nvarchar(max) = N'[' + @tids + N']';
-            INSERT INTO @mf (Code, Name, Mo, Born)
-            SELECT f.Code, f.Name, f.MonthNumber, f.Born FROM rpt.fn_MonthNames(@groupIds) AS f WHERE f.RuleNo > 0;
-        END
         -- The year versions whose rows show every month in every period: all versions of the table, or their list for the rows of the view.
         -- HasMonths: a table with its months only in rows has no month columns, although it is read like one that has (LayoutKind).
         DECLARE @yearVersions nvarchar(max), @yearAll bit;

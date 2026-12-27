@@ -133,6 +133,32 @@ public sealed class ReportViewsHealthTests
         Assert.DoesNotContain("too wide", (await CheckAsync(status)).Description, StringComparison.Ordinal);
     }
 
+    /// <summary>Views without room for names: the card gives each with its count and the way to a name, beside the remark about the width, and forgets it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public async Task Views_without_room_for_names_are_listed_with_the_way_to_get_them()
+    {
+        var status = new ReportViewStatus();
+        status.NamesLeftOut("v_B_S_T", 24);
+        status.NamesLeftOut("v_A_S_T", 3);
+
+        var said = await CheckAsync(status);
+
+        Assert.Equal(HealthStatus.Healthy, said.Status);
+        Assert.Contains("rpt.v_A_S_T (3), rpt.v_B_S_T (24)", said.Description, StringComparison.Ordinal);
+        Assert.Contains("join rpt.v_RegistryEntryName", said.Description, StringComparison.Ordinal);
+        Assert.Equal(2, said.Data["namesLeftOut"]);
+
+        status.RowWidth("v_C_S_T", "template C, sheet S, table T: 9000 bytes, the limit is 8060");
+        var both = await CheckAsync(status);
+        Assert.Contains("template C, sheet S", both.Description, StringComparison.Ordinal);
+        Assert.Contains("rpt.v_B_S_T (24)", both.Description, StringComparison.Ordinal);
+
+        status.NamesLeftOut("v_A_S_T", 0);
+        status.NamesLeftOut("v_B_S_T", 0);
+        Assert.DoesNotContain("no room", (await CheckAsync(status)).Description, StringComparison.Ordinal);
+    }
+
     /// <summary>Two runs at once are usual after an update: green while the job comes back, yellow when its repeats have ended.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]

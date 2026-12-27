@@ -406,10 +406,13 @@ public sealed partial class ReportViewGenerator(
                     failed ??= WithoutDetail(reader.GetString(2));
                 }
 
-                if (!string.Equals(reader.GetString(1), "Skipped", StringComparison.Ordinal))
+                TellNames(reader.GetString(0), reader.IsDBNull(2) ? null : reader.GetString(2));
+                if (string.Equals(reader.GetString(1), "Skipped", StringComparison.Ordinal))
                 {
-                    status?.RowWidth(reader.GetString(0), TooWide(reader.IsDBNull(2) ? null : reader.GetString(2)));
+                    continue;   // said again for the card only: the log had it when the view was made
                 }
+
+                status?.RowWidth(reader.GetString(0), TooWide(reader.IsDBNull(2) ? null : reader.GetString(2)));
 
                 if (!reader.IsDBNull(2) && logger is not null)
                 {
@@ -436,6 +439,32 @@ public sealed partial class ReportViewGenerator(
 
         return (sawSkipped && !sawOther, blocked);
     }
+
+    /// <summary>Tells the card which views have no room for names; the one row of a run that found nothing to do holds all of them as JSON.</summary>
+    private void TellNames(string view, string? warning)
+    {
+        if (view.Length > 0)
+        {
+            status?.NamesLeftOut(view, NamesLeftOut(warning));
+        }
+        else if (warning is not null)
+        {
+            using var views = System.Text.Json.JsonDocument.Parse(warning);
+            foreach (var one in views.RootElement.EnumerateArray())
+            {
+                status?.NamesLeftOut(one.GetProperty("v").GetString()!, NamesLeftOut(one.GetProperty("w").GetString()));
+            }
+        }
+    }
+
+    /// <summary>How many names the warning of the procedure says were left out; 0 - none.</summary>
+    /// <param name="warning">Text of the column <c>Warning</c>.</param>
+    /// <returns>The count.</returns>
+    internal static int NamesLeftOut(string? warning)
+        => warning is not null && LeftOutCount().Match(warning) is { Success: true } m ? int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
+
+    [GeneratedRegex("(?:^|; )([0-9]+) names of links, sheets or rows left out", RegexOptions.CultureInvariant)]
+    private static partial Regex LeftOutCount();
 
     /// <summary>How <c>rpt.usp_GenerateStableViews</c> begins the warning of a row that does not fit.</summary>
     private const string TooWidePrefix = "row too wide: ";
