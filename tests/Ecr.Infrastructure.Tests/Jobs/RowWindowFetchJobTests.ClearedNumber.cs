@@ -80,20 +80,7 @@ public sealed partial class RowWindowFetchJobTests
         await HumanWriteAsync(stand, "R1", Emptied(stand, seen: 5m));
         Assert.True(await IsQueuedHourlyAsync(stand));
 
-        await using (var db = sql.CreateContext())
-        {
-            var policy = new PeriodPolicy(EcrCode.Create($"TW{Guid.NewGuid():N}"[..12]), 0, 1, 2, 60);
-            db.PeriodPolicies.Add(policy);
-            await db.SaveChangesAsync();
-            var version = await db.Projects.Where(p => p.Id == stand.ProjectId).Select(p => p.TemplateVersionId).SingleAsync();
-            var template = await db.TemplateVersions.Where(v => v.Id == version).Select(v => v.TemplateId).SingleAsync();
-            await db.ProjectTemplates.Where(t => t.ProjectId == stand.ProjectId && t.TemplateId == template).ExecuteDeleteAsync();
-            var ruled = new ProjectTemplate(stand.ProjectId, template, version);
-            ruled.SetRule(ProjectTemplateRuleKind.Monthly, policy.Id, null, yearEndAutoReopen: false, Project.MaxWindowOffsetDays);
-            db.ProjectTemplates.Add(ruled);
-            await db.Projects.Where(p => p.Id == stand.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, ProjectStatus.Active));
-            await db.SaveChangesAsync();
-        }
+        await CloseByTemplateAsync(stand);
 
         Assert.False(await IsQueuedHourlyAsync(stand));
         var asked = source.Requests.Count;
@@ -104,6 +91,51 @@ public sealed partial class RowWindowFetchJobTests
             "INSERT INTO doc.DocumentPeriodReopen (DocumentId, PeriodKey, OpenedAt, OpenedByUserId, OpenUntil, Reason) "
             + $"VALUES ({stand.DocumentId}, 202601, SYSUTCDATETIME(), 1, DATEADD(day, 1, SYSUTCDATETIME()), N'correction')");
         Assert.True(await IsQueuedHourlyAsync(stand));
+    }
+
+    /// <summary>The limit of the hourly look is for months that are open: one its template has closed does not take the place of another.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F145b")]
+    public async Task A_month_its_template_has_closed_does_not_take_the_place_of_an_open_one()
+    {
+        await using var closed = await EmptiedStandAsync();
+        await using var open = await EmptiedStandAsync();
+        await CloseByTemplateAsync(closed);
+
+        await using var db = sql.CreateContext();
+        for (var draw = 0; draw < 20; draw++)
+        {
+            var table = Assert.Single(await EmptiedWindowCells.TablesAsync(db, false, 1, DateTime.UtcNow, null, CancellationToken.None));
+            Assert.NotEqual(closed.InstanceId, table.TableInstanceId);
+        }
+    }
+
+    private async Task<Stand> EmptiedStandAsync()
+    {
+        var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        await HumanWriteAsync(stand, "R1", Emptied(stand, seen: 5m));
+        return stand;
+    }
+
+    /// <summary>The template of the stand closes January 2026 in February; the project keeps it open.</summary>
+    private async Task CloseByTemplateAsync(Stand stand)
+    {
+        await using var db = sql.CreateContext();
+        var policy = new PeriodPolicy(EcrCode.Create($"TW{Guid.NewGuid():N}"[..12]), 0, 1, 2, 60);
+        db.PeriodPolicies.Add(policy);
+        await db.SaveChangesAsync();
+        var version = await db.Projects.Where(p => p.Id == stand.ProjectId).Select(p => p.TemplateVersionId).SingleAsync();
+        var template = await db.TemplateVersions.Where(v => v.Id == version).Select(v => v.TemplateId).SingleAsync();
+        await db.ProjectTemplates.Where(t => t.ProjectId == stand.ProjectId && t.TemplateId == template).ExecuteDeleteAsync();
+        var ruled = new ProjectTemplate(stand.ProjectId, template, version);
+        ruled.SetRule(ProjectTemplateRuleKind.Monthly, policy.Id, null, yearEndAutoReopen: false, Project.MaxWindowOffsetDays);
+        db.ProjectTemplates.Add(ruled);
+        await db.Projects.Where(p => p.Id == stand.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, ProjectStatus.Active));
+        await db.SaveChangesAsync();
     }
 
     /// <summary>The month that keeps the emptied cell is approved: the source is not asked and the cell stays as it was approved.</summary>
