@@ -294,8 +294,8 @@ public sealed class DocumentReadScope
     /// <param name="year">Year.</param>
     /// <remarks>
     /// Without a participation, and where the owner does not decide, a period enters the decision only by the role layers that cover it
-    /// (<see cref="NarrowedAccess.CoversPeriod"/>): the same layers, the same limits. In the other cases the month of a column counts too, so
-    /// every month stands for itself. The period of the limits given back may be another month with the same limits: ask only what is closed.
+    /// (<see cref="NarrowedAccess.CoversPeriod"/>): the same layers, the same limits; without such layers this holds where the owner decides too.
+    /// In the other cases the month of a column counts as well, so every month stands for itself. The period of the limits given back may be another month with the same limits: ask only what is closed.
     /// </remarks>
     public IReadOnlyList<DocumentReadScope> LimitsOfYear(int year)
     {
@@ -305,14 +305,14 @@ public sealed class DocumentReadScope
         }
 
         var months = Enumerable.Range(1, 12).Select(m => PeriodKey.Create(year, m));
+        var layers = _profile.Scoped.TryGetValue(_projectId, out var scoped) ? scoped.Narrowed : [];
         List<DocumentReadScope> limits;
-        if (_grants.Count > 0 || _profile.IsOwnerScoped(_projectId))
+        if (_grants.Count > 0 || (layers.Count > 0 && _profile.IsOwnerScoped(_projectId)))
         {
             limits = [.. months.Select(InPeriod)];
         }
         else
         {
-            var layers = _profile.Scoped.TryGetValue(_projectId, out var scoped) ? scoped.Narrowed : [];
             string Covering(PeriodKey period) => string.Concat(layers.Select(l => l.CoversPeriod(period) ? '1' : '0'));
 
             // The month these limits are of: what is known about it already is not worked out again.

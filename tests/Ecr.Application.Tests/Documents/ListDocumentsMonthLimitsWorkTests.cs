@@ -25,11 +25,14 @@ public sealed class ListDocumentsMonthLimitsWorkTests
     private static readonly DateTime Changed = new(2026, 3, 5, 0, 0, 0, DateTimeKind.Utc);
 
     /// <summary>Work is counted as questions to the rights of the role: one a resource and a decision.</summary>
-    [Fact]
-    public async Task The_work_on_the_limits_does_not_grow_with_the_documents_nor_with_the_months()
+    /// <param name="ownerDecides">A project where the owner decides and the reader, an owner, has no role limited to months.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_work_on_the_limits_does_not_grow_with_the_documents_nor_with_the_months(bool ownerDecides)
     {
-        var one = await QuestionsAsync(documents: 1);
-        var ten = await QuestionsAsync(documents: 10);
+        var one = await QuestionsAsync(documents: 1, ownerDecides);
+        var ten = await QuestionsAsync(documents: 10, ownerDecides);
 
         Assert.True(one > 0);
         Assert.Equal(one, ten);
@@ -41,7 +44,7 @@ public sealed class ListDocumentsMonthLimitsWorkTests
 
     /// <summary>
     /// The rule asked month by month over limits made for that month alone gives the same list and the same marks: roles limited to months,
-    /// to sheets, both and neither, several at once, closed sheets, tables and columns, a project where the owner decides, copies of sheets.
+    /// to sheets, both and neither, several at once, closed sheets, tables and columns, a project where the owner decides, documents shared with the reader, copies of sheets.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -53,12 +56,16 @@ public sealed class ListDocumentsMonthLimitsWorkTests
         for (var i = 0; i < 400; i++)
         {
             var (snapshot, resources) = Template(sheets: 3, tables: 2, columns: 14);
-            var profile = Profile([.. Enumerable.Range(0, random.Next(1, 5)).Select(_ => Layer(random, resources))], ownerDecides, random.Next(4) == 0 ? resources[random.Next(resources.Count)] : null);
+            var layers = Enumerable.Range(0, random.Next(0, 5)).Select(_ => Layer(random, resources)).ToList();
+            var shared = Enumerable.Range(0, random.Next(3) == 0 ? random.Next(1, 4) : 0).Select(_ => Shared(random)).ToList();
+            var profile = Profile(
+                layers, ownerDecides, random.Next(4) == 0 ? new HashSet<string> { resources[random.Next(resources.Count)] } : new HashSet<string>(),
+                readsProject: layers.Count == 0 || random.Next(3) == 0, participates: shared.Count > 0);
             int? period = random.Next(3) == 0 ? null : (Year * 100) + random.Next(1, 13);
             int? year = period is null && random.Next(2) == 0 ? Year : null;
             int? staleYear = random.Next(2) == 0 ? Year : null;
             var owner = random.Next(2) == 0 ? UserId : 77;
-            DocumentReadScope Fresh() => DocumentReadScope.For(profile, Project, snapshot, owner);
+            DocumentReadScope Fresh() => DocumentReadScope.ForParticipant(profile, Project, snapshot, shared, owner);
             string[] sheets = random.Next(2) == 0 ? ["S1", "S2"] : ["S1", "S2", "S3"];
             var document = Document(1, sheets) with { OwnerUserId = owner };
             var access = Substitute.For<IAccessDecisionService>();
@@ -82,7 +89,7 @@ public sealed class ListDocumentsMonthLimitsWorkTests
             var someMonth = year is not null && profile.Scoped[Project].Narrowed.Any(l => l.PeriodFrom is not null) && Enumerable.Range(1, 12).Any(m => ClosedInProject(In(m)));
             var stale = narrowed || someMonth || ClosedInProject(own) || (staleYear is not null && Enumerable.Range(1, 12).Any(m => ClosedInProject(In(m))));
 
-            var what = $"case {i}, period {period}, year {year}, stale year {staleYear}, owner {owner}";
+            var what = $"case {i}, period {period}, year {year}, stale year {staleYear}, owner {owner}, {layers.Count} layers, {shared.Count} shared";
             Assert.True((last ? (DateTime?)null : Changed) == row.ModifiedAt, what);
             Assert.True((last ? null : "Editor") == row.ModifiedByDisplayName, what);
             Assert.True((last ? null : "Approver") == row.ApproverDisplayName, what);
@@ -100,21 +107,22 @@ public sealed class ListDocumentsMonthLimitsWorkTests
         Assert.Contains(seen, s => !s.Item1 && s.Item2);
     }
 
-    private static async Task<int> QuestionsAsync(int documents)
+    private static async Task<int> QuestionsAsync(int documents, bool ownerDecides)
     {
         var (snapshot, _) = Template(sheets: 3, tables: 4, columns: 20);
         var denies = new CountingSet();
-        var profile = Profile(
-            [new NarrowedAccess(
+        IReadOnlyList<NarrowedAccess> months = ownerDecides
+            ? []
+            : [new NarrowedAccess(
                 null, new PeriodKey(202601), new PeriodKey(202612),
-                new Dictionary<string, GrantLevel> { [$"{ResourceKind.Project}:{Project}"] = GrantLevel.Read }, denies, new HashSet<int> { 5 }, new HashSet<string>())],
-            ownerDecides: false, denied: null);
+                new Dictionary<string, GrantLevel> { [$"{ResourceKind.Project}:{Project}"] = GrantLevel.Read }, denies, new HashSet<int> { 5 }, new HashSet<string>())];
+        var profile = Profile(months, ownerDecides, ownerDecides ? denies : new HashSet<string>(), readsProject: ownerDecides, participates: false);
         var access = Substitute.For<IAccessDecisionService>();
         access.ReadScopeAsync(profile, Arg.Any<long>(), Arg.Any<CancellationToken>())
-            .Returns(_ => DocumentReadScope.For(profile, Project, snapshot));
+            .Returns(_ => DocumentReadScope.For(profile, Project, snapshot, UserId));
 
         var rows = await DocumentSheetVisibility.ApplyAsync(
-            access, profile, [.. Enumerable.Range(1, documents).Select(i => Document(i, ["S1", "S2", "S3"]))], 202603, known: null, CancellationToken.None, staleYear: Year);
+            access, profile, [.. Enumerable.Range(1, documents).Select(i => Document(i, ["S1", "S2", "S3"]) with { OwnerUserId = UserId })], 202603, known: null, CancellationToken.None, staleYear: Year);
 
         Assert.Equal(documents, rows.Count);
         Assert.All(rows, r => Assert.Equal(Changed, r.ModifiedAt));
@@ -172,7 +180,19 @@ public sealed class ListDocumentsMonthLimitsWorkTests
         };
     }
 
-    private static AccessProfile Profile(IReadOnlyList<NarrowedAccess> layers, bool ownerDecides, string? denied)
+    /// <summary>A part of the document given to the reader: all of it, a sheet or a table, in every month, in one, or a column month.</summary>
+    private static ParticipationGrant Shared(Random random)
+    {
+        var sheet = random.Next(1, 4);
+        var month = random.Next(1, 13);
+        return new ParticipationGrant(
+            random.Next(2) == 0 ? GrantLevel.Read : GrantLevel.Write, random.Next(4) == 0 ? null : $"S{sheet}",
+            random.Next(2) == 0 ? null : $"T{sheet}{random.Next(1, 3)}", random.Next(2) == 0 ? null : PeriodKey.Create(Year, month),
+            random.Next(3) == 0 ? (byte)month : null);
+    }
+
+    private static AccessProfile Profile(
+        IReadOnlyList<NarrowedAccess> layers, bool ownerDecides, IReadOnlySet<string> denied, bool readsProject, bool participates)
         => new()
         {
             OwnerScopedProjectIds = ownerDecides ? new HashSet<int> { Project } : new HashSet<int>(),
@@ -180,8 +200,11 @@ public sealed class ListDocumentsMonthLimitsWorkTests
             UserId = UserId,
             SecurityStamp = "s1",
             Permissions = new HashSet<string> { "Document.View" },
-            Grants = new Dictionary<string, GrantLevel>(),
-            Denies = denied is null ? new HashSet<string>() : new HashSet<string> { denied },
+            Grants = readsProject
+                ? new Dictionary<string, GrantLevel> { [$"{ResourceKind.Project}:{Project}"] = GrantLevel.Read }
+                : new Dictionary<string, GrantLevel>(),
+            Denies = denied,
+            HasDocumentParticipations = participates,
             RoleIds = new HashSet<int> { 5 },
             Scoped = new Dictionary<int, ScopedProjectAccess>
             {
