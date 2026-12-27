@@ -39,7 +39,7 @@ public sealed partial class MonthMirrorRowsApiTests
             async (s, app, client, page) =>
             {
                 await ExpectAsync(app, HttpStatusCode.OK, page.PatchNewRowAsync(client, "LATER", ("PLAIN", "3"))).ConfigureAwait(true);
-                await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                await QuietAsync(s).ConfigureAwait(true);
                 Assert.Equal(4m, await SumOfYearAsync(s, total).ConfigureAwait(true));
 
                 // A wrong number shows that the ordered calculation has really written the approved month.
@@ -51,7 +51,7 @@ public sealed partial class MonthMirrorRowsApiTests
 
                 await ApprovedTooAsync(app, s).ConfigureAwait(true);
                 await UntilAsync(async () => await SumOfYearAsync(s, total).ConfigureAwait(false) != 1m).ConfigureAwait(true);
-                await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                await QuietAsync(s).ConfigureAwait(true);
                 Assert.Equal(4m, await SumOfYearAsync(s, total).ConfigureAwait(true));
 
                 await ExpectAsync(app, HttpStatusCode.NoContent, ReopenAsync(client, s, 1)).ConfigureAwait(true);
@@ -87,7 +87,7 @@ public sealed partial class MonthMirrorRowsApiTests
             async (s, app, client, page) =>
             {
                 await ExpectAsync(app, HttpStatusCode.OK, page.PatchNewRowAsync(client, "LATER", ("M10", "3"))).ConfigureAwait(true);
-                await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                await QuietAsync(s).ConfigureAwait(true);
                 await CountedWithLateRowAsync(s, total, 7m).ConfigureAwait(true);
 
                 foreach (var trigger in new[] { first, "button of the project", "edit in October", "late row 5" }.Distinct().Append("button of the project"))
@@ -102,7 +102,7 @@ public sealed partial class MonthMirrorRowsApiTests
                         await AskForCalculationAsync(s, app, client, trigger).ConfigureAwait(true);
                     }
 
-                    await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                    await QuietAsync(s).ConfigureAwait(true);
                     var now = await SumOfYearAsync(s, total).ConfigureAwait(true);
                     Assert.True(now == 7m, $"{trigger}: the approved total of 7 is {now}. {await StateAsync(s).ConfigureAwait(true)}");
                     await using var db = s.Builder.CreateContext();
@@ -149,24 +149,24 @@ public sealed partial class MonthMirrorRowsApiTests
                     await AddLateRowAsync(s, elsewhere).ConfigureAwait(true);
                     await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, Oct, s.RowKey, ("M10", 299m))).ConfigureAwait(true);
                     await UntilAsync(async () => await SumOfYearAsync(s, total).ConfigureAwait(false) == 299m).ConfigureAwait(true);
-                    await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                    await QuietAsync(s).ConfigureAwait(true);
                     Assert.Equal(299m, await SumOfYearAsync(s, total).ConfigureAwait(true));
                 }
 
                 await ExpectAsync(app, HttpStatusCode.OK, page.PatchNewRowAsync(client, "LATER", ("M10", "3"))).ConfigureAwait(true);
                 foreach (var october in OctoberValues)
                 {
-                    await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                    await QuietAsync(s).ConfigureAwait(true);
                     await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, Oct, s.RowKey, ("M10", october))).ConfigureAwait(true);
                     await UntilAsync(async () => await SumOfYearAsync(s, total).ConfigureAwait(false) == october).ConfigureAwait(true);
                     Assert.Equal(october, await SumOfYearAsync(s, total).ConfigureAwait(true));
 
-                    await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                    await QuietAsync(s).ConfigureAwait(true);
                     var late = await RowOnPageAsync(client, page, "LATER").ConfigureAwait(true);
                     await ExpectAsync(
                         app, HttpStatusCode.OK,
                         page.PatchSeenRowAsync(client, late, ("M10", october == 300m ? "5" : "6"))).ConfigureAwait(true);
-                    await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                    await QuietAsync(s).ConfigureAwait(true);
                     Assert.Equal(october, await SumOfYearAsync(s, total).ConfigureAwait(true));
                 }
             },
