@@ -253,9 +253,9 @@ public sealed class ArchivePortionedRemovalTests(SqlServerFixture sql)
                     EXEC sp_getapplock @Resource = N'h04.pause', @LockMode = 'Shared', @LockOwner = 'Transaction', @LockTimeout = 120000;
             END
             """);
+        var transfer = Task.CompletedTask;
         try
         {
-            Task transfer;
             await using (var gate = new SqlConnection(sql.ConnectionString + ";Pooling=false"))
             {
                 await gate.OpenAsync();
@@ -281,6 +281,8 @@ public sealed class ArchivePortionedRemovalTests(SqlServerFixture sql)
         }
         finally
         {
+            // The gate is open by now: the transfer ends first, or the way back would be refused and hide what went wrong.
+            _ = await Record.ExceptionAsync(() => transfer);
             await ExecuteAsync("DROP TRIGGER IF EXISTS itg.TR_H04Pause;");
             await RestoreAsync(doc.ProjectId, FirstRunPeriod);
         }
