@@ -887,12 +887,25 @@ function CellHistory({
 
   const { items, ownerPeriod } = cellHistoryItems(history.data.items, periodKey);
 
+  // F183L1: the project was moved between versions, and of some entries it is not certain to which column they belong.
+  const mayMiss = history.data.mayMissEntries && (
+    <Text size="xs" c="dimmed" px="sm" pt="xs" data-inspector-may-miss="">
+      {t('inspector.history.mayMissEntries')}
+    </Text>
+  );
+
   if (items.length === 0) {
-    return <Empty title={t('inspector.noHistoryTitle')} hint={t('inspector.noHistoryHint')} />;
+    return (
+      <>
+        {mayMiss}
+        <Empty title={t('inspector.noHistoryTitle')} hint={t('inspector.noHistoryHint')} />
+      </>
+    );
   }
 
   return (
     <>
+      {mayMiss}
       {/* Q-17: changes came from the owner period — name it, so that "changed in January" does not read as a foreign month.
           ✎ B178: only for a NON-monthly value (year anchor, L7c). A monthly column (`ownerPeriodKey` set) belongs to
           its own month — history from its period is not "common to all months of the year"; the list is the same, no note. */}

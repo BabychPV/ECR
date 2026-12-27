@@ -97,6 +97,20 @@ public sealed class GetCellChangesHandler(
     /// </remarks>
     public async Task<PagedResult<CellChangeView>> HandleAsync(
         CellChangeFilter filter, CursorRequest page, CancellationToken ct)
+        => (await ReadAsync(filter, page, ct).ConfigureAwait(false)).Page;
+
+    /// <summary><see cref="HandleAsync"/> that also says whether the history of one cell may lack entries.</summary>
+    /// <param name="filter">Window and filters.</param>
+    /// <param name="page">Page.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<CellChangePage> PageAsync(CellChangeFilter filter, CursorRequest page, CancellationToken ct)
+    {
+        var (found, mayMiss) = await ReadAsync(filter, page, ct).ConfigureAwait(false);
+        return new CellChangePage(found.Items, found.NextCursor, found.TotalCount, mayMiss);
+    }
+
+    private async Task<(PagedResult<CellChangeView> Page, bool MayMiss)> ReadAsync(
+        CellChangeFilter filter, CursorRequest page, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(page);
@@ -116,20 +130,21 @@ public sealed class GetCellChangesHandler(
 
         if (empty)
         {
-            return new PagedResult<CellChangeView>([], null, firstPage ? 0 : null);
+            return (new PagedResult<CellChangeView>([], null, firstPage ? 0 : null), false);
         }
 
         // ⛔ R-11: видимі колонки йдуть у запит — TOP, курсор і nextCursor рахуються вже по видимих.
         // V-4: разом з їхніми Id у версіях шаблону до переносу проєкту.
         IReadOnlySet<int>? visibleSet;
-        (filter, visibleSet) = await WithVisibleLineageAsync(filter, readable, ct).ConfigureAwait(false);
+        bool mayMiss;
+        (filter, visibleSet, _, mayMiss) = await WithVisibleLineageAsync3(filter, readable, ct).ConfigureAwait(false);
 
         // Q-17: історія комірки, якою володіє інший екземпляр (не-місячна колонка — якір року), читається там,
         // куди PATCH її пише (`RouteForeignOwnersAsync`). Лише звужує: межі читання вище вже застосовані.
         (filter, empty) = await RouteToOwnerPeriodAsync(filter, readable, ct).ConfigureAwait(false);
         if (empty)
         {
-            return new PagedResult<CellChangeView>([], null, firstPage ? 0 : null);
+            return (new PagedResult<CellChangeView>([], null, firstPage ? 0 : null), false);
         }
 
         // Q-17 (LAND-YEAR G2): журнал документа за період (перелік і CSV-експорт) — разом зі змінами колонок, що лежать
@@ -156,7 +171,7 @@ public sealed class GetCellChangesHandler(
         var labelled = await LookupValueLabels.WithLabelsAsync(shown, registries, ct).ConfigureAwait(false);
         labelled = await CellChangeRowPositions.WithScreenPositionsAsync(labelled, rows, metadata, ct).ConfigureAwait(false);
 
-        return result with { Items = labelled, TotalCount = total };
+        return (result with { Items = labelled, TotalCount = total }, mayMiss);
     }
 
     /// <summary>Підсумок журналу за вікном (UI-38, C2): ті самі права, вікно й видимість, що й у <see cref="HandleAsync"/>.</summary>
@@ -221,7 +236,7 @@ public sealed class GetCellChangesHandler(
 
         IReadOnlySet<int>? visibleSet;
         IReadOnlyDictionary<int, IReadOnlyList<int>>? lineages;
-        (filter, visibleSet, lineages) = await WithVisibleLineageAsync3(filter, readable, ct).ConfigureAwait(false);
+        (filter, visibleSet, lineages, _) = await WithVisibleLineageAsync3(filter, readable, ct).ConfigureAwait(false);
 
         var columns = await audit.ReadChangedColumnsAsync(filter, ct).ConfigureAwait(false);
         var shown = visibleSet is null ? columns : [.. columns.Where(c => visibleSet.Contains(c.ColumnDefId))];
@@ -347,7 +362,7 @@ public sealed class GetCellChangesHandler(
     private async Task<(CellChangeFilter Filter, IReadOnlySet<int>? Visible)> WithVisibleLineageAsync(
         CellChangeFilter filter, DocumentReadScope? readable, CancellationToken ct)
     {
-        var (widened, visible, _) = await WithVisibleLineageAsync3(filter, readable, ct).ConfigureAwait(false);
+        var (widened, visible, _, _) = await WithVisibleLineageAsync3(filter, readable, ct).ConfigureAwait(false);
         return (widened, visible);
     }
 
@@ -355,33 +370,35 @@ public sealed class GetCellChangesHandler(
     /// Як <see cref="WithVisibleLineageAsync"/>, плюс родоводи видимих колонок (для згортання переліку, ✎ AC-14).
     /// Фільтр за ОДНІЄЮ колонкою документа (без рядка) теж розгортається на її родовід: пункт «Column» — це логічна
     /// колонка, а зміни до переносу проєкту лежать на Id старої версії.
+    /// <c>MayMiss</c>: for one cell, the moves of the project leave it open whether ids of former versions belong to the column.
     /// </summary>
-    private async Task<(CellChangeFilter Filter, IReadOnlySet<int>? Visible, IReadOnlyDictionary<int, IReadOnlyList<int>>? Lineages)>
+    private async Task<(
+        CellChangeFilter Filter, IReadOnlySet<int>? Visible, IReadOnlyDictionary<int, IReadOnlyList<int>>? Lineages, bool MayMiss)>
         WithVisibleLineageAsync3(CellChangeFilter filter, DocumentReadScope? readable, CancellationToken ct)
     {
         if (readable is null)
         {
             // Наскрізний журнал без документа (Security.ViewAudit, Q-177): меж читання немає, адреси комірки теж.
-            return (filter, null, null);
+            return (filter, null, null, false);
         }
 
         if (columns is null)
         {
             var plain = readable.VisibleColumnIds();
-            return (filter with { VisibleColumnIds = plain }, plain.ToHashSet(), null);
+            return (filter with { VisibleColumnIds = plain }, plain.ToHashSet(), null, false);
         }
 
         if (filter.IsSingleCell)
         {
             var cell = filter.ColumnDefId!.Value;
-            var lineage = (await columns.LineageAsync([cell], filter.DocumentId, ct).ConfigureAwait(false)).GetValueOrDefault(cell) ?? [cell];
-            return (filter with { VisibleColumnIds = lineage, ColumnLineage = lineage }, lineage.ToHashSet(), null);
+            var (lineage, mayMiss) = await columns.LineageOfOneAsync(cell, filter.DocumentId, ct).ConfigureAwait(false);
+            return (filter with { VisibleColumnIds = lineage, ColumnLineage = lineage }, lineage.ToHashSet(), null, mayMiss);
         }
 
         var visible = readable.VisibleColumnIds();
         if (visible.Count == 0)
         {
-            return (filter with { VisibleColumnIds = visible }, new HashSet<int>(), null);
+            return (filter with { VisibleColumnIds = visible }, new HashSet<int>(), null, false);
         }
 
         var lineages = await columns.LineageAsync(visible, filter.DocumentId, ct).ConfigureAwait(false);
@@ -398,7 +415,7 @@ public sealed class GetCellChangesHandler(
             }
         }
 
-        return (result, widened.ToHashSet(), lineages);
+        return (result, widened.ToHashSet(), lineages, false);
     }
 
     /// <summary>

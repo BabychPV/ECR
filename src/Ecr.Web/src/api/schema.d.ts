@@ -691,9 +691,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["PagedResultOfCellChangeView"];
-                        "text/json": components["schemas"]["PagedResultOfCellChangeView"];
-                        "text/plain": components["schemas"]["PagedResultOfCellChangeView"];
+                        "application/json": components["schemas"]["CellChangePage"];
+                        "text/json": components["schemas"]["CellChangePage"];
+                        "text/plain": components["schemas"]["CellChangePage"];
                     };
                 };
                 /** @description Bad Request */
@@ -45578,6 +45578,20 @@ export interface components {
             rowKey: string;
             tableCode: string;
         };
+        /** @description A page of the log of cell changes. */
+        CellChangePage: {
+            /** @description The changes. */
+            items: components["schemas"]["CellChangeView"][];
+            /** @description Entries of one cell may be missing: the moves of the project leave it open to which column they belong. */
+            mayMissEntries: boolean;
+            /** @description Cursor of the next page; `null` - the end. */
+            nextCursor: null | string;
+            /**
+             * Format: int32
+             * @description The number of all changes; `null` - not counted.
+             */
+            totalCount: null | number;
+        };
         /** @description Підсумок журналу змін комірок за вікном (UI-38, C2) — лише те, що читач бачить. */
         CellChangeSummaryView: {
             /**
@@ -54479,21 +54493,6 @@ export interface components {
         PagedResultOfBindingRowDto: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["BindingRowDto"][];
-            /** @description Курсор наступної сторінки; `null` — кінець. */
-            nextCursor: null | string;
-            /**
-             * Format: int32
-             * @description Загальна кількість; `null`, якщо підрахунок дорогий.
-             */
-            totalCount: null | number;
-        };
-        /**
-         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом.
-         */
-        PagedResultOfCellChangeView: {
-            /** @description Елементи сторінки. */
-            items: components["schemas"]["CellChangeView"][];
             /** @description Курсор наступної сторінки; `null` — кінець. */
             nextCursor: null | string;
             /**
