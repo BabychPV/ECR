@@ -1074,13 +1074,21 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         private readonly TestClock _clock;
         private readonly Queue<object?> _formulas = [];
 
-        public Harness(string connectionString, DateTime now, bool running = false, bool allMonthColumns = false)
+        /// <param name="connectionString">The database.</param>
+        /// <param name="now">The moment of the clock.</param>
+        /// <param name="running">The clock goes on with every reading.</param>
+        /// <param name="allMonthColumns">The setting of <see cref="MonthColumnRouter"/>.</param>
+        /// <param name="keepsRuns">
+        /// Replaced runs stay, for a test that counts them. A host removes such a run right after the switch, so the number of the rows stays the same.
+        /// </param>
+        public Harness(string connectionString, DateTime now, bool running = false, bool allMonthColumns = false, bool keepsRuns = false)
         {
             var configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:Ecr"] = connectionString,
                     [MonthColumnRouter.EnabledKey] = allMonthColumns ? "true" : null,
+                    [SupersededPurgeOptions.EnabledKey] = keepsRuns ? "false" : null,
                 })
                 .Build();
 

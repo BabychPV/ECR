@@ -255,11 +255,12 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     /// The category is changed, then the project moves to another version of the template, and February is calculated for the first time after that. A move
     /// leaves the records of the journal where they are, under the column of the version it left. The row showed 20 and shows nothing now, so March, approved
     /// with that 20, is out of date, as without the move. A change of another column before the move is no change of the category, whether that column kept
-    /// its code or was renamed too.
+    /// its code or was renamed too: nothing is written down. March is out of date all the same, and was before February was calculated: its own script reads
+    /// the quantity of February, which was changed after the approval.
     /// </summary>
     /// <param name="former">Code of the changed column in the version that was left.</param>
     /// <param name="renamed">What the project has renamed.</param>
-    /// <param name="expected">Records and marks.</param>
+    /// <param name="expected">Records.</param>
     [Theory]
     [InlineData("CAT", Renamed.Nothing, 1)]
     [InlineData("CATOLD", Renamed.ToCategory, 1)]
@@ -299,6 +300,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
         await SetInputAsync(world, month: 2, 30m);
         await JournalAsync(world, month: 2, "10", "30", minutes: 1);
+        Assert.Equal([Period(3)], await MarkedAsync(world));
         await ChangeCategoryAsync(world, category, "gas", "oil", minutes: 1, journaled: left);
 
         await PressFebruaryAsync(world);
@@ -306,7 +308,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         var recorded = await NumbersRecordedAsync(world);
         var marked = await MarkedAsync(world);
         Assert.True(
-            recorded == expected && marked.Length == expected,
+            recorded == expected && marked.SequenceEqual([Period(3)]),
             $"the category became 'oil' under the former column '{former}'; written down {recorded} times, expected {expected}; called out of date: "
             + $"{(marked.Length == 0 ? "none" : string.Join(", ", marked))}");
     }

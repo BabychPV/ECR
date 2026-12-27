@@ -302,6 +302,7 @@ batch|src/Ecr.Infrastructure/Persistence/ArchiveTransferStore.cs|Take(MaxProject
 batch|src/Ecr.Infrastructure/Persistence/MethodologyArgumentsBackfill.cs|Take(MaxFormulas)|1|one-time fill at start; the next start goes on
 told|src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Versions.cs|Take(ApprovedReadsCause.MaxVersions)|1|methodologies named in a hint; the answer has their full number and the page says "and N more"
 bounded|src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs|ScriptFieldReadsAsync(RecalculationJob.DefaultReadFieldsCap)|1|at the cap every methodology counts as reading everything: more work or one mark too many, nothing missed
+bounded|src/Ecr.Infrastructure/Persistence/SharedReadChangesReader.cs|TOP(2147483647)|2|the largest number there is, over the records of one cell: it cuts nothing, it only puts them in order from the index before the newest is looked up
 batch|src/Ecr.Infrastructure/Persistence/MethodologyReadFieldsBackfill.cs|Take(MaxVersions)|1|one-time fill at start; the next start goes on
 batch|src/Ecr.Infrastructure/Persistence/MethodologyRegistryUseBackfill.cs|Take(MaxVersions)|1|one-time fill at start; the next start goes on
 batch|src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.GiveUp.cs|Take(MaxRetries)|1|names in one line of the log; "..." says there are more, the health page has the whole number
