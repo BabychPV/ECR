@@ -62,6 +62,23 @@ public sealed class ScriptTraceTableReadsTests
         Assert.Equal(leftOut, json.RootElement.TryGetProperty("readsLeftOut", out var more) && more.GetBoolean());
     }
 
+    /// <summary>One name in the script may stand for tables of several sheets: the step names those that were read.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "trace-table-reads")]
+    [InlineData("output Y: kg = Sum(G.V);", "501+502 V if : 2 rows = 5")]
+    [InlineData("output Y: kg = First(G.V where G.K == \"b\");", "502 V if K: 1 rows, row H1 = 3")]
+    [InlineData("output Y: kg = Count(G where G.K == \"none\");", "501+502  if K: 0 rows = 0")]
+    public async Task A_read_names_the_tables_it_went_over(string body, string expected)
+    {
+        var stand = new ScriptStand("rows from T1;\ntable G = T2;\n" + body, NumericMode.Strict);
+        stand.AddTable("T1").Column("A").Row("R1", ("A", 1m));
+        stand.AddTable("T2").Column("K", CellDataType.String).Column("V").Row("G1", ("K", "a"), ("V", 2m));
+        stand.AddTable("T2").Column("K", CellDataType.String).Column("V").Row("H1", ("K", "b"), ("V", 3m));
+
+        Assert.Equal(expected, ReadsOf((await stand.RunAsync("R1")).Output, "Y"));
+    }
+
     /// <summary>What a value in between read belongs to its own step.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
@@ -101,7 +118,7 @@ public sealed class ScriptTraceTableReadsTests
     private static string Told(JsonElement read)
     {
         string Names(string part) => string.Join(',', read.GetProperty(part).EnumerateArray().Select(c => c.GetString()));
-        var what = $"{read.GetProperty("table").GetInt64()} {Names("columns")} if {Names("conditions")}:";
+        var what = $"{string.Join('+', read.GetProperty("tables").EnumerateArray().Select(t => t.GetInt64()))} {Names("columns")} if {Names("conditions")}:";
         if (read.GetProperty("times").GetInt32() is > 1 and var times)
         {
             return $"{what} {times} times";

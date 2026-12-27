@@ -186,7 +186,11 @@ internal sealed class ScriptStand
     }
 
     public int ColumnId(string table, string column)
-        => 100 + ((_tables.FindIndex(t => t.Code == table) + 1) * 100) + _tables.First(t => t.Code == table).Columns.FindIndex(c => c.Code == column);
+        => ColumnId(_tables.First(t => t.Code == table), column);
+
+    // By the definition: tables of two sheets may have one code.
+    private int ColumnId(StandTable table, string column)
+        => 100 + ((_tables.FindIndex(t => t.TableDefId == table.TableDefId) + 1) * 100) + table.Columns.FindIndex(c => c.Code == column);
 
     public ScriptStand WithText(string text)
     {
@@ -461,6 +465,7 @@ internal sealed class ScriptStand
     {
         var sheet = new SheetDef(TemplateVersionId, EcrCode.Create("S1"), Text1("Sheet"), 1);
         SetId(sheet, 1);
+        var sheets = new List<SheetDef> { sheet };
         var columnsById = new Dictionary<int, ColumnDef>();
         var aliases = new Dictionary<(int TableDefId, int MonthNumber), IReadOnlyList<MonthInputAlias>>();
 
@@ -481,7 +486,7 @@ internal sealed class ScriptStand
             {
                 var spec = table.Columns[i];
                 var column = new ColumnDef(table.TableDefId, EcrCode.Create(spec.Code), Text1(spec.Code), i + 1, spec.Type);
-                SetId(column, ColumnId(table.Code, spec.Code));
+                SetId(column, ColumnId(table, spec.Code));
                 if (spec.Month is { } month)
                 {
                     column.SetMonth(true, month);
@@ -496,11 +501,21 @@ internal sealed class ScriptStand
                 columnsById[column.Id] = column;
             }
 
-            sheet.AddTable(def);
+            if (sheet.Tables.All(t => t.Code != def.Code))
+            {
+                sheet.AddTable(def);
+                continue;
+            }
+
+            // The code of a table is unique on its sheet only.
+            var other = new SheetDef(TemplateVersionId, EcrCode.Create($"S{sheets.Count + 1}"), Text1("Sheet"), sheets.Count + 1);
+            SetId(other, sheets.Count + 1);
+            other.AddTable(def);
+            sheets.Add(other);
         }
 
         var snapshot = new TemplateVersionSnapshot(
-            TemplateVersionId, 1, [sheet], columnsById, new Dictionary<(int, string), RowDef>())
+            TemplateVersionId, 1, sheets, columnsById, new Dictionary<(int, string), RowDef>())
         {
             MonthInputAliases = Aliases,
         };
@@ -539,7 +554,7 @@ internal sealed class ScriptStand
                     _ => new CellValueData { ValueNumeric = System.Convert.ToDecimal(value, CultureInfo.InvariantCulture) },
                 };
                 list.Add(new CellRecord(
-                    new CellAddress(period, RowId(table, i), ColumnId(table.Code, code)), table.TableDefId, data));
+                    new CellAddress(period, RowId(table, i), ColumnId(table, code)), table.TableDefId, data));
             }
         }
 

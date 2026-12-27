@@ -14,8 +14,8 @@ using Xunit;
 namespace Ecr.Application.Tests.Documents;
 
 /// <summary>
-/// What a step of a calculation read from another table: with the names of the template, for who may read every column of it. Who may not is
-/// told that something is not shown, without its name.
+/// What a step of a calculation read from another table, with the names of the template. The panel follows the rights of the reader: it shows
+/// this part of a step to who may read all the step rests on, and tells the others that a part is not shown.
 /// </summary>
 public sealed class StepTableReadsTests
 {
@@ -27,6 +27,7 @@ public sealed class StepTableReadsTests
 
     private readonly TableDef _own;
     private readonly TableDef _other;
+    private readonly ColumnDef _ofRow;
     private readonly ColumnDef _key;
     private readonly ColumnDef _value;
     private readonly TemplateVersionSnapshot _snapshot;
@@ -36,6 +37,7 @@ public sealed class StepTableReadsTests
         var template = new TemplateBuilder();
         _own = template.Table(template.Sheet("S1"), "T1");
         template.Column(_own, "A");
+        _ofRow = template.Column(_own, "C");
         _other = template.Table(template.Sheet("S2"), "T2");
         _key = template.Column(_other, "K", CellDataType.String);
         _value = template.Column(_other, "V", isMonthColumn: true);
@@ -54,6 +56,7 @@ public sealed class StepTableReadsTests
         WithoutTheTable,
         WithoutTheColumn,
         WithoutTheColumnOfTheCondition,
+        WithoutAColumnOfTheRow,
     }
 
     [Theory]
@@ -64,17 +67,37 @@ public sealed class StepTableReadsTests
     [InlineData(Reader.WithoutTheTable, true)]
     [InlineData(Reader.WithoutTheColumn, true)]
     [InlineData(Reader.WithoutTheColumnOfTheCondition, true)]
-    public async Task A_read_is_named_only_to_who_may_read_all_of_it(Reader reader, bool hidden)
+    [InlineData(Reader.WithoutAColumnOfTheRow, true)]
+    public async Task The_panel_follows_the_rights_of_the_reader(Reader reader, bool hidden)
     {
         var step = await StepAsync(reader, Read("""["V"]""", 3, null, "6", null, 1));
 
         Assert.Equal(hidden ? string.Empty : "Purchased volumes: Volume (2), 3 rows = 6", ReadsOf(step));
         Assert.Equal(hidden, Flag(step, "readsHidden"));
         Assert.False(Flag(step, "readsLeftOut"));
+        Assert.Equal(hidden ? "A" : "A,B", InputsOf(step));
         if (hidden)
         {
             Assert.DoesNotContain("Purchased", step.GetRawText(), StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>A record that names no tables, or a table the document has no more: only who may read everything sees this part.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "trace-table-reads")]
+    [InlineData("null", Reader.OfEverything, false)]
+    [InlineData("null", Reader.OfAnotherTable, true)]
+    [InlineData("""[{"table":999,"columns":["K"]}]""", Reader.OfEverything, false)]
+    [InlineData("""[{"table":999,"columns":["K"]}]""", Reader.OfAnotherTable, true)]
+    [InlineData("""[{"table":501,"columns":["Gone"]}]""", Reader.OfAnotherTable, true)]
+    [InlineData("[]", Reader.OfAnotherTable, false)]
+    public async Task What_the_record_does_not_prove_is_not_shown(string depends, Reader reader, bool hidden)
+    {
+        var step = await StepAsync(reader, $$"""{"v":1,"inputs":[],"readsLeftOut":true,"depends":{{depends}}}""");
+
+        Assert.Equal(hidden, Flag(step, "readsHidden"));
+        Assert.Equal(!hidden, Flag(step, "readsLeftOut"));
     }
 
     /// <summary>One row is named as the sheet names it: by its name, or by its number when a person added it.</summary>
@@ -95,7 +118,7 @@ public sealed class StepTableReadsTests
     [Trait("Requirement", "trace-table-reads")]
     public async Task What_was_left_out_is_said()
     {
-        Assert.True(Flag(await StepAsync(Reader.OfEverything, """{"v":1,"inputs":[],"reads":[],"readsLeftOut":true}"""), "readsLeftOut"));
+        Assert.True(Flag(await StepAsync(Reader.OfEverything, """{"v":1,"inputs":[],"readsLeftOut":true,"depends":[]}"""), "readsLeftOut"));
     }
 
     /// <summary>Steps of before say nothing of it and ask nothing more.</summary>
@@ -114,7 +137,7 @@ public sealed class StepTableReadsTests
 
     private static string Read(string columns, int rows, string? row, string value, string? unit, int times)
         => $$"""
-            {"v":1,"inputs":[],"reads":[{"table":{{Other}},"columns":{{columns}},"conditions":["K"],"rows":{{rows}},"row":{{Text(row)}},"value":{{Text(value)}},"unit":{{Text(unit)}},"times":{{times}}}]}
+            {"v":1,"inputs":[{"kind":"arg","code":"A"},{"kind":"arg","code":"B","shownOnly":true}],"depends":[{"table":{{Own}},"columns":["C"]},{"table":{{Other}},"columns":["K","V"]}],"reads":[{"tables":[{{Other}}],"columns":{{columns}},"conditions":["K"],"rows":{{rows}},"row":{{Text(row)}},"value":{{Text(value)}},"unit":{{Text(unit)}},"times":{{times}}}]}
             """;
 
     private static LocalizedText En(string value) => new(new Dictionary<string, string> { ["en"] = value });
@@ -126,6 +149,9 @@ public sealed class StepTableReadsTests
         => step.TryGetProperty("reads", out var reads) && reads.ValueKind == JsonValueKind.Array
             ? string.Join("; ", reads.EnumerateArray().Select(Told))
             : string.Empty;
+
+    private static string InputsOf(JsonElement step)
+        => string.Join(',', step.GetProperty("inputs").EnumerateArray().Select(i => i.GetProperty("code").GetString()));
 
     private static string Told(JsonElement read)
     {
@@ -153,6 +179,7 @@ public sealed class StepTableReadsTests
             Reader.OfAnotherTable => builder.Deny(ResourceKind.Column, _own.Columns.First().Id),
             Reader.WithoutTheTable => builder.Deny(ResourceKind.Table, _other.Id),
             Reader.WithoutTheColumn => builder.Deny(ResourceKind.Column, _value.Id),
+            Reader.WithoutAColumnOfTheRow => builder.Deny(ResourceKind.Column, _ofRow.Id),
             Reader.WithoutTheColumnOfTheCondition => builder.Deny(ResourceKind.Column, _key.Id),
             _ => builder,
         }).Build();
