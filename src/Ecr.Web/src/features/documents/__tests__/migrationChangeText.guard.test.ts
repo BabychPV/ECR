@@ -65,6 +65,10 @@ function sentFields(): Sent[] {
       const values = args.slice(at + 1).filter((a) => /^"[^"]*"$/.test(a)).map((a) => a.slice(1, -1));
       found.push(...fields.map((field) => ({ file, field, values })));
     }
+    // A property put in place of another one for the report.
+    for (const change of source.matchAll(/\bwith \{ Field = (\w+)/g)) {
+      found.push(...wordsOf(change[1] ?? '', source).map((field) => ({ file, field, values: [] })));
+    }
   }
   return found;
 }
@@ -117,7 +121,7 @@ describe('the properties read from the source', () => {
   it('are those of the planner: one of each way it makes an item', () => {
     expect(fields).toEqual(expect.arrayContaining([
       'Bindings', 'CellFormula', 'CellFormulas', 'Code', 'DataType', 'DefaultValue', 'HeaderL10n', 'IsReadOnly', 'LayoutKind',
-      'LookupRegistryDefId', 'MonthLink', 'MonthPlacement', 'Name', 'Precision', 'RowMode', 'Scale', 'UnitId',
+      'LookupRegistryDefId', 'MonthLink', 'MonthPlacement', 'Name', 'Precision', 'RowDefaults', 'RowMode', 'Scale', 'UnitId',
     ]));
     expect(words).toEqual(expect.arrayContaining(['CellFormula:input', 'IsReadOnly:readOnly', 'IsRequired:required']));
   });

@@ -10,6 +10,8 @@ import { catalogMonthName } from '@/shared/format/monthName';
  * properties from the server's source and is red for one without a text.
  */
 export function migrationChangeText(field: string, oldValue: string | null | undefined, newValue: string | null | undefined): string {
+  // The server says these itself, "column: was → becomes" one after another.
+  if (field === 'RowDefaults') return `${fieldLabel(field)}: ${valueText(field, newValue)}`;
   return `${fieldLabel(field)}: ${valueText(field, oldValue)} → ${valueText(field, newValue)}`;
 }
 
@@ -46,6 +48,7 @@ function fieldLabel(field: string): string {
     case 'DisplayFormat':
       return t('columns.displayFormat');
     case 'DefaultValue':
+    case 'RowDefaults':
       return t('columns.defaultValue');
     case 'Precision':
       return t('columns.precision');

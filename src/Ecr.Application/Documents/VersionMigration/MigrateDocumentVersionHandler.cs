@@ -2278,6 +2278,7 @@ public sealed class MigrateDocumentVersionHandler(
         ordered = [.. ordered.OrderByDescending(i => i.Kind == VersionMigrationPlanner.UnitLimitsEnforcedKind)];
         var shown = await VersionMigrationItemNames.ResolveAsync([.. ordered.Take(MaxItems)], units, registries, currentUser.Language, ct)
             .ConfigureAwait(false);
+        shown = await VersionMigrationDefaultTexts.ResolveAsync(shown, from, to, plan, units, registries, currentUser.Language, ct).ConfigureAwait(false);
         IReadOnlyList<VersionMigrationWarning>? warnings = typed.Count == 0
             ? range.Warnings
             : [.. range.Warnings ?? [], new VersionMigrationWarning(TypedNotRecognisedWarning, "documents.migrateWarnTypedNotRecognised")];
