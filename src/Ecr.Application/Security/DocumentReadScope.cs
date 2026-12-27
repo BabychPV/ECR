@@ -53,6 +53,7 @@ public sealed class DocumentReadScope
     // Пам'ять рішень — власна в кожних меж: залежить від профілю, періоду й надань.
     private readonly Dictionary<int, bool> _tables = [];
     private readonly Dictionary<int, bool> _columns = [];
+    private readonly Dictionary<int, bool> _sheets = [];
 
     private DocumentReadScope(
         AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, PeriodKey? period,
@@ -287,6 +288,47 @@ public sealed class DocumentReadScope
     private readonly Dictionary<int, DocumentReadScope> _inPeriod = [];
 
     /// <summary>
+    /// The different limits of the twelve months of a year, for a question whether ANY month closes something. Months with the same limits are
+    /// there once, so they are worked out once for all documents these limits are about. Kept with these limits only, never between requests.
+    /// </summary>
+    /// <param name="year">Year.</param>
+    /// <remarks>
+    /// Without a participation, and where the owner does not decide, a period enters the decision only by the role layers that cover it
+    /// (<see cref="NarrowedAccess.CoversPeriod"/>): the same layers, the same limits. In the other cases the month of a column counts too, so
+    /// every month stands for itself. The period of the limits given back may be another month with the same limits: ask only what is closed.
+    /// </remarks>
+    public IReadOnlyList<DocumentReadScope> LimitsOfYear(int year)
+    {
+        if (_limitsOfYear.TryGetValue(year, out var known))
+        {
+            return known;
+        }
+
+        var months = Enumerable.Range(1, 12).Select(m => PeriodKey.Create(year, m));
+        List<DocumentReadScope> limits;
+        if (_grants.Count > 0 || _profile.IsOwnerScoped(_projectId))
+        {
+            limits = [.. months.Select(InPeriod)];
+        }
+        else
+        {
+            var layers = _profile.Scoped.TryGetValue(_projectId, out var scoped) ? scoped.Narrowed : [];
+            string Covering(PeriodKey period) => string.Concat(layers.Select(l => l.CoversPeriod(period) ? '1' : '0'));
+
+            // The month these limits are of: what is known about it already is not worked out again.
+            var own = _period is { } mine && !_closedMore ? Covering(mine) : null;
+            limits = [.. months.DistinctBy(Covering).Select(m => Covering(m) == own ? this : InPeriod(m))];
+        }
+
+        return _limitsOfYear[year] = limits;
+    }
+
+    private readonly Dictionary<int, IReadOnlyList<DocumentReadScope>> _limitsOfYear = [];
+
+    /// <summary>Limits made by <see cref="Without"/>: they close more than the rights of the period do.</summary>
+    private bool _closedMore;
+
+    /// <summary>
     /// The spans of months in which the limits are the same, each with its limits; together they are all months. For an answer that is not
     /// about one month: limits without a period don't know a role layer that is limited to months. One span - no layer is.
     /// </summary>
@@ -358,7 +400,7 @@ public sealed class DocumentReadScope
             return this;
         }
 
-        var narrowed = new DocumentReadScope(_profile, _projectId, _snapshot, _period, _grants, _ownerUserId);
+        var narrowed = new DocumentReadScope(_profile, _projectId, _snapshot, _period, _grants, _ownerUserId) { _closedMore = true };
         foreach (var id in columnDefIds)
         {
             narrowed._columns[id] = false;
@@ -605,6 +647,16 @@ public sealed class DocumentReadScope
     /// </remarks>
     public bool CanReadSheet(int sheetDefId)
     {
+        if (!_sheets.TryGetValue(sheetDefId, out var readable))
+        {
+            _sheets[sheetDefId] = readable = DecideSheet(sheetDefId);
+        }
+
+        return readable;
+    }
+
+    private bool DecideSheet(int sheetDefId)
+    {
         if (!Readable(sheetDefId, tableDefId: 0, columnDefId: 0))
         {
             return false;
@@ -722,6 +774,15 @@ public sealed class DocumentReadScope
     /// <summary>Колонки структури, яких профіль НЕ бачить, — за зростанням.</summary>
     public IReadOnlyList<int> HiddenColumnIds()
         => _hiddenColumns ??= [.. _tableOfColumn.Keys.Where(c => !CanReadColumn(c)).Order()];
+
+    /// <summary>Whether a table or a column of the structure is closed: the lists above without making them, up to the first one found.</summary>
+    public bool HidesTableOrColumn()
+        => _hidesTableOrColumn ??= _sheetOfTable.Keys.Any(t => !CanReadTable(t)) || _tableOfColumn.Keys.Any(c => !CanReadColumn(c));
+
+    private bool? _hidesTableOrColumn;
+
+    /// <summary>Whether anything of the structure is closed: a sheet, a table or a column.</summary>
+    public bool HidesAnything() => _sheetCodes.Keys.Any(id => !CanReadSheet(id)) || HidesTableOrColumn();
 
     /// <summary>Tables with a column the profile sees in one period and not in another.</summary>
     /// <param name="shown">The period whose cells are shown.</param>
