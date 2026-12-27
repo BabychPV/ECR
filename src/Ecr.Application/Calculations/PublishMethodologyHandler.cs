@@ -2025,7 +2025,7 @@ public sealed class PublishMethodologyHandler(
 
     /// <summary>The columns left without a result because of their unit, as text for the person.</summary>
     private async Task<MethodologyPublicationDiff> WithLeftForUnitAsync(
-        MethodologyPublicationDiff diff, IReadOnlyList<UnconnectedColumn> left, CancellationToken ct)
+        MethodologyPublicationDiff diff, IReadOnlyList<ColumnLeftForUnit> left, CancellationToken ct)
     {
         var strings = uiCatalog is null
             ? null
