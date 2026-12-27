@@ -166,8 +166,9 @@ export function VersionDiffDialog({
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {result.changes.map((change) => (
-                  <Table.Tr key={`${change.elementPath}:${change.kind}`}>
+                {result.changes.map((change, place) => (
+                  // One column can change in several ways at once; the list is shown whole and never reordered.
+                  <Table.Tr key={`${change.elementPath}:${change.kind}:${String(place)}`}>
                     <Table.Td>
                       <Text size="xs" title={change.elementPath}>
                         {change.elementPath}
