@@ -61,6 +61,7 @@ public sealed partial class RegistryFieldRetirementSqlTests
         await using (var db = Context())
         {
             var area = await db.RegistryFieldDefs.SingleAsync(f => f.RegistryDefId == registry.Id && f.DataType == CellDataType.Decimal);
+            area.Update(Text("Area"), 2, isRequired: true);
             db.RegistryKeyDefs.Add(new RegistryKeyDef(
                 registry.Id, EcrCode.Create("PK"), Text("pk"), [area], isPrimary: true, ignoreCase: true, 1, Now));
             var rule = new RegistryRuleDef(
