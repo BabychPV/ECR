@@ -1014,7 +1014,6 @@
 }
 
 :root revo-grid[theme] revogr-header .rgHeaderCell.ecr-header-numeric .ecr-header-two-line:has(> .ecr-header-late):has(> .ecr-header-name > .ecr-header-month-status):has(> .ecr-header-unit) {
-  grid-template-columns: minmax(0, 1fr) fit-content(calc(100% - 3em));
   justify-items: end;
 }
 
@@ -1022,6 +1021,12 @@
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) .ecr-header-required-count,
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status):not(:last-child) .ecr-header-required-count {
   height: 18px;
+}
+
+/* The first of three lines stands at the upper edge of the head: what is missing above to 24 px is taken below. */
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) .ecr-header-required-count::after,
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status):not(:last-child) .ecr-header-required-count::after {
+  inset-block-end: -7px;
 }
 
 /*

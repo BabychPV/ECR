@@ -243,7 +243,11 @@ async function measure(page: Page): Promise<BadgeGeometry[]> {
         if (high < 23.5 || wide < 23.5) problems.push(`target ${wide.toFixed(1)} x ${high.toFixed(1)} px, not 24`);
       }
       if (badge.scrollWidth > badge.clientWidth + 1) problems.push(`число обрізане: scrollWidth ${String(badge.scrollWidth)} > clientWidth ${String(badge.clientWidth)}`);
-      if (badge.scrollHeight > badge.clientHeight + 1) problems.push(`число обрізане по висоті: ${String(badge.scrollHeight)} > ${String(badge.clientHeight)}`);
+      // The number itself, not `scrollHeight`: that one counts the area of the click too, which is higher than the ring on purpose.
+      const digits = document.createRange();
+      digits.selectNodeContents(badge);
+      const number = digits.getBoundingClientRect();
+      if (number.top < box.top - eps || number.bottom > box.bottom + eps) problems.push(`число обрізане по висоті: ${number.top.toFixed(1)}–${number.bottom.toFixed(1)} проти ${box.top.toFixed(1)}–${box.bottom.toFixed(1)}`);
       // Зірочка поруч — теж видима.
       const star = badge.parentElement?.querySelector<HTMLElement>('.ecr-header-required') ?? null;
       if (star !== null) {
@@ -256,9 +260,15 @@ async function measure(page: Page): Promise<BadgeGeometry[]> {
         const nameBox = name.getBoundingClientRect();
         if (nameBox.bottom > cellBox.bottom + eps || nameBox.top < cellBox.top - eps) problems.push('блок назви вилізає за комірку');
         const lineHeight = parseFloat(getComputedStyle(name).lineHeight);
-        const range = document.createRange();
-        range.selectNodeContents(name);
-        for (const rect of Array.from(range.getClientRects())) {
+        // The lines of the text only: the box of the name reaches above its first line on purpose (F220, room for the marks over the capitals).
+        const lines: DOMRect[] = [];
+        const texts = document.createTreeWalker(name, NodeFilter.SHOW_TEXT);
+        while (texts.nextNode() !== null) {
+          const range = document.createRange();
+          range.selectNodeContents(texts.currentNode);
+          lines.push(...Array.from(range.getClientRects()));
+        }
+        for (const rect of lines) {
           if (rect.height === 0 || rect.width === 0) continue;
           const hiddenTop = nameBox.top - rect.top;
           const hiddenBottom = rect.bottom - nameBox.bottom;
