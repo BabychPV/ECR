@@ -614,9 +614,9 @@ public sealed partial class DocumentCellsByPermitViewTests(SqlServerFixture sql)
               FROM doc.CellValue AS c
              WHERE c.TableRowId IN (SELECT r.Id FROM doc.TableRow AS r WHERE r.TableInstanceId IN (SELECT i.Id FROM doc.TableInstance AS i WHERE i.DocumentId = {kit.DocumentId}));
             INSERT INTO arc.CellPermitPart (PeriodKey, Id, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo,
-                                            RegistryEntryId, DayFrom, DayTo, ValueNumeric)
+                                            RegistryEntryId, DayFrom, DayTo, ValueNumeric, MethodologyId, OutputCode, SubstanceEntryId)
             SELECT q.PeriodKey, q.Id, q.DocumentId, q.TableDefId, q.SheetCopyId, q.RowKey, q.ColumnDefId, q.PartNo,
-                   q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric
+                   q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric, q.MethodologyId, q.OutputCode, q.SubstanceEntryId
               FROM doc.CellPermitPart AS q WHERE q.DocumentId = {kit.DocumentId};
             SELECT 1;
             """);
@@ -736,6 +736,10 @@ public sealed partial class DocumentCellsByPermitViewTests(SqlServerFixture sql)
         cols["CALC"] = new ColumnDef(t.Id, EcrCode.Create("CALC"), Name("CALC"), 40, CellDataType.Formula);
         cols["CF_M03"] = new ColumnDef(t.Id, EcrCode.Create("CF_M03"), Name("CF_M03"), 41, CellDataType.Formula);
         cols["CF_M03"].SetMonth(true, 3);
+        // F200: filled in by a methodology, one of no month and one of March.
+        cols["RES"] = new ColumnDef(t.Id, EcrCode.Create("RES"), Name("RES"), 42, CellDataType.Calculated);
+        cols["RS_M03"] = new ColumnDef(t.Id, EcrCode.Create("RS_M03"), Name("RS_M03"), 43, CellDataType.Calculated);
+        cols["RS_M03"].SetMonth(true, 3);
         cols["H.M02"] = Month(h.Id, 2, 1);
         cols["H.M03"] = Month(h.Id, 3, 2);
         db.ColumnDefs.AddRange(cols.Values);

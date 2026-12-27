@@ -1,0 +1,152 @@
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.ValueObjects;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Reporting;
+
+/// <summary>
+/// F200, step 2: <c>rpt.v_CalculationResultByPermit</c> gives a divided result by its parts and any other one whole; the views there were before give
+/// the rows they gave, whatever parts of results are stored.
+/// </summary>
+public sealed partial class DocumentCellsByPermitViewTests
+{
+    /// <summary>
+    /// R1 is divided. R2 of one permit has parts left from an earlier history. R3 has none, R4 lacks the second part, R5 is divided in the column of March.
+    /// The sum over all rows is always that of the results: live, in the middle of a transfer and archived.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F200")]
+    public async Task A_divided_result_is_reported_by_its_parts_and_every_other_one_whole()
+    {
+        var kit = await CalculatedAsync();
+        foreach (var (key, ordinal, change) in new[] { ("R4", 4, new DateOnly(2026, 1, 15)), ("R5", 5, new DateOnly(2026, 3, 15)) })
+        {
+            await CellAsync(kit.T, await RowAsync(kit, kit.T, key, ordinal), kit.Col["PERMIT"], permit: kit.A);
+            await SegmentAsync(kit, kit.T, key, change, kit.B);
+        }
+
+        await using (var db = sql.CreateContext())
+        {
+            var projectId = await db.Documents.Where(d => d.Id == kit.DocumentId).Select(d => d.ProjectId).SingleAsync();
+            db.Periods.Add(new Period(projectId, new PeriodKey(Period + 2), 3, new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 31)));
+            await db.SaveChangesAsync();
+        }
+
+        var methodologyId = await StoredResultsAsync(kit);
+        var before = await EarlierViewsAsync(kit);
+        Assert.All(await ByPermitAsync(kit), line => Assert.EndsWith("|None", line, StringComparison.Ordinal));
+
+        var (a, b) = (kit.A, kit.B);
+        await PartsAsync(kit, kit.T, "R1", kit.Col["RES"], Period,
+            (a, new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 14), 0.0000000000000001m), (b, new DateOnly(2026, 1, 15), new DateOnly(2026, 1, 31), 99.9999999999999999m));
+        await PartsAsync(kit, kit.T, "R2", kit.Col["RES"], Period,
+            (a, new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 14), 10m), (b, new DateOnly(2026, 1, 15), new DateOnly(2026, 1, 31), 20m));
+        await PartsAsync(kit, kit.T, "R4", kit.Col["RES"], Period, (a, new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 14), -8m));
+        await PartsAsync(kit, kit.T, "R5", kit.Col["RS_M03"], Period + 2,
+            (a, new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 14), 4m), (b, new DateOnly(2026, 3, 15), new DateOnly(2026, 3, 31), 5m));
+        await NameResultAsync(kit, methodologyId);
+
+        string[] expected =
+        [
+            $"R1|{a}|0.0000000000000001|1|100.0000000000000000|Valid", $"R1|{b}|99.9999999999999999|2|100.0000000000000000|Valid",
+            $"R2|{a}|30.0000000000000000||30.0000000000000000|None", $"R3|{a}|5.0000000000000000||5.0000000000000000|None",
+            $"R4|{b}|-8.0000000000000000||-8.0000000000000000|OutOfDate",
+            $"R5|{a}|4.0000000000000000|1|9.0000000000000000|Valid", $"R5|{b}|5.0000000000000000|2|9.0000000000000000|Valid",
+        ];
+        Assert.Equal(expected, await ByPermitAsync(kit));
+        Assert.Equal(before, await EarlierViewsAsync(kit));
+        try
+        {
+            await CopyToArchiveAsync(kit);
+            // March went with its year too: another table has it, this one stands in January.
+            await QueryAsync($"""
+                INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+                VALUES ({Period + 2}, NEXT VALUE FOR doc.TableInstanceSeq, {kit.DocumentId}, {kit.H}, '2026-01-10', '2026-01-10');
+                """);
+            Assert.Equal(expected, await ByPermitAsync(kit));
+            await RemoveLiveAsync(kit);
+            Assert.Equal(expected, await ByPermitAsync(kit));
+            Assert.Equal(before.Count, (await EarlierViewsAsync(kit)).Count);
+        }
+        finally
+        {
+            await RemoveArchivedAsync(kit);
+        }
+    }
+
+    /// <summary>A new number, another methodology or another substance: the parts are not of this result, though they are stored.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F200")]
+    [InlineData("UPDATE calc.CalculationResult SET Value = 101", "101.0000000000000000|OutOfDate")]
+    [InlineData("UPDATE calc.CalculationResult SET OutputCode = N'OTHER'", "100.0000000000000000|None")]
+    [InlineData("UPDATE calc.CalculationResult SET SubstanceEntryId = @entry", "100.0000000000000000|None")]
+    public async Task Parts_count_only_for_the_result_they_name(string change, string expected)
+    {
+        var kit = await CalculatedAsync();
+        var methodologyId = await StoredResultsAsync(kit);
+        await PartsAsync(kit, kit.T, "R1", kit.Col["RES"], Period,
+            (kit.A, new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 14), 40m), (kit.B, new DateOnly(2026, 1, 15), new DateOnly(2026, 1, 31), 60m));
+        await NameResultAsync(kit, methodologyId);
+        Assert.Equal(["40.0000000000000000|Valid", "60.0000000000000000|Valid"], await ReadAsync());
+
+        await QueryAsync($"DECLARE @entry int = {kit.A}; {change} WHERE DocumentId = {kit.DocumentId} AND SourceRowKey = N'R1';");
+
+        Assert.Equal([expected], await ReadAsync());
+
+        Task<List<string>> ReadAsync()
+            => LinesAsync($"""
+                SELECT CONVERT(nvarchar(60), Value), PartState FROM rpt.v_CalculationResultByPermit
+                 WHERE DocumentId = {kit.DocumentId} AND SourceRowKey = N'R1' ORDER BY PartNo
+                """);
+    }
+
+    private Task<List<string>> ByPermitAsync(Kit kit)
+        => LinesAsync($"""
+            SELECT SourceRowKey, PermitId, CONVERT(nvarchar(60), Value), PartNo, CONVERT(nvarchar(60), WholeValue), PartState
+              FROM rpt.v_CalculationResultByPermit WHERE DocumentId = {kit.DocumentId} ORDER BY SourceRowKey, PartNo
+            """);
+
+    /// <summary>The parts of the columns methodologies fill in name the result they divide.</summary>
+    private Task<List<object?[]>> NameResultAsync(Kit kit, int methodologyId)
+        => QueryAsync($"""
+            UPDATE doc.CellPermitPart SET MethodologyId = {methodologyId}, OutputCode = N'OUT'
+             WHERE DocumentId = {kit.DocumentId} AND ColumnDefId IN ({kit.Col["RES"]}, {kit.Col["RS_M03"]});
+            """);
+
+    /// <summary>Every column of every row the views there were before give for the document.</summary>
+    private async Task<List<string>> EarlierViewsAsync(Kit kit)
+    {
+        var rows = new List<string>();
+        foreach (var view in new[] { "v_DocumentCellsByPermit", "v_DocumentNumbersByPermit", "v_CalculationResult" })
+        {
+            rows.AddRange((await LinesAsync($"SELECT * FROM rpt.{view} WHERE DocumentId = {kit.DocumentId}")).Order(StringComparer.Ordinal));
+        }
+
+        return rows;
+    }
+
+    /// <summary>One result of January for each row that has one: R1 100, R2 30, R3 5, R4 -8, R5 9 (a row that is not there gives none).</summary>
+    private async Task<int> StoredResultsAsync(Kit kit)
+        => (int)(await QueryAsync($"""
+            DECLARE @project int = (SELECT ProjectId FROM doc.Document WHERE Id = {kit.DocumentId}), @tag nvarchar(8) = LEFT(CONVERT(nvarchar(36), NEWID()), 8),
+                    @methodology int, @version int, @run bigint;
+            INSERT INTO calc.Methodology (Code, NameL10n) VALUES (CONCAT(N'P', @tag), N'{"{}"}');
+            SET @methodology = SCOPE_IDENTITY();
+            INSERT INTO calc.MethodologyVersion (MethodologyId, Version, Level, Status, CreatedAt, CreatedByUserId) VALUES (@methodology, N'1', 0, 0, '2026-01-10', 1);
+            SET @version = SCOPE_IDENTITY();
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+            VALUES (@project, {Period}, {kit.DocumentId}, N'Current', '2026-01-10', '2026-01-10');
+            SET @run = SCOPE_IDENTITY();
+            INSERT INTO calc.CalculationResult (Id, PeriodKey, CalculationRunId, MethodologyVersionId, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId)
+            SELECT NEXT VALUE FOR calc.CalculationResultSeq, {Period}, @run, @version, {kit.DocumentId}, r.TableInstanceId, r.RowKey, N'OUT', x.Value, (SELECT MIN(Id) FROM uom.Unit)
+              FROM (VALUES (N'R1', 100), (N'R2', 30), (N'R3', 5), (N'R4', -8), (N'R5', 9)) AS x (RowKey, Value)
+              JOIN doc.TableRow AS r ON r.PeriodKey = {Period} AND r.TableInstanceId = {instances[kit.T]} AND r.RowKey = x.RowKey;
+            SELECT @methodology;
+            """))[0][0]!;
+}

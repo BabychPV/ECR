@@ -149,7 +149,7 @@ public sealed partial class ReportDefinitionTests
     private static readonly HashSet<string> CalculationViews = new(StringComparer.Ordinal)
     {
         "rpt.v_Project", "rpt.v_Period", "rpt.v_Document", "rpt.v_MethodologyVersion", "rpt.v_MethodologyOutput",
-        "rpt.v_CalculationResult", "rpt.v_CalculationIssue",
+        "rpt.v_CalculationResult", "rpt.v_CalculationResultByPermit", "rpt.v_CalculationIssue",
 
         // ✎ R3 F2 (AC-9): «Calculation status» of each row of the current run (calc.CalculationRowStatus).
         "rpt.v_CalculationRowStatus",

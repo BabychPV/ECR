@@ -107,7 +107,7 @@ public sealed class RptProjectFieldTests(SqlServerFixture sql)
     [
         "v_DocumentCells", "v_Permit", "v_PermitAirSource", "v_PermitAirSourceSubstance", "v_DocumentCellsByPermit", "v_DocumentNumbersByPermit",
         "v_RegistryEntry", "v_Unit", "v_TemplateColumn", "v_Project", "v_Period", "v_Document", "v_MethodologyVersion",
-        "v_MethodologyOutput", "v_CalculationResult", "v_CalculationIssue", "v_CalculationRowStatus",
+        "v_MethodologyOutput", "v_CalculationResult", "v_CalculationResultByPermit", "v_CalculationIssue", "v_CalculationRowStatus",
         "v_FlaringResults",  // ✎ integ-flert-ui: calc subjects; ✎ project-window 4d: ProjectId/Code — власник місяця під новими правилами потоків, інакше NULL
         "v_CalcSubjectIssue", // ✎ fx-calc-issues-purge AC-3: problems of calc subjects (no project)
         "v_DatasetColumn",   // звітні набори (17-rpt-datasets.sql): довідник колонок, спільний для проєктів

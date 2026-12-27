@@ -268,9 +268,24 @@ describe('RowPermitSection (j1)', () => {
     expect(document.querySelector('[data-permit-calculated-note]')).toBeNull();
   });
 
-  it('a number of a methodology in a row with history says it stays whole', () => {
-    show({ columnCode: 'Total', isCalculated: true, value: '3' });
+  it.each([
+    ['severalResults', 'permits.history.calculatedNotSplit'],
+    ['placeUnknown', 'permits.history.placeUnknown'],
+  ])('F200: a number of a methodology that cannot be divided says why and has no button (%s)', (wholeBecause, note) => {
+    const month = seaWaterRow().splitMonths[0]!;
+    const cell = { columnCode: 'Total', total: '3', parts: [null, null], isSplit: false, isCalculated: true, wholeBecause };
+    show({ columnCode: 'Total', isCalculated: true, isReadOnly: true, value: '3' }, [seaWaterRow({ splitMonths: [{ ...month, columnCodes: [], cells: [cell] }] })]);
 
-    expect(document.querySelector('[data-permit-calculated-note]')?.textContent).toBe('permits.history.calculatedNotSplit');
+    expect(document.querySelector('[data-permit-calculated-note]')?.textContent).toBe(note);
+    expect(screen.queryByRole('button', { name: 'permits.divide.open' })).toBeNull();
+  });
+
+  it('F200: a number that is one result of a methodology is divided like that of a formula', () => {
+    const month = seaWaterRow().splitMonths[0]!;
+    const cell = { columnCode: 'Total', total: '3', parts: [null, null], isSplit: false, isCalculated: true };
+    show({ columnCode: 'Total', isCalculated: true, isReadOnly: true, value: '3' }, [seaWaterRow({ splitMonths: [{ ...month, columnCodes: [], cells: [cell] }] })]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'permits.divide.open' }));
+    expect(cellSplitRequest()).toMatchObject({ rowKey: 'R1', columnCode: 'Total' });
   });
 });
