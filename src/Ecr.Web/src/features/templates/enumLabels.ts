@@ -91,6 +91,36 @@ export function diffKindLabel(value: string): string {
   }
 }
 
+/**
+ * A value in "Was / Becomes" of the version comparison (`TemplateChangeDto.oldValue` / `newValue`).
+ *
+ * The server sends words of the code for the data type, the required mark and the total (`DiffTemplateVersionsHandler`). An added or removed
+ * element has its own code there: it is left alone, also when it is spelled like one of these words.
+ */
+export function diffValueLabel(kind: string, value: string): string {
+  if (kind === 'Modified') {
+    switch (value) {
+      case 'optional':
+        return t('version.diffOptional');
+      case 'required':
+        return t('columns.required');
+      default:
+        return dataTypeLabel(value);
+    }
+  }
+  if (kind === 'Presentation') {
+    switch (value) {
+      case 'total shown':
+        return t('columns.showTotal');
+      case 'no total':
+        return t('columns.noTotal');
+      default:
+        return value;
+    }
+  }
+  return value;
+}
+
 /** Change risk class (`ChangeClass`). */
 export function changeClassLabel(value: string): string {
   switch (value) {

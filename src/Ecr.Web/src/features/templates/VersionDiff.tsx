@@ -7,7 +7,7 @@ import type { TemplateDiffDto, TemplateVersionPage } from '@/api/types';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 import { t } from '@/shared/i18n';
-import { changeClassLabel, diffKindLabel } from './enumLabels';
+import { changeClassLabel, diffKindLabel, diffValueLabel } from './enumLabels';
 import { versionLabel } from './versionLabel';
 import './versionDiff.css';
 
@@ -185,8 +185,8 @@ export function VersionDiffDialog({
                         {changeClassLabel(change.changeClass)}
                       </Badge>
                     </Table.Td>
-                    <Table.Td>{change.oldValue ?? '—'}</Table.Td>
-                    <Table.Td>{change.newValue ?? '—'}</Table.Td>
+                    <Table.Td>{valueText(change.kind, change.oldValue)}</Table.Td>
+                    <Table.Td>{valueText(change.kind, change.newValue)}</Table.Td>
                   </Table.Tr>
                 ))}
               </Table.Tbody>
@@ -204,6 +204,10 @@ export function VersionDiffDialog({
       </Group>
     </Modal>
   );
+}
+
+function valueText(kind: string, value: string | null | undefined): string {
+  return value === null || value === undefined ? '—' : diffValueLabel(kind, value);
 }
 
 /**
