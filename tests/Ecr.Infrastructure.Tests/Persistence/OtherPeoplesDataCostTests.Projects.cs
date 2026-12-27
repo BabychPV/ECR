@@ -36,7 +36,8 @@ public sealed partial class OtherPeoplesDataCostTests
             n => ResultsOfOthersAsync(w, version, n),
             () => Task.CompletedTask,
             count: () => PagesOfTableAsync(
-                w.Db, table, DataIntegrityInvariantChecks.SqlOf(rule), Asked()));
+                w.Db, table, DataIntegrityInvariantChecks.SqlOf(rule), Asked()),
+            plan: () => PlanAsync(w.Db, DataIntegrityInvariantChecks.SqlOf(rule), Asked()));
         if (rule is DataIntegrityInvariantChecks.DuplicateCurrentResultRule or DataIntegrityInvariantChecks.OrphanCurrentResultRule
             or DataIntegrityInvariantChecks.CurrentRunNotSucceededRule)
         {

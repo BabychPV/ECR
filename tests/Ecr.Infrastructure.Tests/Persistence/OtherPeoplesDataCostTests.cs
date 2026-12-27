@@ -332,6 +332,31 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
         return reads.Sum(m => long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture));
     }
 
+    /// <summary>The plan the server took: rows, runs and what each step does. For the message of a red test.</summary>
+    private static async Task<string> PlanAsync(EcrDbContext db, string text, SqlParameter[] parameters)
+    {
+        await using var command = ((SqlConnection)db.Database.GetDbConnection()).CreateCommand();
+        command.Transaction = (SqlTransaction)db.Database.CurrentTransaction!.GetDbTransaction();
+        command.CommandText = $"SET STATISTICS PROFILE ON;\n{text}\nSET STATISTICS PROFILE OFF;";
+        command.Parameters.AddRange(parameters);
+        await using var reader = await command.ExecuteReaderAsync();
+        var steps = new List<string>();
+        do
+        {
+            if (reader.FieldCount < 3 || reader.GetName(2) != "StmtText")
+            {
+                continue;
+            }
+
+            while (await reader.ReadAsync())
+            {
+                steps.Add($"{reader.GetValue(0)}/{reader.GetValue(1)} {reader.GetString(2)}");
+            }
+        }
+        while (await reader.NextResultAsync());
+        return string.Join('\n', steps.Skip(1)); // The first one is the text of the question.
+    }
+
     [GeneratedRegex(@"Table '(\w+)[^']*'\. Scan count \d+, logical reads (\d+)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Reads();
 
@@ -368,7 +393,7 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
               FROM (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
             """);
 
-    private async Task CompareAsync(World w, string table, int few, int more, bool freshStatistics, Func<int, Task> add, Func<Task> ask, int seeks = 0, Func<Task<long>>? count = null)
+    private async Task CompareAsync(World w, string table, int few, int more, bool freshStatistics, Func<int, Task> add, Func<Task> ask, int seeks = 0, Func<Task<long>>? count = null, Func<Task<string>>? plan = null)
     {
         var refresh = $"UPDATE STATISTICS {table};";
         await add(few);
@@ -382,7 +407,8 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
 
         var large = await CountAsync();
         output.WriteLine($"{table}, {few} -> {few + more}: {small} -> {large} pages");
-        Assert.True(large <= small + Deeper + seeks, $"{table}, {few} -> {few + more}: {small} -> {large} pages");
+        var dearer = large > small + Deeper + seeks;
+        Assert.False(dearer, $"{table}, {few} -> {few + more}: {small} -> {large} pages\n{(dearer && plan is not null ? await plan() : string.Empty)}");
 
         async Task<long> CountAsync()
         {
