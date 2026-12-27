@@ -167,7 +167,7 @@ public sealed partial class MonthMirrorRowsApiTests
             {
                 await OldNumberOfTheYearAsync(s).ConfigureAwait(true);
                 var ofMonths = $":{s.Doc.SheetDefId}:2026";
-                var (locks, states) = (0, 0);
+                var (locks, states) = (0, new List<string>());
                 await using var scope = app.Services.CreateAsyncScope();
                 using (new SqlClientCommandCounter(new CommandTally(), c =>
                 {
@@ -177,7 +177,13 @@ public sealed partial class MonthMirrorRowsApiTests
                                  && c.Parameters.Cast<System.Data.Common.DbParameter>()
                                      .Any(p => p.Value is string v && v.Contains(ofMonths, StringComparison.Ordinal))
                             ? 1 : 0;
-                        states += c.CommandText.Contains("[ApprovalState]", StringComparison.Ordinal) ? 1 : 0;
+
+                        // F216: the command that reads the state of the month asks in passing whether anything is approved; it is no command more.
+                        if (c.CommandText.Contains("[ApprovalState]", StringComparison.Ordinal)
+                            && !c.CommandText.Contains("[WindowOffsetDays]", StringComparison.Ordinal))
+                        {
+                            states.Add(c.CommandText);
+                        }
                     }
 
                     return true;
@@ -196,7 +202,7 @@ public sealed partial class MonthMirrorRowsApiTests
                 }
 
                 Assert.Equal((Jan, s.RowKey, 10m), Assert.Single(await CalculatedAsync(s, "YF").ConfigureAwait(true)));
-                Assert.True(locks == 1 && states <= 2, $"locks: {locks}, readings of states: {states}");
+                Assert.True(locks == 1 && states.Count <= 2, $"locks: {locks}, readings of states: {states.Count}\n{string.Join("\n---\n", states)}");
             },
             databaseQueue: true,
             beforeStart: s => AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula: false, source: "M1"));
