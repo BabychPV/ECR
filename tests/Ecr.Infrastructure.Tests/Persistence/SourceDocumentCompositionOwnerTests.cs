@@ -140,6 +140,31 @@ public sealed class SourceDocumentCompositionOwnerTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// A version with a page for each month: the page of October has no number, the pages of January and March have different ones. The database
+    /// gives the rows in any order, and the same number must come every time: that of the earliest month, whatever the ids of the pages.
+    /// </summary>
+    [Fact]
+    public async Task The_number_of_two_other_pages_does_not_depend_on_the_order_of_the_rows()
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var reader = new SourceDocumentCompositionReader(db, EmptyResults(), "NONE", cache: null);
+        const int table = 1;
+        const long january = 30, march = 20, october = 10;
+        var owners = new Dictionary<(int TableDefId, int PeriodKeyValue), long>
+        {
+            [(table, March)] = march, [(table, Owner)] = october, [(table, Anchor)] = january,
+        };
+        var five = (Year, table, 1, new SourceDocumentCell(Year, Month, Stream, InputKey, 5m), january);
+        var seven = (Year, table, 1, new SourceDocumentCell(Year, Month, Stream, InputKey, 7m), march);
+
+        var straight = Assert.Single(reader.OwnerFirst([five, seven], owners, new HashSet<int>()));
+        var reversed = Assert.Single(reader.OwnerFirst([seven, five], owners, new HashSet<int>()));
+
+        Assert.Equal(5m, straight.Cell.Value);
+        Assert.Equal(5m, reversed.Cell.Value);
+    }
+
+    /// <summary>
     /// land-gas-silent-zero: місяць, де копії показника суперечать (значення не обрано), не «порожній», хоч решта введеного —
     /// нулі; ті самі копії без суперечності (обидві 0) — порожній. Мутація: не відкидати суперечливі місяці — червоне.
     /// </summary>
