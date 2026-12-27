@@ -27,20 +27,48 @@ const items = [
   // A text a person wrote stays as it is, whatever it says.
   change('NAME', 'HeaderL10n', 'required', 'formula'),
   change('OTHER', 'NotKnownYet', 'optional', null),
+  change('TITLE', 'Name', 'en: Old', 'en: New'),
+  change('ROWS', 'RowMode', 'Fixed', 'Mixed'),
+  change('ROWS2', 'RowMode', 'Dynamic', 'Fixed'),
+  change('LAYOUT', 'LayoutKind', 'MonthsInColumns', 'MonthsInRows'),
+  change('LAYOUT2', 'LayoutKind', 'Static', 'PerPeriodInstance'),
+  change('MONTH', 'MonthPlacement', 'none', '3'),
+  change('LOCK', 'IsReadOnly', 'editable', 'readOnly'),
+  change('OPEN', 'IsReadOnly', 'readOnly', 'editable'),
+  change('CODE', 'Code', 'OLD', 'NEW'),
+  change('COUNT', 'CellFormulas', null, '4'),
+  change('BOUND', 'Bindings', 'M1: OUT', null),
+  change('BLANK', 'Name', '', 'en: New'),
+  change('LINK', 'MonthLink', 'GAS', 'OIL'),
 ];
 
 const expected: Record<string, Record<string, string>> = {
   en: {
     MUST: 'Required: Optional → Required', TYPE: 'Data type: Text → Number', SUM: 'Show total: no → yes', HIDE: 'Hidden: no → yes',
     CELL: 'Formula: Typed value → Formula', NAME: 'Header: required → formula', OTHER: 'NotKnownYet: optional → —',
+    TITLE: 'Name: en: Old → en: New', ROWS: 'Rows: Fixed by the template → Fixed plus rows the person adds',
+    ROWS2: 'Rows: Added by the person filling in the form → Fixed by the template', LAYOUT: 'Layout: Months in columns → Months in rows',
+    LAYOUT2: 'Layout: Static (independent of period) → Separate instance per period', MONTH: 'Column month: Not tied to a month → March',
+    LOCK: 'Read-only: no → yes', OPEN: 'Read-only: yes → no', CODE: 'Code: OLD → NEW', COUNT: 'Formulas: — → 4', BOUND: 'Bindings: M1: OUT → —',
+    BLANK: 'Name: — → en: New', LINK: 'Linked to the name: GAS → OIL',
   },
   ru: {
     MUST: 'Обязательный: Необязательный → Обязательный', TYPE: 'Тип данных: Текст → Число', SUM: 'Показывать итог: нет → да',
     HIDE: 'Скрытый: нет → да', CELL: 'Формула: Ввод вручную → Формула', NAME: 'Заголовок: required → formula', OTHER: 'NotKnownYet: optional → —',
+    TITLE: 'Название: en: Old → en: New', ROWS: 'Строки: Заданы шаблоном → Заданные шаблоном и добавленные вручную',
+    ROWS2: 'Строки: Добавляет тот, кто заполняет форму → Заданы шаблоном', LAYOUT: 'Макет: Месяцы в столбцах → Месяцы в строках',
+    LAYOUT2: 'Макет: Статичный (не зависит от периода) → Отдельный экземпляр на каждый период', MONTH: 'Месяц столбца: Не привязан к месяцу → Март',
+    LOCK: 'Только чтение: нет → да', OPEN: 'Только чтение: да → нет', CODE: 'Код: OLD → NEW', COUNT: 'Формулы: — → 4', BOUND: 'Привязки: M1: OUT → —',
+    BLANK: 'Название: — → en: New', LINK: 'Связан с именем: GAS → OIL',
   },
   kz: {
     MUST: 'Міндетті: Міндетті емес → Міндетті', TYPE: 'Деректер түрі: Мәтін → Сан', SUM: 'Жиынын көрсету: жоқ → иә', HIDE: 'Жасырын: жоқ → иә', CELL: 'Формула: Қолмен енгізу → Формула', NAME: 'Тақырыбы: required → formula',
     OTHER: 'NotKnownYet: optional → —',
+    TITLE: 'Атауы: en: Old → en: New', ROWS: 'Жолдар: Үлгіде белгіленген → Үлгіде белгіленген және адам қосатын жолдар',
+    ROWS2: 'Жолдар: Форманы толтыратын адам қосады → Үлгіде белгіленген', LAYOUT: 'Орналасуы: Айлар бағандарда → Айлар жолдарда',
+    LAYOUT2: 'Орналасуы: Статикалық (кезеңге тәуелсіз) → Әр кезеңге жеке дана', MONTH: 'Баған айы: Айға байланыстырылмаған → Наурыз',
+    LOCK: 'Тек оқу: жоқ → иә', OPEN: 'Тек оқу: иә → жоқ', CODE: 'Код: OLD → NEW', COUNT: 'Формулалар: — → 4', BOUND: 'Байланыстырулар: M1: OUT → —',
+    BLANK: 'Атауы: — → en: New', LINK: 'Байланысқан атауы: GAS → OIL',
   },
 };
 
@@ -53,7 +81,7 @@ const report = {
 
 /** The seed rows of these keys in one language. */
 function seedCatalog(lang: string): Record<string, string> {
-  const row = new RegExp(`\\(N'((?:documents|columns|enum|rows|mapping|version|common)\\.[^']+)',\\s*N'${lang}',\\s*N'((?:[^']|'')*)'\\s*(?:,\\s*\\d+\\s*)?\\)`, 'g');
+  const row = new RegExp(`\\(N'((?:documents|columns|enum|rows|mapping|version|common|sheets|tableDef|periods|methodologies)\\.[^']+)',\\s*N'${lang}',\\s*N'((?:[^']|'')*)'\\s*(?:,\\s*\\d+\\s*)?\\)`, 'g');
   return Object.fromEntries([...readSeedSql().matchAll(row)].map((m) => [m[1] ?? '', (m[2] ?? '').replaceAll("''", "'")]));
 }
 
