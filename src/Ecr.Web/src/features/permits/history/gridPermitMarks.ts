@@ -141,8 +141,8 @@ function splitHint(mark: SplitCellMark): string {
   const name = formatMonthName(month);
   if (mark.isCalculated) {
     if (mark.isSplit) return t('permits.divide.divided', { month: name });
-    // A number a person put in place of the formula's one, not divided yet: the words of the Inspector.
-    if (!mark.outOfDate) return t('permits.divide.why', { month: name, ...wholeTo(mark) });
+    // The server asks to divide only a number that a person put in place of the formula's one: not a calculated number any more (F04).
+    if (!mark.outOfDate) return t('permits.divide.typedOver', { month: name });
     const { entered, number } = divideNumbers(mark);
 
     return t('permits.divide.outOfDate', { month: name, entered: formatDecimal(entered) ?? entered, number: formatDecimal(number) ?? number, ...wholeTo(mark) });
