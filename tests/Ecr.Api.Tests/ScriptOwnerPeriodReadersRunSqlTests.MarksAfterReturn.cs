@@ -247,6 +247,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     {
         await using var db = world.Builder.CreateContext();
         var sheet = await db.SheetDefs.AsNoTracking().Where(x => x.Id == read.SheetDefId).Select(x => x.Code).SingleAsync();
+        // People add rows only to such a table, and only over such a one a formula may have a condition: over a fixed one it is #REF.
+        await db.TableDefs.Where(t => t.Id == read.TableDefId).ExecuteUpdateAsync(t => t.SetProperty(x => x.RowMode, TableRowMode.Mixed));
         var byFormula = new ColumnDef(world.Doc.TableDefId, EcrCode.Create("FTOTAL"), Name("By formula"), 201, CellDataType.Formula);
         var byRelation = new ColumnDef(world.Doc.TableDefId, EcrCode.Create("RTOTAL"), Name("By relation"), 202, CellDataType.Formula);
         db.ColumnDefs.AddRange(byFormula, byRelation);
