@@ -101,6 +101,9 @@ export function itemKindText(kind: string): string {
     // ✎ D-461: a manual value instead of a formula will not move over as manual — the cell is again calculated by the formula of the target version.
     case 'OverrideLost':
       return t('documents.migrateKindOverrideLost');
+    // Point 61: the new version has no formula for a calculated column; the new value names the months.
+    case 'NumberWithoutFormula':
+      return t('documents.migrateKindNumberWithoutFormula');
     // fx-binding-change-marks-months: the numbers of a submitted or approved sheet would come from other bindings.
     case BindingsDiffer:
       return t('documents.migrateKindBindingsDiffer');
