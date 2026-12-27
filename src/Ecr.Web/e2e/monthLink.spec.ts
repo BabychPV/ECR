@@ -210,9 +210,10 @@ test('monthLink: a month chosen in the strip while the table is still on its way
   await expect(page.locator('[data-year-link-notice]')).toHaveCount(0);
 });
 
-// The month names another period than the anchor of the year, and the layout is known only with the first answer about the document: that
-// answer is the one request more. The same number as before the month was kept in the address (32 and 33).
-test('monthLink: opening by a link to a month asks the server once more than opening without one, not oftener', async ({ page }) => {
+// The month names another period than the anchor of the year, and the layout is known only with the first answer about the document: the card and
+// the tables of the month named are the two requests more than a link to the anchor asks (36 and 34, as before batch 23). Opening without a month
+// is no measure for this: it has a read of its own since C06 (`/opening`) and got cheaper by three.
+test('monthLink: opening by a link to a month asks the card and the tables once more than opening by the anchor, nothing else', async ({ page }) => {
   await ok(await page.request.post('/api/v1/login/local', { data: Admin }), 'sign-in');
   const world = await arrange(page.request, true);
   let asked: string[] = [];
@@ -260,7 +261,8 @@ test('monthLink: opening by a link to a month asks the server once more than ope
   const story = `${numbers}\n  oftener with the link than without a month:\n    ${oftener(withMonth, without, details[2] ?? [])}\n  oftener with the anchor:\n    ${oftener(anchor, without, details[3] ?? [])}`;
   test.info().annotations.push({ type: 'requests', description: numbers });
   console.log(story);
-  expect(withMonth.length, story).toBeLessThanOrEqual(without.length + 1);
+  expect(withMonth.length, story).toBeLessThanOrEqual(anchor.length + 2);
+  expect(anchor.length, story).toBeLessThanOrEqual(without.length + 2);
 });
 
 test('monthLink: a document with a copy per month opens as before', async ({ page }) => {
