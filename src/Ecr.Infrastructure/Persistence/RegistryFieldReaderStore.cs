@@ -370,11 +370,11 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                                                              && a.PeriodKey == period.PeriodKeyValue
                                                              && a.Status == DocumentStatus.Approved
                                                              && a.SheetCopyId == (s.CopyOfId == null ? (long?)null : s.Id))))
-                select new { document.ProjectId, document.TemplateId, period.PeriodKeyValue, period.PeriodStart })
+                select new { document.ProjectId, document.TemplateId, period.PeriodKeyValue, period.PeriodStart, period.PeriodEnd })
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
 
-        return [.. months.Select(m => new UnapprovedMonth(m.ProjectId, m.TemplateId, m.PeriodKeyValue, m.PeriodStart))];
+        return [.. months.Select(m => new UnapprovedMonth(m.ProjectId, m.TemplateId, m.PeriodKeyValue, m.PeriodStart, m.PeriodEnd))];
     }
 
     /// <inheritdoc />
@@ -395,6 +395,7 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                     document.TemplateId,
                     period.PeriodKeyValue,
                     period.PeriodStart,
+                    period.PeriodEnd,
                     // The same rule as in ListUnapprovedMonthsAsync.
                     Approved = db.DocumentSheets.Any(s => s.DocumentId == document.Id && s.IsIncluded)
                                && !db.DocumentSheets.Any(s => s.DocumentId == document.Id && s.IsIncluded
@@ -408,7 +409,7 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
         return
         [
             .. months.Select(m => new DocumentMonth(
-                new UnapprovedMonth(m.ProjectId, m.TemplateId, m.PeriodKeyValue, m.PeriodStart), m.Approved)),
+                new UnapprovedMonth(m.ProjectId, m.TemplateId, m.PeriodKeyValue, m.PeriodStart, m.PeriodEnd), m.Approved)),
         ];
     }
 

@@ -128,6 +128,44 @@ public sealed partial class RegistryFieldRetirementSqlTests
         Assert.Contains("RFC_" + tag, (string)refused.Details["reader"]!, StringComparison.Ordinal);
     }
 
+    /// <summary>March is not approved and is calculated with the version of 31 March: it starts on the 15th, and the next one starts in April.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_methodology_version_that_starts_inside_an_open_month_refuses()
+    {
+        var registry = await SeedRegistryAsync(entries: 0);
+        await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(202603);
+        const string nothing = "rows from T1;\noutput O : kg = 1;";
+        var reading = $"rows from T1;\noutput O : kg = REGFIELD(REGFIND(\"{registry.Code}\", \"x\"), \"Area\");";
+        var (methodologyId, _, code) = await SeedLibraryAsync(nothing, MethodologyKind.DataDriven);
+        await using (var db = Context())
+        {
+            foreach (var (number, text, from) in new[]
+                     {
+                         ("2.0", reading, new DateOnly(2026, 3, 15)), ("3.0", nothing, new DateOnly(2026, 4, 1)),
+                     })
+            {
+                var version = new MethodologyVersion(methodologyId, number, CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
+                version.SetModes(NumericMode.Strict, CalendarMode.Actual, TraceLevel.Off);
+                version.SetScript(text, Ecr.Scripting.ScriptCompiler.Hash(text));
+                db.MethodologyVersions.Add(version);
+                await db.SaveChangesAsync();
+                version.Publish(2, "test", from, testsPassed: true, Now);
+                if (text == reading)
+                {
+                    db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(version.Id, "SCRIPT", registry.Id, fieldPath: null));
+                }
+
+                await db.SaveChangesAsync();
+            }
+        }
+
+        var refused = Assert.IsType<BusinessRuleException>(await TryRetireAsync(registry));
+
+        Assert.Equal("err.ECR-REG-0422.retireRead", refused.Details!["messageKey"]);
+        Assert.Contains(code + " v2.0", (string)refused.Details["reader"]!, StringComparison.Ordinal);
+    }
+
     private async Task<Exception?> TryRetireAsync(RegistryDef registry)
     {
         await using var db = Context();

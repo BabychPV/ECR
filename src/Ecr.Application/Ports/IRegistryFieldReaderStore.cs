@@ -187,7 +187,8 @@ public interface IRegistryFieldReaderStore
 /// <param name="TemplateId">Template of the document; <c>null</c> - the main template of the project.</param>
 /// <param name="PeriodKey">Period key.</param>
 /// <param name="Start">First day of the period.</param>
-public sealed record UnapprovedMonth(int ProjectId, int? TemplateId, int PeriodKey, DateOnly Start);
+/// <param name="End">Last day of the period: the calculation takes the versions of this day. A period can be a quarter, a year or of any length.</param>
+public sealed record UnapprovedMonth(int ProjectId, int? TemplateId, int PeriodKey, DateOnly Start, DateOnly End);
 
 /// <summary>A month of a document.</summary>
 /// <param name="Month">The month.</param>
