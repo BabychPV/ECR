@@ -25,7 +25,7 @@ namespace Ecr.Api.Tests;
 /// The database is shared by the collection: a test works with a stream of its own and puts the rule back as it was.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class GasCompositionSumFindingTests(SqlServerFixture sql)
+public sealed partial class GasCompositionSumFindingTests(SqlServerFixture sql)
 {
     private const string Password = "Gas-Composition-Sum-2026!";
 
@@ -297,7 +297,10 @@ public sealed class GasCompositionSumFindingTests(SqlServerFixture sql)
         }
     }
 
-    private async Task<HttpClient> SignedInAsync(EcrApiFactory app)
+    /// <param name="app">Host.</param>
+    /// <param name="calculations">Also the right to see calculations.</param>
+    /// <param name="compositions">The rights of a person who manages gas compositions.</param>
+    private async Task<HttpClient> SignedInAsync(EcrApiFactory app, bool calculations = false, bool compositions = true)
     {
         var name = $"gsum_{Guid.NewGuid():N}"[..20];
         await using (var db = Context())
@@ -308,9 +311,12 @@ public sealed class GasCompositionSumFindingTests(SqlServerFixture sql)
             db.Users.Add(user);
             db.Roles.Add(role);
             await db.SaveChangesAsync();
-            db.RolePermissions.Add(new RolePermission(role.Id, "GasComposition.View"));
-            db.RolePermissions.Add(new RolePermission(role.Id, "GasComposition.Edit"));
-            db.RolePermissions.Add(new RolePermission(role.Id, "Registry.View"));
+            string[] rights =
+            [
+                .. compositions ? new[] { "GasComposition.View", "GasComposition.Edit", "Registry.View" } : [],
+                .. calculations ? new[] { "Calculation.View" } : [],
+            ];
+            db.RolePermissions.AddRange(rights.Select(right => new RolePermission(role.Id, right)));
             db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, principalSid: null));
             await db.SaveChangesAsync();
         }
