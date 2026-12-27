@@ -40,8 +40,8 @@ public sealed partial class DependentMonthsApiTests
         await MakeYearTableAsync(s, TableLayoutKind.PerPeriodInstance, []).ConfigureAwait(true);
         var instances = new Dictionary<int, TestPeriodInstance>
         {
-            [Anchor] = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(Anchor)).ConfigureAwait(true),
-            [SecondQuarter] = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(SecondQuarter)).ConfigureAwait(true),
+            [Anchor] = await CopyOfQuarterAsync(s, Anchor).ConfigureAwait(true),
+            [SecondQuarter] = await CopyOfQuarterAsync(s, SecondQuarter).ConfigureAwait(true),
         };
         var reader = await AddReaderOfQuartersAsync(s).ConfigureAwait(true);
         using var app = Boot();
@@ -84,8 +84,8 @@ public sealed partial class DependentMonthsApiTests
         await MakeYearTableAsync(s, TableLayoutKind.PerPeriodInstance, []).ConfigureAwait(true);
         var instances = new Dictionary<int, TestPeriodInstance>
         {
-            [Anchor] = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(Anchor)).ConfigureAwait(true),
-            [SecondQuarter] = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(SecondQuarter)).ConfigureAwait(true),
+            [Anchor] = await CopyOfQuarterAsync(s, Anchor).ConfigureAwait(true),
+            [SecondQuarter] = await CopyOfQuarterAsync(s, SecondQuarter).ConfigureAwait(true),
         };
         await AddReaderOfQuartersAsync(s).ConfigureAwait(true);
         using var app = Boot();
@@ -112,8 +112,7 @@ public sealed partial class DependentMonthsApiTests
     {
         var s = await ArrangeAsync(rows: 1).ConfigureAwait(true);
         await MakeYearTableAsync(s, TableLayoutKind.PerPeriodInstance, []).ConfigureAwait(true);
-        var first = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(Anchor)).ConfigureAwait(true);
-        await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(SecondQuarter)).ConfigureAwait(true);
+        var first = await CopyOfQuarterAsync(s, Anchor).ConfigureAwait(true);
         var reader = await AddReaderOfQuartersAsync(s).ConfigureAwait(true);
         using var app = Boot();
         using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
@@ -138,6 +137,19 @@ public sealed partial class DependentMonthsApiTests
 
 public abstract partial class DependentMonthsTestsBase
 {
+    /// <summary>The copy of the table that the scenario already keeps for the first or the second period.</summary>
+    private protected static async Task<TestPeriodInstance> CopyOfQuarterAsync(Scenario s, int quarter)
+    {
+        await using var db = s.Builder.CreateContext();
+        var instance = await db.TableInstances.AsNoTracking()
+            .Where(i => i.PeriodKeyValue == quarter && i.DocumentId == s.Doc.DocumentId && i.TableDefId == s.Doc.TableDefId)
+            .Select(i => i.Id).SingleAsync().ConfigureAwait(false);
+        var rows = await db.TableRows.AsNoTracking()
+            .Where(r => r.PeriodKeyValue == quarter && r.TableInstanceId == instance)
+            .OrderBy(r => r.Ordinal).Select(r => new { r.Id, r.RowKeyValue }).ToListAsync().ConfigureAwait(false);
+        return new TestPeriodInstance(new PeriodKey(quarter), instance, [.. rows.Select(r => r.Id)], [.. rows.Select(r => r.RowKeyValue)]);
+    }
+
     private protected static async Task LoseTheJobAsync(EcrApiFactory app, Scenario s, TestPeriodInstance instance, int quarter)
     {
         await using var scope = app.Services.CreateAsyncScope();
