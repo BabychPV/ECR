@@ -1,5 +1,11 @@
+using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Reporting;
@@ -111,6 +117,54 @@ public sealed partial class DocumentCellsByPermitViewTests
                  WHERE DocumentId = {kit.DocumentId} AND SourceRowKey = N'R1' ORDER BY PartNo
                 """);
     }
+
+    /// <summary>
+    /// What a number of a methodology adds to saving a division, to the history and to the check: one reading of <see cref="ShownResults.NumbersAsync"/>. It is
+    /// counted here with the stores of the application; <c>DocumentPermitHistoryTests</c> holds the three requests to this number.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F200")]
+    public async Task Numbers_of_methodologies_take_the_same_commands_for_any_number_of_rows()
+    {
+        var kit = await CalculatedAsync();
+        var methodologyId = await StoredResultsAsync(kit);
+        await QueryAsync($"INSERT INTO cfg.CalculationBinding (TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson, IsActive) VALUES ({kit.T}, {kit.Col["RES"]}, {methodologyId}, N'OUT', N'{"{}"}', 1);");
+        var rows = (await QueryAsync($"SELECT RowKey, Id FROM doc.TableRow WHERE PeriodKey = {Period} AND TableInstanceId = {instances[kit.T]}"))
+            .ToDictionary(r => (string)r[0]!, r => Convert.ToInt64(r[1], System.Globalization.CultureInfo.InvariantCulture), StringComparer.Ordinal);
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+
+        await CommandsAsync("R1");   // the list of archived months comes from the memory afterwards
+        var one = await CommandsAsync("R1");
+        var all = await CommandsAsync("R1", "R2", "R3");
+
+        Assert.Equal((1, 3), (one.Numbers, all.Numbers));
+        Assert.True(one.Commands == all.Commands && one.Commands == NumbersCommands, $"{one.Commands} commands for one row, {all.Commands} for three:\n{one.Text}");
+
+        async Task<(int Numbers, int Commands, string Text)> CommandsAsync(params string[] keys)
+        {
+            var counter = new DbCommandCounter();
+            await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
+            var table = await db.TableDefs.AsNoTracking().Include(t => t.Columns).SingleAsync(t => t.Id == kit.T);
+            var version = await db.SheetDefs.Where(d => d.Id == table.SheetDefId).Select(d => d.TemplateVersionId).SingleAsync();
+            var before = counter.Tally.Snapshot().Total;
+            var shown = new ShownResults(
+                new MethodologyStore(db), new CalculationResultStore(db, new TestClock(new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc))),
+                new MonthColumnRouter(db, new ConfigurationBuilder().Build()), new ArchivedCalculationSnapshotStore(db, memory));
+
+            var numbers = await shown.NumbersAsync(
+                kit.DocumentId, Period,
+                [new ShownTable(new TableInstanceRef(instances[kit.T], kit.DocumentId, kit.T, version, Period), table, keys.ToDictionary(k => k, k => rows[k], StringComparer.Ordinal), [])],
+                _ => new HashSet<int> { kit.Col["RES"] }, default);
+
+            var after = counter.Tally.Snapshot();
+            return (keys.Count(k => numbers.Find(instances[kit.T], rows[k], kit.Col["RES"]) is not null), after.Total - before, after.Format());
+        }
+    }
+
+    /// <summary>The bindings with the versions of their methodologies, the approvals that keep older ones, the present run, its results.</summary>
+    private const int NumbersCommands = 0;
 
     private Task<List<string>> ByPermitAsync(Kit kit)
         => LinesAsync($"""
