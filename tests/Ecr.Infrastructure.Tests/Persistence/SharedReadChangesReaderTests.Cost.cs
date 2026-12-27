@@ -274,6 +274,8 @@ public sealed partial class SharedReadChangesReaderTests
     /// about 700 (see <see cref="MostPages"/>). A total: two searches in the journal of cells in two or three months of it, three pages each, and one
     /// record - about 25, so 1,250. The names of 50 columns and the index entries of the row: about 200. An entry of the first month: the index knows
     /// neither its row nor what was done, so it is looked up, three pages.
+    /// The first run read 9,436 with 100 entries: about 6,000 more than worked out, as much as all 40 records of each total looked up, three pages each,
+    /// before the newest is chosen. Now they are put in order from the index alone.
     /// Mutation: look the older records up for each total - 50 times 2,000 records, three pages each.
     /// </remarks>
     /// <param name="entries">Entries of the first month before that of the late row.</param>
