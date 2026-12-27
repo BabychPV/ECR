@@ -124,7 +124,7 @@ public sealed class RegistryAsOfEngineTests(ITestOutputHelper output)
 
         var (output, _) = await stand.RunAsync("R1");
 
-        var step = Assert.Single(output.Trace, s => s.StepCode == "X" && s.Detail?.Contains("\"error\":\"#", StringComparison.Ordinal) == true);
+        var step = FailedExpression(output);
         using var json = System.Text.Json.JsonDocument.Parse(step.Detail!);
         var found = json.RootElement.TryGetProperty("miss", out var miss);
         Assert.Equal(expected, found ? $"{miss.GetProperty("registry").GetString()}|{miss.GetProperty("value").GetString()}" : null);
@@ -171,11 +171,11 @@ public sealed class RegistryAsOfEngineTests(ITestOutputHelper output)
     /// </summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
-    [InlineData("REGFIND(\"GAS\", if(1 == 1, row.S, \"H2S\"))", "GAS|NONE")]
-    [InlineData("REGFIND(\"GAS\", if(mol(\"H2S\") > 0, \"NONE\", \"H2S\"))", null)]
+    [InlineData("REGFIND(\"GAS\", 1 == 1 ? row.S : \"H2S\")", "GAS|NONE")]
+    [InlineData("REGFIND(\"GAS\", mol(\"H2S\") > 0 ? \"NONE\" : \"H2S\")", null)]
     [InlineData("mol(\"NONE\")", null)]
     [InlineData("Sum(G.V + REGFIND(\"GAS\", \"NONE\") where G.V > 0)", null)]
-    [InlineData("REGFIND(\"GAS\", if(DOCVALUE(\"HSE400\", \"FG_Internal\", \"Density20\") > 0, \"NONE\", \"H2S\"))", null)]
+    [InlineData("REGFIND(\"GAS\", DOCVALUE(\"HSE400\", \"FG_Internal\", \"Density20\") > 0 ? \"NONE\" : \"H2S\")", null)]
     [InlineData("REGFIND(\"GAS\", \"NONE\") + DOCVALUE(\"HSE400\", \"FG_Internal\", \"Density20\")", null)]
     public async Task A_key_that_is_not_only_of_the_row_is_not_named(string expression, string? expected)
     {
@@ -194,7 +194,8 @@ public sealed class RegistryAsOfEngineTests(ITestOutputHelper output)
 
         var (output, _) = await stand.RunAsync("R1");
 
-        var step = Assert.Single(output.Trace, s => s.StepCode == "X" && s.Detail?.Contains("\"error\":\"#N/A\"", StringComparison.Ordinal) == true);
+        var step = FailedExpression(output);
+        Assert.Contains("\"error\":\"#N/A\"", step.Detail, StringComparison.Ordinal);
         using var json = System.Text.Json.JsonDocument.Parse(step.Detail!);
         var found = json.RootElement.TryGetProperty("miss", out var miss);
         Assert.Equal(expected, found ? $"{miss.GetProperty("registry").GetString()}|{miss.GetProperty("value").GetString()}" : null);
@@ -663,6 +664,10 @@ public sealed class RegistryAsOfEngineTests(ITestOutputHelper output)
     }
 
     private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
+    /// <summary>A failed output has two steps: its expression, and after it the note, without an expression, that no value was written.</summary>
+    private static CalculationTraceStep FailedExpression(CalculationOutput output)
+        => Assert.Single(output.Trace, s => s.StepCode == "X" && s.Expression is not null && s.Detail?.Contains("\"error\":\"#", StringComparison.Ordinal) == true);
 
     /// <summary>Завантажувач, що лічить читання «БД».</summary>
     private sealed class CountingLoader(RegistrySnapshotSource source) : IRegistrySnapshotLoader
