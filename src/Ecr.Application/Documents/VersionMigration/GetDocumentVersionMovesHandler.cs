@@ -14,7 +14,7 @@ namespace Ecr.Application.Documents.VersionMigration;
 /// <param name="ToVersion">Number of the version after.</param>
 /// <param name="FromPeriodKey">
 /// The first month that moved, when it is one of the months the reader sees; <c>null</c> - it is not, or the whole project moved
-/// (<paramref name="WholeProject"/>).
+/// (<c>WholeProject</c>).
 /// </param>
 /// <param name="TypedColumns">
 /// Columns with numbers people typed that the next load of a source may replace, as the move knew them: <c>SHEET.TABLE.COLUMN</c>, "old → new" where
