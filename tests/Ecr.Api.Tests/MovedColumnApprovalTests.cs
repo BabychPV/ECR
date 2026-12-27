@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using static Ecr.Api.Tests.DocumentVersionMigrationTests;
+using SharedCell = Ecr.Api.Tests.DocumentVersionMigrationTests.SharedCell;
 
 namespace Ecr.Api.Tests;
 
@@ -19,6 +20,7 @@ public sealed class MovedColumnApprovalTests(SqlServerFixture sql)
 {
     private const int OpenMonth = 209903;
     private const int ApprovedMonth = 209904;
+    private static readonly string[] ReadColumns = ["C2", "C4"];
 
     /// <summary>The world of a move from a month on, with its application.</summary>
     private readonly DocumentVersionMigrationTests _move = new(sql);
@@ -58,7 +60,7 @@ public sealed class MovedColumnApprovalTests(SqlServerFixture sql)
             {
                 var reader = AddReaderSheet(db, w.S.TargetSheetDefId);
                 var formula = db.FormulaDefs.Where(f => f.TableDefId == reader.Table).Select(f => f.Id).Single();
-                db.FormulaDependencies.AddRange(new[] { "C2", "C4" }.Select((code, i) => FormulaDependency.ForFormula(
+                db.FormulaDependencies.AddRange(ReadColumns.Select((code, i) => FormulaDependency.ForFormula(
                     formula, dependsOnKind: 3, w.S.TargetTableDefId, rowKey: null, w.S.TargetColumns[code], filterJson: null, periodOffset: -1, sortOrder: i + 1)));
                 db.SaveChanges();
                 return reader;
