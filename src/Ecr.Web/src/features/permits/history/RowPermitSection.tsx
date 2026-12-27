@@ -121,7 +121,8 @@ export function RowPermitSection({ documentId, periodKey, tableDefId, sheetCopyI
           </Text>
         )}
         <Text size="xs" c="dimmed">
-          {divided !== null
+          {/* F06: a number put by hand in place of a formula is asked for as an entered one: without its parts the sheet isn't submitted. */}
+          {divided !== null && !mark.needsSplit
             ? divided.note
             : mark.needsSplit
               ? t(fromHeader ? 'permits.header.splitNeeded' : 'permits.history.splitNeeded')
