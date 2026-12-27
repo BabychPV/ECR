@@ -688,8 +688,13 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
             .Where(c => c.TableDefId == f.Doc.TableDefId && c.MonthNumber >= 1 && c.MonthNumber <= 7)
             .OrderBy(c => c.MonthNumber).Select(c => c.Code).ToListAsync();
         var columns = string.Join(", ", monthCodes.Select(c => $"[{c}]"));
-        var eight = $"SELECT _RowKey, {columns} FROM rpt.[{f.View}] WHERE _DocumentId = {f.Doc.DocumentId} AND _PeriodKey = 202610";
-        var star = $"SELECT * FROM rpt.[{f.View}] WHERE _DocumentId = {f.Doc.DocumentId} AND _PeriodKey = 202610";
+
+        // Without the read-ahead of a nested loop (8744). Its look-ups of the pages to come are counted as reads of the table, though no row is read by them,
+        // and their number is not fixed: for the same 480 owner rows a plain query counted 18 pages fewer on one server than on another. What is left are the reads
+        // of the plan itself, measured: the owner rows once 1,764 (12 months of 147), the shown rows twice 147, together 2,058.
+        const string noReadAhead = "OPTION (QUERYTRACEON 8744)";
+        var eight = $"SELECT _RowKey, {columns} FROM rpt.[{f.View}] WHERE _DocumentId = {f.Doc.DocumentId} AND _PeriodKey = 202610 {noReadAhead}";
+        var star = $"SELECT * FROM rpt.[{f.View}] WHERE _DocumentId = {f.Doc.DocumentId} AND _PeriodKey = 202610 {noReadAhead}";
 
         await GenerateAsync(f, routing: false);
         var offEight = await MeasureAsync(eight);
@@ -707,18 +712,9 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
             """);
         Assert.Equal((40L, 12L, 480L), (shown, instances, owners));
 
-        // ON may read a shown row twice (its own copy and its own calculated cells): OFF reads the shown rows exactly once, so it gives their price.
-        // And it may read each owner row once, by its key (F252). That price is measured, not taken from the shown rows: the tree of one month can be
-        // deeper than that of another and its rows lie on more pages (the same 40 rows of 2 months: 112 and 275 pages).
-        var year = await MeasureAsync($"""
-            SELECT COUNT_BIG(x.ValueNumeric)
-              FROM doc.TableInstance AS oi
-             INNER LOOP JOIN doc.TableRow AS ow WITH (FORCESEEK) ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id
-             INNER LOOP JOIN doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId))) ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id
-             WHERE oi.DocumentId = {f.Doc.DocumentId} AND oi.TableDefId = {f.Doc.TableDefId}
-            """);
-        Assert.True(year.CellReads >= owners, $"the year is not read: {year}");
-        long CellLimit(Measure off) => (2 * off.CellReads) + year.CellReads;
+        // OFF reads the cells of the shown rows exactly once, so it gives the price of a row. ON may read a shown row twice (its own copy
+        // and its own calculated cells) and an owner row once.
+        long CellLimit(Measure off) => off.CellReads * ((2 * shown) + owners) / shown;
 
         // Everything else is keys: the document of a shown row; the instance, document, year and rows of an owner month. Three pages a key.
         long OtherLimit(Measure off) => Other(off) + (3 * (shown + (4 * instances)));
@@ -736,7 +732,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
 
         foreach (var (name, on, off) in new[] { ("8 columns", onEight, offEight), ("SELECT *", onStar, offStar) })
         {
-            var report = $"{name}: ON {on} OFF {off}; limits: cells {CellLimit(off)} (the year once {year.CellReads}), other {OtherLimit(off)}, fixed rows {fixedRowLimit}, worktable {worktableLimit}";
+            var report = $"{name}: ON {on} OFF {off}; limits: cells {CellLimit(off)}, other {OtherLimit(off)}, fixed rows {fixedRowLimit}, worktable {worktableLimit}";
             Assert.True(off.CellReads >= shown, report);
             Assert.True(on.CellReads <= CellLimit(off), report);
             Assert.True(Other(on) <= OtherLimit(off), report);
@@ -755,7 +751,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
                              JOIN doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId))) ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id
                             WHERE oi.DocumentId = {f.Doc.DocumentId} AND oi.TableDefId = {f.Doc.TableDefId}) AS o
              WHERE r.PeriodKey = 202610 AND r.TableInstanceId = {f.Doc.TableInstanceId}
-            OPTION (NO_PERFORMANCE_SPOOL)
+            OPTION (NO_PERFORMANCE_SPOOL, QUERYTRACEON 8744)
             """);
         Assert.True(control.CellReads > CellLimit(offStar), $"the limit {CellLimit(offStar)} does not refuse a year read per column: {control}");
     }
