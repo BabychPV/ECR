@@ -46906,6 +46906,8 @@ export interface components {
             /** @description False: the template switched the total of the column off, the page leaves the place under it empty. */
             showTotal?: boolean;
             style?: null | components["schemas"]["CellStyleDto"];
+            /** @description E06: the column beside it with the unit of each row for these numbers; null - none, or not visible to the reader. */
+            unitColumnCode?: null | string;
             /** Format: int32 */
             unitId: null | number;
             unitSymbol: null | string;
@@ -46983,6 +46985,11 @@ export interface components {
              * @description Sum of the addends.
              */
             sum: string;
+            /**
+             * @description E06: the same by the units of the rows, in the order the units first appear; nothing is converted. Absent - no row of the column has a
+             *     unit of its own. With several units `Sum` goes over all of them and is not shown as a total.
+             */
+            units?: null | components["schemas"]["UnitTotalDto"][];
         };
         /** @description Група комірок однієї колонки з однаковим значенням. */
         CompactCellGroupDto: {
@@ -47043,6 +47050,11 @@ export interface components {
             s: null | components["schemas"]["CellStyleDto"];
             /** @description string RowDto.RowKind. */
             t: string;
+            /**
+             * Format: int32
+             * @description int? RowDto.UnitId; absent - `null`.
+             */
+            u?: null | number;
             /** @description Версія рядка (string RowDto.RowVersion). */
             v: string;
             /** @description bool RowDto.IsOrphaned; немає — `false`. */
@@ -60444,6 +60456,11 @@ export interface components {
             /** @description Версія для оптимістичного блокування. */
             rowVersion: string;
             style?: null | components["schemas"]["CellStyleDto"];
+            /**
+             * Format: int32
+             * @description Unit of the numbers in this row, for the columns that have none of their own; `null` - not set.
+             */
+            unitId?: null | number;
         };
         /** @description Створений рядок динамічної таблиці. */
         RowKeyResponse: {
@@ -66320,6 +66337,24 @@ export interface components {
              *     «не знаю» не те саме, що «ніде»). Знімок каталогу його не несе.
              */
             usedIn?: null | number;
+        };
+        /** @description Total of the rows of one unit. */
+        UnitTotalDto: {
+            /**
+             * Format: int32
+             * @description How many cells took part.
+             */
+            count: number;
+            /**
+             * Format: decimal
+             * @description Sum of the addends.
+             */
+            sum: string;
+            /**
+             * Format: int32
+             * @description Unit; `null` - the rows whose unit is not known.
+             */
+            unitId: null | number;
         };
         /** @description A non-empty column no field uses. */
         UnmappedColumn: {

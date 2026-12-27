@@ -30,7 +30,38 @@ public interface ITableTotalsReader
     public Task<IReadOnlyList<ColumnCellGroup>?> GroupsAsync(
         long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<int> columnDefIds, IReadOnlyCollection<long>? rowIds,
         IReadOnlyCollection<long> exceptRowIds, CancellationToken ct);
+
+    /// <summary>
+    /// E06: the same cells by column and by the unit of the row, for all columns whose numbers take their unit from one place; in the order the
+    /// units first appear on the page. <c>null</c> - the archive, as above.
+    /// </summary>
+    /// <param name="tableInstanceId">Table instance.</param>
+    /// <param name="periodKey">Its period.</param>
+    /// <param name="columnDefIds">Which columns.</param>
+    /// <param name="units">Where the unit of a row is.</param>
+    /// <param name="withRows">Also how many rows there are of each unit: a group with no column, for the cells nobody filled.</param>
+    /// <param name="rowIds">Only these rows; <c>null</c> - every live row but <paramref name="exceptRowIds"/>.</param>
+    /// <param name="exceptRowIds">Rows that take no part.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<UnitCellGroup>?> UnitGroupsAsync(
+        long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<int> columnDefIds, RowUnitSource units, bool withRows,
+        IReadOnlyCollection<long>? rowIds, IReadOnlyCollection<long> exceptRowIds, CancellationToken ct);
 }
+
+/// <summary>Where the unit of a row is: its cell in the unit column, else the unit of the template row.</summary>
+/// <param name="TableDefId">Table of the template.</param>
+/// <param name="UnitColumnDefId">Unit column; <c>null</c> - only the template row says it.</param>
+/// <param name="DefaultUnitId">Unit of a cell of that column that nobody filled.</param>
+public sealed record RowUnitSource(int TableDefId, int? UnitColumnDefId, int? DefaultUnitId);
+
+/// <summary>Cells of one column in the rows of one unit.</summary>
+/// <param name="ColumnDefId">Column; <c>null</c> - the rows themselves, counted in <paramref name="Cells"/>.</param>
+/// <param name="UnitId">Unit; <c>null</c> - not known.</param>
+/// <param name="Sum">Sum of the numbers.</param>
+/// <param name="Numbers">How many cells hold a number.</param>
+/// <param name="Cells">How many cells there are, the empty ones and those with something else included.</param>
+/// <param name="Empty">How many were left empty on purpose.</param>
+public sealed record UnitCellGroup(int? ColumnDefId, int? UnitId, decimal Sum, int Numbers, int Cells, int Empty);
 
 /// <summary>Version state of a table instance.</summary>
 /// <param name="Highest">Highest row version, deleted rows included; 0 - no rows.</param>

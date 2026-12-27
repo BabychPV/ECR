@@ -167,7 +167,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/TableFillStore.cs"] = (Use.Shown, 4, "Fill counters of the month."),
         ["src/Ecr.Infrastructure/Persistence/TableQueryCellReader.cs"] = (Use.Store, 2, "Cells of a few columns of an instance; the caller keeps those of the rows it got from LateRows."),
         ["src/Ecr.Infrastructure/Persistence/TableRowStateReader.cs"] = (Use.Known, 1, "State of the rows of a page, by id."),
-        ["src/Ecr.Infrastructure/Persistence/TableTotalsReader.cs"] = (Use.Store, 2, "Sums of an instance without the rows the caller names, and its version; the caller asks the rule."),
+        ["src/Ecr.Infrastructure/Persistence/TableTotalsReader.cs"] = (Use.Store, 3, "Sums of an instance without the rows the caller names, and its version; the caller asks the rule."),
         ["src/Ecr.Infrastructure/Persistence/TemplateVersionDiscardStore.cs"] = (Use.Whole, 2, "Is a version used by any row."),
         ["src/Ecr.Infrastructure/Persistence/WaitingIssueReader.cs"] = (Use.Known, 1, "The cell of a stored waiting value, by its row key."),
         ["src/Ecr.Infrastructure/Persistence/WaitingValueStore.cs"] = (Use.Known, 1, "The cell of a stored waiting value, by its row key: is the approved value a person left still there."),

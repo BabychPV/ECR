@@ -647,6 +647,7 @@ public sealed class GetTableSliceHandler(
                 IsLeftOut = lateCells.LeftOut.Contains(c.Id),
                 LeavesLateRowsOut = notCounted.Count > 0 && Security.LateRows.AreLeftOutOf(c, instance.PeriodKey),
                 ShowTotal = c.ShowsTotal,
+                UnitColumnCode = RowUnits.UnitColumnOf(table, c, readable.CanReadColumn)?.Code,
             })
             .ToList();
 
@@ -765,7 +766,8 @@ public sealed class GetTableSliceHandler(
                 IsOrphaned: orphans.TryGetValue(r.RowId, out var orph) && orph,
                 Style: StyleOf(styleById, r.Def?.StyleId),
                 Defaults: RowDefaults(r.Def, visibleColumnCodes),
-                ParentRowKey: r.Def?.ParentRowDefId is { } parentId ? rowKeyByDefId.GetValueOrDefault(parentId) : null)
+                ParentRowKey: r.Def?.ParentRowDefId is { } parentId ? rowKeyByDefId.GetValueOrDefault(parentId) : null,
+                UnitId: r.Def?.UnitId)
             {
                 AddedAfterApproval = notCounted.Contains(r.RowId),
             })

@@ -64,6 +64,38 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
     /// </summary>
     private const string OneThread = " OPTION (MAXDOP 1);";
 
+    /// <summary>
+    /// E06: the live rows with their unit (the cell of the unit column, an unfilled one by the default of the column, else the template row) and
+    /// their place on the page. The database groups by the unit: one line for each column and unit comes back, whatever the number of rows.
+    /// </summary>
+    private const string RowsWithUnit = """
+         FROM (
+               SELECT r.Id,
+                      COALESCE(u.ValueUnitId, CASE WHEN u.TableRowId IS NULL THEN @defaultUnit END, d.UnitId) AS UnitId,
+                      ROW_NUMBER() OVER (ORDER BY ISNULL(d.Ordinal, 2147483647), r.Id) AS Place
+                 FROM doc.TableRow r
+                 LEFT JOIN doc.CellValue u WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId, ColumnDefId)))
+                   ON u.PeriodKey = r.PeriodKey AND u.PeriodKey = @period AND u.TableRowId = r.Id AND u.ColumnDefId = @unitColumn
+                 LEFT JOIN cfg.RowDef d ON d.TableDefId = @table AND d.RowKey = r.RowKey AND d.IsDeleted = 0
+                WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance AND r.IsDeleted = 0
+        """ + RowsPlace + ") x";
+
+    private const string UnitNumbersSql = """
+        SELECT c.ColumnDefId, x.UnitId, SUM(c.ValueNumeric), COUNT(c.ValueNumeric), COUNT(*), SUM(CAST(c.IsEmpty AS int))
+
+        """ + RowsWithUnit + """
+
+          JOIN doc.CellValue c WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON c.PeriodKey = @period AND c.TableRowId = x.Id
+         WHERE c.ColumnDefId IN (SELECT j.value FROM OPENJSON(@columns) WITH (value int '$') j)
+         GROUP BY c.ColumnDefId, x.UnitId
+         ORDER BY c.ColumnDefId, MIN(CASE WHEN c.ValueNumeric IS NOT NULL THEN x.Place END)
+        """ + OneThread;
+
+    private const string UnitRowsSql = """
+        SELECT x.UnitId, COUNT(*)
+
+        """ + RowsWithUnit + " GROUP BY x.UnitId ORDER BY MIN(x.Place)" + OneThread;
+
     private const string CellsOfTable = """
 
           FROM doc.TableRow r
@@ -97,29 +129,17 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
         ArgumentNullException.ThrowIfNull(columnDefIds);
         ArgumentNullException.ThrowIfNull(exceptRowIds);
 
-        // V8-02: an interrupted restore leaves a part of the year in doc.*; the archive is the source then (as in the slice).
-        if (archive is not null
-            && (await archive.ArchivedOfHotInstancesAsync([tableInstanceId], [periodKey.Value], ct).ConfigureAwait(false)).Count > 0)
+        if (await IsArchivedAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false))
         {
             return null;
         }
 
         var wanted = columnDefIds.ToHashSet();
-        var rows = rowIds is null && exceptRowIds.Count == 0 ? null : JsonSerializer.Serialize(rowIds ?? exceptRowIds);
-        var choice = rows is null ? string.Empty : rowIds is null ? RowsExcept : RowsFilter;
-        string Of(string sql) => sql.Replace(RowsPlace, choice, StringComparison.Ordinal);
-        void BindRows(SqlParameterCollection p)
-        {
-            Bind(p, tableInstanceId, periodKey);
-            if (rows is not null)
-            {
-                p.Add("@rows", SqlDbType.NVarChar, -1).Value = rows;
-            }
-        }
+        var (of, bindRows) = Chosen(tableInstanceId, periodKey, rowIds, exceptRowIds);
 
         var groups = new List<ColumnCellGroup>();
         var others = new List<int>();
-        await RunAsync(Of(NumbersSql), BindRows, async reader =>
+        await RunAsync(of(NumbersSql), bindRows, async reader =>
         {
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
@@ -153,10 +173,10 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
         }
 
         return await RunAsync(
-            Of(OthersSql),
+            of(OthersSql),
             p =>
             {
-                BindRows(p);
+                bindRows(p);
                 p.Add("@columns", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(others);
             },
             async reader =>
@@ -179,6 +199,84 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
                 return groups;
             },
             ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<UnitCellGroup>?> UnitGroupsAsync(
+        long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<int> columnDefIds, RowUnitSource units, bool withRows,
+        IReadOnlyCollection<long>? rowIds, IReadOnlyCollection<long> exceptRowIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(columnDefIds);
+        ArgumentNullException.ThrowIfNull(units);
+        ArgumentNullException.ThrowIfNull(exceptRowIds);
+
+        if (await IsArchivedAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        var (of, bindRows) = Chosen(tableInstanceId, periodKey, rowIds, exceptRowIds);
+        void BindUnits(SqlParameterCollection p)
+        {
+            bindRows(p);
+            p.Add("@table", SqlDbType.Int).Value = units.TableDefId;
+            p.Add("@unitColumn", SqlDbType.Int).Value = (object?)units.UnitColumnDefId ?? DBNull.Value;
+            p.Add("@defaultUnit", SqlDbType.Int).Value = (object?)units.DefaultUnitId ?? DBNull.Value;
+        }
+
+        var groups = new List<UnitCellGroup>();
+        await RunAsync(of(UnitNumbersSql), p =>
+        {
+            BindUnits(p);
+            p.Add("@columns", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(columnDefIds);
+        }, async reader =>
+        {
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                groups.Add(new UnitCellGroup(
+                    reader.GetInt32(0), reader.IsDBNull(1) ? null : reader.GetInt32(1),
+                    reader.IsDBNull(2) ? 0 : ToDecimal(reader.GetSqlDecimal(2)), reader.GetInt32(3), reader.GetInt32(4), reader.GetInt32(5)));
+            }
+
+            return true;
+        }, ct).ConfigureAwait(false);
+        if (withRows)
+        {
+            await RunAsync(of(UnitRowsSql), BindUnits, async reader =>
+            {
+                while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    groups.Add(new UnitCellGroup(null, reader.IsDBNull(0) ? null : reader.GetInt32(0), 0, 0, reader.GetInt32(1), 0));
+                }
+
+                return true;
+            }, ct).ConfigureAwait(false);
+        }
+
+        return groups;
+    }
+
+    /// <summary>V8-02: an interrupted restore leaves a part of the year in doc.*; the archive is the source then (as in the slice).</summary>
+    private async Task<bool> IsArchivedAsync(long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
+        => archive is not null
+           && (await archive.ArchivedOfHotInstancesAsync([tableInstanceId], [periodKey.Value], ct).ConfigureAwait(false)).Count > 0;
+
+    /// <summary>The rows of a statement: its text and its parameters.</summary>
+    private static (Func<string, string> Text, Action<SqlParameterCollection> Bind) Chosen(
+        long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<long>? rowIds, IReadOnlyCollection<long> exceptRowIds)
+    {
+        var rows = rowIds is null && exceptRowIds.Count == 0 ? null : JsonSerializer.Serialize(rowIds ?? exceptRowIds);
+        var choice = rows is null ? string.Empty : rowIds is null ? RowsExcept : RowsFilter;
+        return (
+            sql => sql.Replace(RowsPlace, choice, StringComparison.Ordinal),
+            p =>
+            {
+                Bind(p, tableInstanceId, periodKey);
+                if (rows is not null)
+                {
+                    p.Add("@rows", SqlDbType.NVarChar, -1).Value = rows;
+                }
+            });
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents.Dto;
 using Ecr.Application.Documents.TableQuery;
@@ -38,7 +39,8 @@ namespace Ecr.Application.Documents.Paging;
 /// <b>Cost.</b> A small constant number of commands, never the slice pipeline. Columns whose shown value IS the stored cell are
 /// summed by the database in one statement. Only the others are read, by one projected read
 /// (<see cref="LogicalColumnReader"/>): methodology numbers, month columns owned by another period or holding calculation
-/// rows, columns with row defaults.
+/// rows, columns with row defaults. Rows with units of their own (E06) are grouped by unit in the database too: one statement for each unit
+/// column, and one more if an unfilled cell has a number by default.
 /// </para>
 /// </remarks>
 /// <param name="slices">The slice pipeline.</param>
@@ -154,11 +156,29 @@ public sealed class GetTableTotalsHandler(
             }
             else
             {
-                result[column.Code] = new ColumnTotalDto(total.Sum - minus.Sum, total.Count - minus.Count);
+                result[column.Code] = new ColumnTotalDto(total.Sum - minus.Sum, total.Count - minus.Count, Without(total, minus));
             }
         }
 
         return result;
+    }
+
+    /// <summary>E06 with F13: the totals by unit without those of the late rows; a unit only late rows have is gone.</summary>
+    private static List<UnitTotalDto>? Without(ColumnTotalDto total, ColumnTotalDto late)
+    {
+        if (total.Units is not { } units)
+        {
+            return null;
+        }
+
+        var minus = late.Units ?? [new UnitTotalDto(null, late.Sum, late.Count)];
+        var left = units
+            .Select(u => minus.FirstOrDefault(m => m.UnitId == u.UnitId) is { } m
+                ? u with { Sum = CompactTableSliceDto.Normalize(u.Sum - m.Sum), Count = u.Count - m.Count }
+                : u)
+            .Where(u => u.Count > 0)
+            .ToList();
+        return left.Exists(u => u.UnitId is not null) ? left : null;
     }
 
     private async Task<IReadOnlyDictionary<string, ColumnTotalDto>> SumRowsAsync(
@@ -198,10 +218,23 @@ public sealed class GetTableTotalsHandler(
             : MonthRowResultOverlay.MonthColumns(table).Values.ToHashSet();
         var readable = visible.Where(c => !masked.Contains(c.Id)).ToList();
         var emptyInRows = page.Columns.EmptyInRows.ToHashSet();
-        var stored = readable
+
+        // E06: rows with units of their own are not added across them. Without such rows nothing below changes.
+        var rowUnits = table.Rows.Where(r => !r.IsDeleted && r.UnitId is not null && ids.ContainsKey(r.RowKeyValue))
+            .DistinctBy(r => r.RowKeyValue)
+            .ToDictionary(r => ids[r.RowKeyValue], r => r.UnitId!.Value);
+        var unitColumns = visible
+            .Select(c => (Amount: c.Id, Unit: RowUnits.UnitColumnOf(table, c, open.Readable.CanReadColumn)))
+            .Where(c => c.Unit is not null)
+            .ToDictionary(c => c.Amount, c => c.Unit!);
+        var byUnit = visible.Where(c => c.UnitId is null && (rowUnits.Count > 0 || unitColumns.ContainsKey(c.Id)))
+            .Select(c => c.Id).ToHashSet();
+        var unitDefaults = RowDefaults(table, ids, [.. unitColumns.Values.Select(c => c.Code)]);
+        var inCells = readable
             .Where(c => c.DataType != CellDataType.Calculated && !foreign.Contains(c.Id) && !overlaidMonths.Contains(c.Id)
                         && !rowDefaults.ContainsKey(c.Code) && !emptyInRows.Contains(c.Id))
             .ToList();
+        var stored = inCells.Where(c => !byUnit.Contains(c.Id)).ToList();
 
         var groups = stored.Count == 0
             ? []
@@ -234,18 +267,54 @@ public sealed class GetTableTotalsHandler(
             pass.Add(column.Code, column.DefaultValue, ids.Count - shown);
         }
 
-        var projected = readable.Except(stored).ToList();
+        var grouped = groups is null
+            ? []
+            : await SumByUnitAsync(
+                inCells.Where(c => byUnit.Contains(c.Id)
+                                   && (!unitColumns.TryGetValue(c.Id, out var unit) || IsInCells(unit))),
+                c => unitColumns.GetValueOrDefault(c.Id), pass, open, part is null ? null : chosen, except, ct).ConfigureAwait(false);
+        bool IsInCells(ColumnDef unit)
+            => !masked.Contains(unit.Id) && !foreign.Contains(unit.Id) && !unitDefaults.ContainsKey(unit.Code)
+               && !emptyInRows.Contains(unit.Id) && !page.Columns.LeftOut.Contains(unit.Id);
+
+        var projected = readable.Except(stored).Where(c => !grouped.Contains(c.Id)).ToList();
         var seen = table.Columns
             .Where(c => !c.IsDeleted && !c.IsHidden && open.Readable.CanReadColumn(c.Id) && !masked.Contains(c.Id))
             .Select(c => c.Id).ToHashSet();
+        var usedUnits = unitColumns.Where(c => !grouped.Contains(c.Key)).Select(c => c.Value).DistinctBy(c => c.Id).ToList();
         var cells = await columnReader
-            .ReadAsync(documentId, instance, table, ids, projected, seen.Contains, foreign, ct).ConfigureAwait(false);
-        var values = page.Columns.Empty(cells, ids)
+            .ReadAsync(
+                documentId, instance, table, ids, [.. projected, .. usedUnits.Where(c => !masked.Contains(c.Id))], seen.Contains, foreign, ct)
+            .ConfigureAwait(false);
+        var shownCells = page.Columns.Empty(cells, ids)
             .Where(c => chosen is null || chosen.Contains(c.Address.TableRowId)) // the projected read is by column, not by row
+            .ToList();
+        var unitsOf = usedUnits.ToDictionary(
+            c => c.Id,
+            c => UnitsByRow(
+                c, shownCells.Where(cell => cell.Address.ColumnDefId == c.Id), unitDefaults.GetValueOrDefault(c.Code), ids.Values));
+        var order = byUnit.All(grouped.Contains) ? [] : TableRowOrder.Of(ids, table);
+        var values = shownCells
             .Select(c => (c.Address.ColumnDefId, c.Address.TableRowId, Value: CellValueMapping.ToRuleValue(c.Value)))
             .ToLookup(c => c.ColumnDefId);
         foreach (var column in projected.Concat(visible.Where(c => masked.Contains(c.Id))))
         {
+            if (byUnit.Contains(column.Id))
+            {
+                var beside = unitColumns.TryGetValue(column.Id, out var unitColumn) ? unitsOf[unitColumn.Id] : null;
+                var filledCells = values[column.Id].ToDictionary(c => c.TableRowId, c => c.Value);
+                var defaults = (rowDefaults.GetValueOrDefault(column.Code) ?? []).DistinctBy(d => d.RowId).ToDictionary(d => d.RowId, d => d.Value);
+                foreach (var row in order)
+                {
+                    var value = filledCells.TryGetValue(row.Id, out var cell) ? cell : defaults.GetValueOrDefault(row.Id) ?? column.DefaultValue;
+                    int? unit = beside is not null && beside.TryGetValue(row.Id, out var chosenUnit) ? chosenUnit
+                        : rowUnits.TryGetValue(row.Id, out var ofRow) ? ofRow : (int?)null;
+                    pass.AddOfUnit(column.Code, value, unit);
+                }
+
+                continue;
+            }
+
             var filled = new HashSet<long>();
             foreach (var cell in values[column.Id])
             {
@@ -268,6 +337,54 @@ public sealed class GetTableTotalsHandler(
         return pass.Columns();
     }
 
+    /// <summary>E06: adds up the columns by the unit of the rows, in the database.</summary>
+    /// <returns>The columns that are done; the others are read cell by cell: the archive, or text where a number should be.</returns>
+    private async Task<HashSet<int>> SumByUnitAsync(
+        IEnumerable<ColumnDef> columns, Func<ColumnDef, ColumnDef?> unitColumnOf, Pass pass, GetTableSliceHandler.OpenedTable open,
+        IReadOnlyCollection<long>? only, IReadOnlyCollection<long> except, CancellationToken ct)
+    {
+        var done = new HashSet<int>();
+        foreach (var place in columns.GroupBy(c => unitColumnOf(c)?.Id))
+        {
+            var groups = await reader
+                .UnitGroupsAsync(
+                    open.Instance.TableInstanceId, new PeriodKey(open.Instance.PeriodKey), [.. place.Select(c => c.Id)],
+                    new RowUnitSource(open.Table.Id, place.Key, UnitOf(unitColumnOf(place.First())?.DefaultValue)),
+                    withRows: place.Any(c => AddendOf(c.DefaultValue) is not null), only, except, ct)
+                .ConfigureAwait(false);
+            if (groups is null || !groups.Any(g => g.ColumnDefId is not null))
+            {
+                continue; // the archive (or nothing filled), as for the other columns
+            }
+
+            var rowsOfUnits = groups.Where(g => g.ColumnDefId is null).ToList();
+            var byColumn = groups.ToLookup(g => g.ColumnDefId);
+            foreach (var column in place.Where(c => byColumn[c.Id].All(g => g.Cells == g.Numbers + g.Empty)))
+            {
+                done.Add(column.Id);
+                if (AddendOf(column.DefaultValue) is not { } unfilled)
+                {
+                    foreach (var group in byColumn[column.Id])
+                    {
+                        pass.AddOfUnit(column.Code, group.Sum, group.Numbers, group.UnitId);
+                    }
+
+                    continue;
+                }
+
+                var cells = byColumn[column.Id].ToList();
+                foreach (var ofUnit in rowsOfUnits)
+                {
+                    var filled = cells.Find(g => g.UnitId == ofUnit.UnitId);
+                    var missing = ofUnit.Cells - (filled?.Cells ?? 0);
+                    pass.AddOfUnit(column.Code, (filled?.Sum ?? 0) + (unfilled * missing), (filled?.Numbers ?? 0) + missing, ofUnit.UnitId);
+                }
+            }
+        }
+
+        return done;
+    }
+
     /// <summary>Ids of the live rows that are no ordinary rows: their numbers are no addends.</summary>
     private static HashSet<long> StructureOf(TableDef table, IReadOnlyDictionary<string, long> ids)
     {
@@ -282,6 +399,30 @@ public sealed class GetTableTotalsHandler(
 
         return result;
     }
+
+    /// <summary>E06: the unit each row shows in a unit column: the cell, else the row default, else that of the column.</summary>
+    private static Dictionary<long, int> UnitsByRow(
+        ColumnDef column, IEnumerable<CellRecord> cells, List<(long RowId, string Value)>? defaults, IEnumerable<long> rowIds)
+    {
+        var shown = cells.ToDictionary(c => c.Address.TableRowId, c => c.Value.ValueUnitId);
+        foreach (var (rowId, value) in defaults ?? [])
+        {
+            shown.TryAdd(rowId, UnitOf(value));
+        }
+
+        if (UnitOf(column.DefaultValue) is { } common)
+        {
+            foreach (var rowId in rowIds)
+            {
+                shown.TryAdd(rowId, common);
+            }
+        }
+
+        return shown.Where(u => u.Value is not null).ToDictionary(u => u.Key, u => u.Value!.Value);
+    }
+
+    private static int? UnitOf(string? text)
+        => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0 ? id : null;
 
     /// <summary>B175: row defaults of the given columns, by column code: live row id to value.</summary>
     private static Dictionary<string, List<(long RowId, string Value)>> RowDefaults(
@@ -321,6 +462,37 @@ public sealed class GetTableTotalsHandler(
     private sealed class Pass
     {
         private readonly Dictionary<string, ColumnTotalDto> _columns = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<UnitTotalDto>> _units = new(StringComparer.Ordinal);
+
+        /// <summary>One cell of a row with a unit of its own; <c>null</c> - its unit is not known.</summary>
+        public void AddOfUnit(string code, object? value, int? unitId)
+        {
+            if (AddendOf(value) is { } addend)
+            {
+                AddOfUnit(code, addend, 1, unitId);
+            }
+        }
+
+        /// <summary>A sum of <paramref name="cells"/> addends of one unit.</summary>
+        public void AddOfUnit(string code, decimal sum, int cells, int? unitId)
+        {
+            if (cells == 0)
+            {
+                return;
+            }
+
+            Add(code, sum, cells);
+            var units = _units.TryGetValue(code, out var known) ? known : _units[code] = [];
+            var at = units.FindIndex(u => u.UnitId == unitId);
+            if (at < 0)
+            {
+                units.Add(new UnitTotalDto(unitId, sum, cells));
+            }
+            else
+            {
+                units[at] = units[at] with { Sum = units[at].Sum + sum, Count = units[at].Count + cells };
+            }
+        }
 
         /// <summary><paramref name="cells"/> cells that show <paramref name="value"/>; only a number is an addend.</summary>
         public void Add(string code, object? value, int cells)
@@ -341,6 +513,14 @@ public sealed class GetTableTotalsHandler(
         /// <summary>The sums, without trailing zeros.</summary>
         public Dictionary<string, ColumnTotalDto> Columns()
             => _columns.ToDictionary(
-                c => c.Key, c => c.Value with { Sum = CompactTableSliceDto.Normalize(c.Value.Sum) }, StringComparer.Ordinal);
+                c => c.Key,
+                c => c.Value with
+                {
+                    Sum = CompactTableSliceDto.Normalize(c.Value.Sum),
+                    Units = _units.TryGetValue(c.Key, out var units) && units.Any(u => u.UnitId is not null)
+                        ? [.. units.Select(u => u with { Sum = CompactTableSliceDto.Normalize(u.Sum) })]
+                        : null,
+                },
+                StringComparer.Ordinal);
     }
 }

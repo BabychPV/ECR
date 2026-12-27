@@ -90,6 +90,7 @@ public sealed record CompactTableSliceDto(
                 row.Style,
                 row.Defaults,
                 row.ParentRowKey,
+                row.UnitId,
                 row.AddedAfterApproval ? true : null));
         }
 
@@ -227,6 +228,7 @@ public sealed record CompactCellGroupDto(
 /// <param name="Style"><see cref="RowDto.Style"/>; немає — <c>null</c>.</param>
 /// <param name="Defaults"><see cref="RowDto.Defaults"/>; немає — <c>null</c>.</param>
 /// <param name="ParentRowKey"><see cref="RowDto.ParentRowKey"/>; absent - <c>null</c>.</param>
+/// <param name="UnitId"><see cref="RowDto.UnitId"/>; absent - <c>null</c>.</param>
 /// <param name="AddedAfterApproval"><see cref="RowDto.AddedAfterApproval"/>; absent - <c>false</c>.</param>
 public sealed record CompactRowDto(
     [property: JsonPropertyName("k")] string RowKey,
@@ -239,4 +241,5 @@ public sealed record CompactRowDto(
     [property: JsonPropertyName("s"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CellStyleDto? Style,
     [property: JsonPropertyName("d"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, string>? Defaults,
     [property: JsonPropertyName("p"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ParentRowKey = null,
+    [property: JsonPropertyName("u"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? UnitId = null,
     [property: JsonPropertyName("a"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AddedAfterApproval = null);

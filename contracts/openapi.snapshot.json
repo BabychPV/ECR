@@ -9363,6 +9363,13 @@
               }
             ]
           },
+          "unitColumnCode": {
+            "description": "E06: the column beside it with the unit of each row for these numbers; null - none, or not visible to the reader.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "unitId": {
             "format": "int32",
             "type": [
@@ -9540,6 +9547,16 @@
             "description": "Sum of the addends.",
             "format": "decimal",
             "type": "string"
+          },
+          "units": {
+            "description": "E06: the same by the units of the rows, in the order the units first appear; nothing is converted. Absent - no row of the column has a\nunit of its own. With several units `Sum` goes over all of them and is not shown as a total.",
+            "items": {
+              "$ref": "#/components/schemas/UnitTotalDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           }
         },
         "required": [
@@ -9689,6 +9706,14 @@
           "t": {
             "description": "string RowDto.RowKind.",
             "type": "string"
+          },
+          "u": {
+            "description": "int? RowDto.UnitId; absent - `null`.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "v": {
             "description": "Версія рядка (string RowDto.RowVersion).",
@@ -37780,6 +37805,14 @@
                 "description": "Стиль рядка шаблону (`RowDef.StyleId` → `StyleDef`); `null` — стилю рядка немає (для\nдинамічного рядка, якого немає в шаблоні, — завжди `null`). Порядок шарів у сітці: стиль колонки, стиль\nрядка, користувацьке оформлення, умовний формат."
               }
             ]
+          },
+          "unitId": {
+            "description": "Unit of the numbers in this row, for the columns that have none of their own; `null` - not set.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -51162,6 +51195,35 @@
           "id",
           "code",
           "dimensionId"
+        ],
+        "type": "object"
+      },
+      "UnitTotalDto": {
+        "description": "Total of the rows of one unit.",
+        "properties": {
+          "count": {
+            "description": "How many cells took part.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sum": {
+            "description": "Sum of the addends.",
+            "format": "decimal",
+            "type": "string"
+          },
+          "unitId": {
+            "description": "Unit; `null` - the rows whose unit is not known.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "unitId",
+          "sum",
+          "count"
         ],
         "type": "object"
       },
