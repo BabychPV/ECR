@@ -167,6 +167,36 @@ public sealed partial class YearLayoutTailSqlTests
     }
 
     /// <summary>
+    /// F245: a project of quarters keeps a copy of the document for every quarter, whatever the layout. Every changed number of the copy of the second quarter
+    /// is one of that quarter, the column of April and the column without a month too: "only figures of the year" is not said.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F245")]
+    public async Task A_column_of_April_is_a_number_of_the_second_quarter()
+    {
+        var world = await ArrangeAsync();
+        try
+        {
+            await using var db = world.Builder.CreateContext();
+            await db.Projects.Where(p => p.Id == world.Doc.ProjectId).ExecuteUpdateAsync(u => u.SetProperty(p => p.PeriodKind, PeriodKind.Quarterly));
+
+            foreach (var column in new[] { world.CalcMonth[4], world.Total })
+            {
+                var scope = Assert.Single(await SubmittedSheetRecalcLog.InputClosedScopesAsync(
+                    db, world.Doc.DocumentId, Period(2), [(world.Doc.TableDefId, column)], CancellationToken.None));
+
+                Assert.False(scope.OnlyYearTotal);
+            }
+        }
+        finally
+        {
+            await CleanupAsync(world);
+        }
+    }
+
+    /// <summary>
     /// A table that holds its months in rows is kept once for the year, in the first month. A changed column does not tell whose row changed, the row of
     /// the closed January too: "only figures of the year" is not proven, so it is not said.
     /// </summary>
