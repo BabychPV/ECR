@@ -2,7 +2,7 @@ import { useState, type JSX } from 'react';
 import { Badge, Box, Button, Checkbox, Group, Text } from '@mantine/core';
 import { auditValueText, rowText } from '@/features/audit/auditValue';
 import { originLabel } from '@/features/audit/CellChangesTable';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { useSheetActivity, type SheetActivityItem } from '@/features/workflow/sheetActivityApi';
 import { approvalReasonText } from '@/features/workflow/outOfDate';
 import { countsSourceValues, sourceRefreshText } from '@/features/workflow/sourceRefresh';
@@ -142,9 +142,11 @@ export function SheetLogRow({
 
 /** /** ✎ LAND-YEAR L7b: the month of a year-log row ("September 2026") — by name, as in the table chat. */
 function MonthTag({ periodKey }: { periodKey: number }): JSX.Element {
+  const periodName = usePeriodName();
+
   return (
     <Text size="xs" c="dimmed" data-inspector-log-period={periodKey}>
-      {formatPeriodKey(periodKey) || String(periodKey)}
+      {periodName(periodKey)}
     </Text>
   );
 }

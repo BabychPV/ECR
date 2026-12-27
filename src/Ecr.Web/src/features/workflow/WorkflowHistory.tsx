@@ -7,7 +7,7 @@ import { groupBySheet } from '@/features/documents/sheetCopies/sheetGroups';
 import { useWorkflowHistory, type WorkflowEvent } from '@/features/workflow/api';
 import { approvalReasonText } from '@/features/workflow/outOfDate';
 import { countsSourceValues, sourceRefreshText } from '@/features/workflow/sourceRefresh';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
@@ -116,17 +116,19 @@ export function groupEventsByMonth(events: readonly WorkflowEvent[]): { periodKe
 }
 
 function YearHistory({ events, sheetName }: { events: readonly WorkflowEvent[]; sheetName: SheetNameOf }): JSX.Element {
+  const periodName = usePeriodName();
+
   return (
     <Stack gap="sm" data-testid="workflow-history-year">
       {groupEventsByMonth(events).map((group) => (
         <section
           key={group.periodKey ?? 'none'}
-          aria-label={group.periodKey === null ? t('workflow.history') : formatPeriodKey(group.periodKey)}
+          aria-label={group.periodKey === null ? t('workflow.history') : periodName(group.periodKey)}
           data-workflow-history-month={group.periodKey ?? ''}
         >
           {group.periodKey !== null && (
             <Title order={3} size="sm" mb="xs">
-              {formatPeriodKey(group.periodKey) || String(group.periodKey)}
+              {periodName(group.periodKey)}
             </Title>
           )}
           <Stack gap="xs" role="list">
