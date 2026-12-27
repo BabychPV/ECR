@@ -398,8 +398,9 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM cfg.ColumnDef AS cd JOIN @t AS t ON t.Id = cd.TableDefId WHERE cd.IsDeleted = 0 AND cd.Code = n.Name)
        AND CHARINDEX(N' AS ' + QUOTENAME(n.Name), COALESCE(@Columns, N'')) = 0;
 
-    -- F13: the page of a year keeps a row added after the approval of its month, which counts nowhere until the month is returned; the view keeps it too and
-    -- says so. Only where a version of a year page is in the view: a table for each month leaves the row out. Among the names, so that it keeps its place.
+    -- F13: the page of a year keeps a row added after the approval of its month (always the first of the year). Until the month is returned its sums leave the
+    -- row out in the columns of that month and of no month; in the columns of the other months the row counts (LateRows.AreLeftOutOf). The view keeps the row
+    -- and says so for the first two; W_m says it month by month (rpt.usp_GenerateMonthView). Only where a version of a year page is in the view: a table for each month leaves the row out. Among the names, so that it keeps its place.
     DECLARE @year TABLE (Id int NOT NULL PRIMARY KEY, IsApproved bit NOT NULL);
     INSERT INTO @year (Id, IsApproved)
     SELECT t.Id, CASE WHEN tv.WorkflowMode <> 1 THEN 1 ELSE 0 END
@@ -533,7 +534,7 @@ RETURNS TABLE
 AS
 RETURN
 SELECT mv.ProjectId, mv.DocumentId, mv.PeriodKey, mv.ShownIn, mv.TableDefId, mv.ColumnDefId, CAST(0 AS bit) AS IsArchived, r.Id AS RowId, r.RowKey, r.Ordinal,
-       cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool, cv.ValueRegistryEntryId, cv.ValueUnitId, cv.IsCalculated
+       cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool, cv.ValueRegistryEntryId, cv.ValueUnitId, cv.IsCalculated, ti.Id AS TableInstanceId
   FROM rpt.fn_LateYearValues() AS mv
   JOIN doc.TableInstance AS ti ON ti.PeriodKey = mv.PeriodKey AND ti.DocumentId = mv.DocumentId AND ti.TableDefId = mv.TableDefId AND ti.SheetCopyId IS NULL
   JOIN doc.TableRow AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
@@ -541,7 +542,7 @@ SELECT mv.ProjectId, mv.DocumentId, mv.PeriodKey, mv.ShownIn, mv.TableDefId, mv.
  WHERE mv.IsArchived = 0
 UNION ALL
 SELECT mv.ProjectId, mv.DocumentId, mv.PeriodKey, mv.ShownIn, mv.TableDefId, mv.ColumnDefId, CAST(1 AS bit), r.Id, r.RowKey, r.Ordinal,
-       cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool, cv.ValueRegistryEntryId, cv.ValueUnitId, cv.IsCalculated
+       cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool, cv.ValueRegistryEntryId, cv.ValueUnitId, cv.IsCalculated, ti.Id AS TableInstanceId
   FROM rpt.fn_LateYearValues() AS mv
   JOIN arc.TableInstance AS ti ON ti.PeriodKey = mv.PeriodKey AND ti.DocumentId = mv.DocumentId AND ti.TableDefId = mv.TableDefId AND ti.SheetCopyId IS NULL
   JOIN arc.TableRow AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
@@ -628,8 +629,8 @@ GO
 -- (rpt.fn_RecalculatedAfterSubmission вище), інакше 0; ОСТАННЬОЮ колонкою, після _WorkflowMode.
 -- area-f-owner-month-once: every value stands once, under the month that owns it (a value common to the year under the first month), so a sum over
 -- the year is the number of the year. What lies in another month is on no page and in no report.
--- F13: _AddedAfterApproval - 1: the row of a year page was added after the approval of its month and counts nowhere until the month is returned. A table for
--- each month leaves such a row out (rpt.fn_LateRow), here and in the table views; those of a year page have the same column.
+-- F13: _AddedAfterApproval - 1: the row of a year page was added after the approval of the first month, and the page leaves this number out of its sums until
+-- the month is returned: a number of that month or of no month. In the columns of the other months the row counts, there it is 0. A table for each month leaves such a row out (rpt.fn_LateRow), here and in the table views; those of a year page have the same column.
 CREATE OR ALTER VIEW rpt.v_DocumentCells
 AS
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
@@ -663,7 +664,7 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
        CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END AS ColumnMonth,
        ck.Kind AS ColumnKind,
-       CAST(CASE WHEN tv.Layout = 1 AND ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id
+       CAST(CASE WHEN tv.Layout = 1 AND ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND (cd.IsMonthColumn = 0 OR cd.MonthNumber = cv.PeriodKey % 100)
                   AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(0, r.Id, a.ApprovedRowMark, 0, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late)
                  THEN 1 ELSE 0 END AS bit) AS _AddedAfterApproval
 FROM doc.CellValue          AS cv
@@ -731,7 +732,7 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
        CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END AS ColumnMonth,
        ck.Kind AS ColumnKind,
-       CAST(CASE WHEN tv.Layout = 1 AND ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id
+       CAST(CASE WHEN tv.Layout = 1 AND ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND (cd.IsMonthColumn = 0 OR cd.MonthNumber = cv.PeriodKey % 100)
                   AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(1, r.Id, a.ApprovedRowMark, 0, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late)
                  THEN 1 ELSE 0 END AS bit) AS _AddedAfterApproval
 FROM arc.CellValue          AS cv
@@ -796,7 +797,10 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
        CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END AS ColumnMonth,
        ck.Kind AS ColumnKind,
-       CAST(0 AS bit) AS _AddedAfterApproval   -- of a later month, and only the first month has rows added after its approval (rpt.fn_LateRow)
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM wf.ApprovalState AS fa   -- the row lies in the first month, and its approval says if the row is late
+                              CROSS APPLY rpt.fn_LateRow(cv.IsArchived, cv.RowId, fa.ApprovedRowMark, 0, tv.WorkflowMode, NULL, p.Id, cv.PeriodKey, cv.TableInstanceId) AS late
+                              WHERE fa.DocumentId = d.Id AND fa.SheetDefId = sd.Id AND fa.PeriodKey = cv.PeriodKey AND fa.SheetCopyId IS NULL)
+                 THEN 1 ELSE 0 END AS bit) AS _AddedAfterApproval
 FROM rpt.fn_LateYearCells() AS cv
 JOIN doc.Document           AS d  ON d.Id = cv.DocumentId
 JOIN doc.Project            AS p  ON p.Id = cv.ProjectId
@@ -1450,7 +1454,9 @@ NOT (mo.[_Month] > 0 AND mo.[_Month] <> w.[_PeriodKey] % 100', CASE WHEN @monthl
                         WHERE ke.ProjectId = w.[_ProjectId] AND ke.PeriodKey = w.[_PeriodKey] / 100 * 100 + mo.[_Month]))') END;
 
     SET @list = STUFF((SELECT N',
-       ' + CASE o.Kind WHEN 'S' THEN N'w.' ELSE N'mo.' END + QUOTENAME(o.Name)
+       ' + CASE WHEN o.Kind = 'S' AND o.Name = N'_AddedAfterApproval'   -- F13: in the other months the row counts, as on the page
+                         THEN N'CAST(CASE WHEN mo.[_Month] IN (0, w.[_PeriodKey] % 100) THEN w.[_AddedAfterApproval] ELSE 0 END AS bit) AS '
+                         WHEN o.Kind = 'S' THEN N'w.' ELSE N'mo.' END + QUOTENAME(o.Name)
                        FROM @out AS o ORDER BY o.Ord FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'');
     SET @names = COALESCE((SELECT N', ' + QUOTENAME(o.Name) FROM @out AS o WHERE o.Kind IN ('A', 'F', 'N') ORDER BY o.Ord
                              FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'');
