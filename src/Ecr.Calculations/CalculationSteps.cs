@@ -117,11 +117,18 @@ internal static class CalculationSteps
             ? declared
             : null;
 
+        var stored = numeric.RoundOutput(number, scale);
+        if (storedUnitId != unitId && trace.Records(visible: true))
+        {
+            // The step of the formula has the number before the conversion; without this line nobody finds the one of the page.
+            trace.Step(code, "stored in " + binding.OutputUnits!.NameOf(storedUnitId), stored, visible: true);
+        }
+
         values.Add(new CalculationOutputValue(
             version.MethodologyVersionId,
             substance is null ? null : checked((int)substance.SubstanceEntryId),
             code,
-            numeric.RoundOutput(number, scale),
+            stored,
             storedUnitId,
             kind));
     }
