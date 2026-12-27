@@ -57,6 +57,54 @@ public sealed class VersionPathTests
         Assert.True(told > 100_000 && returned > 1_000, $"{told} / {returned}");
     }
 
+    /// <summary>
+    /// A load reads only the moves that ended after its oldest entry. For the entries from then on the path says the same as with all of them.
+    /// </summary>
+    /// <remarks>
+    /// The pairs of the moves that are left out are taken away, as for a load. Mutations: leave out one move more; begin the first stay at the smallest time;
+    /// forget the months that stayed behind.
+    /// </remarks>
+    [Fact]
+    public void Moves_before_the_oldest_entry_are_not_needed()
+    {
+        var random = new Random(23);
+        var (passed, told) = (0, 0);
+        for (var i = 0; i < 20_000; i++)
+        {
+            var h = new History(random);
+            var oldest = h.Entries[random.Next(h.Entries.Count)].At;
+            if (VersionPath.Of(h.Moves, Template, h.Renames.Count) is not { } whole)
+            {
+                continue;
+            }
+
+            var needed = VersionPath.Of(h.Moves, Template, h.Renames.Count, oldest)!.Needed.Select(m => m.Id).ToHashSet();
+            var left = h.Moves.ConvertAll(m => needed.Contains(m.Id)
+                ? m
+                : m with { Record = m.Record with { Columns = [], Months = [], Tables = [] }, HasPairs = false });
+            var path = VersionPath.Of(left, Template, h.Renames.Count, oldest)!;
+            passed += path.KnownSince > DateTime.MinValue ? 1 : 0;
+            Assert.True(path.KnownSince < oldest, h.ToString());
+            Assert.Equal((whole.ChangesColumns, whole.MayReturn, whole.FromTheBeginning), (path.ChangesColumns, path.MayReturn, path.FromTheBeginning));
+            foreach (var month in new[] { 1, 2 })
+            {
+                var all = whole.Of(h.Columns, h.VersionOf[month], h.Versions);
+                var some = path.Of(h.Columns, h.VersionOf[month], h.Versions);
+                foreach (var entry in h.Entries.Where(e => e.Month == month && e.At >= oldest))
+                {
+                    Assert.True(PlacesOf(all, entry).SequenceEqual(PlacesOf(some, entry)), $"{entry}, oldest {oldest:MM-dd HH}\n{h}");
+                    told++;
+                }
+            }
+        }
+
+        Assert.True(passed > 1_000 && told > 10_000, $"{passed} / {told}");
+
+        static IEnumerable<PlaceOfToday> PlacesOf(IReadOnlyList<Stretch> stretches, Typed entry)
+            => stretches.Where(s => s.ColumnId == entry.Column && s.From <= entry.At && entry.At < s.To && s.FirstKey <= entry.Month && entry.Month <= s.LastKey)
+                .SelectMany(s => s.Places);
+    }
+
     /// <summary>Months put into columns: the entry of March goes to the column of March, one of a month without a column nowhere.</summary>
     /// <remarks>Mutation: look for a rename or the same code before the months.</remarks>
     [Fact]
@@ -138,6 +186,18 @@ public sealed class VersionPathTests
         var json = System.Text.Json.JsonSerializer.Serialize(record, System.Text.Json.JsonSerializerOptions.Web);
 
         Assert.Equivalent(record, VersionPathRecord.Read(json), strict: true);
+
+        // The beginning alone, at its longest: everything but the pairs, and whether there were any that matter.
+        var longest = new VersionPathRecord(
+            int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue, DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc), int.MaxValue, false, [], [], [[5, 6]]);
+        var text = System.Text.Json.JsonSerializer.Serialize(longest, System.Text.Json.JsonSerializerOptions.Web);
+        Assert.InRange(text.IndexOf("\"columns\":", StringComparison.Ordinal), 1, VersionPathRecord.HeadLength - 50);
+        var head = VersionPathRecord.ReadHead(text[..Math.Min(text.Length, VersionPathRecord.HeadLength)]);
+        Assert.Equivalent(longest with { Tables = [] }, head!.Value.Record, strict: true);
+        Assert.False(head.Value.ChangesColumns);
+        Assert.True(VersionPathRecord.ReadHead(json)!.Value.ChangesColumns);
+        Assert.Null(VersionPathRecord.ReadHead("""{"templateId":7}"""));
+        Assert.Null(VersionPathRecord.ReadHead(null));
         Assert.Null(VersionPathRecord.Read(null));
         Assert.Null(VersionPathRecord.Read("{"));
         Assert.Null(VersionPathRecord.Read("""{"templateId":7}"""));

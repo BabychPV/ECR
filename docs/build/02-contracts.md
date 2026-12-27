@@ -4905,7 +4905,9 @@ The marks are inserted in portions of 4,000 with row locks, so that other projec
 #### `IProjectVersionPath` - the kept path of a project through the versions of a template (F187)
 
 Each finished move writes one record `Project.VersionPath` into `aud.StructureChange` in its own transaction (`VersionPathRecord`: ids of versions, tables and
-columns, no codes and no numbers; more than 20,000 pairs - the record says `isCut` and keeps none). `ReadStartAsync(projectId, versionId)`, right before the
+columns, no codes and no numbers; more than 20,000 pairs - the record says `isCut` and keeps none). The page and the file of the journal leave that text out: a
+person reads one line in the reason (`audit.reason.versionPath*`). A load reads the beginning of each record, and the pairs only of the moves that ended after
+the oldest entry it has; each write of a load looks for new moves. `ReadStartAsync(projectId, versionId)`, right before the
 move: since when the path is known and whether all of it is. `CountRenamesAsync(projectId, templateId)`: how many renames the project has kept; another number
 later means a move without a record. Readers of the journal (`EntriesUnderCodesOfToday`: the load of a source, the marks on typed numbers, "where this value
 comes from") tell by it which column of today an entry belongs to when a project has come back to a version. Records join only without a gap; what lies before a

@@ -194,7 +194,8 @@ public sealed class CellSourceStore(
             var projectId = await db.Documents.AsNoTracking().Where(d => d.Id == documentId).Select(d => (int?)d.ProjectId).SingleOrDefaultAsync(ct).ConfigureAwait(false);
             var byPath = projectId is { } project
                 ? await new EntriesUnderCodesOfToday(db, moves)
-                    .OfColumnAsync(project, tableDefId, columnDefId, known, () => EntriesOfMonthAsync(documentId, tableDefId, columnDefId, ct), ct).ConfigureAwait(false)
+                    .OfColumnAsync(project, tableDefId, columnDefId, known, () => EntriesOfMonthAsync(documentId, tableDefId, columnDefId, ct),
+                        () => OldestEntryAsync(documentId, tableDefId, rowKey, ct), ct).ConfigureAwait(false)
                 : null;
             if (byPath is not null)
             {
@@ -214,6 +215,23 @@ public sealed class CellSourceStore(
             ? null
             : await LastWriteAsync(
                 documentId, tableDefId, rowKey, columnDefId, [.. before.Select(e => new EntriesUnderCodesOfToday.EntryLine(e.Id, null, e.Doubt, e.Month))], periodKeys, sheetCopyId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The time of the oldest entry of a row, in every month and copy; <c>null</c> - nobody has written there.</summary>
+    /// <remarks>Seeks only: the instances of the table in the document, the row in each, and its entries (<c>IX_CellChange_Cell</c>).</remarks>
+    private async Task<DateTime?> OldestEntryAsync(long documentId, int tableDefId, string rowKey, CancellationToken ct)
+    {
+        var oldest = await db.Database
+            .SqlQuery<DateTime?>($"""
+                SELECT MIN(c.ChangedAt) AS [Value]
+                  FROM doc.TableInstance AS i
+                  JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = {rowKey}
+                  JOIN aud.CellChange AS c ON c.DocumentId = {documentId} AND c.TableRowId = r.Id
+                 WHERE i.DocumentId = {documentId} AND i.TableDefId = {tableDefId}
+                """)
+            .SingleAsync(ct)
+            .ConfigureAwait(false);
+        return oldest is { } time ? DateTime.SpecifyKind(time, DateTimeKind.Utc) : null;
     }
 
     private async Task<IReadOnlyList<EntriesUnderCodesOfToday.EntryOfMonth>> EntriesOfMonthAsync(

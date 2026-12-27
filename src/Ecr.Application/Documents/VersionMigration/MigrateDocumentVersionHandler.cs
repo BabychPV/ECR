@@ -1396,7 +1396,7 @@ public sealed class MigrateDocumentVersionHandler(
             {
                 await audit.WriteStructureChangeAsync(
                     VersionPathRecord.For(
-                        clock.UtcNow, projectId, pathStart, current, target.Id, plan,
+                        clock.UtcNow, projectId, pathStart, current, target.Id, target.Version, plan,
                         await versionPath.CountRenamesAsync(projectId, pathStart.TemplateId, innerCt).ConfigureAwait(false),
                         profile.UserId, currentUser.CorrelationId),
                     innerCt).ConfigureAwait(false);

@@ -6,7 +6,14 @@ namespace Ecr.Infrastructure.Persistence;
 /// <param name="Id">Number of the record: the order of the moves (clocks of two servers differ).</param>
 /// <param name="At">Its time, UTC.</param>
 /// <param name="Record">What was kept.</param>
-internal sealed record KeptMove(long Id, DateTime At, VersionPathRecord Record);
+internal sealed record KeptMove(long Id, DateTime At, VersionPathRecord Record)
+{
+    /// <summary>The pairs are there; without them only the beginning of the record has been read.</summary>
+    public bool HasPairs { get; init; } = true;
+
+    /// <summary>The move did more than carry columns over by their codes.</summary>
+    public bool ChangesColumns { get; init; } = Record.ChangesColumns;
+}
 
 /// <summary>A column of any version of the template.</summary>
 /// <param name="Id">Column.</param>
@@ -49,7 +56,20 @@ internal sealed class VersionPath
 
     private readonly List<KeptMove> _moves;
 
-    private VersionPath(List<KeptMove> moves) => _moves = moves;
+    /// <summary>How many of the first moves ended before the oldest entry: no entry was written on the versions they left.</summary>
+    private readonly int _passed;
+
+    private VersionPath(List<KeptMove> moves, DateTime? oldest)
+    {
+        _moves = moves;
+        _passed = oldest is { } entry ? moves.TakeWhile(m => m.At < entry - ClockSlack).Count() : 0;
+    }
+
+    /// <summary>The moves whose pairs matter.</summary>
+    public IEnumerable<KeptMove> Needed => _moves.Skip(_passed);
+
+    /// <summary>What it says holds for entries from this moment on; the smallest time - for all.</summary>
+    public DateTime KnownSince => _passed == 0 ? DateTime.MinValue : _moves[_passed - 1].At + ClockSlack;
 
     /// <summary>The version it begins with.</summary>
     public int First => _moves[0].Record.FromVersionId;
@@ -61,7 +81,7 @@ internal sealed class VersionPath
     public bool FromTheBeginning => _moves[0].Record.Since == DateTime.MinValue;
 
     /// <summary>Anything but the code decides: there was a rename, or months went into columns.</summary>
-    public bool ChangesColumns => _moves.Exists(m => m.Record.Columns.Count > 0 || m.Record.Months.Count > 0);
+    public bool ChangesColumns => _moves.Exists(m => m.ChangesColumns);
 
     /// <summary>An entry may name a column of today's version and belong to another one: the project has been on it before.</summary>
     public bool MayReturn => ChangesColumns && (_moves.Exists(m => _moves.Exists(n => n.Id <= m.Id && n.Record.FromVersionId == m.Record.ToVersionId))
@@ -71,7 +91,8 @@ internal sealed class VersionPath
     /// <param name="moves">The kept moves of the project.</param>
     /// <param name="templateId">Template.</param>
     /// <param name="renameCount">How many renames of the project there are in it now.</param>
-    public static VersionPath? Of(IEnumerable<KeptMove> moves, int templateId, int renameCount)
+    /// <param name="oldest">The time of the oldest entry that is asked about; <c>null</c> - any.</param>
+    public static VersionPath? Of(IEnumerable<KeptMove> moves, int templateId, int renameCount, DateTime? oldest = null)
     {
         var all = moves.Where(m => m.Record.TemplateId == templateId).OrderBy(m => m.Id).ToList();
         if (all.Count == 0 || all[^1].Record.IsCut || all[^1].Record.RenameCount != renameCount)
@@ -93,7 +114,7 @@ internal sealed class VersionPath
             path.Add(path.Count > 0 && move.At < path[^1].At ? move with { At = path[^1].At } : move);
         }
 
-        return new VersionPath(path);
+        return new VersionPath(path, oldest);
     }
 
     /// <summary>Since when nothing is unknown about the version a project is on, right before it moves on (<see cref="VersionPathRecord.Since"/>).</summary>
@@ -113,7 +134,7 @@ internal sealed class VersionPath
     public HashSet<int> TablesOf(IEnumerable<int> tableIds)
     {
         var known = tableIds.ToHashSet();
-        var pairs = _moves.SelectMany(m => m.Record.Tables).ToList();
+        var pairs = Needed.SelectMany(m => m.Record.Tables).ToList();
         for (var before = 0; before != known.Count;)
         {
             before = known.Count;
@@ -158,8 +179,13 @@ internal sealed class VersionPath
 
         return result;
 
-        void OfMonths(List<KeptMove> moves, int firstKey, int lastKey)
+        void OfMonths(List<KeptMove> all, int firstKey, int lastKey)
         {
+            // Later moves are from the same month on or a later one, so those of these months are the first ones of the path.
+            var passed = Math.Min(_passed, all.Count);
+            var moves = all[passed..];
+            var isFirst = FromTheBeginning && passed == 0;
+
             // From the end: where the numbers of the columns of each stay stand today.
             var places = new Dictionary<int, Place>[moves.Count + 1];
             var versions = new int[moves.Count + 1];
@@ -172,14 +198,14 @@ internal sealed class VersionPath
                 places[i] = byVersion[versions[i]].ToDictionary(c => c.Id, c => step.Of(c, places[i + 1]));
             }
 
-            var start = FromTheBeginning ? DateTime.MinValue : _moves[0].Record.Since ?? _moves[0].At;
+            var start = isFirst ? DateTime.MinValue : passed > 0 ? all[passed - 1].At : _moves[0].Record.Since ?? _moves[0].At;
             for (var i = 0; i < versions.Length; i++)
             {
                 // Between two stays on one version the border lies in the middle at the latest.
                 var left = i == 0 ? -1 : Array.LastIndexOf(versions, versions[i], i - 1);
                 var again = Array.IndexOf(versions, versions[i], i + 1);
                 var from = i == 0 ? start
-                    : Later(moves[i - 1].At - ClockSlack, left >= 0 ? Middle(moves[left].At, moves[i - 1].At) : FromTheBeginning ? moves[0].At : start);
+                    : Later(moves[i - 1].At - ClockSlack, left >= 0 ? Middle(moves[left].At, moves[i - 1].At) : isFirst ? moves[0].At : start);
                 var to = i == moves.Count ? DateTime.MaxValue
                     : Earlier(moves[i].At + ClockSlack, again >= 0 ? Middle(moves[i].At, moves[again - 1].At) : DateTime.MaxValue);
                 foreach (var (column, place) in places[i])
@@ -188,7 +214,7 @@ internal sealed class VersionPath
                 }
             }
 
-            if (!FromTheBeginning)
+            if (!isFirst)
             {
                 return;
             }

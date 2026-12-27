@@ -10,20 +10,29 @@ namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
 /// F187: the kept moves of projects (<c>aud.StructureChange</c>, <see cref="VersionPathRecord"/>) and what they say about the entries of the journal. The
-/// records of a project are read once and live as long as the owner.
+/// beginnings of the records of a project are read once, until <see cref="ReadAgain"/>; their pairs, up to 700 KB each, only for the moves that matter, and once.
 /// </summary>
 /// <remarks>
-/// One command for a project that has no record. With one: its records, the versions of the template with the number of renames, and the columns of the asked
-/// tables on every version - three commands, however long the path is.
+/// One command for a project that has no record. With one: the beginnings, the versions of the template with the number of renames, the pairs, and the columns of
+/// the asked tables on every version - four commands, however long the path is.
 /// </remarks>
 /// <param name="db">Context.</param>
 internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
 {
-    /// <summary><c>IX_StructureChange_Entity (EntityType, EntityId, ChangedAt)</c>, then the text by the key.</summary>
-    internal const string MovesSql = """
-        SELECT s.Id, s.EntityId AS ProjectId, s.ChangedAt, s.NewJson
+    /// <summary>
+    /// <c>IX_StructureChange_Entity (EntityType, EntityId, ChangedAt)</c>, then the beginning of the text by the key (<see cref="VersionPathRecord.HeadLength"/>).
+    /// </summary>
+    internal const string HeadsSql = """
+        SELECT s.Id, s.EntityId AS ProjectId, s.ChangedAt, LEFT(s.NewJson, @length) AS Head
           FROM (SELECT DISTINCT CAST(j.[value] AS int) AS ProjectId FROM OPENJSON(@projects) AS j) AS p
          INNER LOOP JOIN aud.StructureChange AS s WITH (FORCESEEK) ON s.EntityType = @type AND s.EntityId = p.ProjectId
+        """;
+
+    /// <summary>The whole text of some records, by the key.</summary>
+    internal const string PairsSql = """
+        SELECT s.Id, s.NewJson
+          FROM OPENJSON(@moves) WITH (Id bigint '$.i', ChangedAt datetime2(3) '$.t') AS m
+         INNER LOOP JOIN aud.StructureChange AS s WITH (FORCESEEK) ON s.ChangedAt = m.ChangedAt AND s.Id = m.Id;
         """;
 
     /// <summary>
@@ -76,13 +85,34 @@ internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
 
     private const int YearLayout = (int)TemplateLayout.YearWithMonthColumns;
 
-    private readonly Dictionary<int, IReadOnlyList<KeptMove>> _moves = [];
+    /// <summary>The beginnings of the records.</summary>
+    private readonly Dictionary<int, List<KeptMove>> _moves = [];
+
+    /// <summary>The records that were read whole: they never change. <c>null</c> - one that cannot be read.</summary>
+    private readonly Dictionary<long, VersionPathRecord?> _whole = [];
+
+    /// <summary>Another move may have ended since: the next question looks for it.</summary>
+    public void ReadAgain() => _moves.Clear();
+
+    /// <summary>The newest kept move of a project; <c>null</c> - none. The projects of a batch are read together.</summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="batch">The projects the caller will ask for.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<long?> LastMoveAsync(int projectId, IEnumerable<int> batch, CancellationToken ct)
+    {
+        await ReadAsync(batch.Append(projectId), ct).ConfigureAwait(false);
+        return _moves[projectId] is [.., var last] ? last.Id : null;
+    }
 
     /// <summary>What the kept moves say about the entries of the tables; <c>null</c> - nothing, the kept renames decide alone.</summary>
     /// <param name="projectId">Project.</param>
     /// <param name="tableIds">Tables of today.</param>
+    /// <param name="oldest">
+    /// The time of the oldest entry the caller has, asked for only when there is a path: the moves that ended before it are not read. <c>null</c> - any entry.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task<EntriesOfPath?> OfTablesAsync(int projectId, IReadOnlyCollection<int> tableIds, CancellationToken ct)
+    public async Task<EntriesOfPath?> OfTablesAsync(
+        int projectId, IReadOnlyCollection<int> tableIds, Func<Task<DateTime?>>? oldest, CancellationToken ct)
     {
         await ReadAsync([projectId], ct).ConfigureAwait(false);
         if (tableIds.Count == 0 || _moves[projectId].Count == 0)
@@ -91,6 +121,8 @@ internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
         }
 
         var versions = await VersionsAsync(projectId, tableIds, ct).ConfigureAwait(false);
+        var since = default(DateTime?);
+        var isAsked = oldest is null;
         var paths = new List<(VersionPath Path, int VersionId, HashSet<int> Older, bool IsWhole)>();
         foreach (var template in versions.GroupBy(v => v.TemplateId))
         {
@@ -100,6 +132,17 @@ internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
                 continue;
             }
 
+            if (!isAsked)
+            {
+                (since, isAsked) = (await oldest!().ConfigureAwait(false) ?? DateTime.MaxValue, true);
+            }
+
+            if (await WholeAsync(projectId, template.Key, renames, since, ct).ConfigureAwait(false) is not { } whole)
+            {
+                continue;
+            }
+
+            path = whole;
             var layouts = template.Select(v => (v.VersionId, v.Layout)).Distinct().ToDictionary(v => v.VersionId, v => v.Layout);
             HashSet<int> older = path.FromTheBeginning && layouts.TryGetValue(path.First, out var layout)
                 ? [.. layouts.Where(v => v.Key != path.First && v.Value == layout).Select(v => v.Key)]
@@ -128,7 +171,45 @@ internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
         return stretches.Count == 0
             ? null
             : new EntriesOfPath(
-                [.. stretches.SelectMany(s => s.Of)], columns.ToDictionary(c => c.Id, c => c.Code), stretches.Count == paths.Count && stretches.TrueForAll(s => s.IsWhole));
+                [.. stretches.SelectMany(s => s.Of)], columns.ToDictionary(c => c.Id, c => c.Code), stretches.Count == paths.Count && stretches.TrueForAll(s => s.IsWhole),
+                paths.Max(p => p.Path.KnownSince));
+    }
+
+    /// <summary>The path with the pairs of the moves that matter; <c>null</c> - none that holds until today.</summary>
+    private async Task<VersionPath?> WholeAsync(int projectId, int templateId, int renames, DateTime? oldest, CancellationToken ct)
+    {
+        while (VersionPath.Of(_moves[projectId], templateId, renames, oldest) is { } path)
+        {
+            var missing = path.Needed.Where(m => !m.HasPairs).Select(m => m.Id).ToHashSet();
+            if (missing.Count == 0)
+            {
+                return path;
+            }
+
+            // By the time in the journal: the path may have moved one that is dated before the move it follows.
+            var unread = _moves[projectId].Where(m => missing.Contains(m.Id) && !_whole.ContainsKey(m.Id)).ToList();
+            if (unread.Count > 0)
+            {
+                var rows = await db.Database
+                    .SqlQueryRaw<PairsRow>(PairsSql, Json("@moves", unread.Select(m => new { i = m.Id, t = EntriesUnderCodesOfToday.TimeOf(m.At) })))
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false);
+                var texts = rows.ToDictionary(r => r.Id, r => r.NewJson);
+                foreach (var move in unread)
+                {
+                    _whole[move.Id] = VersionPathRecord.Read(texts.GetValueOrDefault(move.Id));
+                }
+            }
+
+            // ⛔ One that cannot be read is a gap, not a move that never was.
+            var gap = _moves[projectId].FindLastIndex(m => missing.Contains(m.Id) && _whole[m.Id] is null);
+            _moves[projectId] =
+            [
+                .. _moves[projectId].Skip(gap + 1).Select(m => missing.Contains(m.Id) ? m with { Record = _whole[m.Id]!, HasPairs = true } : m),
+            ];
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -152,7 +233,7 @@ internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
         await ReadAsync([projectId], ct).ConfigureAwait(false);
         var state = await db.Database
             .SqlQuery<StateRow>($"""
-                SELECT v.TemplateId, CAST(v.Layout AS int) AS Layout,
+                SELECT v.TemplateId, v.Version, CAST(v.Layout AS int) AS Layout,
                        CAST(CASE WHEN EXISTS (SELECT 1 FROM cfg.TemplateVersion AS o WHERE o.TemplateId = v.TemplateId AND o.Layout <> {YearLayout}) THEN 1 ELSE 0 END AS bit) AS HasCopies,
                        CAST(CASE WHEN EXISTS (SELECT 1
                                                 FROM cfg.ColumnRename AS r
@@ -176,7 +257,7 @@ internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
         var layout = first is null || first == versionId
             ? state.Layout
             : await db.TemplateVersions.Where(v => v.Id == first).Select(v => (int)v.Layout).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        return new VersionPathStart(state.TemplateId, since, first is not null && (layout != YearLayout || !state.HasCopies));
+        return new VersionPathStart(state.TemplateId, since, state.Version, first is not null && (layout != YearLayout || !state.HasCopies));
     }
 
     /// <inheritdoc />
@@ -207,7 +288,11 @@ internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
         }
 
         var rows = await db.Database
-            .SqlQueryRaw<MoveRow>(MovesSql, Json("@projects", missing), new SqlParameter("@type", SqlDbType.NVarChar, 64) { Value = VersionPathRecord.EntityType })
+            .SqlQueryRaw<MoveRow>(
+                HeadsSql,
+                Json("@projects", missing),
+                new SqlParameter("@type", SqlDbType.NVarChar, 64) { Value = VersionPathRecord.EntityType },
+                new SqlParameter("@length", SqlDbType.Int) { Value = VersionPathRecord.HeadLength })
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var byProject = rows.ToLookup(r => r.ProjectId);
@@ -216,9 +301,12 @@ internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
             var moves = new List<KeptMove>();
             foreach (var row in byProject[id].OrderBy(r => r.Id))
             {
-                if (VersionPathRecord.Read(row.NewJson) is { } record)
+                if (VersionPathRecord.ReadHead(row.Head) is { } head)
                 {
-                    moves.Add(new KeptMove(row.Id, DateTime.SpecifyKind(row.ChangedAt, DateTimeKind.Utc), record));
+                    moves.Add(new KeptMove(row.Id, DateTime.SpecifyKind(row.ChangedAt, DateTimeKind.Utc), head.Record)
+                    {
+                        HasPairs = false, ChangesColumns = head.ChangesColumns,
+                    });
                 }
                 else
                 {
@@ -238,7 +326,7 @@ internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
 
     private static SqlParameter Json<T>(string name, IEnumerable<T> values) => new(name, SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(values) };
 
-    /// <summary>A line of <see cref="MovesSql"/>.</summary>
+    /// <summary>A line of <see cref="HeadsSql"/>.</summary>
     internal sealed class MoveRow
     {
         public long Id { get; init; }
@@ -246,6 +334,14 @@ internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
         public int ProjectId { get; init; }
 
         public DateTime ChangedAt { get; init; }
+
+        public string? Head { get; init; }
+    }
+
+    /// <summary>A line of <see cref="PairsSql"/>.</summary>
+    internal sealed class PairsRow
+    {
+        public long Id { get; init; }
 
         public string? NewJson { get; init; }
     }
@@ -268,6 +364,8 @@ internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
     {
         public int TemplateId { get; init; }
 
+        public string Version { get; init; } = string.Empty;
+
         public int Layout { get; init; }
 
         public bool HasCopies { get; init; }
@@ -280,4 +378,5 @@ internal sealed class ProjectVersionPaths(EcrDbContext db) : IProjectVersionPath
 /// <param name="Stretches">Whose entries belong where, by time and month.</param>
 /// <param name="Codes">The code of each column.</param>
 /// <param name="IsWhole">Nothing is left to the kept renames.</param>
-internal sealed record EntriesOfPath(IReadOnlyList<Stretch> Stretches, IReadOnlyDictionary<int, string> Codes, bool IsWhole);
+/// <param name="KnownSince">It holds for entries from this moment on; the smallest time - for all.</param>
+internal sealed record EntriesOfPath(IReadOnlyList<Stretch> Stretches, IReadOnlyDictionary<int, string> Codes, bool IsWhole, DateTime KnownSince);

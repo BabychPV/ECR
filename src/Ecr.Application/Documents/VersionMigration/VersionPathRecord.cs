@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
 
@@ -35,6 +37,21 @@ public sealed record VersionPathRecord(
     /// <summary>The most pairs one record keeps, some 700 KB. The largest known template has about 5,000.</summary>
     public const int MaxPairs = 20_000;
 
+    /// <summary>As much of the text as holds everything before the pairs, some 230 characters.</summary>
+    public const int HeadLength = 400;
+
+    /// <summary>Key of the line a person reads about the record.</summary>
+    public const string LineKey = "audit.reason.versionPath";
+
+    /// <summary>The same for a record without its pairs.</summary>
+    public const string CutLineKey = "audit.reason.versionPathCut";
+
+    private const string FirstPairs = "\"columns\":";
+
+    /// <summary>The move did more than carry columns over by their codes. ⛔ Written first: it is read without the pairs (<see cref="ReadHead"/>).</summary>
+    [JsonPropertyOrder(-1)]
+    public bool ChangesColumns => Columns.Count > 0 || Months.Count > 0;
+
     /// <summary>Whether the pairs of a move fit into its record.</summary>
     /// <param name="plan">The move.</param>
     public static bool Fits(VersionMigrationPlan plan)
@@ -50,6 +67,7 @@ public sealed record VersionPathRecord(
     /// <param name="start">What was known before the move.</param>
     /// <param name="fromVersionId">The version before.</param>
     /// <param name="toVersionId">The version after.</param>
+    /// <param name="toVersion">Its number, as people know it.</param>
     /// <param name="plan">The move.</param>
     /// <param name="renameCount">The renames of the project after it.</param>
     /// <param name="userId">Who moves it.</param>
@@ -57,10 +75,11 @@ public sealed record VersionPathRecord(
     /// <remarks>
     /// ⚠ The version of the record stays 0: with a version the nightly calculation would take the record for a change of the structure of every
     /// document on it. The move puts its own calculations into the queue.
+    /// The text of the record is for the system. A person reads the line in its reason: the page and the file of the journal leave the text out.
     /// </remarks>
     public static StructureChangeRecord For(
-        DateTime now, int projectId, VersionPathStart start, int fromVersionId, int toVersionId, VersionMigrationPlan plan, int renameCount, int userId,
-        string? correlationId)
+        DateTime now, int projectId, VersionPathStart start, int fromVersionId, int toVersionId, string toVersion, VersionMigrationPlan plan, int renameCount,
+        int userId, string? correlationId)
     {
         ArgumentNullException.ThrowIfNull(start);
         ArgumentNullException.ThrowIfNull(plan);
@@ -74,7 +93,38 @@ public sealed record VersionPathRecord(
 
         return new StructureChangeRecord(
             now, TemplateVersionId: 0, EntityType: EntityType, EntityId: projectId, ChangeClass.Guarded, Operation: Operation,
-            OldJson: null, NewJson: JsonSerializer.Serialize(record, JsonSerializerOptions.Web), ChangeReason: null, userId, correlationId);
+            OldJson: null, NewJson: JsonSerializer.Serialize(record, JsonSerializerOptions.Web),
+            ChangeReason: StoredMessage.Encode(
+                fits ? LineKey : CutLineKey, ("from", start.Version), ("to", toVersion), ("columns", plan.ColumnRenames.Count),
+                ("months", plan.MonthColumns.Select(c => c.SourceColumnDefId).Distinct().Count())),
+            userId, correlationId);
+    }
+
+    /// <summary>
+    /// Everything but the pairs, from the first <see cref="HeadLength"/> characters of the text; <c>null</c> - it has another shape.
+    /// </summary>
+    /// <param name="start">The beginning of <c>NewJson</c>.</param>
+    /// <returns>The record with empty lists, and <see cref="ChangesColumns"/> of the whole one.</returns>
+    public static (VersionPathRecord Record, bool ChangesColumns)? ReadHead(string? start)
+    {
+        var end = start?.IndexOf(FirstPairs, StringComparison.Ordinal) ?? -1;
+        if (end < 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<Head>($"{start![..end].TrimEnd(',')}}}", JsonSerializerOptions.Web) is { } head
+                ? (new VersionPathRecord(
+                       head.TemplateId, head.FromVersionId, head.ToVersionId, head.FromPeriodKey, head.Since, head.RenameCount, head.IsCut, [], [], []),
+                   head.ChangesColumns ?? true)
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Reads a record back; <c>null</c> - its text has another shape.</summary>
@@ -99,4 +149,7 @@ public sealed record VersionPathRecord(
             return null;
         }
     }
+
+    private sealed record Head(
+        bool? ChangesColumns, int TemplateId, int FromVersionId, int ToVersionId, int FromPeriodKey, DateTime? Since, int RenameCount, bool IsCut);
 }

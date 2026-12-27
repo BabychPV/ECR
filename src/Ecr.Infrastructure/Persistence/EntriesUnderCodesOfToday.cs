@@ -114,14 +114,29 @@ internal sealed class EntriesUnderCodesOfToday(
     /// </returns>
     public async Task<string> OfTablesAsync(
         int projectId, long documentId, IReadOnlyCollection<int> tableIds, IReadOnlyDictionary<int, ColumnOfToday> today, CancellationToken ct)
+        => (await OfTablesSinceAsync(projectId, documentId, tableIds, today, null, ct).ConfigureAwait(false)).Lines;
+
+    /// <summary>
+    /// The same for entries that are not older than <paramref name="oldest"/>: the moves that ended before it are not read (up to 700 KB each).
+    /// </summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="documentId">A document of it.</param>
+    /// <param name="tableIds">Tables of today.</param>
+    /// <param name="today">Their columns, or some of them.</param>
+    /// <param name="oldest">The time of the oldest entry the caller has; <c>null</c> - any.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The lines, and since when they hold; the smallest time - for all entries.</returns>
+    public async Task<(string Lines, DateTime Since)> OfTablesSinceAsync(
+        int projectId, long documentId, IReadOnlyCollection<int> tableIds, IReadOnlyDictionary<int, ColumnOfToday> today, DateTime? oldest, CancellationToken ct)
     {
-        var path = await _versionPaths.OfTablesAsync(projectId, tableIds, ct).ConfigureAwait(false);
+        var path = await _versionPaths
+            .OfTablesAsync(projectId, tableIds, oldest is null ? null : () => Task.FromResult(oldest), ct).ConfigureAwait(false);
         List<EntryLine> others = path?.IsWhole == true
             ? []
             : (await OfRenamesAsync(projectId, documentId, tableIds, today, ct).ConfigureAwait(false))
                 .ConvertAll(e => new EntryLine(e.Id, e.Column is { } id ? today[id].Code : null, e.Doubt, e.Month));
         var lines = path is null ? others : OfStays(path, others, today);
-        return Text(lines);
+        return (Text(lines), path?.KnownSince ?? DateTime.MinValue);
     }
 
     /// <summary>
@@ -132,11 +147,13 @@ internal sealed class EntriesUnderCodesOfToday(
     /// <param name="columnId">Its column.</param>
     /// <param name="lineage">The column in the other versions by the kept renames.</param>
     /// <param name="ofMonths">The former columns with a copy for each month, asked for only when they matter.</param>
+    /// <param name="oldest">The time of the oldest entry of the row, asked for only when there are moves to read.</param>
     /// <param name="ct">Cancellation token.</param>
     public async Task<IReadOnlyList<EntryLine>?> OfColumnAsync(
-        int projectId, int tableId, int columnId, Lineage lineage, Func<Task<IReadOnlyList<EntryOfMonth>>> ofMonths, CancellationToken ct)
+        int projectId, int tableId, int columnId, Lineage lineage, Func<Task<IReadOnlyList<EntryOfMonth>>> ofMonths,
+        Func<Task<DateTime?>> oldest, CancellationToken ct)
     {
-        if (await _versionPaths.OfTablesAsync(projectId, [tableId], ct).ConfigureAwait(false) is not { } path)
+        if (await _versionPaths.OfTablesAsync(projectId, [tableId], oldest, ct).ConfigureAwait(false) is not { } path)
         {
             return null;
         }
@@ -271,7 +288,7 @@ internal sealed class EntriesUnderCodesOfToday(
     private static EntryLine LineOf(Stretch stay, string? code, bool doubt, int? month)
         => new(stay.ColumnId, code, doubt, month, 1, TimeOf(stay.From), TimeOf(stay.To), stay.FirstKey, stay.LastKey);
 
-    private static string TimeOf(DateTime moment) => moment.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture);
+    internal static string TimeOf(DateTime moment) => moment.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture);
 
     /// <summary>A line of <c>@renamed</c>; the names are those of <see cref="OfTablesAsync"/>.</summary>
     internal sealed record EntryLine(
@@ -370,6 +387,12 @@ internal sealed class EntriesUnderCodesOfToday(
             }),
         ];
     }
+
+    /// <inheritdoc cref="ProjectVersionPaths.ReadAgain"/>
+    public void ReadMovesAgain() => _versionPaths.ReadAgain();
+
+    /// <inheritdoc cref="ProjectVersionPaths.LastMoveAsync"/>
+    public Task<long?> LastMoveAsync(int projectId, IEnumerable<int> batch, CancellationToken ct) => _versionPaths.LastMoveAsync(projectId, batch, ct);
 
     /// <inheritdoc cref="ProjectVersionPaths.MayReturnAsync"/>
     public Task<bool> MayReturnAsync(int projectId, IEnumerable<int> batch, CancellationToken ct) => _versionPaths.MayReturnAsync(projectId, batch, ct);

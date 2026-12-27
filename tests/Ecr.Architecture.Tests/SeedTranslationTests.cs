@@ -292,6 +292,8 @@ public sealed partial class SeedTranslationTests
     [Theory]
     [InlineData("audit.operationLabel." + Ecr.Application.Documents.VersionMigration.VersionPathRecord.Operation)]
     [InlineData("audit.entityLabel." + Ecr.Application.Documents.VersionMigration.VersionPathRecord.EntityType)]
+    [InlineData(Ecr.Application.Documents.VersionMigration.VersionPathRecord.LineKey)]
+    [InlineData(Ecr.Application.Documents.VersionMigration.VersionPathRecord.CutLineKey)]
     [InlineData("audit.operationLabel." + Ecr.Application.Workflow.ApprovedNumbersRecord.Operation)]
     [InlineData("audit.operationLabel.NumbersChanged")] // MonthNumbers.Operation, internal.
     [InlineData("audit.entityLabel." + Ecr.Application.Calculations.RecalculationSkips.AuditEntityType)]

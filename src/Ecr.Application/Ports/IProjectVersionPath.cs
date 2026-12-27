@@ -3,8 +3,9 @@ namespace Ecr.Application.Ports;
 /// <summary>What is known about the versions a project has been on, right before it moves on.</summary>
 /// <param name="TemplateId">The template of the version.</param>
 /// <param name="Since">Since when the path is known; the smallest time - from its beginning; <c>null</c> - only from this move on.</param>
+/// <param name="Version">The number of the version, as people know it.</param>
 /// <param name="IsKnown">The whole path is known: for every entry of the journal it can be said which column its number stands in.</param>
-public sealed record VersionPathStart(int TemplateId, DateTime? Since, bool IsKnown);
+public sealed record VersionPathStart(int TemplateId, DateTime? Since, string Version, bool IsKnown);
 
 /// <summary>F187: the kept path of a project through the versions of a template (<c>VersionPathRecord</c>).</summary>
 public interface IProjectVersionPath

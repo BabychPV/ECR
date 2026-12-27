@@ -938,6 +938,8 @@ public sealed partial class IntegrationCellPatcher(
 
         // 2. Human edits (log) — only for instances that have cells not under a PI binding.
         // ✎ D-603: a batch of only PI-bound cells does not read the edit log at all — it is not their judge.
+        // The project may have moved since the last write of this load (F187).
+        _entries.ReadMovesAgain();
         var manual = new Dictionary<Target, HumanEntries>();
         foreach (var target in targets)
         {
@@ -1698,14 +1700,14 @@ public sealed partial class IntegrationCellPatcher(
 
     /// <summary>
     /// One line for each cell a person has written; the last two say on which versions of the table anybody wrote, the first and the last of them: a
-    /// later entry of the source on another version ends the hold as well. <c>@renamed</c>: the columns of
+    /// later entry of the source on another version ends the hold as well, and the time of the oldest entry. <c>@renamed</c>: the columns of
     /// other versions whose code does not say which column they are today, mostly none; <c>n</c> is the code of today, without one the entries are of a
     /// column that is no more. <c>d</c>: it is not certain. Such a column only holds a cell, when a person typed its own last entry later than
     /// everything that is certain; what the source wrote or a person emptied there says nothing. <c>m</c>: only its entries of this month; a move to
     /// months in columns gave each month a column of its own (F188).
     /// </summary>
     private const string CellsOfPeopleSql = """
-        SELECT p.RowKey, p.Code, p.Held, p.HumanId, p.FirstTable, p.LastTable
+        SELECT p.RowKey, p.Code, p.Held, p.HumanId, p.FirstTable, p.LastTable, p.OldestAt
           FROM (
         SELECT lc.RowKey, x.Code,
                CAST(CASE WHEN MAX(CASE WHEN x.Doubt = 0 THEN lc.TypedId END) = MAX(CASE WHEN x.Doubt = 0 THEN lc.LastId END)
@@ -1713,7 +1715,8 @@ public sealed partial class IntegrationCellPatcher(
                          THEN 1 ELSE 0 END AS bit) AS Held,
                MAX(lc.HumanId) AS HumanId,
                MIN(MIN(cd.TableDefId)) OVER () AS FirstTable,
-               MAX(MAX(cd.TableDefId)) OVER () AS LastTable
+               MAX(MAX(cd.TableDefId)) OVER () AS LastTable,
+               MIN(MIN(lc.FirstAt)) OVER () AS OldestAt
           FROM last_change AS lc
           JOIN cfg.ColumnDef AS cd ON cd.Id = lc.ColumnDefId
           LEFT JOIN @name AS k
@@ -1768,7 +1771,7 @@ public sealed partial class IntegrationCellPatcher(
     public const string ManualCellsSql = $"""
         {NamesSql}
         WITH last_change AS (
-            SELECT c.RowKey, c.ColumnDefId, {MonthOfEntrySql} AS [Month], b.Visit, MAX(c.Id) AS LastId, MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
+            SELECT c.RowKey, c.ColumnDefId, {MonthOfEntrySql} AS [Month], b.Visit, MIN(c.ChangedAt) AS FirstAt, MAX(c.Id) AS LastId, MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
                    MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(c.NewValue) > 0 THEN c.Id END) AS TypedId
               FROM doc.TableRow AS r
               JOIN aud.CellChange AS c
@@ -1812,7 +1815,7 @@ public sealed partial class IntegrationCellPatcher(
           LEFT JOIN @month AS m ON c.IsMonthColumn = 1 AND m.PeriodKey = @yearFrom - 1 + c.MonthNumber
          WHERE c.TableDefId = @table AND c.IsDeleted = 0;
         WITH last_change AS (
-            SELECT c.RowKey, c.ColumnDefId, c.PeriodKey, c.TableRowId, b.Visit, MAX(c.Id) AS LastId,
+            SELECT c.RowKey, c.ColumnDefId, c.PeriodKey, c.TableRowId, b.Visit, MIN(c.ChangedAt) AS FirstAt, MAX(c.Id) AS LastId,
                    MAX(CASE WHEN DATALENGTH(c.NewValue) > 0 THEN c.Id END) AS NumberId,
                    MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
                    MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(c.NewValue) > 0 THEN c.Id END) AS TypedId
@@ -1834,7 +1837,8 @@ public sealed partial class IntegrationCellPatcher(
                    MAX(CASE WHEN x.Doubt = 0 THEN lc.TypedId END) AS TypedId,
                    MAX(CASE WHEN x.Doubt = 1 AND lc.TypedId = lc.LastId THEN lc.LastId END) AS DoubtId,
                    MIN(MIN(cd.TableDefId)) OVER () AS FirstTable,
-                   MAX(MAX(cd.TableDefId)) OVER () AS LastTable
+                   MAX(MAX(cd.TableDefId)) OVER () AS LastTable,
+                   MIN(MIN(lc.FirstAt)) OVER () AS OldestAt
               FROM last_change AS lc
               JOIN cfg.ColumnDef AS cd ON cd.Id = lc.ColumnDefId
               LEFT JOIN @name AS k
@@ -1842,7 +1846,7 @@ public sealed partial class IntegrationCellPatcher(
              CROSS APPLY (SELECT cd.Code, 0 AS Doubt WHERE k.ColumnDefId IS NULL UNION ALL SELECT k.Code, CAST(k.Doubt AS int) WHERE k.Code IS NOT NULL) AS x
              GROUP BY lc.RowKey, x.Code, lc.PeriodKey
         ), judged AS (
-            SELECT b.RowKey, b.Code, b.PeriodKey, b.HumanId, b.FirstTable, b.LastTable, o.ColumnDefId,
+            SELECT b.RowKey, b.Code, b.PeriodKey, b.HumanId, b.FirstTable, b.LastTable, b.OldestAt, o.ColumnDefId,
                    CASE WHEN o.PeriodKey = b.PeriodKey THEN 1 ELSE 0 END AS IsOwner,
                    CASE WHEN b.NumberId = b.LastId OR b.DoubtId > b.LastId THEN 1 ELSE 0 END AS HasNumber,
                    CASE WHEN b.TypedId = b.LastId OR b.DoubtId > b.LastId THEN 1 ELSE 0 END AS IsTyped,
@@ -1853,7 +1857,7 @@ public sealed partial class IntegrationCellPatcher(
               LEFT JOIN @owner AS o ON o.Code = b.Code
              WHERE o.PeriodKey IS NULL OR o.IsAlone = 0 OR o.PeriodKey = b.PeriodKey
         ), placed AS (
-            SELECT j.RowKey, j.Code, j.ColumnDefId, j.IsTyped, j.CountsId, j.FirstTable, j.LastTable,
+            SELECT j.RowKey, j.Code, j.ColumnDefId, j.IsTyped, j.CountsId, j.FirstTable, j.LastTable, j.OldestAt,
                    ROW_NUMBER() OVER (PARTITION BY j.RowKey, j.Code ORDER BY j.HasNumber DESC, j.IsOwner DESC, j.PeriodKey DESC) AS Place,
                    MAX(j.HumanId) OVER (PARTITION BY j.RowKey, j.Code) AS HumanId,
                    MAX(CASE WHEN j.IsOwner = 1 THEN j.PeriodKey END) OVER (PARTITION BY j.RowKey, j.Code) AS OwnerKey,
@@ -1867,7 +1871,7 @@ public sealed partial class IntegrationCellPatcher(
                                    OR EXISTS (SELECT 1 FROM doc.CellValue AS v
                                                WHERE v.PeriodKey = p.OwnerKey AND v.TableRowId = p.OwnerRowId AND v.ColumnDefId = p.ColumnDefId AND v.IsEmpty = 0))
                          THEN 1 ELSE 0 END AS bit) AS Held,
-               p.HumanId, p.FirstTable, p.LastTable
+               p.HumanId, p.FirstTable, p.LastTable, p.OldestAt
           FROM placed AS p
          WHERE p.Place = 1 AND p.HumanId IS NOT NULL;
         """;
@@ -1924,13 +1928,22 @@ public sealed partial class IntegrationCellPatcher(
         /// <summary>Tables, one for each version, the entries were written in, those of the source too; the first and the last are enough.</summary>
         public HashSet<int> Tables { get; } = [];
 
+        /// <summary>The time of the oldest entry of the instance, of anybody.</summary>
+        public DateTime Oldest { get; set; }
+
         public static HumanEntries None() => new(new HashSet<string>(StringComparer.Ordinal), new Dictionary<string, long>(StringComparer.Ordinal));
     }
 
     private readonly EntriesUnderCodesOfToday _entries = new(db, moves);
 
-    /// <summary>The columns of the other versions with another code today, by project and table (<c>@renamed</c>); lives as long as the patcher.</summary>
-    private readonly Dictionary<(int ProjectId, int TableDefId), string> _renamed = [];
+    /// <summary>What <see cref="EntriesUnderCodesOfToday"/> said about a table.</summary>
+    /// <param name="Lines"><c>@renamed</c>.</param>
+    /// <param name="Since">It holds for entries from this moment on; the smallest time - for all.</param>
+    /// <param name="LastMove">The newest kept move of the project then.</param>
+    private sealed record RenamedColumns(string Lines, DateTime Since, long? LastMove);
+
+    /// <summary>The columns of the other versions with another code today, by project and table; lives as long as the patcher, or until the project moves.</summary>
+    private readonly Dictionary<(int ProjectId, int TableDefId), RenamedColumns> _renamed = [];
 
     /// <summary>
     /// The entries of people under the codes the columns have today. A move to another version of the template does not touch the journal: an entry from
@@ -1940,6 +1953,8 @@ public sealed partial class IntegrationCellPatcher(
     /// The renames are looked up once for each table of a project, and only when a person has written and somebody, a person or the source, did so
     /// on another version; the journal of that one instance is then read again if there are any. Entries that all name the version of today are looked up
     /// only for a project whose kept moves say that it has been there before (F187, one command for the projects of the batch).
+    /// ⛔ Each batch asks anew whether the project has moved, with that same command: a load is many transactions, and a move may end between two of them.
+    /// The moves that ended before the oldest entry of the instance are not read; for an instance with an older one the table is looked up again.
     /// ⛔ Where the renames do not decide which column it is, the number a person typed is held: it is rather kept than lost.
     /// The cell shows it as typed, and clearing it lets the source write again.
     /// </remarks>
@@ -1947,19 +1962,40 @@ public sealed partial class IntegrationCellPatcher(
         Target target, IReadOnlyCollection<Target> batch, Func<string, Task<HumanEntries>> read, CancellationToken ct)
     {
         var key = (target.ProjectId, target.TableDefId);
-        var known = _renamed.TryGetValue(key, out var renamed);
-        var entries = await read(renamed ?? EntriesUnderCodesOfToday.None).ConfigureAwait(false);
-        if (known || entries.Tables.Count == 0
-            || (entries.Tables.All(t => t == target.TableDefId)
-                && !await _entries.MayReturnAsync(target.ProjectId, batch.Select(t => t.ProjectId), ct).ConfigureAwait(false)))
+        var known = _renamed.GetValueOrDefault(key);
+
+        // Lines that don't hold for every entry may hide an older one: then the entries are read as they are first.
+        var first = known is not null && known.Since == DateTime.MinValue ? known.Lines : EntriesUnderCodesOfToday.None;
+        var entries = await read(first).ConfigureAwait(false);
+        if (entries.Tables.Count == 0)
         {
             return entries;
         }
 
-        _renamed[key] = renamed = await _entries.OfTablesAsync(
-            target.ProjectId, target.DocumentId, [target.TableDefId],
-            target.ColumnById.ToDictionary(c => c.Key, c => new ColumnOfToday(c.Value.Code, c.Value.IsMonthColumn ? c.Value.MonthNumber : null)), ct).ConfigureAwait(false);
-        return renamed == EntriesUnderCodesOfToday.None ? entries : await read(renamed).ConfigureAwait(false);
+        var last = await _entries.LastMoveAsync(target.ProjectId, batch.Select(t => t.ProjectId), ct).ConfigureAwait(false);
+        if (known is null || known.LastMove != last || entries.Oldest < known.Since)
+        {
+            if (known is null && entries.Tables.All(t => t == target.TableDefId)
+                && !await _entries.MayReturnAsync(target.ProjectId, batch.Select(t => t.ProjectId), ct).ConfigureAwait(false))
+            {
+                return entries;
+            }
+
+            if (first != EntriesUnderCodesOfToday.None)
+            {
+                // The lines from before the move may have left the oldest entry out.
+                first = EntriesUnderCodesOfToday.None;
+                entries = await read(first).ConfigureAwait(false);
+            }
+
+            var (lines, since) = await _entries.OfTablesSinceAsync(
+                target.ProjectId, target.DocumentId, [target.TableDefId],
+                target.ColumnById.ToDictionary(c => c.Key, c => new ColumnOfToday(c.Value.Code, c.Value.IsMonthColumn ? c.Value.MonthNumber : null)),
+                entries.Oldest, ct).ConfigureAwait(false);
+            _renamed[key] = known = new RenamedColumns(lines, since, last);
+        }
+
+        return known.Lines == first ? entries : await read(known.Lines).ConfigureAwait(false);
     }
 
     /// <summary>Executes the "human edits" query on its own connection: <c>rowKey:columnCode</c>.</summary>
@@ -1991,6 +2027,7 @@ public sealed partial class IntegrationCellPatcher(
 
             manual.Tables.Add(reader.GetInt32(4));
             manual.Tables.Add(reader.GetInt32(5));
+            manual.Oldest = DateTime.SpecifyKind(reader.GetDateTime(6), DateTimeKind.Utc);
         }
 
         return manual;
