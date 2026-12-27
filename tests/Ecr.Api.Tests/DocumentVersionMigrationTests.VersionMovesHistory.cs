@@ -106,6 +106,44 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
+    /// <summary>
+    /// Old months of the journal go to the archive, and the history reads only what is not there. A move of the document that is there now is not listed, and the
+    /// answer says that there were earlier ones; one from before the document says nothing about it.
+    /// </summary>
+    /// <param name="live">Another move is still in the journal; otherwise the list is empty, and that must not look like "never moved".</param>
+    /// <param name="sinceDocument">The archived move came after the document was created.</param>
+    /// <remarks>Mutations: ask the archive only when the list is not empty; do not compare with the moment of the document.</remarks>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "B18")]
+    public async Task A_move_whose_record_went_to_the_archive_is_said_to_be_missing(bool live, bool sinceDocument)
+    {
+        var s = await ArrangeAsync(Target.ColumnRenamed, extraPermission: "Document.View", periodKey: 209909).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await PublishFirstAsync(db, s).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        if (live)
+        {
+            await ReportAsync(client, s, dryRun: false, ColumnOnlyRenames(s)).ConfigureAwait(true);
+        }
+
+        var created = await db.Documents.Where(d => d.Id == s.Doc.DocumentId).Select(d => d.CreatedAt).SingleAsync().ConfigureAwait(true);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO arc.AuditStructureChange (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, NewJson, ChangedByUserId)
+            VALUES ({created.AddSeconds(sinceDocument ? 1 : -1)}, 0, N'Project.VersionMove', {s.Doc.ProjectId}, 0, N'VersionMoved', N'[]', {s.UserId})
+            """).ConfigureAwait(true);
+
+        var (status, body) = await MovesAsync(client, s).ConfigureAwait(true);
+        Assert.True(status == HttpStatusCode.OK, $"{status}: {body} {app.ErrorsText}");
+        var answer = JsonDocument.Parse(body).RootElement;
+        Assert.Equal((live ? 1 : 0, sinceDocument), (answer.GetProperty("moves").GetArrayLength(), answer.GetProperty("olderOmitted").GetBoolean()));
+    }
+
     /// <summary>The record is a part of the move: when the move fails after the record was written, neither is left.</summary>
     /// <remarks>Mutation: write the record on a connection of its own, or after the transaction.</remarks>
     [Fact]
