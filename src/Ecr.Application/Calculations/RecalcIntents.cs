@@ -276,10 +276,14 @@ public static class RecalcIntents
     /// <param name="AllSubmitted">Too many to list: all that were submitted.</param>
     /// <param name="UserId">Who asked for the calculation.</param>
     /// <param name="ClosedSheets">Sheets with a changed number in a month closed for input; <c>null</c> - none.</param>
+    /// <param name="ReplacedHadNoResults">
+    /// At the switch the replaced run had no result of the document, so finding none later does not mean that they were cleaned up. An intent stored
+    /// before this was known has <c>false</c>.
+    /// </param>
     public sealed record MonthSwitchedPayload(
         long DocumentId, int PeriodKey, long RunId, long? ReplacedRunId, DateTime At, bool TellReaders, int SourceHop, bool PersonEdit,
         IReadOnlyList<int> SourceMonths, bool SourceMonthsUnknown, IReadOnlyList<SwitchedSheet> Sheets, bool AllSubmitted, int? UserId,
-        IReadOnlyList<ClosedSheet>? ClosedSheets = null);
+        IReadOnlyList<ClosedSheet>? ClosedSheets = null, bool ReplacedHadNoResults = false);
 
     /// <summary>A sheet of <see cref="MonthSwitchedPayload"/>.</summary>
     /// <param name="SheetDefId">Sheet.</param>
