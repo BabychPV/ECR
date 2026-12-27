@@ -153,6 +153,8 @@ public sealed partial class ExceptionHandlingMiddleware(
             return;
         }
 
+        details = await WithProjectNameAsync(context, status, details).ConfigureAwait(false);
+
         // ⛔ X5-02: the catalog is read ONCE per response (previously twice: title and detail,
         // each a new connection and `SELECT Revision`). And for a temporary DB failure — not at all:
         // the catalog lives in the same DB, and going to it on a 503 `databaseBusy` waited for `Connect Timeout`
@@ -236,6 +238,50 @@ public sealed partial class ExceptionHandlingMiddleware(
             problem,
             SerializerOptions,
             context.RequestAborted).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A refusal that names a project by its number gets the name beside it, when the person may see the project: one read by the key, only
+    /// here. For anybody else the number stays, so the answer about a hidden project and about a missing one is the same.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, object?>?> WithProjectNameAsync(
+        HttpContext context, int status, IReadOnlyDictionary<string, object?>? details)
+    {
+        const string ProjectId = "projectId";
+        if (status >= StatusCodes.Status500InternalServerError
+            || details is null
+            || !details.ContainsKey(MessageKeyDetailName)
+            || details.ContainsKey(MessageNames.ProjectName)
+            || !UiStringResolver.Parameters(details).TryGetValue(ProjectId, out var projectId))
+        {
+            return details;
+        }
+
+        try
+        {
+            var names = context.RequestServices?.GetService<ReadableNames>();
+            var user = context.RequestServices?.GetService<ICurrentUser>();
+            if (names is null || user?.UserId is not { } userId)
+            {
+                return details;
+            }
+
+            var found = await names.OfAsync(
+                userId,
+                new Dictionary<string, string>(StringComparer.Ordinal) { [ProjectId] = projectId },
+                user.Language,
+                context.RequestAborted).ConfigureAwait(false);
+
+            return found.TryGetValue(MessageNames.ProjectName, out var name)
+                ? new Dictionary<string, object?>(details, StringComparer.Ordinal) { [MessageNames.ProjectName] = name }
+                : details;
+        }
+#pragma warning disable CA1031 // The reason is the same as in LocalizedTitleAsync: the error handler does not fail a second time.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return details;
+        }
     }
 
     /// <summary>Передає відмову журналу безпеки; нічого не кидає (ФВ-5.24).</summary>
@@ -444,7 +490,7 @@ public sealed partial class ExceptionHandlingMiddleware(
             // the key itself concatenated with the permission code.
             return string.Equals(label, RequiresPermissionKey, StringComparison.Ordinal)
                 ? message
-                : $"{label} {permission}";
+                : $"{label} {UiStringResolver.PermissionName(strings, permission) ?? permission}";
         }
 #pragma warning disable CA1031 // The reason is the same as in LocalizedTitleAsync: the error handler does not fail a second time.
         catch (Exception)
@@ -503,7 +549,10 @@ public sealed partial class ExceptionHandlingMiddleware(
                             messageKey,
                             UiStringResolver.WithLocalizedWhat(
                                 strings,
-                                UiStringResolver.WithLocalizedReason(strings, MessageNames.ForSentence(UiStringResolver.Parameters(details)))))),
+                                UiStringResolver.WithLocalizedReason(
+                                    strings,
+                                    UiStringResolver.WithLocalizedPermission(
+                                        strings, MessageNames.ForSentence(UiStringResolver.Parameters(details))))))),
                     strings.LanguageCode,
                     strings));
         }

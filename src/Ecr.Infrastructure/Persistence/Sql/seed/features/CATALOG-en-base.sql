@@ -221,9 +221,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-INT-0503.queryNotConfigured',    N'en', N'Source "{dataSource}" has no query configured ({settingKey}): there is nothing to collect with. The table and column names of the source belong to the customer, so there is deliberately no default.', 1),
     (N'err.ECR-INT-0503.connectionStringBroken', N'en', N'The connection string of source "{dataSource}" cannot be parsed: fix the Endpoint field of the source.', 1),
     (N'err.ECR-INT-0503.connectFailed',         N'en', N'The SQL source "{dataSource}" cannot be reached.', 1),
-    (N'err.ECR-INT-0503.sourceMissing',         N'en', N'Data source {dataSourceId} does not exist or is switched off: there is nothing to collect.', 1),
+    (N'err.ECR-INT-0503.sourceMissing',         N'en', N'Nothing was collected: the data source "{dataSourceId}" does not exist or is switched off. Switch it on in the data sources and start the collection again.', 1),
     -- B-14 (UX-аудит, четвертий раунд): CollectionRunner.cs.
-    (N'err.ECR-INT-0503.sourceEntityUnavailable', N'en', N'Source entity {sourceEntityId} does not exist or is switched off: there is nothing to collect.', 1),
+    (N'err.ECR-INT-0503.sourceEntityUnavailable', N'en', N'Nothing was collected: the source entity "{sourceEntityId}" does not exist or is switched off. Switch it on in the data sources, or remove its schedule.', 1),
     (N'err.ECR-INT-0503.transportNotRegistered',  N'en', N'Transport "{transport}" is not registered.', 1),
     (N'err.ECR-INT-0502.authenticationRefused',   N'en', N'Source "{sourceCode}" refused authentication: retrying with the same credentials will not help, an administrator needs to step in.', 1),
     (N'err.ECR-INT-0503.controlCharacterInName',  N'en', N'The source object name contains a control character: the query cannot be built.', 1),
@@ -330,7 +330,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- Приватна область: задачі видно лише після входу.
     (N'err.ECR-JOB-0404.job',                 N'en', N'Background job {jobId} does not exist.', 1),
     (N'err.ECR-JOB-0409.notActive',           N'en', N'Job {jobId} is in state {state}: there is nothing to cancel.', 1),
-    (N'err.ECR-AUTH-0403.jobNotYours',        N'en', N'This background job was started by someone else: permission {permission} is required to act on it.', 1),
+    (N'err.ECR-AUTH-0403.jobNotYours',        N'en', N'This background job was started by someone else: acting on it needs the permission "{permission}". Ask the person who started it, or your administrator for this permission.', 1),
     -- T10 #40, UX-09: ручний перезапуск проваленої задачі (`RestartJobHandler`).
     (N'err.ECR-JOB-0409.notFailed',           N'en', N'Job {jobId} is in state {state}: only a failed job can be restarted.', 1),
     (N'err.ECR-JOB-0404.restartUnavailable',  N'en', N'Job {jobId} cannot be restarted: its details did not survive a server restart.', 1),
@@ -702,12 +702,12 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-PWD-0422.tooShort',              N'en', N'The new password is shorter than {minLength} characters.', 1),
     -- ⚠ Слово в слово як старший точковий шлях (`requiresPermission` + код
     -- права): той самий факт читається однаково, яким би шляхом не дійшов.
-    (N'err.ECR-AUTH-0403.permission',           N'en', N'Requires permission {permission}', 1),
-    (N'err.ECR-ACCS-0403.permission',           N'en', N'Requires permission {permission}', 1),
+    (N'err.ECR-AUTH-0403.permission',           N'en', N'This needs the permission "{permission}". Ask your administrator to give it to you.', 1),
+    (N'err.ECR-ACCS-0403.permission',           N'en', N'This needs the permission "{permission}". Ask your administrator to give it to you.', 1),
     (N'err.ECR-AUTH-0403.noDocumentAccess',     N'en', N'You have no access to document {documentId}: {reason}.', 1),
-    (N'err.ECR-AUTH-0403.noProjectGrant',       N'en', N'You have no grant on project {projectId}.', 1),
-    (N'err.ECR-AUTH-0403.noProjectWriteGrant',  N'en', N'You have no write grant on project {projectId}.', 1),
-    (N'err.ECR-AUTH-0403.noProjectManageGrant', N'en', N'You have no Manage grant on project {projectId}.', 1),
+    (N'err.ECR-AUTH-0403.noProjectGrant',       N'en', N'You have no access to the project "{projectId}". Ask the manager of the project or your administrator for access.', 1),
+    (N'err.ECR-AUTH-0403.noProjectWriteGrant',  N'en', N'You cannot enter data in the project "{projectId}": your access to it is below the level "Write". Ask the manager of the project or your administrator for this level.', 1),
+    (N'err.ECR-AUTH-0403.noProjectManageGrant', N'en', N'You cannot manage the project "{projectId}": your access to it is below the level "Manage". Ask the manager of the project or your administrator for this level.', 1),
     (N'err.ECR-ACCS-0403.submitDenied',         N'en', N'Sheet {sheetDefId} cannot be submitted: {reason}.', 1),
     (N'err.ECR-ACCS-0403.approveDenied',        N'en', N'Sheet {sheetDefId} cannot be approved or rejected: {reason}.', 1),
     (N'err.ECR-ACCS-0403.reopenDenied',         N'en', N'Sheet {sheetDefId} cannot be returned to work: {reason}.', 1),

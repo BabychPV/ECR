@@ -324,6 +324,36 @@ public static partial class UiStringResolver
         });
     }
 
+    /// <summary>The states of a permit; their labels are <c>permits.state.*</c>, the ones of its page.</summary>
+    private const string PermitFamily = "permit";
+
+    /// <summary>
+    /// Puts the name of a right beside its code: <c>Document.View</c> becomes <c>View documents (Document.View)</c>. The code stays, the
+    /// administrator looks for it in the list of rights; a code without a name in the catalogue stays alone.
+    /// </summary>
+    /// <param name="catalog">Catalogue in the language of the reader.</param>
+    /// <param name="parameters">Parameters.</param>
+    public static IReadOnlyDictionary<string, string> WithLocalizedPermission(
+        UiStringCatalog catalog, IReadOnlyDictionary<string, string> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(parameters);
+
+        return parameters.TryGetValue("permission", out var code) && PermissionName(catalog, code) is { } name
+            ? new Dictionary<string, string>(parameters, StringComparer.Ordinal) { ["permission"] = name }
+            : parameters;
+    }
+
+    /// <summary>Name of a right with its code in brackets; <c>null</c> - the catalogue has no name for it.</summary>
+    /// <param name="catalog">Catalogue in the language of the reader.</param>
+    /// <param name="code">Code of the right.</param>
+    public static string? PermissionName(UiStringCatalog catalog, string code)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+
+        return catalog.Strings.TryGetValue($"permission.{code}", out var name) && !string.IsNullOrWhiteSpace(name) ? $"{name} ({code})" : null;
+    }
+
     /// <summary>
     /// Які підстановки повідомлення — НАЗВИ СТАНІВ (<c>Grace</c>, <c>Published</c>) і з якого словника
     /// <c>status.&lt;родина&gt;.*</c> їх перекладати (T2-09).
@@ -346,6 +376,8 @@ public static partial class UiStringResolver
             ["err.ECR-PRD-0409.reopenOnlyClosed"] = ("state", "period"),
             ["err.ECR-PRJ-0422.notDraft"] = ("status", "project"),
             ["err.ECR-PRD-0409.archiveNotActive"] = ("status", "project"),
+            ["err.ECR-PRM-4096.notDraft"] = ("status", PermitFamily),
+            ["err.ECR-PRM-4096.notActive"] = ("status", PermitFamily),
         };
 
     /// <summary>
@@ -365,7 +397,8 @@ public static partial class UiStringResolver
 
         if (!StateParameters.TryGetValue(messageKey, out var target)
             || !parameters.TryGetValue(target.Parameter, out var raw)
-            || !catalog.Strings.TryGetValue($"status.{target.Family}.{raw}", out var label)
+            || !catalog.Strings.TryGetValue(
+                target.Family == PermitFamily ? $"permits.state.{raw}" : $"status.{target.Family}.{raw}", out var label)
             || string.IsNullOrWhiteSpace(label))
         {
             return parameters;
