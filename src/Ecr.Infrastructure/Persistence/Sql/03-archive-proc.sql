@@ -1568,31 +1568,38 @@ BEGIN
         -- збою і рік, заархівований до F-11 (копії ще на місці), нічого не дублюють; тотожність звіряє КРОК 2.
         -- ⚠ FK_CRes_Run: прогони `calc.CalculationRun` не переносяться, тож вони на місці; зниклий прогін — помилка
         --    ключа, архів цілий (КРОК 2 не почався), прогін `Failed`.
+        -- H04: in portions of at most 2000 rows, each a transaction of its own: above 5000 locks SQL Server locks the whole table, and every
+        -- calculation of any month would wait. Until step 2 the mark is there, so nobody reads the rows that are back already; after a stop the
+        -- next return adds the rest, or the nightly removal takes them away again. The archive has no key to go along, its copy of the month has.
         IF EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod WHERE PeriodKey = @k)
         BEGIN
-            SET @lastId = NULL;
+            DROP TABLE IF EXISTS #back;
+            SELECT a.Id, a.CalculationRunId, a.MethodologyVersionId, a.DocumentId, a.SourceRowKey, a.SubstanceEntryId, a.OutputCode, a.Value,
+                   a.UnitId, a.Kind, a.TableInstanceId, a.CalcSubjectId
+            INTO #back
+            FROM arc.CalculationResult AS a
+            WHERE a.PeriodKey = @k;
+            CREATE CLUSTERED INDEX IX_back ON #back (Id);
+
+            SELECT @lastId = MIN(Id) - 1 FROM #back;
             WHILE 1 = 1
             BEGIN
                 SET @hiId = NULL;
                 SELECT @hiId = MAX(b.Id)
-                FROM (SELECT TOP (@BatchSize) Id FROM arc.CalculationResult
-                       WHERE PeriodKey = @k AND (@lastId IS NULL OR Id > @lastId)
-                       ORDER BY Id) AS b
-                OPTION (RECOMPILE);
+                FROM (SELECT TOP (CASE WHEN @BatchSize < 2000 THEN @BatchSize ELSE 2000 END) Id FROM #back WHERE Id > @lastId ORDER BY Id) AS b;
 
                 IF @hiId IS NULL BREAK;
 
                 INSERT INTO calc.CalculationResult
                     (PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, SourceRowKey, SubstanceEntryId,
                      OutputCode, Value, UnitId, Kind, TableInstanceId, CalcSubjectId)
-                SELECT a.PeriodKey, a.Id, a.CalculationRunId, a.MethodologyVersionId, a.DocumentId, a.SourceRowKey,
+                SELECT @k, a.Id, a.CalculationRunId, a.MethodologyVersionId, a.DocumentId, a.SourceRowKey,
                        a.SubstanceEntryId, a.OutputCode, a.Value, a.UnitId, a.Kind, a.TableInstanceId, a.CalcSubjectId
-                FROM arc.CalculationResult AS a
-                WHERE a.PeriodKey = @k
-                  AND (@lastId IS NULL OR a.Id > @lastId) AND a.Id <= @hiId
+                FROM #back AS a
+                WHERE a.Id > @lastId AND a.Id <= @hiId
                   AND NOT EXISTS (SELECT 1 FROM calc.CalculationResult AS d
-                                   WHERE d.PeriodKey = a.PeriodKey AND d.Id = a.Id)
-                OPTION (RECOMPILE);
+                                   WHERE d.PeriodKey = @k AND d.Id = a.Id)
+                OPTION (LOOP JOIN);
 
                 SET @lastId = @hiId;
             END;
