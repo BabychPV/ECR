@@ -26,7 +26,7 @@ namespace Ecr.Application.Tests.Localization;
 public sealed class ReadableNamesTests
 {
     private const int Project = AccessBuilder.ProjectId;
-    private const string Key = "err.ECR-JOB-0409.projectMonthsNotQueued";
+    private const string Key = "err.ECR-JOB-0409.projectMonthsDocuments";
 
     private readonly IThingNameStore _store = Substitute.For<IThingNameStore>();
     private readonly IAccessDecisionService _access = Substitute.For<IAccessDecisionService>();

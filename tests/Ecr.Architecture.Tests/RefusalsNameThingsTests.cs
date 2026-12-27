@@ -89,6 +89,20 @@ public sealed class RefusalsNameThingsTests
         }
     }
 
+    /// <summary>A reason stored before an update is read with the text of today, and has only the parameters it was stored with.</summary>
+    [Fact]
+    [Trait("Finding", "J16")]
+    public async Task A_job_reason_stored_before_the_update_shows_no_raw_parameter()
+    {
+        foreach (var language in RefusalSentences.Languages)
+        {
+            var sentence = await SentenceAsync("err.ECR-JOB-0409.projectMonthsNotQueued", language, ("projectId", Id), ("documents", "3"));
+
+            Assert.Contains("3", sentence, StringComparison.Ordinal);
+            Assert.DoesNotContain("{", sentence, StringComparison.Ordinal);
+        }
+    }
+
     /// <summary>The mail to the owner of the project: the way out, no number of an error of the server.</summary>
     [Theory]
     [Trait("Finding", "H03")]

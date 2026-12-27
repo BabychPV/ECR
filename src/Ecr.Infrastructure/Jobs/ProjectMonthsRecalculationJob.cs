@@ -85,17 +85,27 @@ public sealed partial class ProjectMonthsRecalculationJob(
         {
             LogGivenUp(_logger, new AggregateException(errors), request.ProjectId, documents, request.Attempt);
 
+            var project = request.ProjectId.ToString(CultureInfo.InvariantCulture);
+
             // A rule, not a passing fault: the attempts are used up, so the worker must not add its own.
             throw new BusinessRuleException(
                 ErrorCodes.JobStateConflict,
                 "The recalculation of some documents of the project could not be queued.",
                 new Dictionary<string, object?>
                 {
-                    ["messageKey"] = "err.ECR-JOB-0409.projectMonthsNotQueued",
-                    ["projectId"] = request.ProjectId.ToString(CultureInfo.InvariantCulture),
+                    ["messageKey"] = "err.ECR-JOB-0409.projectMonthsLeft",
+                    ["projectId"] = project,
                     ["documents"] = failed.Count.ToString(CultureInfo.InvariantCulture),
-                    ["documentIds"] = MessageNames.Listed(
-                        [.. failed.Select(d => d.Document).Order().Select(d => d.ToString(CultureInfo.InvariantCulture))]),
+
+                    // Which documents: only for whoever sees all of them, as the whole reason of a job is.
+                    [JobFailureText.WholeReasonDetail] = JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
+                        "err.ECR-JOB-0409.projectMonthsDocuments",
+                        new Dictionary<string, string>
+                        {
+                            ["projectId"] = project,
+                            ["documentIds"] = MessageNames.Listed(
+                                [.. failed.Select(d => d.Document).Order().Select(d => d.ToString(CultureInfo.InvariantCulture))]),
+                        })),
                 });
         }
 
