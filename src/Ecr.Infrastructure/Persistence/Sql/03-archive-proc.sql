@@ -1147,8 +1147,10 @@ BEGIN
         EXEC arc.usp_PurgeArchivedCalcResults @FromPeriodKey = @FromPeriodKey, @ToPeriodKey = @ToPeriodKey, @CheckOnly = 1;
 
         -- In the same commit as the data: readers of cells take the side that the last `Completed` run names. A stop between the two would leave
-        -- them in the emptied tables.
-        UPDATE itg.ArchiveRun SET Status = N'Completed', FinishedAt = SYSUTCDATETIME() WHERE Id IN (SELECT RunId FROM @Runs);
+        -- them in the emptied tables. The mark gets the time of now, not of before the comparison (minutes in a big year): the removal counts from it.
+        DECLARE @done datetime2(3) = SYSUTCDATETIME();
+        UPDATE arc.CalcSnapshotPeriod SET TakenAt = @done WHERE ArchiveRunId = @firstRun;
+        UPDATE itg.ArchiveRun SET Status = N'Completed', FinishedAt = @done WHERE Id IN (SELECT RunId FROM @Runs);
         UPDATE doc.Project SET IsArchiving = 0 WHERE Id IN (SELECT ProjectId FROM @Runs);
 
     COMMIT;

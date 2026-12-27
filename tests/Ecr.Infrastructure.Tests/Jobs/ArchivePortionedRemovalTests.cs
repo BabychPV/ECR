@@ -184,6 +184,9 @@ public sealed class ArchivePortionedRemovalTests(SqlServerFixture sql)
             await ArchiveAsync(doc.ProjectId, JournalPeriod);
             Assert.Equal(2, await CellsByJournalAsync(doc, JournalPeriod));
 
+            // The wait before the removal counts from the end of the transfer, not from the time before its long comparison.
+            Assert.Equal(1, await ScalarAsync<int>($"SELECT COUNT(*) FROM arc.CalcSnapshotPeriod AS m JOIN itg.ArchiveRun AS r ON r.Id = m.ArchiveRunId AND r.FinishedAt = m.TakenAt WHERE m.PeriodKey = {JournalPeriod}"));
+
             await StopAtCompletionAsync(JournalPeriod);
             await Assert.ThrowsAsync<SqlException>(() => RestoreAsync(doc.ProjectId, JournalPeriod));
             Assert.Equal(2, await CellsByJournalAsync(doc, JournalPeriod));

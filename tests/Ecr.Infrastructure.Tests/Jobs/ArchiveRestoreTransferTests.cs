@@ -440,7 +440,7 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
             await again.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
 
             Assert.Equal(
-                [("plan", "Succeeded"), ("announced", "Succeeded"), ("paused", "Succeeded"), ("transferred", "Succeeded"), ("cleared", "Succeeded")],
+                [("plan", "Succeeded"), ("announced", "Succeeded"), ("paused", "Succeeded"), ("transferred", "Succeeded"), ("cleared", "Succeeded"), ("resultsRemoved", "Succeeded")],
                 await StepsAsync(fromId));
             Assert.Null(await StateAsync());
 
