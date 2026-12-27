@@ -203,8 +203,8 @@ internal static partial class ApprovedReadsMark
             .Join(db.SheetDefs, a => a.SheetDefId, s => s.Id, (a, s) => new
             {
                 Id = s.TemplateVersionId,
-                OfQuarters = db.Documents.Any(d => d.Id == a.DocumentId
-                                                   && db.Projects.Any(p => p.Id == d.ProjectId && p.PeriodKind == PeriodKind.Quarterly)),
+                ByMonths = db.Documents.Any(d => d.Id == a.DocumentId
+                                                   && db.Projects.Any(p => p.Id == d.ProjectId && p.PeriodKind == PeriodKind.Monthly)),
             })
             .Distinct()
             .ToListAsync(ct)
@@ -216,13 +216,13 @@ internal static partial class ApprovedReadsMark
         var formulas = new Dictionary<int, FormulasOfVersion>();
         foreach (var version in versions)
         {
-            // C06: nothing is kept once a year in a project of quarters, and the number of its period is no month.
+            // C06: nothing is kept once a year in a project that does not go by months, and the number of its period is no month.
             var id = version.Id;
-            var ofYear = !version.OfQuarters;
+            var ofYear = version.ByMonths;
             formulas[id] = await metadata
                 .GetDerivedAsync(
                     id,
-                    ofYear ? kind : kind + "-quarters",
+                    ofYear ? kind : kind + "-periods",
                     async token => FormulasOfVersion.Of(
                         await metadata.GetAsync(id, token).ConfigureAwait(false),
                         await graph.ListFormulaDependenciesAsync(id, token).ConfigureAwait(false),
