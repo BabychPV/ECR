@@ -409,6 +409,11 @@ public sealed partial class SourceCascadePendingGate(
                 .FirstOrDefaultAsync(ct).ConfigureAwait(false);
 
         var self = upstream is null ? null : rows.Find(r => r.Kind == "T" && r.ConsumerTemplateId is not null);
+        if (upstream is not null && self is not null && rows.Exists(r => r.Kind == "V"))
+        {
+            upstream = await WithApprovedMonthsAsync(upstream, self, year, ConsumerProjectAsync, ct).ConfigureAwait(false);
+        }
+
         HashSet<int> templates = upstream is not null && self is not null ? AncestorsOf(upstream, self.ConsumerTemplateId!.Value) : [];
         HashSet<SourceNode>? sources = null;
 
@@ -786,7 +791,8 @@ public sealed partial class SourceCascadePendingGate(
 
             // Перерахунок — рік з payload чи цілі (невідомий — будь-який); формули людини — роки своїх комірок.
             var rowYears = row.SourcePeriodKind == 1 ? FormulaYears(row.Payload) : row.RowYear is { } y ? [y] : null;
-            return sources.Any(s => s.DocumentId == document && (rowYears is null || rowYears.Contains(s.Year)));
+            return sources.Any(s => s.DocumentId == document && (rowYears is null || rowYears.Contains(s.Year)))
+                   && ReachesApprovedMonth(upstream, document, row.TargetKey);
         }
 
         if (row.TargetKey is null
@@ -972,10 +978,16 @@ public sealed partial class SourceCascadePendingGate(
             return null;
         }
 
-        IReadOnlyCollection<int> auto = AutoBindingsProbe is not null
-            ? await AutoBindingsProbe(ct).ConfigureAwait(false)
-            : [.. (await gateCache!.GetAsync(db, ct).ConfigureAwait(false)).Links.Select(b => b.EdgeKey)];
-        return new Upstream(snapshot.TemplateDependencies, [.. auto]);
+        if (AutoBindingsProbe is not null)
+        {
+            return new Upstream(snapshot.TemplateDependencies, [.. await AutoBindingsProbe(ct).ConfigureAwait(false)]);
+        }
+
+        var links = await gateCache!.GetAsync(db, ct).ConfigureAwait(false);
+        return new Upstream(snapshot.TemplateDependencies, [.. links.Links.Select(b => b.EdgeKey)])
+        {
+            ApprovedSources = [.. links.ApprovedLinks.Select(b => b.EdgeKey)],
+        };
     }
 
     /// <summary>Тести: ребра (зв'язки), документні ланки яких ведуть до каскаду (замість знімка <see cref="SourceBindingGateCache"/>).</summary>
@@ -1086,7 +1098,14 @@ public sealed partial class SourceCascadePendingGate(
 
     /// <summary>Ребра графа й ключі ребер, документні ланки яких ведуть до каскаду.</summary>
     private sealed record Upstream(
-        IReadOnlyList<TemplateDependency> Edges, HashSet<int> AutoSources);
+        IReadOnlyList<TemplateDependency> Edges, HashSet<int> AutoSources)
+    {
+        /// <summary>A22: the edges whose readers take approved months only; they hold by <see cref="ApprovedMonths"/>.</summary>
+        public HashSet<int> ApprovedSources { get; init; } = [];
+
+        /// <summary>The approved periods of the source documents of <see cref="ApprovedSources"/> (<see cref="WithApprovedMonthsAsync"/>).</summary>
+        public ILookup<long, int> ApprovedMonths { get; init; } = Array.Empty<(long, int)>().ToLookup(p => p.Item1, p => p.Item2);
+    }
 
     /// <summary>
     /// ✎ F5 (огляд b9, п. 1): чи задача цілі <c>doc{id}-p{період}</c> — прохід читача (<c>foreignOwnerPass</c>, його ставить

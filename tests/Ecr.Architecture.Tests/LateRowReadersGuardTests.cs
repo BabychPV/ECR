@@ -42,7 +42,7 @@ public sealed partial class LateRowReadersGuardTests
 
     private static readonly Dictionary<string, (Use Use, int Places, string Reason)> Reviewed = new(StringComparer.Ordinal)
     {
-        ["src/Ecr.Infrastructure/Persistence/BindingCondition.cs"] = (Use.Known, 2, "The row of a result, by its key: whether it meets the condition of the binding, and whether a cell of the condition was changed."),
+        ["src/Ecr.Infrastructure/Persistence/BindingCondition.cs"] = (Use.Known, 3, "The row of a result, by its key: whether it meets the condition of the binding, and whether a cell of the condition was changed, also under the column of the version that was left."),
         ["src/Ecr.Adapters.Excel/ExcelExporter.cs"] = (Use.Shown, 2, "Rows of the exported file."),
         ["src/Ecr.Adapters.Excel/ExcelImporter.cs"] = (Use.Shown, 2, "Rows a file is compared with; the late row is not in the month that is imported."),
         ["src/Ecr.Application/Audit/CellChangeRowPositions.cs"] = (Use.Known, 1, "Position of a row in the history of a cell."),
@@ -97,6 +97,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Jobs/SourceRefreshJob.cs"] = (Use.Known, 1, "Whether the row of a refused time window still exists; an approved month is not refreshed."),
         ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs"] = (Use.Known, 4, "Rows of the template that a new version added: they belong to every month and are never late."),
         ["src/Ecr.Infrastructure/Jobs/WaitingValueSweep.cs"] = (Use.Whole, 2, "Is the row of a stored waiting value deleted; shows nothing."),
+        ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.LateRows.cs"] = (Use.Known, 2, "A21: whether an approved month has the row a value was typed into; the rule of late rows itself, in SQL."),
         ["src/Ecr.Infrastructure/Jobs/OutOfDateMarks.cs"] = (Use.Whole, 1, "Whether a month without a run has a stored calculated value of a formula that reads the header, as StaleFormulaRegistries does for a registry: a late row has its number too, and without it nobody would be told that this number is old."),
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs"] = (Use.Known, 3, "Row of a value changed after the approval: the value of a late row marks no month (the rule in SQL, with the mark, the row of the template and the mirror), and the month of a row of the template that has one."),
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Formulas.cs"] = (Use.Known, 1, "Name and sheet copy of the row of a changed value that a formula of an approved month reads; the value of a late row marks no month, by the same text of the rule as in ApprovedReadsMark.cs."),

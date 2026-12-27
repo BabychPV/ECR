@@ -62,11 +62,21 @@ public sealed partial class ReaderMonthMarks(
 
     private EditPass? _pass;
 
-    /// <summary>Marks the months that read the common columns just written; call it in the transaction of the edit.</summary>
+    /// <summary>The same for cells whose rows are not known: every month that reads the columns is marked.</summary>
     /// <param name="edited">Written cells: document, month they are kept under, column.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task OnInputsWrittenAsync(
+    public Task OnInputsWrittenAsync(
         IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId)> edited, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(edited);
+        return OnInputsWrittenAsync(edited.Select(e => (e.DocumentId, e.PeriodKey, e.ColumnDefId, UnknownRow)), ct);
+    }
+
+    /// <summary>Marks the months that read the common columns just written; call it in the transaction of the edit.</summary>
+    /// <param name="edited">Written cells: document, month they are kept under, column, row.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task OnInputsWrittenAsync(
+        IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId, long TableRowId)> edited, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(edited);
         if (!SharedMonthColumns.Any(layouts, router))
@@ -82,7 +92,7 @@ public sealed partial class ReaderMonthMarks(
             .ConfigureAwait(false);
         var pages = written
             .Where(e => columns.TryGetValue(e.ColumnDefId, out var c) && (c.OfYearVersion || routed.Contains(e.DocumentId)))
-            .ToLookup(e => (e.DocumentId, e.PeriodKey), e => columns[e.ColumnDefId]);
+            .ToLookup(e => (e.DocumentId, e.PeriodKey), e => (Column: columns[e.ColumnDefId], e.TableRowId));
         if (pages.Count == 0)
         {
             return;
@@ -92,12 +102,13 @@ public sealed partial class ReaderMonthMarks(
         foreach (var page in pages)
         {
             var changed = new ChangedNames();
-            changed.Codes.UnionWith(page.Select(c => c.Code));
-            changed.Tables.UnionWith(page.Select(c => c.TableCode));
+            changed.Codes.UnionWith(page.Select(c => c.Column.Code));
+            changed.Tables.UnionWith(page.Select(c => c.Column.TableCode));
             var year = page.Key.PeriodKey / 100;
             var readers = readersOf[(page.Key.DocumentId, year)];
             await MarkAsync(
-                    page.Key.DocumentId, (year * 100) + 1, (year * 100) + 99, readers, changed, new HashSet<int> { page.Key.PeriodKey }, ct)
+                    page.Key.DocumentId, (year * 100) + 1, (year * 100) + 99, readers, changed, new HashSet<int> { page.Key.PeriodKey }, ct,
+                    rows: [.. page.Select(c => (page.Key.PeriodKey, c.TableRowId)).Distinct()])
                 .ConfigureAwait(false);
         }
     }
@@ -173,6 +184,22 @@ public sealed partial class ReaderMonthMarks(
         return _pass is { } pass ? MarkReadersAsync(pass, written, inputs: false, ct) : Task.CompletedTask;
     }
 
+    /// <summary>The same with the rows of the cells: a month that does not have them is not marked.</summary>
+    /// <param name="written">Written cells: document, month they are kept under, column, row.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task OnFormulasWrittenAsync(
+        IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId, long TableRowId)> written, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(written);
+        if (_pass is not { } pass)
+        {
+            return Task.CompletedTask;
+        }
+
+        var rows = written.ToLookup(c => (c.DocumentId, c.PeriodKey, c.ColumnDefId), c => c.TableRowId);
+        return MarkReadersAsync(pass, rows.Select(c => c.Key), inputs: false, ct, rows);
+    }
+
     /// <summary>Marks the months whose scripts read, for another month, a month column that was typed or imported.</summary>
     /// <param name="edited">Edited cells: document, month they are kept under, column.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -226,7 +253,8 @@ public sealed partial class ReaderMonthMarks(
 
     /// <returns>For the numbers of a run: the changed columns that a script reads for another month or by the name of their table.</returns>
     private async Task<HashSet<int>> MarkReadersAsync(
-        EditPass pass, IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId)> cells, bool inputs, CancellationToken ct)
+        EditPass pass, IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId)> cells, bool inputs, CancellationToken ct,
+        ILookup<(long DocumentId, int PeriodKey, int ColumnDefId), long>? rowsOf = null)
     {
         var asked = cells.Distinct().ToList();
         var read = new HashSet<int>();
@@ -248,10 +276,12 @@ public sealed partial class ReaderMonthMarks(
             var routed = (await SharedMonthColumns.RoutedAsync(router, [documentId], ct).ConfigureAwait(false)).Count > 0;
             var elsewhere = new ChangedNames { UnknownReadsMonths = pass.Run is not null };
             var months = new SortedDictionary<int, ChangedNames>();
+            var rows = new HashSet<(int PeriodKey, long RowId)>();
 
-            void Add(ChangedNames one, int columnId)
+            void Add(ChangedNames one, int columnId, int period)
             {
                 elsewhere.Add(one);
+                rows.UnionWith(rowsOf?[(documentId, period, columnId)].Select(row => (period, row)) ?? []);
                 if (pass.Run is not null && readers.Of(one).Count > 0)
                 {
                     read.Add(columnId);
@@ -279,7 +309,7 @@ public sealed partial class ReaderMonthMarks(
                     if (!inputs)
                     {
                         one.AddCode(snapshot, column); // Written by a person: marked with the edit.
-                        Add(one, columnId);
+                        Add(one, columnId, period);
                     }
 
                     continue;
@@ -289,7 +319,7 @@ public sealed partial class ReaderMonthMarks(
                 if (shared)
                 {
                     one.AddMonth(snapshot, column, byTable: pass.Run is not null);
-                    Add(one, columnId);
+                    Add(one, columnId, period);
                 }
 
                 if (!inputs && !pass.Months.Contains(period))
@@ -304,7 +334,7 @@ public sealed partial class ReaderMonthMarks(
                 }
             }
 
-            await MarkAsync(documentId, (year * 100) + 1, (year * 100) + 99, readers, elsewhere, pass.Months, ct).ConfigureAwait(false);
+            await MarkAsync(documentId, (year * 100) + 1, (year * 100) + 99, readers, elsewhere, pass.Months, ct, rows: rows).ConfigureAwait(false);
             foreach (var (period, names) in months)
             {
                 await MarkAsync(documentId, period, period, readers, names, pass.Months, ct).ConfigureAwait(false);
@@ -349,11 +379,11 @@ public sealed partial class ReaderMonthMarks(
 
     /// <summary>
     /// Marks the calculated months, except <paramref name="except"/>, on the sheets whose methodologies read the change; not those in
-    /// <paramref name="marked"/>, and adds them there.
+    /// <paramref name="marked"/>, and adds them there. A month that has none of <paramref name="rows"/> reads nothing new (<see cref="MonthsWithoutAsync"/>).
     /// </summary>
     private async Task MarkAsync(
         long documentId, int from, int to, MethodologyReaders readers, ChangedNames changed, IReadOnlySet<int> except, CancellationToken ct,
-        HashSet<(int, int)>? marked = null)
+        HashSet<(int, int)>? marked = null, IReadOnlyCollection<(int PeriodKey, long RowId)>? rows = null)
     {
         HashSet<int> methodologies = readers.Of(changed);
         if (methodologies.Count == 0)
@@ -375,6 +405,12 @@ public sealed partial class ReaderMonthMarks(
         }
 
         var missing = found.FindAll(m => !m.IsMarked && marked?.Add((m.PeriodKey, m.SheetDefId)) != false);
+
+        if (missing.Count > 0 && rows is { Count: > 0 } && rows.All(r => r.RowId != UnknownRow))
+        {
+            var without = await MonthsWithoutAsync(documentId, [.. missing.Select(m => m.PeriodKey).Distinct()], rows, ct).ConfigureAwait(false);
+            missing.RemoveAll(m => without.Contains(m.PeriodKey));
+        }
 
         var year = _pass?.Run?.Year;
         foreach (var part in missing.GroupBy(m => year?.Done.Contains(m.PeriodKey) == false).ToList())

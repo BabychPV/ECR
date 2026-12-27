@@ -172,6 +172,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "B80 N4: кандидати STALE_APPROVED_DEPENDENT — затверджені стани оригіналу аркуша (SheetCopyId == null), як у DocumentSourceIssues",
         ["src/Ecr.Infrastructure/Persistence/SourceImpactAssessor.cs"] =
             "B80 N5: наслідки зміни джерела (sourceImpact) — затверджені стани споживачів лише оригіналу аркуша (ApprovalState.SheetCopyId == null), як у DocumentSourceIssues",
+        ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.ApprovedMonths.cs"] =
+            "A22: approved months of a source document, the originals only (SheetCopyId == null): the consumer reads the original",
         ["src/Ecr.Infrastructure/Persistence/FullyApprovedMonths.cs"] =
             "a month counts as approved only with the original AND every copy approved, each by its own state (SheetCopyId = Id of its row)",
         ["src/Ecr.Infrastructure/Persistence/RegistryImpactStore.cs"] =
@@ -188,6 +190,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "approvals of the originals (SheetCopyId == null): an approved original gets no pass of its own; the marks themselves are per sheet and month",
         ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.Header.cs"] =
             "F46: which sheets the document has in its months, the originals and the copies alike: the marks are per sheet and month (OutOfDateMarks)",
+        ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.LateRows.cs"] =
+            "A21: the approval and the mirror of the row's own instance, the original or the same copy",
         ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.LostFormulas.cs"] =
             "the document of ONE instance by its id, the original or a copy; which months the document has, of the originals and the copies alike: the marks are per sheet and month (OutOfDateMarks)",
         ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] =
@@ -308,8 +312,10 @@ public sealed partial class SheetCopyQuerySitesTests
             "F210: the versions of all approved sheets, originals and copies; a changed value counts only in the copy the formula reads (0 is the original)",
         ["src/Ecr.Infrastructure/Persistence/BindingCondition.cs"] =
             "the row that a condition of a binding is asked about: its values are looked for in the copy the caller names (0 - the original)",
+        ["src/Ecr.Infrastructure/Persistence/ApprovalOrder.cs"] =
+            "the last approval of a document, of whatever sheet, original or copy: what a calculation writes gets a moment after it",
         ["src/Ecr.Infrastructure/Persistence/MonthNumbers.cs"] =
-            "fx-approved-month-later-input: whether the year has ANY approved sheet, the original or a copy: then changed numbers are written down; "
+            "fx-approved-month-later-input: whether the year has ANY sheet that is approved or waits for it, the original or a copy: then changed numbers are written down; "
             + "the instance of a result only says its table, the original or a copy alike",
         ["src/Ecr.Infrastructure/Persistence/RecalculatedAfterSubmissionMark.cs"] =
             "B79: позначка «перераховано після подання» — рядок стану СВОЄЇ копії (кореляція …:{аркуш}#{копія}:{період}; NULL — оригінал)",

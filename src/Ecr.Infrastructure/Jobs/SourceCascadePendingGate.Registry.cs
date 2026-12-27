@@ -45,7 +45,7 @@ public sealed partial class SourceCascadePendingGate
             return ("[]", "[]");
         }
 
-        var sources = upstream.Edges.Where(e => upstream.AutoSources.Contains(e.EdgeKey)).ToList();
+        var sources = upstream.Edges.Where(e => upstream.AutoSources.Contains(e.EdgeKey) || upstream.ApprovedSources.Contains(e.EdgeKey)).ToList();
         long[] named = ChosenSourcesProbe is null
             ? []
             : [.. (await ChosenSourcesProbe([.. sources.Select(e => e.EdgeKey).Distinct()], ct).ConfigureAwait(false)).Values.Distinct()];

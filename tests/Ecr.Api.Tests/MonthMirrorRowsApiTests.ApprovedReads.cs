@@ -1,6 +1,7 @@
 // tests/Ecr.Api.Tests/MonthMirrorRowsApiTests.ApprovedReads.cs
 using System.Net;
 using Ecr.Application.Calculations.Scripting;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -55,6 +56,51 @@ public sealed partial class MonthMirrorRowsApiTests
                     + (marked.Count == 0 ? "none" : string.Join(", ", marked)));
             },
             beforeStart: s => AddReaderAsync(s, "PLAIN", "M10", byIndex ? "MV" : null));
+
+    /// <summary>
+    /// A21: November is approved and calculated. A value of the year typed into a row added after that is no part of November, so nothing writes that November
+    /// reads another number now. The same value in a row that November was approved with does.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "A21")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task A_value_typed_into_a_row_added_later_does_not_mark_the_approved_month_as_reading_it(bool later)
+        => OnYearlyPageAsync(
+            [11],
+            async (s, app, client, page) =>
+            {
+                await using (var db = s.Builder.CreateContext())
+                {
+                    var run = new CalculationRun(s.Doc.ProjectId, 202611, triggeredByUserId: null, Now, s.Doc.DocumentId);
+                    run.Complete("Succeeded", Now.AddSeconds(1), profileJson: null, errorMessage: null);
+                    run.MakeCurrent();
+                    db.CalculationRuns.Add(run);
+                    await db.SaveChangesAsync().ConfigureAwait(true);
+                }
+
+                if (later)
+                {
+                    await ExpectAsync(app, HttpStatusCode.OK, page.PatchNewRowAsync(client, "LATER", ("PLAIN", "4"))).ConfigureAwait(true);
+                }
+                else
+                {
+                    var approved = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(true);
+                    await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, approved, ("PLAIN", "4"))).ConfigureAwait(true);
+                }
+
+                await using var read = s.Builder.CreateContext();
+                var marks = await read.Database
+                    .SqlQuery<int>($"""
+                        SELECT COUNT(*) AS Value FROM aud.RowChange
+                         WHERE DocumentId = {s.Doc.DocumentId} AND PeriodKey = 202611 AND Origin = {CellChangeOrigins.ReadByOtherMonth}
+                        """)
+                    .SingleAsync().ConfigureAwait(true);
+                Assert.Equal(!later, marks > 0);
+            },
+            beforeStart: s => AddReaderAsync(s, "PLAIN", "M10", link: null));
 
     /// <summary>
     /// The template got the October column after January and November were approved. A value typed into it is no part of what November was approved

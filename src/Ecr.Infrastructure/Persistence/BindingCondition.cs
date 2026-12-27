@@ -78,13 +78,28 @@ internal static class BindingCondition
         """;
 
     /// <summary>A cell the condition is about was changed since <c>@since</c>, so today's values don't say which rows met it then.</summary>
-    /// <remarks>One seek per row and pair, and only the partitions since then: a journal of the document may be long, a table is not.</remarks>
+    /// <remarks>
+    /// One seek per row and pair, and only the partitions since then: a journal of the document may be long, a table is not. A move to another version leaves
+    /// the entries under the column of the version it left: the second look, one more seek per row and pair, takes an entry of the row under a column of
+    /// another table with the same code, or one that a move gave another code.
+    /// </remarks>
     public const string ChangedSince = """
-        EXISTS (SELECT 1
+        (EXISTS (SELECT 1
                   FROM doc.TableRow AS mr
                   JOIN aud.CellChange AS mc WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
                     ON mc.DocumentId = @document AND mc.TableRowId = mr.Id AND mc.ColumnDefId = a.K AND mc.ChangedAt >= @since
                  WHERE mr.PeriodKey = a.P AND mr.TableInstanceId = a.I)
+         OR EXISTS (SELECT 1
+                      FROM doc.TableRow AS mr
+                      JOIN aud.CellChange AS mc WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId)))
+                        ON mc.DocumentId = @document AND mc.TableRowId = mr.Id AND mc.ColumnDefId <> a.K AND mc.ChangedAt >= @since
+                      JOIN cfg.ColumnDef AS mo ON mo.Id = mc.ColumnDefId
+                      JOIN cfg.ColumnDef AS mn ON mn.Id = a.K AND mn.TableDefId <> mo.TableDefId
+                     WHERE mr.PeriodKey = a.P AND mr.TableInstanceId = a.I
+                       AND (mo.Code = mn.Code
+                            OR EXISTS (SELECT 1 FROM cfg.ColumnRenameProject AS mp
+                                        WHERE mp.FromColumnDefId = mo.Id AND mp.ProjectId = (SELECT md.ProjectId FROM doc.Document AS md WHERE md.Id = @document))
+                            OR EXISTS (SELECT 1 FROM cfg.ColumnRename AS mg WHERE mg.FromColumnDefId = mo.Id AND mg.IsLegacyGlobal = 1))))
         """;
 
     /// <summary>

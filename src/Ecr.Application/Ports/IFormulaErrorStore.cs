@@ -82,7 +82,7 @@ public interface IFormulaErrorStore
 /// <param name="TableRowId">Рядок.</param>
 /// <param name="RowKey">Ключ рядка.</param>
 /// <param name="ColumnDefId">Колонка.</param>
-/// <param name="FormulaDefId">Формула комірки.</param>
+/// <param name="FormulaDefId">Формула комірки; <c>0</c> - none: a mark of a number that a relation writes.</param>
 /// <param name="Kind"><c>Error</c> або <c>Blocked</c>.</param>
 /// <param name="ErrorCode">Код помилки (для Blocked — код джерела).</param>
 /// <param name="InputsJson">Вхідні значення помилки (JSON); лише для Error.</param>
