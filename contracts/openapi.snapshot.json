@@ -20631,6 +20631,13 @@
               "integer"
             ]
           },
+          "canRepeat": {
+            "description": "Whether the reader of the list may repeat this job: only a failed one, of a kind and with the rights that the repeat asks for. `null` - nobody asked.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "correlationId": {
             "description": "Кореляція з логом і запитом-постановником (BE-08).",
             "type": [
@@ -50743,6 +50750,13 @@
       "UnarchiveProjectResult": {
         "description": "Чим закінчився запит повернення.",
         "properties": {
+          "jobId": {
+            "description": "The job that opens the project; only with string UnarchiveProjectHandler.ReturningState.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "projectId": {
             "description": "Проєкт.",
             "format": "int32",
@@ -50757,7 +50771,7 @@
             ]
           },
           "state": {
-            "description": "string UnarchiveProjectHandler.ActiveState або string UnarchiveProjectHandler.PendingRestoreState.",
+            "description": "string UnarchiveProjectHandler.ActiveState, string UnarchiveProjectHandler.PendingRestoreState or string UnarchiveProjectHandler.ReturningState.",
             "type": "string"
           },
           "window": {
@@ -50779,6 +50793,57 @@
         ],
         "type": "object"
       },
+      "UnarchiveReturnView": {
+        "description": "H14: the return of a project that runs as a job, for everybody who manages the project.",
+        "properties": {
+          "error": {
+            "description": "Why it failed, in the language of the reader; only for `Failed`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "jobId": {
+            "description": "Job.",
+            "type": "string"
+          },
+          "mayStop": {
+            "description": "Whether the reader may stop it: it runs, and he started it or may stop the jobs of others.",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "What it does now, in the language of the reader.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "percent": {
+            "description": "Progress, 0-100.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "state": {
+            "description": "`Queued`, `Running`, `Failed` or `Cancelled`.",
+            "type": "string"
+          },
+          "updatedAtUtc": {
+            "description": "When it said so last (UTC).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "jobId",
+          "state",
+          "percent",
+          "message",
+          "error",
+          "updatedAtUtc",
+          "mayStop"
+        ],
+        "type": "object"
+      },
       "UnarchiveStateView": {
         "description": "✎ P8b: стан повернення проєкту з архіву для вкладки Lifecycle.",
         "properties": {
@@ -50797,6 +50862,17 @@
             "description": "Проєкт.",
             "format": "int32",
             "type": "integer"
+          },
+          "return": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UnarchiveReturnView",
+                "description": "The job that opens the project now, or the last one that did not open it; `null` - neither."
+              }
+            ]
           }
         },
         "required": [
@@ -91403,7 +91479,7 @@
         ]
       },
       "post": {
-        "description": "⚠ Обидва результати — `200`: `202` у цьому API означає задачу з `jobId`, а запит черги — не задача.\n`409 ECR-PRD-0409`: `unarchivePending` (уже поставлено), `unarchiveNotArchived`,\n`unarchiveInProgress`, `templateWindowWider`; `422`: `unarchiveReasonRequired`,\n`unarchiveWindowTooShort`, зміщення поза межами; `403` — без права, гранта чи видимості всіх документів.",
+        "description": "⚠ Обидва результати — `200`: `202` у цьому API означає задачу з `jobId`, а запит черги — не задача.\n`202` (`state = Returning`, `jobId`): the typed numbers of the returned year have still to be marked, a job does it and opens\nthe project; a second press gets the same job. Its progress is in `GET` (`return`).\n`409 ECR-PRD-0409`: `unarchivePending` (уже поставлено), `unarchiveNotArchived`,\n`unarchiveInProgress`, `templateWindowWider`; `422`: `unarchiveReasonRequired`,\n`unarchiveWindowTooShort`, зміщення поза межами; `403` — без права, гранта чи видимості всіх документів.",
         "parameters": [
           {
             "description": "Проєкт.",
@@ -91458,6 +91534,26 @@
               }
             },
             "description": "OK"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnarchiveProjectResult"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnarchiveProjectResult"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnarchiveProjectResult"
+                }
+              }
+            },
+            "description": "Accepted"
           },
           "403": {
             "content": {

@@ -881,6 +881,7 @@ public static class DependencyInjection
         services.AddScoped<IExcelExportJob, Jobs.ExcelExportJob>();
         services.AddScoped<IExcelImportJob, Jobs.ExcelImportJob>();
         services.AddScoped<IMigrateDocumentVersionJob, Jobs.MigrateDocumentVersionJob>();
+        services.AddScoped<IUnarchiveProjectJob, Jobs.UnarchiveProjectJob>();
 
         // Сховища Етапу 5.
         services.AddScoped<IJobProgressStore, JobProgressStore>();

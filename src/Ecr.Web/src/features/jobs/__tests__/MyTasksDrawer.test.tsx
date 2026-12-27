@@ -223,7 +223,7 @@ describe('«Повторити» і посилання на результат (
   it('провалена задача — кнопка «Повторити» є, клік шле POST на /restart', async () => {
     const sent = stubRestart();
 
-    show([row({ jobId: 'IExcelExportJob#9', state: 'Failed' })]);
+    show([row({ jobId: 'IExcelExportJob#9', state: 'Failed', canRepeat: true })]);
 
     fireEvent.click(screen.getByRole('button', { name: '⟦jobs.restart⟧' }));
 
@@ -231,6 +231,14 @@ describe('«Повторити» і посилання на результат (
     // URL fragment and must be encoded, otherwise the server sees a different path.
     await waitFor(() => expect(sent.url()).toBe('/api/v1/jobs/IExcelExportJob%239/restart'));
     expect(sent.method()).toBe('POST');
+  });
+
+  // Mutation: offer it for every failed job of one's own.
+  it('a failed job that the server would not let its author repeat has no button', () => {
+    show([row({ jobId: 'IUnarchiveProjectJob~project7-unarchive~1', state: 'Failed', canRepeat: false })]);
+
+    expect(document.querySelector('[data-my-task]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: '⟦jobs.restart⟧' })).toBeNull();
   });
 
   it('мутація: не-Failed власна задача — кнопки «Повторити» немає (дзеркало)', () => {

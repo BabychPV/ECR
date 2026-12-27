@@ -26744,6 +26744,8 @@ export interface paths {
          * Повертає проєкт у роботу: рік не переносився — одразу (`state = Active`); перенесено — нічне повернення року
          *     (`state = PendingRestore`, `restoreRequestId`). Нове вікно — щонайменше до сьогодні + 7 днів (П9).
          * @description ⚠ Обидва результати — `200`: `202` у цьому API означає задачу з `jobId`, а запит черги — не задача.
+         *     `202` (`state = Returning`, `jobId`): the typed numbers of the returned year have still to be marked, a job does it and opens
+         *     the project; a second press gets the same job. Its progress is in `GET` (`return`).
          *     `409 ECR-PRD-0409`: `unarchivePending` (уже поставлено), `unarchiveNotArchived`,
          *     `unarchiveInProgress`, `templateWindowWider`; `422`: `unarchiveReasonRequired`,
          *     `unarchiveWindowTooShort`, зміщення поза межами; `403` — без права, гранта чи видимості всіх документів.
@@ -26769,6 +26771,17 @@ export interface paths {
             responses: {
                 /** @description OK */
                 200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["UnarchiveProjectResult"];
+                        "text/json": components["schemas"]["UnarchiveProjectResult"];
+                        "text/plain": components["schemas"]["UnarchiveProjectResult"];
+                    };
+                };
+                /** @description Accepted */
+                202: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -52364,6 +52377,8 @@ export interface components {
              * @description Номер спроби від 1; `null` — ще не стартувала (BE-08).
              */
             attempt?: null | number;
+            /** @description Whether the reader of the list may repeat this job: only a failed one, of a kind and with the rights that the repeat asks for. `null` - nobody asked. */
+            canRepeat?: null | boolean;
             /** @description Кореляція з логом і запитом-постановником (BE-08). */
             correlationId?: null | string;
             /**
@@ -66088,6 +66103,8 @@ export interface components {
         };
         /** @description Чим закінчився запит повернення. */
         UnarchiveProjectResult: {
+            /** @description The job that opens the project; only with string UnarchiveProjectHandler.ReturningState. */
+            jobId?: null | string;
             /**
              * Format: int32
              * @description Проєкт.
@@ -66098,7 +66115,7 @@ export interface components {
              * @description Запит нічного повернення року; `null` — рік не переносився, проєкт уже в роботі.
              */
             restoreRequestId: null | number;
-            /** @description string UnarchiveProjectHandler.ActiveState або string UnarchiveProjectHandler.PendingRestoreState. */
+            /** @description string UnarchiveProjectHandler.ActiveState, string UnarchiveProjectHandler.PendingRestoreState or string UnarchiveProjectHandler.ReturningState. */
             state: string;
             /** @description Нове вікно (після нічного повернення — те саме). */
             window: components["schemas"]["ProjectWindowView"];
@@ -66108,6 +66125,29 @@ export interface components {
              */
             year: number;
         };
+        /** @description H14: the return of a project that runs as a job, for everybody who manages the project. */
+        UnarchiveReturnView: {
+            /** @description Why it failed, in the language of the reader; only for `Failed`. */
+            error: null | string;
+            /** @description Job. */
+            jobId: string;
+            /** @description Whether the reader may stop it: it runs, and he started it or may stop the jobs of others. */
+            mayStop: boolean;
+            /** @description What it does now, in the language of the reader. */
+            message: null | string;
+            /**
+             * Format: int32
+             * @description Progress, 0-100.
+             */
+            percent: number;
+            /** @description `Queued`, `Running`, `Failed` or `Cancelled`. */
+            state: string;
+            /**
+             * Format: date-time
+             * @description When it said so last (UTC).
+             */
+            updatedAtUtc: string;
+        };
         /** @description ✎ P8b: стан повернення проєкту з архіву для вкладки Lifecycle. */
         UnarchiveStateView: {
             pending: null | components["schemas"]["UnarchivePendingView"];
@@ -66116,6 +66156,7 @@ export interface components {
              * @description Проєкт.
              */
             projectId: number;
+            return?: null | components["schemas"]["UnarchiveReturnView"];
         };
         /**
          * @description Why a result column is not connected by the publication of a template version.

@@ -32,7 +32,8 @@ public sealed partial class FieldMapConversionStore(
     /// (<see cref="MonthColumnRouter"/>). Its history may be in another: the move to a year layout copies a number typed in a later month to the
     /// first one without an entry in the journal. So such a cell is judged by the month its number came from, as the patcher does
     /// (<see cref="Integration.IntegrationCellPatcher.ManualCellsRoutedSql"/>): the one that keeps it, when its last entry is a number, otherwise the
-    /// latest month with one. A month column has only the entries of its own month. The mark is set where the number counts.
+    /// latest month with one. A month column has only the entries of its own month, and only they are read (H14: a return that marks month by month read the
+    /// journal of the year twelve times). The mark is set where the number counts.
     /// </para>
     /// <para>
     /// The number is that of a person when the newest entry is his and holds a value. The newest entry is the one with the highest number: clocks of
@@ -79,8 +80,8 @@ public sealed partial class FieldMapConversionStore(
                               INDEX IX_found CLUSTERED (DocumentId, TableDefId, RowKey, FromKey));
         INSERT @found (BindingId, ColumnDefId, RowKey, Code, PeriodKey, TableRowId, TableInstanceId, DocumentId, TableDefId, FromKey, ToKey, Marked, IsMonth)
         SELECT a.BindingId, a.ColumnDefId, a.RowKey, a.Code, r.PeriodKey, r.Id, i.Id, i.DocumentId, i.TableDefId,
-               CASE WHEN y.Yr IS NULL THEN i.PeriodKey ELSE y.Yr * 100 + 1 END,
-               CASE WHEN y.Yr IS NULL THEN i.PeriodKey ELSE y.Yr * 100 + 99 END,
+               CASE WHEN y.Yr IS NULL OR a.IsMonth = 1 THEN i.PeriodKey ELSE y.Yr * 100 + 1 END,
+               CASE WHEN y.Yr IS NULL OR a.IsMonth = 1 THEN i.PeriodKey ELSE y.Yr * 100 + 99 END,
                CASE WHEN o.TableRowId IS NULL THEN 0 ELSE 1 END, a.IsMonth
           FROM @asked AS a
           JOIN doc.TableInstance AS i

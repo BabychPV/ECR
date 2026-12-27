@@ -21,7 +21,9 @@ import {
   projectYearLastDay,
   siteToday,
   unarchiveProject,
+  unarchiveStateKey,
   windowEndProblem,
+  type UnarchiveStateView,
   type WindowEndProblem,
 } from './unarchiveApi';
 
@@ -81,6 +83,17 @@ export function UnarchiveDialog({
     meta: { handled: true },
     mutationFn: (offsetDays: number) => unarchiveProject(project.id, { reason: reason.trim(), windowOffsetDays: offsetDays }),
     onSuccess: async (result) => {
+      if (result.state === 'Returning' && result.jobId != null) {
+        // The page shows the return at once and follows it to its end, also when the job is faster than the next answer of the server.
+        queryClient.setQueryData<UnarchiveStateView>(unarchiveStateKey(project.id), {
+          projectId: project.id,
+          pending: null,
+          // Whether he may stop it, the server says: it may be a return somebody else has started.
+          return: {
+            jobId: result.jobId, state: 'Queued', percent: 0, message: null, error: null, updatedAtUtc: new Date().toISOString(), mayStop: false,
+          },
+        });
+      }
       await Promise.all([
         // The `['projects']` prefix: the project list (state, window) and the nightly restore state of this project.
         queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey }),
@@ -92,7 +105,9 @@ export function UnarchiveDialog({
       showDone(
         result.state === 'PendingRestore'
           ? t('projects.unarchive.scheduled')
-          : t('projects.unarchive.done', { code: project.code }),
+          : result.state === 'Returning'
+            ? t('projects.unarchiveReturn.started')
+            : t('projects.unarchive.done', { code: project.code }),
       );
       onClose();
     },

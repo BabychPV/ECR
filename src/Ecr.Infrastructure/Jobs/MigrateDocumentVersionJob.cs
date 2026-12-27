@@ -133,7 +133,8 @@ public sealed class MigrateDocumentVersionJob(
     }
 
     /// <summary>Пише прогрес окремим скоупом і не частіше за інтервал, окрім зміни стадії.</summary>
-    private sealed class ThrottledReporter(IJobProgress inner, IServiceScopeFactory scopes, IClock clock)
+    /// <remarks>Also for <see cref="UnarchiveProjectJob"/>, which works in one transaction for the same reason.</remarks>
+    internal sealed class ThrottledReporter(IJobProgress inner, IServiceScopeFactory scopes, IClock clock)
     {
         private readonly string? jobId = (inner as IJobIdentity)?.JobId;
         private string? lastKey;
