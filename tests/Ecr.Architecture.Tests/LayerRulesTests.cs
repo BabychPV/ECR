@@ -190,7 +190,6 @@ public sealed class LayerRulesTests
 
         // The columns are the parameter; a filler left out would empty numbers that a methodology or a rollup gives.
         ("src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.WithoutFormula.cs", "SqlQuery<int>", 1),
-        ("src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.WithoutFormula.cs", "SqlQuery<RollupInto>", 1),
 
         // Time zones of the projects decide when a role ends; a cut ends it by a wrong midnight, a refusal closes the sign-in.
         ("src/Ecr.Infrastructure/Security/RoleValidityZones.cs", "db.Projects", 1),
