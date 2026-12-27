@@ -51,6 +51,9 @@ public static class MessageNames
     /// <summary>Name of the data source, beside <c>dataSourceId</c>.</summary>
     public const string DataSourceName = "dataSourceName";
 
+    /// <summary>Code of the unit a mapping declares, beside <c>declaredUnitId</c>.</summary>
+    public const string DeclaredUnitCode = "declaredUnitCode";
+
     /// <summary>Which name stands in the sentence instead of which code or number.</summary>
     public static readonly IReadOnlyDictionary<string, string> NameOf = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -69,6 +72,7 @@ public static class MessageNames
         ["documentIds"] = DocumentKeys,
         ["sourceEntityId"] = SourceEntityName,
         ["dataSourceId"] = DataSourceName,
+        ["declaredUnitId"] = DeclaredUnitCode,
     };
 
     /// <summary>Between the parameter and the language of a stored name; no parameter has this character.</summary>

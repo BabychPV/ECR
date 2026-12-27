@@ -44,6 +44,7 @@ public static class DocumentKeyChange
                     ["sheetDefId"] = locked.SheetDefId.ToString(CultureInfo.InvariantCulture),
                     ["sheetName"] = sheetName,
                     ["periodKey"] = locked.PeriodKey.ToString(CultureInfo.InvariantCulture),
+                    ["documentId"] = locked.DocumentId.ToString(CultureInfo.InvariantCulture),
                 });
         }
     }

@@ -10,7 +10,7 @@ namespace Ecr.Application.Localization;
 
 /// <summary>
 /// Names for the numbers in the parameters of a message (<see cref="MessageNames.NameOf"/>), for one reader: a project, documents, a source
-/// entity, a data source. Only for a refusal or the reason of a failed job; each kind of thing costs one read, however many there are.
+/// entity, a data source, and the kind of the periods. Only for a refusal or the reason of a failed job; each kind of thing costs one read, however many there are.
 /// </summary>
 /// <remarks>
 /// A name is given only to somebody who may see the thing. Without it the sentence keeps the number, the same as for a thing that does not
@@ -21,8 +21,6 @@ namespace Ecr.Application.Localization;
 public sealed class ReadableNames(IThingNameStore store, IAccessDecisionService access)
 {
     private const string More = " …";
-
-    private static readonly Dictionary<string, string> Nothing = new Dictionary<string, string>(StringComparer.Ordinal);
 
     /// <summary>Names for the parameters, for a user.</summary>
     /// <param name="userId">Reader.</param>
@@ -44,9 +42,9 @@ public sealed class ReadableNames(IThingNameStore store, IAccessDecisionService 
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(parameters);
 
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
         try
         {
-            var names = new Dictionary<string, string>(StringComparer.Ordinal);
             var project = Number(parameters, "projectId") is { } p && profile.LevelFor(ResourceKind.Project, p) >= GrantLevel.Read ? p : (int?)null;
             if (project is { } projectId)
             {
@@ -60,11 +58,20 @@ public sealed class ReadableNames(IThingNameStore store, IAccessDecisionService 
                 }
             }
 
+            long? document = null;
             if (parameters.TryGetValue("documentId", out var one)
                 && long.TryParse(one, NumberStyles.None, CultureInfo.InvariantCulture, out var documentId)
                 && (await access.CanReadDocumentAsync(profile, documentId, ct).ConfigureAwait(false)).IsAllowed)
             {
+                document = documentId;
                 Put(MessageNames.DocumentKey, (await store.DocumentsAsync([documentId], null, ct).ConfigureAwait(false)).GetValueOrDefault(documentId));
+            }
+
+            // The number of a period is a month, a quarter or a period of the project's own; the kind tells which.
+            if (parameters.ContainsKey(UiStringResolver.PeriodKeyParameter) && !parameters.ContainsKey(UiStringResolver.PeriodKindDetail)
+                && (document is not null || project is not null))
+            {
+                Put(UiStringResolver.PeriodKindDetail, (await store.PeriodKindAsync(project, document, ct).ConfigureAwait(false))?.ToString());
             }
 
             if (PermissionCheck.IsGranted(profile, ListSourceEntitiesHandler.ViewPermission)
@@ -81,8 +88,6 @@ public sealed class ReadableNames(IThingNameStore store, IAccessDecisionService 
                 }
             }
 
-            return names;
-
             void Put(string name, string? text)
             {
                 if (!string.IsNullOrWhiteSpace(text))
@@ -95,8 +100,10 @@ public sealed class ReadableNames(IThingNameStore store, IAccessDecisionService 
         catch (Exception)
 #pragma warning restore CA1031
         {
-            return Nothing;
+            // What was found before stays: a document that is gone does not take the name of its project along.
         }
+
+        return names;
     }
 
     private static int? Number(IReadOnlyDictionary<string, string> parameters, string name)

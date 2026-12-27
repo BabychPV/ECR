@@ -92,6 +92,32 @@ public sealed class ReadableNamesTests
         Assert.Equal("NF-A", (await ReadAsync(new AccessBuilder())).GetValueOrDefault("documentKey"));
     }
 
+    /// <summary>G01-E5: the number of a period is named only with the kind of the project, and only for who sees the document or the project.</summary>
+    /// <remarks>Mutation: the condition of the document or the project taken out - the second half is red.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_kind_of_the_period_is_given_with_the_document(bool sees)
+    {
+        _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), 12, Arg.Any<CancellationToken>())
+            .Returns(sees ? EditDecision.Allow() : EditDecision.Deny(EditDenyReason.NoGrant));
+        _store.PeriodKindAsync(null, 12, Arg.Any<CancellationToken>()).Returns(PeriodKind.Quarterly);
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal) { ["documentId"] = "12", ["periodKey"] = "202601" };
+
+        var names = await new ReadableNames(_store, _access).OfAsync(new AccessBuilder().Build(), parameters, "en", CancellationToken.None);
+
+        Assert.Equal(sees ? "Quarterly" : null, names.GetValueOrDefault("periodKind"));
+    }
+
+    /// <summary>G01-E5: a document that is gone does not take the name of its project along.</summary>
+    [Fact]
+    public async Task A_document_that_is_gone_leaves_the_name_of_the_project()
+    {
+        _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), 12, Arg.Any<CancellationToken>()).ThrowsAsync(new NotFoundException("ECR-DOC-0404", "gone"));
+
+        Assert.Equal("North field", (await ReadAsync(Reader())).GetValueOrDefault("projectName"));
+    }
+
     [Theory]
     [InlineData("Integration.View")]
     [InlineData("Integration.Manage")]
