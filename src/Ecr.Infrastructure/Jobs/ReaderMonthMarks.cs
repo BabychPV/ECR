@@ -30,7 +30,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// <para>
 /// <see cref="AuditWriter"/> calls it in the transaction of the write: a common column written by a person or an import, and what the
 /// formulas of the edit write (<see cref="FollowFormulas"/>). A mark that cannot be written takes the value back with it. Month columns that
-/// a script reads for another month are looked for by the job of the edit (<see cref="OnMonthInputsAsync"/>), not in every edit of a month;
+/// a script reads for another month are looked for by the job of the edit (<c>OnMonthInputsAsync</c>), not in every edit of a month;
 /// there a failure fails the job, and its next attempt has the same columns. A job that ends without its result leaves the marks of what it
 /// did not work out (<see cref="FailedFormulaJobMarks"/>).
 /// </para>
