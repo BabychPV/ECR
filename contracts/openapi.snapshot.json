@@ -7086,6 +7086,10 @@
               "string"
             ]
           },
+          "sourceIsActive": {
+            "description": "`false` - the source is switched off, itself or its connection: nobody asks it for a number.",
+            "type": "boolean"
+          },
           "sourcePath": {
             "description": "Тег.",
             "type": "string"

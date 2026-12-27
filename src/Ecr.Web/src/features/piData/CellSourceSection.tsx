@@ -204,15 +204,26 @@ function Sources({ cell, view }: { readonly cell: CellRef; readonly view: CellSo
   );
 }
 
-/** F145: what becomes of an empty cell of a source: the next load writes its number, or the source has not given one yet. */
-type EmptyCellWait = 'comesBack' | 'stillAsked';
+/** F145: what becomes of an empty cell of a source: the next load writes its number, the source has not given one yet, or nobody asks it. */
+type EmptyCellWait = 'comesBack' | 'stillAsked' | 'sourceOff';
+
+function emptyCellText(wait: EmptyCellWait): string {
+  switch (wait) {
+    case 'comesBack':
+      return t('cellSource.emptyComesBack');
+    case 'stillAsked':
+      return t('cellSource.emptyStillAsked');
+    case 'sourceOff':
+      return t('cellSource.emptySourceOff');
+  }
+}
 
 function EmptyCellNote({ wait }: { readonly wait: EmptyCellWait | null }): JSX.Element | null {
   if (wait === null) return null;
 
   return (
     <Text size="sm" mb="xs" data-cell-source-waits={wait}>
-      {wait === 'comesBack' ? t('cellSource.emptyComesBack') : t('cellSource.emptyStillAsked')}
+      {emptyCellText(wait)}
     </Text>
   );
 }
@@ -222,6 +233,8 @@ function emptyCellWait(view: CellSourceView): EmptyCellWait | null {
   if (view.binding != null) {
     const { binding } = view;
     if (binding.cellValue !== null || binding.override !== null || binding.closedMonth != null) return null;
+    // The mapping the binding stands on is the last of the list.
+    if (view.sources[view.sources.length - 1]?.sourceIsActive === false) return 'sourceOff';
     return binding.piValue === null ? 'stillAsked' : 'comesBack';
   }
 
@@ -232,8 +245,10 @@ function emptyCellWait(view: CellSourceView): EmptyCellWait | null {
       isHumanOrigin(fold.storedOrigin) &&
       (fold.storedValue == null || fold.storedValue === ''),
   );
-  if (emptied.some(({ fold }) => fold?.state === 'Value')) return 'comesBack';
-  return emptied.some(({ fold }) => fold?.state === 'NoData') ? 'stillAsked' : null;
+  const asked = emptied.filter(({ sourceIsActive }) => sourceIsActive !== false);
+  if (asked.some(({ fold }) => fold?.state === 'Value')) return 'comesBack';
+  if (asked.some(({ fold }) => fold?.state === 'NoData')) return 'stillAsked';
+  return emptied.length > asked.length ? 'sourceOff' : null;
 }
 
 function items(view: CellSourceView, source: CellSourceItem): KeyValueItem[] {

@@ -256,6 +256,7 @@ public sealed class CellSourceStore(
                 from m in db.EntityFieldMaps.AsNoTracking()
                 where m.TargetColumnDefId == columnDefId && m.TargetRowKey == rowKey
                 join e in db.SourceEntities.AsNoTracking() on m.SourceEntityId equals e.Id
+                join ds in db.DataSources.AsNoTracking() on e.DataSourceId equals ds.Id
                 join su in db.Units.AsNoTracking() on m.SourceUnitId equals (int?)su.Id into sourceUnits
                 from su in sourceUnits.DefaultIfEmpty()
                 join tu in db.Units.AsNoTracking() on m.TargetUnitId equals (int?)tu.Id into targetUnits
@@ -272,6 +273,7 @@ public sealed class CellSourceStore(
                     SourceUnit = su == null ? null : su.Code,
                     TargetUnit = tu == null ? null : tu.Code,
                     m.IsActive,
+                    SourceIsActive = e.IsActive && ds.IsActive,
                     m.IsStep,
                     m.SourceUnitId,
                     m.TargetUnitId,
@@ -284,7 +286,10 @@ public sealed class CellSourceStore(
             r.Id, r.SourceEntityId, r.Code, r.DisplayName, r.SourceField,
             RawDataReader.Aggregation(r.TransformCode), r.SourceUnit, r.TargetUnit, r.IsActive,
             Enum.TryParse<Ecr.Domain.Entities.External.AggregationKind>(r.TransformCode, out var kind) ? kind : null,
-            r.IsStep, r.SourceUnitId, r.TargetUnitId));
+            r.IsStep, r.SourceUnitId, r.TargetUnitId)
+        {
+            SourceIsActive = r.SourceIsActive,
+        });
     }
 
     /// <inheritdoc />
@@ -327,6 +332,7 @@ public sealed class CellSourceStore(
                 where b.IsActive && b.ColumnDefId == columnDefId && b.RowKey == rowKey && b.TableDefId == tableDefId
                 join m in db.EntityFieldMaps.AsNoTracking() on b.EntityFieldMapId equals m.Id
                 join e in db.SourceEntities.AsNoTracking() on m.SourceEntityId equals e.Id
+                join ds in db.DataSources.AsNoTracking() on e.DataSourceId equals ds.Id
                 join su in db.Units.AsNoTracking() on m.SourceUnitId equals (int?)su.Id into sourceUnits
                 from su in sourceUnits.DefaultIfEmpty()
                 join tu in db.Units.AsNoTracking() on m.TargetUnitId equals (int?)tu.Id into targetUnits
@@ -367,6 +373,7 @@ public sealed class CellSourceStore(
                     SourceUnit = su == null ? null : su.Code,
                     TargetUnit = tu == null ? null : tu.Code,
                     MapIsActive = m.IsActive,
+                    SourceIsActive = e.IsActive && ds.IsActive,
                     m.SourceUnitId,
                     m.TargetUnitId,
                     HasValue = v != null,
@@ -393,7 +400,10 @@ public sealed class CellSourceStore(
         var map = new CellSourceMap(
             row.MapId, row.SourceEntityId, row.Code, row.DisplayName, row.SourceField,
             row.Aggregation.ToString(), row.SourceUnit, row.TargetUnit, row.MapIsActive,
-            row.Aggregation, row.IsStep, row.SourceUnitId, row.TargetUnitId);
+            row.Aggregation, row.IsStep, row.SourceUnitId, row.TargetUnitId)
+        {
+            SourceIsActive = row.SourceIsActive,
+        };
 
         var value = row.HasValue
             ? new CellSourceValueState(

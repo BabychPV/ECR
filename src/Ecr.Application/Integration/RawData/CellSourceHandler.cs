@@ -151,6 +151,7 @@ public sealed class CellSourceHandler(
                 fold)
             {
                 EventsPart = ListPart.Open(MaxEvents, events.Count > MaxEvents),
+                SourceIsActive = map.SourceIsActive,
             });
         }
 
@@ -861,6 +862,9 @@ public sealed record CellSourceItem(
     IReadOnlyList<CellSourceEvent> Events,
     CellFoldView? Fold)
 {
+    /// <summary><c>false</c> - the source is switched off, itself or its connection: nobody asks it for a number.</summary>
+    public bool SourceIsActive { get; init; }
+
     /// <summary><c>Events</c> are a part; <c>null</c> - whole.</summary>
     public ListPart? EventsPart { get; init; }
 }

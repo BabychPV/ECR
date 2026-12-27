@@ -45892,6 +45892,8 @@ export interface components {
             sourceEntityId: number;
             /** @description Підпис сутності. */
             sourceEntityName: null | string;
+            /** @description `false` - the source is switched off, itself or its connection: nobody asks it for a number. */
+            sourceIsActive?: boolean;
             /** @description Тег. */
             sourcePath: string;
             /** @description Одиниця джерела. */
