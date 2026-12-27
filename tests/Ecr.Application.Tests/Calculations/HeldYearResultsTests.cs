@@ -74,6 +74,25 @@ public sealed class HeldYearResultsTests
         Assert.Equal(("COL", 1, false), Assert.Single(differing.Select(d => (d.ColumnCode, d.Rows, d.GaveNumber))));
     }
 
+    /// <summary>
+    /// The number of the year was approved in t and is worked out in kg, the unit of the column, now: the page shows 5 as kg, today it would be 5000. That
+    /// is named. A zero is a zero in both and is not.
+    /// </summary>
+    [Theory]
+    [InlineData(5, 5000, 1)]
+    [InlineData(0, 0, 0)]
+    public void A_number_approved_in_another_unit_is_named_when_the_page_would_show_another_one(int approved, int today, int named)
+    {
+        const int kg = 8;
+        var worked = new CalculationOutput(
+            1, "R1", [Value("Z", today) with { UnitId = kg }], [], Inputs: null, Table);
+
+        var (written, differing) = Held(Kept("R1", approved)).Apply(1, [worked]);
+
+        Assert.Equal([("R1", "Z", (decimal)approved)], Numbers(written));
+        Assert.Equal(named, differing.Count);
+    }
+
     [Fact]
     public void One_entry_per_column_names_the_methodology_of_the_number_that_stays()
     {
