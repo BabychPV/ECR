@@ -324,11 +324,11 @@ public sealed partial class FormulaRecalculationJob(
                     {
                         await TellCommittedAsync().ConfigureAwait(false);
                     }
-                    catch (Exception untold) when (untold is not OperationCanceledException)
+                    catch (Exception notTold) when (notTold is not OperationCanceledException)
                     {
                         if (logger is not null)
                         {
-                            LogNotTold(logger, untold, documentId);
+                            LogNotTold(logger, notTold, documentId);
                         }
                     }
 
