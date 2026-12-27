@@ -2,7 +2,7 @@ import { useState, type JSX } from 'react';
 import { Anchor, Button, Card, Group, Stack, Text } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import { formatDateTime } from '@/shared/format/datetime';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { useProjectPeriodName } from '@/features/projects/projectPeriodName';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { MyTasksSection } from './MyTasksSection';
@@ -77,6 +77,7 @@ function ReturnedRow({
   readonly onNavigate: (() => void) | undefined;
 }): JSX.Element {
   const [expanded, setExpanded] = useState(false);
+  const periodName = useProjectPeriodName();
   const documentTitle = localized(item.documentNameL10n) || item.documentKey;
   const sheetTitle = localized(item.sheetNameL10n) || item.sheetCode;
   const long = item.reason.length > ReasonClampChars || item.reason.split('\n').length > ReasonClampLines;
@@ -90,7 +91,7 @@ function ReturnedRow({
             {documentTitle} · {sheetTitle}
           </Text>
           <Text size="xs" c="dimmed">
-            {item.projectCode} · {formatPeriodKey(item.periodKey) || String(item.periodKey)}
+            {item.projectCode} · {periodName(item.periodKey, item)}
           </Text>
           <Text size="xs" c="dimmed">
             {item.returnedByDisplayName === null

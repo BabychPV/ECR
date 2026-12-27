@@ -383,6 +383,8 @@ public static class ValidationMessageTemplates
             parameters = new Dictionary<string, string>(parameters, StringComparer.Ordinal) { [ColumnParam] = columnName };
         }
 
+        // A period of a refusal is named here as in the answer to the request itself.
+        parameters = catalog is null ? parameters : UiStringResolver.WithLocalizedPeriods(catalog, parameters);
         return message with { Message = UiStringResolver.Format(template, Readable(key, parameters, language, catalog)) };
     }
 

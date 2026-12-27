@@ -1,7 +1,7 @@
 import { useEffect, useState, type JSX } from 'react';
 import { Alert, Badge, Button, Checkbox, Group, List, Modal, Stack, Text, Textarea } from '@mantine/core';
 import { t } from '@/shared/i18n';
-import { formatPeriodKey } from '@/shared/format';
+import { useProjectPeriodName, type ProjectPeriodName } from '@/features/projects/projectPeriodName';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 import type { ConfirmedImpact, SourceImpact, SourceImpactAction } from './sourceImpact';
@@ -46,9 +46,9 @@ function sheetStatusKey(c: SourceImpact['consumers'][number], sheet: SourceImpac
  * same rule as the cascade: owner of the changed month, the whole year (why — `wholeYearReason`), a template reads the year, a cross-month
  * formula (which month it reads), the year anchor, a methodology reader pass.
  */
-function whyText(c: SourceImpact['consumers'][number]): string {
+function whyText(c: SourceImpact['consumers'][number], periodName: ProjectPeriodName): string {
   return c.reason === 'crossMonth' && c.readsPeriodKey !== null && c.readsPeriodKey !== undefined
-    ? t('sourceImpact.why.crossMonth', { period: formatPeriodKey(c.readsPeriodKey) })
+    ? t('sourceImpact.why.crossMonth', { period: periodName(c.readsPeriodKey, c) })
     : t(`sourceImpact.why.${c.reason}`);
 }
 
@@ -87,6 +87,7 @@ export function SourceImpactModal({
   const [suppress, setSuppress] = useState(false);
   useRestoreFocus(opened);
   const pendingLoading = usePendingLoading(isPending === true);
+  const periodName = useProjectPeriodName(impact !== null);
 
   // ⚠ The reason and checkboxes are cleared on EVERY opening: the reason of the previous action does not sign the next one.
   useEffect(() => {
@@ -147,14 +148,14 @@ export function SourceImpactModal({
                 <List.Item key={`${String(c.documentId)}-${String(c.periodKey)}-${c.bindingCode}`}>
                   <Group gap="xs" wrap="wrap">
                     <Text size="sm" span>
-                      {c.projectCode} · {c.documentKey} · {formatPeriodKey(c.periodKey)}
+                      {c.projectCode} · {c.documentKey} · {periodName(c.periodKey, c)}
                     </Text>
                     <Badge size="sm" variant="light" color={periodState(c) === 'pending' ? 'statusInfo' : 'statusWarning'}>
                       {t(statusKey(c))}
                     </Badge>
                   </Group>
                   <Text size="xs" c="dimmed" data-testid="source-impact-why">
-                    {whyText(c)}
+                    {whyText(c, periodName)}
                   </Text>
                   {c.sheets.length > 1 ? (
                     <Group gap="xs" wrap="wrap" data-testid="source-impact-sheets">

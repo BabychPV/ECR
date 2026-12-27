@@ -3,6 +3,7 @@ import { Alert, Anchor, Button, Collapse, Group, Stack, Text } from '@mantine/co
 import type { DocumentTableDto } from '@/api/types';
 import type { FormulaErrorIssue } from '@/features/calculationIssues/api';
 import { copyFieldsOf } from '@/features/documents/sheetCopies/sheetCopyTypes';
+import { usePeriodName, type PeriodName } from '@/features/documents/documentPeriod';
 import { calcErrorCause, calcErrorSourceText, changedCellText, isApprovedNumber, isMark, isNotCalculated, isYearNumber } from '@/features/grid/calcError';
 import { formatDateTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
@@ -121,7 +122,7 @@ export function mergeSameErrors(errors: readonly FormulaErrorIssue[]): FormulaEr
 }
 
 /** Description of one cell's error in words: cause (or source for "not updated"), formula, inputs, since when. */
-function describe(error: FormulaErrorIssue): string {
+function describe(error: FormulaErrorIssue, periodName: PeriodName): string {
   const parts: string[] = [];
   if (isNotCalculated(error)) {
     parts.push(t('document.formulaErrors.notCalculated'));
@@ -131,7 +132,7 @@ function describe(error: FormulaErrorIssue): string {
     parts.push(
       error.source === null || error.source === undefined
         ? t('document.formulaErrors.approvedHidden')
-        : t('document.formulaErrors.approvedBy', { source: changedCellText(error.source) }),
+        : t('document.formulaErrors.approvedBy', { source: changedCellText(error.source, periodName) }),
     );
   } else if (error.kind === 'Blocked') {
     parts.push(
@@ -219,6 +220,7 @@ export function FormulaErrorsBanner({
   embedded = false,
 }: FormulaErrorsBannerProps): JSX.Element | null {
   const groups = useMemo(() => groupFormulaErrors(errors, tables), [errors, tables]);
+  const periodName = usePeriodName();
   const storageKey = storageKeyOf(userId);
   const [collapsed, setCollapsed] = useState(() => readCollapsed(storageKey));
 
@@ -263,7 +265,7 @@ export function FormulaErrorsBanner({
                   {cell}
                 </Text>
                 {': '}
-                {describe(error)}
+                {describe(error, periodName)}
                 {tableInstanceId !== null && (
                   <>
                     {' '}

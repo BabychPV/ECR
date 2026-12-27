@@ -94,7 +94,7 @@ import { calcErrorHint, calcErrorOf } from './calcError';
 import { useEmptyYearCells, useWaitingCells, waitingCellKey, waitingTableKey } from './waitingMarks';
 import { sinceSubmissionCellKey, useSinceSubmissionCells, type SinceSubmissionCells } from './sinceSubmissionMarks';
 import { markOverrideReason, overrideReasonOf, previousOverrideReasonOf } from './overrideReasons';
-import { useDocumentPeriod } from '@/features/documents/documentPeriod';
+import { periodNameOf, useDocumentPeriod, usePeriodName, type PeriodName } from '@/features/documents/documentPeriod';
 import { reasonToEdit } from '@/features/piData/overrideReason';
 import {
   publishTableAttention,
@@ -2013,6 +2013,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const marksKey = sheetCode === undefined || tableCode === undefined ? null : waitingTableKey(sheetCode, tableCode, sheetCopyId ?? null);
   const waitingCells = useWaitingCells(marksKey);
   const emptyYearCells = useEmptyYearCells(marksKey);
+  const periodName = usePeriodName();
   const changedSince = useSinceSubmissionCells(tableCode);
   const plainColumns = useMemo(
     () =>
@@ -2044,6 +2045,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             changedSince,
             waitingCells,
             emptyYearCells,
+            periodName,
           ),
     [
       data,
@@ -2071,6 +2073,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       waitingCells,
       emptyYearCells,
       changedSince,
+      periodName,
     ],
   );
   const columns = useMemo(
@@ -4604,6 +4607,8 @@ export function gridColumns(
   waitingCells: ReadonlySet<string> = new Set(),
   // Cell → why it has no number of the year (`waitingMarks`).
   emptyYearCells: ReadonlyMap<string, string> = new Map(),
+  // Names of the periods of the document: a key is a month, a quarter or a year.
+  periodName: PeriodName = periodNameOf,
 ): ColumnRegular[] {
   // ⚠ The type is declared EXPLICITLY, not inferred from `map`. Without it the lambdas
   // inside (`readonly`, `cellProperties`, `cellTemplate`) lose the
@@ -4627,7 +4632,7 @@ export function gridColumns(
         ? t('grid.columnRequiredSomeRows')
         : null;
     // A column added after a month was approved says so in its head, next to what it requires.
-    const late = lateColumnMark(column);
+    const late = lateColumnMark(column, periodName);
     const headHint = [requiredHint, late?.hint].filter((part) => part !== null && part !== undefined).join(' ');
     const needsCount = needsHeader?.counts.get(column.code) ?? 0;
     const monthState = monthStatus.get(column.code) ?? null;
@@ -4998,7 +5003,7 @@ export function gridColumns(
         const notCountedHint = lateRow === undefined || isCounted(lateRow, column) ? null : t('grid.rowAfterApproval');
         const calcErrorClass =
           (calcError === null && notCountedHint !== null) || emptyYearHint !== null || calcError?.kind === 'Blocked' ? 'ecr-cell-calc-stale' : calcError === null ? null : 'ecr-cell-calc-error';
-        const calcErrorHintText = calcError === null ? (emptyYearHint ?? notCountedHint) : calcErrorHint(calcError);
+        const calcErrorHintText = calcError === null ? (emptyYearHint ?? notCountedHint) : calcErrorHint(calcError, periodName);
 
         // The source has another value than the approved one: a corner on top of the state, the words in `title`.
         const sourceWaits = waitingCells.size > 0 && waitingCells.has(waitingCellKey(rowKey, column.code));

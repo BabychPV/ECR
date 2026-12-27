@@ -25,3 +25,6 @@
   ("February 2026" for quarter 2). So do the history, the log of a sheet and the note of a cell. The mark "source changed" in the list of documents does the same.
 - The list of issues after "Check" says why a sheet cannot be submitted in the language of the reader, and names the period to recalculate as the project
   counts it. Before, a short English sentence without the period was shown until the page read the stored check.
+- A quarter is also named as a quarter in the messages of the jobs, the refusal that says a period of the source document is not approved yet (it
+  names the quarter the person has to approve, before its first month), the queues of approvals and returned sheets, the readiness for the archive,
+  and the dialogs that delete or move documents. These texts say "period" where they said "month". A project of months keeps the names it has.

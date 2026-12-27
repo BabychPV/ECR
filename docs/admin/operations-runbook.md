@@ -1192,7 +1192,7 @@ ALTER ROLE [ecr_legacy_reader] ADD MEMBER [ecr_flert_reader];
 **Що змінилось для оператора.**
 
 - **Кнопка «Перерахувати» річного документа** рахує лише місяці зі зміненими входами й місяць на екрані (`D-564a`);
-  у підсумку задачі — «Unchanged months kept their current results: …». Усі відкриті місяці — пункт **«Full
+  у підсумку задачі — «Unchanged periods kept their current results: …». Усі відкриті місяці — пункт **«Full
   recalculation»**, лише з правом `Calculation.Recalculate`. Нове натискання, поки рік рахується, не повертає ланцюжок на
   січень: решта йде далі, дописуються лише змінені вже пораховані місяці (`D-564b`).
 - **Одна стеля важких перерахунків** `Jobs:Recalculation:MaxConcurrent` (типово **5**): скільки задач лейна `recalc`
