@@ -110,6 +110,13 @@ GO
 IF COL_LENGTH(N'arc.CellPermitPart', N'MethodologyId') IS NULL
     ALTER TABLE arc.CellPermitPart ADD MethodologyId int NULL, OutputCode nvarchar(64) NULL, SubstanceEntryId int NULL;
 GO
+-- F200: as doc.IX_CellPermitPart_Result: a report by permit searches the parts of each result, in a columnstore every search would be a scan. Only the parts
+-- of results stand in it, so it is empty until a year with such parts is archived.
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'arc.CellPermitPart') AND name = N'IX_arc_CellPermitPart_Result')
+    CREATE NONCLUSTERED INDEX IX_arc_CellPermitPart_Result ON arc.CellPermitPart (DocumentId, RowKey, PeriodKey)
+        INCLUDE (TableDefId, SheetCopyId, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric, MethodologyId, OutputCode, SubstanceEntryId)
+        WHERE MethodologyId IS NOT NULL ON [DATA_ARCHIVE];
+GO
 
 -- Debt «ar»: user cell styles (doc.CellStyle) and manual formula overrides (doc.CellFormulaOverride) are partitioned
 -- by PeriodKey like the cells. usp_ArchiveYear used to leave them in the hot schema (their partitions were never

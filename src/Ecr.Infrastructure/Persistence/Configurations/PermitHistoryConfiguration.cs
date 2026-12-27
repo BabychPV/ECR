@@ -92,6 +92,16 @@ public sealed class CellPermitPartConfiguration : IEntityTypeConfiguration<CellP
                .HasFilter(null)
                .HasDatabaseName("UQ_CellPermitPart_Cell");
 
+        // F200: the report by permit searches the parts of each result (rpt.fn_StoredParts names this index). Only parts of results stand in it, so it is
+        // empty, and free, until someone divides one. PeriodKey is in every index of a table on the partition scheme.
+        builder.HasIndex(x => new { x.DocumentId, x.RowKey, x.PeriodKeyValue })
+               .HasFilter("[MethodologyId] IS NOT NULL")
+               .IncludeProperties(x => new
+               {
+                   x.TableDefId, x.SheetCopyId, x.ColumnDefId, x.PartNo, x.RegistryEntryId, x.DayFrom, x.DayTo, x.ValueNumeric, x.MethodologyId, x.OutputCode, x.SubstanceEntryId,
+               })
+               .HasDatabaseName("IX_CellPermitPart_Result");
+
         builder.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId)
                .HasConstraintName("FK_CellPermitPart_Document");
         builder.HasOne<TableDef>().WithMany().HasForeignKey(x => x.TableDefId)

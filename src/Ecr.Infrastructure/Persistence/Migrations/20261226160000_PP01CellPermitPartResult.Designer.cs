@@ -4327,6 +4327,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasKey("PeriodKeyValue", "Id")
                         .HasName("PK_CellPermitPart");
 
+                    b.HasIndex("DocumentId", "RowKey", "PeriodKeyValue")
+                        .HasDatabaseName("IX_CellPermitPart_Result")
+                        .HasFilter("[MethodologyId] IS NOT NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId", "RowKey", "PeriodKeyValue"), new[] { "TableDefId", "SheetCopyId", "ColumnDefId", "PartNo", "RegistryEntryId", "DayFrom", "DayTo", "ValueNumeric", "MethodologyId", "OutputCode", "SubstanceEntryId" });
+
                     b.HasIndex("PeriodKeyValue", "DocumentId", "TableDefId", "SheetCopyId", "RowKey", "ColumnDefId", "PartNo")
                         .IsUnique()
                         .HasDatabaseName("UQ_CellPermitPart_Cell");
