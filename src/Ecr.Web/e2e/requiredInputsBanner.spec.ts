@@ -147,7 +147,8 @@ async function arrange(request: APIRequestContext, editor: APIRequestContext): P
     ['NAME', column(0, Headers.NAME, 'String')],
     ['KIND', column(1, Headers.KIND, 'String')],
     ['A', column(2, Headers.A, 'Decimal', null, unitId)],
-    ['OUT', column(3, Headers.OUT, 'Calculated')],
+    // The result of a methodology belongs to a month: a column kept once for the year takes none (yearLayoutNonMonthBinding).
+    ['OUT', column(3, Headers.OUT, 'Calculated', 1)],
     ...Array.from({ length: 12 }, (_, i): [string, Record<string, unknown>] => [
       `M${String(i + 1).padStart(2, '0')}`,
       column(i + 4, `Month ${String(i + 1).padStart(2, '0')}`, 'Decimal', i + 1),
