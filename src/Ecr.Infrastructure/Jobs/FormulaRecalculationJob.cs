@@ -269,18 +269,24 @@ public sealed partial class FormulaRecalculationJob(
                             == Ecr.Application.Calculations.RecalculationWriteDenial.None)
                         {
                             var before = changed.Count == 0 ? null : changed.Select(c => c.TableDefId).ToHashSet();
-                            periodWritten += await recalculation
-                                .RecalculateFromOtherPeriodsAsync(
-                                    documentId, periodKey, item.Sources, ct, changed, shared,
-                                    submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten)
-                                .ConfigureAwait(false);
-
-                            // ✎ recalc-window (план §6 п. 4): читач у місяці, закритому для вводу, змінив числа — таблиці,
-                            // змінені саме цим проходом, дадуть чернеткам позначку «перераховано після закриття вводу».
-                            if (knownState == Ecr.Domain.Enums.PeriodState.Closed)
+                            try
                             {
-                                inputClosedTables.UnionWith(
-                                    changed.Select(c => c.TableDefId).Where(t => before is null || !before.Contains(t)));
+                                periodWritten += await recalculation
+                                    .RecalculateFromOtherPeriodsAsync(
+                                        documentId, periodKey, item.Sources, ct, changed, shared,
+                                        submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten)
+                                    .ConfigureAwait(false);
+                            }
+                            finally
+                            {
+                                // ✎ recalc-window (план §6 п. 4): читач у місяці, закритому для вводу, змінив числа — таблиці,
+                                // змінені саме цим проходом, дадуть чернеткам позначку «перераховано після закриття вводу».
+                                // Also when a copy fails or is busy: the original before it is committed.
+                                if (knownState == Ecr.Domain.Enums.PeriodState.Closed)
+                                {
+                                    inputClosedTables.UnionWith(
+                                        changed.Select(c => c.TableDefId).Where(t => before is null || !before.Contains(t)));
+                                }
                             }
                         }
                     }
@@ -347,14 +353,8 @@ public sealed partial class FormulaRecalculationJob(
                 periodColumns.UnionWith(item.Dirty.Seeds.Select(s => s.ColumnDefId));
 
                 await TellAsync(changed, submittedWritten, submittedYearWritten).ConfigureAwait(false);
+                await NoteInputClosedAsync().ConfigureAwait(false);
                 untold = null;
-
-                // ✎ recalc-window (план §6 п. 4): чернетки місяця, закритого для вводу, чиї числа змінив каскад.
-                await TwiceAsync(() => SubmittedSheetRecalcLog
-                        .WriteInputClosedAsync(
-                            db, audit, clock, documentId, slot, [.. changed.Where(c => inputClosedTables.Contains(c.TableDefId))],
-                            item.Sources.Select(s => (slot / 100 * 100) + s.SourceSequence).Distinct().ToList() is [var cause] && cause != slot ? cause : null, ct))
-                    .ConfigureAwait(false);
 
                 // fx-copy-reads-edited-sheet: what changed in an original is read by the copies of other sheets too. The original is committed and a
                 // job that starts again finds it unchanged, so the other months and the approvers have heard of it before the first copy is written.
@@ -393,8 +393,7 @@ public sealed partial class FormulaRecalculationJob(
                 }
 
                 // The month is put off, but the original or a copy may be committed before the busy one, and the next run finds it unchanged: that is
-                // told now. The typed cells are not: they come with the job again. A column of the pass that was rolled back may be among those told;
-                // its readers find nothing to change and hear of it again from the next run.
+                // told now. The typed cells are not: they come with the job again.
                 async Task TellCommittedAsync()
                 {
                     changed.ExceptWith(inputColumns);
@@ -410,7 +409,16 @@ public sealed partial class FormulaRecalculationJob(
                     }
 
                     await TellAsync(changed, submittedWritten, submittedYearWritten).ConfigureAwait(false);
+                    await NoteInputClosedAsync().ConfigureAwait(false);
                 }
+
+                // ✎ recalc-window (план §6 п. 4): чернетки місяця, закритого для вводу, чиї числа змінив каскад.
+                Task NoteInputClosedAsync()
+                    => TwiceAsync(() => SubmittedSheetRecalcLog
+                        .WriteInputClosedAsync(
+                            db, audit, clock, documentId, slot, [.. changed.Where(c => inputClosedTables.Contains(c.TableDefId))],
+                            item.Sources.Select(s => (slot / 100 * 100) + s.SourceSequence).Distinct().ToList() is [var cause] && cause != slot ? cause : null,
+                            telling));
 
                 // What the pass has committed is told: the marks of submitted sheets and the readers in other months, by a formula or by a script. Told
                 // for the copies and for a month that is put off as well: the next run finds their numbers unchanged and marks nobody.
