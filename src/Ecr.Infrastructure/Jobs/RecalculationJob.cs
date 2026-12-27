@@ -297,6 +297,11 @@ public sealed partial class RecalculationJob(
         var first = Parse(payload);
         await ReadWaitingPartsAsync(first, ct).ConfigureAwait(false);
         using var shared = CalculationJobCache.Begin(first.DocumentId > 0 ? first.DocumentId : null);
+
+        // C05: the months of the claim share what people entered in the year, as in the chain without the queue. The document lock is free
+        // between the months, so the store may hold an older number than the database. That is no wrong result: the boundary of the claim is
+        // older too (ClaimBoundaryAsync), and what was queued meanwhile ends the claim or, when it is parked, makes the store forget.
+        using var ownerYear = first is { DocumentId: > 0, PeriodKey: null } ? formulas.BeginMultiPeriodOwnerSession() : null;
         var started = Stopwatch.GetTimestamp();
         while (true)
         {
@@ -2622,6 +2627,9 @@ public sealed partial class RecalculationJob(
             if (parked.Count > 0)
             {
                 CalculationJobCache.Current?.ForgetForeignData();
+
+                // C05: and the numbers of this document an earlier month of the claim has read.
+                formulas.ForgetOwnerReads();
 
                 // perf-journal-boundary: and with a boundary that holds that write. The parked job is closed as done, so nothing
                 // would raise an older one: an approval right after would leave a mark no recalculation removes.
