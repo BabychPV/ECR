@@ -208,6 +208,45 @@ public sealed partial class DocumentSourceStateScanTests
     }
 
     /// <summary>
+    /// The page, the row and the run of the results are looked up once, not once for each result: a source with many results is read as fast as its
+    /// results are.
+    /// </summary>
+    /// <remarks>MUTATION: look up the page of each result by its key - red.</remarks>
+    [Fact]
+    [Trait("Finding", "F253")]
+    public async Task The_page_and_the_run_are_not_looked_up_for_each_result()
+    {
+        const int resultsOfMonth = 500;
+        var document = await BuildAsync(Period(1), TableLayoutKind.MonthsInColumns, monthColumns: 12, rowCount: 0);
+        var pages = await FillYearOfPagesAsync(document, rows: 6);
+        pages[Period(1)] = document.TableInstanceId;
+        foreach (var (month, page) in pages)
+        {
+            await ResultAsync(await RunAsync(document.ProjectId, month, document.DocumentId), document.DocumentId, month, page, "F_A", 1m);
+        }
+
+        await ExecAsync(
+            $"""
+             INSERT calc.CalculationResult (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId, TableInstanceId)
+             SELECT NEXT VALUE FOR calc.CalculationResultSeq, r.CalculationRunId, r.MethodologyVersionId, r.PeriodKey, r.DocumentId, r.SourceRowKey, CONCAT(N'M', n.v), n.v, r.UnitId,
+                    r.TableInstanceId
+               FROM calc.CalculationResult AS r
+              CROSS JOIN (SELECT TOP ({resultsOfMonth}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS int) + 100 AS v FROM sys.all_columns) AS n
+              WHERE r.DocumentId = {document.DocumentId};
+             """);
+        Source[] sources = [new(document.DocumentId, [document.TableDefId], [.. Enumerable.Range(1, 12).Select(Period)])];
+        var statement = DocumentSourceIssues.SourceFingerprintSql + "\n" + DocumentSourceIssues.MonthCopiesSql;
+
+        var instances = await ReadsAsync(statement, sources, "TableInstance");
+        var runs = await ReadsAsync(statement, sources, "CalculationRun");
+
+        const int results = resultsOfMonth * 12;
+        Assert.True(instances < results / 4 && runs < results / 4, $"{instances} pages of instances and {runs} of runs for {results} results: {_lastReads}.");
+        await SameAsOldPartAsync(sources);
+        await AssertSameAsync(sources);
+    }
+
+    /// <summary>
     /// The statement keeps no more memory from the server than its joins need at least, however many results the server expects and whatever its
     /// edition is. The server keeps what a statement was given until it ends, so a statement that is given too much makes the reports and the
     /// lists wait, however little of it is used.
@@ -222,8 +261,8 @@ public sealed partial class DocumentSourceStateScanTests
     [Trait("Finding", "F253")]
     public async Task The_statement_is_given_no_more_memory_than_its_joins_need()
     {
-        // Some thirty hashes, and the server gives none of them less than about a megabyte.
-        const long leastOfTheJoinsKb = 32 * 1024;
+        // Some ten hashes, and the server gives none of them less than about a megabyte.
+        const long leastOfTheJoinsKb = 16 * 1024;
         const int resultsOfMonth = 12_000;
         var document = await BuildAsync(Period(1), TableLayoutKind.MonthsInColumns, monthColumns: 12, rowCount: 0);
         await FillYearOfPagesAsync(document, rows: 6);

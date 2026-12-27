@@ -397,48 +397,76 @@ internal sealed partial class DocumentSourceIssues
     /// A row always has the period of its instance (<c>FK_TableRow_Instance</c>); a result has no such key, so a result whose
     /// instance is not in its own period is looked up in the other periods (the last branch, executed only for such a result).
     /// The results are those of the calculated rows (<c>RowDef.CalculationRole</c>), as the source reader takes them.
+    /// The price (F253): the pages and the calculated rows of the asked tables are read once and matched to the results by hash joins, with the results
+    /// last: only the small sides are kept in memory. A look-up of the page, the row and the run for each result was most of the time (144,000
+    /// results: 1,240,782 -> 458,576 pages, 7.1 -> 4.7 s). The runs are those the results name, so each is looked up once. The stamps of
+    /// the rows are read as in <see cref="SourceTokenSql"/>.
+    /// Every period and every table of a document is asked once (<see cref="CurrentStatesAsync"/> makes them distinct): one given twice would count its results twice.
     /// </remarks>
     internal const string SourceFingerprintSql =
         SourcesCte + "\n" +
         """
         SELECT s.D AS Doc, s.P AS Period,
-               CONCAT(rs.Cnt, N':', rs.Sm, N'|F2:', fs.Cnt, N':', fs.A, N':', fs.B,
+               CONCAT(ISNULL(rs.Cnt, 0), N':', rs.Sm, N'|F2:', ISNULL(fs.Cnt, 0), N':', fs.A, N':', fs.B,
         """ + "\n" + InstancePart + ") AS Value\n" + """
           FROM s
-         OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
+         OUTER APPLY (SELECT SUM(x.Cnt) AS Cnt, SUM(x.Sm) AS Sm
                         FROM t
-                        JOIN doc.TableInstance AS i ON i.PeriodKey = s.P AND i.DocumentId = s.D AND i.TableDefId = t.T
-                                                   AND i.SheetCopyId IS NULL
-                        JOIN doc.TableRow AS r ON r.PeriodKey = s.P AND r.TableInstanceId = i.Id
-                       WHERE t.D = s.D AND r.IsDeleted = 0) AS rs
-         OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt,
-                             SUM(CAST(CAST(SUBSTRING(h.H, 1, 8) AS bigint) AS decimal(38, 0))) AS A,
-                             SUM(CAST(CAST(SUBSTRING(h.H, 9, 8) AS bigint) AS decimal(38, 0))) AS B
-                        FROM calc.CalculationRun AS cr
-                        JOIN calc.CalculationResult AS res ON res.CalculationRunId = cr.Id
-                       CROSS APPLY (SELECT HASHBYTES('SHA2_256', CONCAT(res.TableInstanceId, N'|', res.SourceRowKey, N'|',
-                                           res.OutputCode, N'|', CONVERT(nvarchar(80), res.[Value]))) AS H) AS h
-                       WHERE cr.Status = N'Current' AND res.PeriodKey = s.P AND res.DocumentId = s.D
-                         AND 1 = CASE
-                                 WHEN EXISTS (SELECT 1 FROM doc.TableInstance AS i WHERE i.PeriodKey = s.P AND i.Id = res.TableInstanceId)
-                                 THEN CASE WHEN EXISTS (SELECT 1 FROM t
-                                                          JOIN doc.TableInstance AS i ON i.PeriodKey = s.P AND i.DocumentId = s.D
-                                                                                     AND i.TableDefId = t.T AND i.SheetCopyId IS NULL
-                                                          JOIN cfg.RowDef AS rd WITH (FORCESEEK) ON rd.TableDefId = i.TableDefId AND rd.RowKey = res.SourceRowKey
-                                                                               AND rd.IsDeleted = 0 AND rd.CalculationRole <> 0
-                                                         WHERE t.D = s.D AND i.Id = res.TableInstanceId) THEN 1 ELSE 0 END
-                                 WHEN EXISTS (SELECT 1 FROM t
-                                                JOIN doc.TableInstance AS i ON i.DocumentId = s.D AND i.TableDefId = t.T
-                                                                           AND i.SheetCopyId IS NULL
-                                                JOIN cfg.RowDef AS rd WITH (FORCESEEK) ON rd.TableDefId = i.TableDefId AND rd.RowKey = res.SourceRowKey
-                                                                     AND rd.IsDeleted = 0 AND rd.CalculationRole <> 0
-                                               WHERE t.D = s.D AND i.Id = res.TableInstanceId) THEN 1 ELSE 0 END
-                         AND (cr.DocumentId = s.D
-                              OR (cr.DocumentId IS NULL
-                                  AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = s.D)
-                                  AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own
-                                                   WHERE own.Status = N'Current' AND own.DocumentId = s.D
-                                                     AND own.PeriodKey = s.P)))) AS fs
+                       INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId, TableDefId)))
+                             ON i.PeriodKey = s.P AND i.DocumentId = s.D AND i.TableDefId = t.T AND i.SheetCopyId IS NULL
+                       CROSS APPLY (SELECT COUNT_BIG(*) AS N, MIN(l.Id) AS Lo, MAX(l.Id) AS Hi
+                                      FROM doc.TableRow AS l WITH (FORCESEEK, INDEX (IX_TableRow_Live))
+                                     WHERE l.PeriodKey = s.P AND l.TableInstanceId = i.Id AND l.IsDeleted = 0) AS b
+                       CROSS APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
+                                      FROM doc.TableRow AS r WITH (FORCESEEK (PK_TableRow (PeriodKey, Id)))
+                                     WHERE r.PeriodKey = s.P AND r.Id >= b.Lo AND r.Id <= b.Hi AND r.TableInstanceId = i.Id
+                                       AND r.IsDeleted = 0 AND b.Hi - b.Lo < b.N * 8
+                                    UNION ALL
+                                    SELECT COUNT_BIG(*), SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0)))
+                                      FROM doc.TableRow AS r WITH (FORCESEEK, INDEX (IX_TableRow_Live))
+                                     WHERE r.PeriodKey = s.P AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
+                                       AND b.Hi - b.Lo >= b.N * 8) AS x
+                       WHERE t.D = s.D) AS rs
+          LEFT HASH JOIN
+               (SELECT w.D, w.P, COUNT_BIG(*) AS Cnt,
+                       SUM(CAST(CAST(SUBSTRING(w.H, 1, 8) AS bigint) AS decimal(38, 0))) AS A,
+                       SUM(CAST(CAST(SUBSTRING(w.H, 9, 8) AS bigint) AS decimal(38, 0))) AS B
+                  FROM (SELECT v.D, v.P, HASHBYTES('SHA2_256', CONCAT(v.TableInstanceId, N'|', v.SourceRowKey, N'|',
+                                                   v.OutputCode, N'|', CONVERT(nvarchar(80), v.[Value]))) AS H
+                          FROM (SELECT def.TableDefId, def.RowKey
+                                  FROM (SELECT f.T FROM (SELECT t.T, ROW_NUMBER() OVER (PARTITION BY t.T ORDER BY t.D) AS N FROM t) AS f WHERE f.N = 1) AS mt
+                                 INNER LOOP JOIN cfg.RowDef AS def WITH (FORCESEEK) ON def.TableDefId = mt.T
+                                 WHERE def.IsDeleted = 0 AND def.CalculationRole <> 0) AS rd
+                         INNER HASH JOIN
+                               (SELECT res.D, res.P, res.TableInstanceId, res.SourceRowKey, res.OutputCode, res.[Value], ISNULL(page.T, other.T) AS T
+                                  FROM (SELECT p.D, p.P, i.Id, i.TableDefId AS T
+                                          FROM s AS p
+                                         INNER LOOP JOIN t ON t.D = p.D
+                                         INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId, TableDefId)))
+                                               ON i.PeriodKey = p.P AND i.DocumentId = p.D AND i.TableDefId = t.T AND i.SheetCopyId IS NULL) AS page
+                                 RIGHT HASH JOIN
+                                       (SELECT m.D, m.P, r.TableInstanceId, r.SourceRowKey, r.OutputCode, r.[Value]
+                                          FROM s AS m
+                                         CROSS APPLY (SELECT f.Id FROM (SELECT run.CalculationRunId AS Id, ROW_NUMBER() OVER (PARTITION BY run.CalculationRunId ORDER BY (SELECT NULL)) AS N
+                                                                        FROM calc.CalculationResult AS run WITH (FORCESEEK, INDEX (IX_CalculationResult_DocRun))
+                                                                       WHERE run.PeriodKey = m.P AND run.DocumentId = m.D) AS f WHERE f.N = 1) AS u
+                                         INNER LOOP JOIN calc.CalculationRun AS cr WITH (FORCESEEK) ON cr.Id = u.Id AND cr.Status = N'Current'
+                                               AND (cr.DocumentId = m.D
+                                                    OR (cr.DocumentId IS NULL
+                                                        AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = m.D)
+                                                        AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own
+                                                                         WHERE own.Status = N'Current' AND own.DocumentId = m.D AND own.PeriodKey = m.P)))
+                                         INNER LOOP JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                                               ON r.PeriodKey = m.P AND r.DocumentId = m.D AND r.CalculationRunId = cr.Id) AS res
+                                       ON page.D = res.D AND page.P = res.P AND page.Id = res.TableInstanceId
+                                 OUTER APPLY (SELECT TOP (1) i.TableDefId AS T
+                                                FROM (SELECT 1 AS One WHERE page.T IS NULL AND res.TableInstanceId IS NOT NULL
+                                                         AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS there WHERE there.PeriodKey = res.P AND there.Id = res.TableInstanceId)) AS lost
+                                               INNER LOOP JOIN doc.TableInstance AS i ON i.DocumentId = res.D AND i.Id = res.TableInstanceId AND i.SheetCopyId IS NULL
+                                               INNER LOOP JOIN t ON t.D = res.D AND t.T = i.TableDefId) AS other
+                               ) AS v ON v.T = rd.TableDefId AND v.SourceRowKey = rd.RowKey) AS w
+                 GROUP BY w.D, w.P) AS fs
+               ON fs.D = s.D AND fs.P = s.P
         """;
 
     /// <summary>
