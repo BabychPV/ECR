@@ -85,7 +85,7 @@ interface LockedNote {
 
 function notesOf(view: CalcStatusView, short: PeriodName): LockedNote[] {
   const reasons: LockedReason[] = ['closed', 'notOpen', 'approved', 'archived'];
-  return reasons.flatMap((reason) => {
+  return reasons.flatMap((reason): LockedNote[] => {
     const locked = view.lockedMonths.filter((month) => month.reason === reason);
     if (reason === 'approved') return approvedMonthNotes(locked, short).map(({ text, hint }) => ({ id: 'locked' as const, text, hint }));
     const months = locked.map((month) => short(month.periodKey));
