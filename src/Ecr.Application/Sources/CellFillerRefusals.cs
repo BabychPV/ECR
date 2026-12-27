@@ -17,9 +17,14 @@ internal static class CellFillerRefusals
     /// <param name="rowKey">Row; <c>null</c> - the rows of the whole column.</param>
     /// <param name="counts">Which kinds count.</param>
     /// <param name="ct">Cancellation.</param>
+    /// <param name="sooner">
+    /// The refusal the handler gives before its transaction, asked again when something is found: an equal request saved between the two would
+    /// otherwise be told as a stranger that fills the cell. <c>null</c> from it - the general refusal.
+    /// </param>
     /// <exception cref="BusinessRuleException">The cell is filled.</exception>
     public static async Task HoldFreeAsync(
-        ICellFillers? fillers, IReadOnlyCollection<int> columnDefIds, string? rowKey, Func<CellFillerKind, bool> counts, CancellationToken ct)
+        ICellFillers? fillers, IReadOnlyCollection<int> columnDefIds, string? rowKey, Func<CellFillerKind, bool> counts, CancellationToken ct,
+        Func<IReadOnlyList<CellFiller>, CancellationToken, Task<BusinessRuleException?>>? sooner = null)
     {
         if (fillers is null || columnDefIds.Count == 0)
         {
@@ -30,7 +35,7 @@ internal static class CellFillerRefusals
         var found = await fillers.FindAsync(columnDefIds, rowKey, ct).ConfigureAwait(false);
         if (found.FirstOrDefault(f => counts(f.Kind)) is { } first)
         {
-            throw Of(first, rowKey);
+            throw (sooner is null ? null : await sooner(found, ct).ConfigureAwait(false)) ?? Of(first, rowKey);
         }
     }
 

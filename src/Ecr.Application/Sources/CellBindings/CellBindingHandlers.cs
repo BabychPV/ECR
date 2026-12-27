@@ -248,7 +248,7 @@ public sealed class CreateCellBindingsHandler(
         // The rest: a formula of the row or of the cell, and the time windows of the rows. A column refused above keeps its first refusal.
         foreach (var filler in fillers is null ? [] : await fillers.FindAsync(columnIds, rowKey, ct).ConfigureAwait(false))
         {
-            Refuse(filler.ColumnDefId, CellFillerRefusals.Of(filler, rowKey));
+            Refuse(filler.ColumnDefId, SameAsBefore(filler, rowKey) ?? CellFillerRefusals.Of(filler, rowKey));
         }
 
         var checks = ordered.Select(c => ColumnCheck(c, refusals.GetValueOrDefault(c.Id))).ToList();
@@ -293,7 +293,9 @@ public sealed class CreateCellBindingsHandler(
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             // Asked once more, now under the lock: somebody may have set up another filler since the answer above.
-            await CellFillerRefusals.HoldFreeAsync(fillers, columnIds, rowKey, static _ => true, innerCt).ConfigureAwait(false);
+            await CellFillerRefusals.HoldFreeAsync(
+                fillers, columnIds, rowKey, static _ => true, innerCt,
+                (found, _) => Task.FromResult(found.Select(f => SameAsBefore(f, rowKey)).FirstOrDefault(r => r is not null))).ConfigureAwait(false);
             if (newField)
             {
                 // Made here, not before: after a lost deadlock the transaction runs again, and a mapping saved once already keeps the number of the
@@ -367,6 +369,17 @@ public sealed class CreateCellBindingsHandler(
                 ["column"] = column,
                 ["rowKey"] = rowKey,
             });
+
+    /// <summary>
+    /// A binding or a mapping saved after the two checks above is refused in their words, not in the general ones; <c>null</c> - something else.
+    /// </summary>
+    private static BusinessRuleException? SameAsBefore(CellFiller filler, string rowKey)
+        => filler.Kind switch
+        {
+            CellFillerKind.Binding => CellTaken(filler.Column, rowKey),
+            CellFillerKind.Mapping => LegacyMapped(filler.Column, rowKey),
+            _ => null,
+        };
 
     /// <summary>«Сирий» мапінг пари: адресат — перша колонка, рядка немає (не матеріалізується); одиниці — колонки, а без неї — рядка.</summary>
     private async Task<EntityFieldMap> RawMapAsync(int sourceEntityId, string sourceField, ColumnDef column, string rowKey, CancellationToken ct)

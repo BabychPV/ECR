@@ -111,7 +111,11 @@ public sealed class CreateEntityFieldMapHandler(
         {
             if (map is { TargetColumnDefId: { } filled, TargetRowKey: { } row })
             {
-                await CellFillerRefusals.HoldFreeAsync(fillers, [filled], row, static _ => true, innerCt).ConfigureAwait(false);
+                await CellFillerRefusals.HoldFreeAsync(
+                    fillers, [filled], row, static _ => true, innerCt,
+                    async (_, c) => await sources.FieldMapExistsAsync(sourceEntityId, map.SourceField, c).ConfigureAwait(false)
+                        ? Duplicate(sourceEntityId, map.SourceField)
+                        : null).ConfigureAwait(false);
             }
 
             await EntityFieldMapLifecycle.RequireFieldNotRetiredAsync(sources, map, innerCt).ConfigureAwait(false);
