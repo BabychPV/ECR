@@ -213,8 +213,8 @@ public sealed partial class DocumentSourceStateScanTests
     /// </summary>
     /// <remarks>
     /// The measure is what the results add to the former statement in the same database: the numbers depend on the server. Its least is not
-    /// compared: each hash join of F244 needs a megabyte, whatever it joins. MUTATION: put the results before one of the hash joins of their part,
-    /// or leave out the hint of the statement - red.
+    /// compared: each hash join of F244 needs a megabyte, whatever it joins. MUTATION: put the results first in the hash joins of their part - red.
+    /// The hint of the statement is not kept by this test: it only counts from thousands of rows on.
     /// </remarks>
     [Fact]
     [Trait("Finding", "F253")]
