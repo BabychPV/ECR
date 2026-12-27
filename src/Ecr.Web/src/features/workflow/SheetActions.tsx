@@ -1327,22 +1327,24 @@ export function useSheetActions({
   const checkedEditPeriods = useRef(new Map<string, ReadonlySet<number> | null>());
   const editCheckRunning = useRef(false);
   const [editNotice, setEditNotice] = useState<readonly EditImpact[] | null>(null);
-  // F09: edits whose approved readers nobody has asked to recalculate yet, by sheet and period: the next window names them too, there is no later press.
+  // F09: edits whose approved readers nobody has asked to recalculate yet, by document, sheet and period: the next window names them too, there is no later press.
+  // The page may go over to another document without being built anew, so the keys name the document as well.
   // An entry leaves only when the server has taken the request, and comes back when the period is edited again.
   const leftApproved = useRef(new Map<string, { readonly months: readonly number[] | undefined }>());
   /** Periods of the edits that approved numbers read. */
   const readByApproved = useRef(new Set<string>());
-  const approvedRecalcRequests = useRef<{ hash: string; reason: string; sheetDefId: number; periodKey: number; months: readonly number[] | undefined }[]>([]);
+  const approvedRecalcRequests = useRef<
+    { key: string; documentId: number; hash: string; reason: string; sheetDefId: number; periodKey: number; months: readonly number[] | undefined }[]
+  >([]);
+  const ownEdits = `${String(documentId)}:${String(sheetDefId)}:`;
 
   const runApprovedRecalc = async (): Promise<void> => {
-    const requests = approvedRecalcRequests.current;
+    const requests = approvedRecalcRequests.current.map((request) => ({ ...request, left: leftApproved.current.get(request.key) }));
     approvedRecalcRequests.current = [];
     let queued: number | null = null;
-    for (const request of requests) {
-      const key = `${String(request.sheetDefId)}:${String(request.periodKey)}`;
-      const left = leftApproved.current.get(key);
+    for (const { key, left, ...request } of requests) {
       try {
-        const result = await recalculateApprovedDependents(documentId, request, request.hash, request.reason);
+        const result = await recalculateApprovedDependents(request.documentId, request, request.hash, request.reason);
         queued = (queued ?? 0) + result.queued;
         // An edit made meanwhile has put another entry in its place: it isn't in this request.
         if (left !== undefined && leftApproved.current.get(key) === left && holdsMonths(request.months, left.months)) leftApproved.current.delete(key);
@@ -1355,7 +1357,7 @@ export function useSheetActions({
 
   /** The impact of the edits of a period together with those saved before whose approved readers stay on the old number. */
   const readEditImpact = async (editedPeriod: number, months: readonly number[] | undefined): Promise<readonly EditImpact[]> => {
-    const own = `${String(sheetDefId)}:`;
+    const own = ownEdits;
     const asked = [...leftApproved.current].filter(([key]) => key.startsWith(own)).map(([key, { months: before }]) => ({ period: Number(key.slice(own.length)), before }));
     const same = asked.find((one) => one.period === editedPeriod);
     const read = async (period: number, wanted: readonly number[] | undefined): Promise<EditImpact | null> => {
@@ -1392,7 +1394,7 @@ export function useSheetActions({
     // F09: a period edited again after the request for its approved readers waits for the next one.
     if (pendingCount > 0 && sheetCopyId === null) {
       for (const p of periodsOfEdits()) {
-        const key = `${String(sheetDefId)}:${String(p)}`;
+        const key = `${ownEdits}${String(p)}`;
         if (!readByApproved.current.has(key)) continue;
         const left = leftApproved.current.get(key);
         leftApproved.current.set(key, { months: left === undefined ? monthsOfEdits() : joinMonths(left.months, monthsOfEdits()) });
@@ -1406,7 +1408,7 @@ export function useSheetActions({
         const byMonths = (targetOfEdits()?.monthColumns ?? []).length === 0;
         const months = monthsOfEdits();
         return periodsOfEdits().find((p) => {
-          const checked = checkedEditPeriods.current.get(`${String(sheetDefId)}:${String(p)}`);
+          const checked = checkedEditPeriods.current.get(`${ownEdits}${String(p)}`);
 
           return checked === undefined || (byMonths && checked !== null && (months === undefined || months.some((month) => !checked.has(month))));
         });
@@ -1417,7 +1419,7 @@ export function useSheetActions({
           try {
             for (let p = nextPeriod(); p !== undefined; p = nextPeriod()) {
               const months = monthsOfEdits();
-              const key = `${String(sheetDefId)}:${String(p)}`;
+              const key = `${ownEdits}${String(p)}`;
               checkedEditPeriods.current.set(key, months === undefined ? null : new Set([...(checkedEditPeriods.current.get(key) ?? []), ...months]));
               if (isEditNoticeSuppressed(documentId, sheetDefId)) break;
               const parts = await readEditImpact(p, months);
@@ -2161,6 +2163,8 @@ export function useSheetActions({
           if (confirmed.recalculateApproved === true && confirmed.hash !== null) {
             // Each period is asked for with its own fingerprint; what waits for the same period since an earlier window is replaced.
             const asked = (editNotice ?? []).map((part) => ({
+              key: `${ownEdits}${String(part.periodKey)}`,
+              documentId,
               hash: part.impact.impactHash,
               reason: confirmed.reason ?? '',
               sheetDefId,
@@ -2168,7 +2172,7 @@ export function useSheetActions({
               months: part.months,
             }));
             approvedRecalcRequests.current = [
-              ...approvedRecalcRequests.current.filter((old) => !asked.some((one) => one.sheetDefId === old.sheetDefId && one.periodKey === old.periodKey)),
+              ...approvedRecalcRequests.current.filter((old) => !asked.some((one) => one.key === old.key)),
               ...asked,
             ];
             // The edits are already saved - perform at once; if not - after saving (see the effect above).
