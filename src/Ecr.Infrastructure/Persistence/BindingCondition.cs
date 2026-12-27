@@ -77,11 +77,42 @@ internal static class BindingCondition
                      WHERE a.N = {condition} AND a.Copy = {copy} AND NOT {HasValue("a.P", "a.I", "a.K", "a.V", rowKey)})
         """;
 
+    /// <summary>
+    /// For <see cref="ChangedSince"/>: fills <c>@names</c> with the code that every column of <c>@at</c> has and those it had before the project renamed it,
+    /// over any number of versions. Parameter: <c>@document</c>.
+    /// </summary>
+    /// <remarks>
+    /// By code, because a version that keeps a code writes no rename. Two tables with the same codes are not told apart: a rename in one of them may count
+    /// for the other, which is a mark too many and never one too few. Price: one read of the renames, two small tables, and a round per rename in a row.
+    /// </remarks>
+    public const string NamesSql = """
+        DECLARE @renames TABLE (Was nvarchar(64) COLLATE DATABASE_DEFAULT NOT NULL, IsNow nvarchar(64) COLLATE DATABASE_DEFAULT NOT NULL,
+                                PRIMARY KEY (IsNow, Was));
+        INSERT INTO @renames (Was, IsNow)
+        SELECT DISTINCT ro.Code, rn.Code
+          FROM (SELECT rp.FromColumnDefId AS F, rp.ToColumnDefId AS T
+                  FROM cfg.ColumnRenameProject AS rp
+                 WHERE rp.ProjectId = (SELECT rd.ProjectId FROM doc.Document AS rd WHERE rd.Id = @document)
+                 UNION
+                SELECT rg.FromColumnDefId, rg.ToColumnDefId FROM cfg.ColumnRename AS rg WHERE rg.IsLegacyGlobal = 1) AS r
+          JOIN cfg.ColumnDef AS ro ON ro.Id = r.F
+          JOIN cfg.ColumnDef AS rn ON rn.Id = r.T
+         WHERE ro.Code <> rn.Code;
+        DECLARE @names TABLE (K int NOT NULL, Code nvarchar(64) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (K, Code));
+        INSERT INTO @names (K, Code) SELECT DISTINCT na.K, nc.Code FROM @at AS na JOIN cfg.ColumnDef AS nc ON nc.Id = na.K;
+        WHILE @@ROWCOUNT > 0
+            INSERT INTO @names (K, Code)
+            SELECT DISTINCT nn.K, nr.Was
+              FROM @names AS nn
+              JOIN @renames AS nr ON nr.IsNow = nn.Code
+             WHERE NOT EXISTS (SELECT 1 FROM @names AS nk WHERE nk.K = nn.K AND nk.Code = nr.Was);
+        """;
+
     /// <summary>A cell the condition is about was changed since <c>@since</c>, so today's values don't say which rows met it then.</summary>
     /// <remarks>
     /// One seek per row and pair, and only the partitions since then: a journal of the document may be long, a table is not. A move to another version leaves
     /// the entries under the column of the version it left: the second look, one more seek per row and pair, takes an entry of the row under a column of
-    /// another table with the same code, or one that a move gave another code.
+    /// another table that has the code of the column or one that led to it (<see cref="NamesSql"/>, which stands before this).
     /// </remarks>
     public const string ChangedSince = """
         (EXISTS (SELECT 1
@@ -96,10 +127,7 @@ internal static class BindingCondition
                       JOIN cfg.ColumnDef AS mo ON mo.Id = mc.ColumnDefId
                       JOIN cfg.ColumnDef AS mn ON mn.Id = a.K AND mn.TableDefId <> mo.TableDefId
                      WHERE mr.PeriodKey = a.P AND mr.TableInstanceId = a.I
-                       AND (mo.Code = mn.Code
-                            OR EXISTS (SELECT 1 FROM cfg.ColumnRenameProject AS mp
-                                        WHERE mp.FromColumnDefId = mo.Id AND mp.ProjectId = (SELECT md.ProjectId FROM doc.Document AS md WHERE md.Id = @document))
-                            OR EXISTS (SELECT 1 FROM cfg.ColumnRename AS mg WHERE mg.FromColumnDefId = mo.Id AND mg.IsLegacyGlobal = 1))))
+                       AND EXISTS (SELECT 1 FROM @names AS mw WHERE mw.K = a.K AND mw.Code = mo.Code)))
         """;
 
     /// <summary>
