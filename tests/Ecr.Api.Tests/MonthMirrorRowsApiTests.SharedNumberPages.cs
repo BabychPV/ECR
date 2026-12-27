@@ -18,6 +18,10 @@ public sealed partial class MonthMirrorRowsApiTests
     /// variables, and more than twice as much whenever the server makes the plan anew. Both depend on the server at that moment, neither on the
     /// document: they are printed, not judged.
     /// </para>
+    /// <para>
+    /// Judged are the commands that name the approvals, and those the calculation does not send without an approved month. Any other command is the
+    /// same with and without them; what it reads follows the plan the server has kept, for example that of the cells of a table.
+    /// </para>
     /// </summary>
     private sealed partial class CommandPages : IDisposable
     {
@@ -52,16 +56,25 @@ public sealed partial class MonthMirrorRowsApiTests
             });
         }
 
-        /// <summary>The pages that are judged, and the commands with theirs; the last command ends at <paramref name="after"/>.</summary>
-        public (long Pages, string Table) Read(long after)
+        /// <summary>The kinds of commands of this session: their texts without the numbers in them.</summary>
+        public HashSet<string> Kinds => [.. _commands.Select(c => Kind(c.Text))];
+
+        /// <summary>
+        /// The pages that are judged, and all commands with theirs; the last command ends at <paramref name="after"/>. No pages when the server did not
+        /// keep the plan of a judged command, so that nobody knows them.
+        /// </summary>
+        /// <param name="after">Pages of the session after the last command.</param>
+        /// <param name="withoutApprovals">The kinds of commands sent without an approved month.</param>
+        public (long? Pages, string Table) Read(long after, HashSet<string> withoutApprovals)
         {
-            var (sum, text) = (0L, new StringBuilder());
+            var (sum, text) = ((long?)0, new StringBuilder());
             for (var i = 0; i < _commands.Count; i++)
             {
                 var session = (i + 1 < _commands.Count ? _commands[i + 1].Before : after) - _commands[i].Before;
                 var pages = TableVariable().IsMatch(_commands[i].Text) ? StatementPages(_commands[i].Text) : session;
-                sum += pages;
-                text.Append(CultureInfo.InvariantCulture, $"{pages,7}  {(pages == session ? string.Empty : $"(session {session})  ")}{Short(_commands[i].Text)}\n");
+                var judged = _commands[i].Text.Contains("Approval", StringComparison.Ordinal) || !withoutApprovals.Contains(Kind(_commands[i].Text));
+                sum = judged ? sum + pages : sum;
+                text.Append(CultureInfo.InvariantCulture, $"{pages,7} {(judged ? '*' : ' ')} {(pages == session ? string.Empty : $"(session {session})  ")}{Short(_commands[i].Text)}\n");
             }
 
             if (_commands.Exists(c => c.Text.Contains("DECLARE @byCalculation", StringComparison.Ordinal)))
@@ -85,10 +98,9 @@ public sealed partial class MonthMirrorRowsApiTests
             return (sum, text.ToString());
         }
 
-        /// <summary>Pages of the statements of a command that has just run, each at its last run.</summary>
-        private long StatementPages(string command)
-        {
-            var pages = Ask<long>(
+        /// <summary>Pages of the statements of a command that has just run, each at its last run; none when the server did not keep the plan.</summary>
+        private long? StatementPages(string command)
+            => Ask<long>(
                 """
                 SELECT ISNULL(SUM(x.Pages), -1)
                   FROM (SELECT q.last_logical_reads AS Pages,
@@ -99,10 +111,9 @@ public sealed partial class MonthMirrorRowsApiTests
                          WHERE a.attribute = N'dbid' AND CONVERT(int, a.value) = DB_ID() AND q.last_execution_time >= @since
                            AND CHARINDEX(@command, t.text) > 0) AS x
                  WHERE x.N = 1
-                """, command);
-            Assert.True(pages >= 0, $"The server kept no plan of a command that has just run, so its pages are unknown: {Short(command)}");
-            return pages;
-        }
+                """, command) is var pages and >= 0 ? pages : null;
+
+        private static string Kind(string text) => Regex.Replace(text, "[0-9]+", "0");
 
         [GeneratedRegex(@"\bDECLARE\s+@\w+\s+TABLE\b", RegexOptions.IgnoreCase)]
         private static partial Regex TableVariable();

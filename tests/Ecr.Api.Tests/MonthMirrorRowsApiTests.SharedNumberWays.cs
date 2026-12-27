@@ -233,6 +233,7 @@ public sealed partial class MonthMirrorRowsApiTests
         output.WriteLine("SHARED-PRICE " + seen);
         output.WriteLine($"none:\n{factor[0].Table}\none:\n{factor[1].Table}\neleven:\n{factor[2].Table}");
 
+        // Pages are those of the commands that name the approvals or are asked because of them (CommandPages).
         // What the two commands more may read: 100 to 140 pages were measured, 70 to 105 of them in the statements of the question. A statement that
         // reads the journal, the calculations or the versions whole takes thousands. What the server reads to set up the six table variables of the
         // question is not in it (CommandPages): 1,220 pages on one server and 1,510 on another, and up to 2,600 more when it makes the plan anew.
@@ -286,10 +287,14 @@ public sealed partial class MonthMirrorRowsApiTests
         Assert.True(none.Pages > 0 && one.Pages > 0 && twelve.Pages <= one.Pages + 500, seen);
     }
 
-    /// <summary>The cheapest of three calculations with no, one and eleven approved months; October changes each time, so the number is written.</summary>
+    /// <summary>
+    /// The cheapest of three calculations with no, one and eleven approved months; October changes each time, so the number is written. A calculation
+    /// that also filled a cache again has more commands and is not the cheapest.
+    /// </summary>
     private async Task<List<(int Commands, long Pages, string Table)>> PriceOfCalculationAsync(bool factor)
     {
         var prices = new List<(int Commands, long Pages, string Table)>();
+        HashSet<string> withoutApprovals = [];
         await OnYearlyPageAsync(
             [],
             async (s, app, client, page) =>
@@ -307,17 +312,18 @@ public sealed partial class MonthMirrorRowsApiTests
                         await ApproveNowAsync(s, month).ConfigureAwait(false);
                     }
 
-                    var seen = new List<(int Commands, long Pages, string Table)>();
+                    var seen = new List<(int Commands, long? Pages, string Table)>();
                     for (var i = 0; i < 3; i++)
                     {
                         seen.Add(await RunAsync().ConfigureAwait(false));
                     }
 
-                    var cheapest = seen.MinBy(p => p.Pages);
-                    prices.Add((seen.Min(p => p.Commands), cheapest.Pages, cheapest.Table));
+                    var known = seen.Where(p => p.Pages is not null).OrderBy(p => p.Commands).ThenBy(p => p.Pages).ToList();
+                    Assert.True(known.Count > 0, $"The server kept no plan of the judged commands in three calculations.\n{seen[0].Table}");
+                    prices.Add((seen.Min(p => p.Commands), known[0].Pages!.Value, known[0].Table));
                 }
 
-                async Task<(int, long, string)> RunAsync()
+                async Task<(int, long?, string)> RunAsync()
                 {
                     october++;
                     var column = s.ColumnIds["M10"];
@@ -331,7 +337,12 @@ public sealed partial class MonthMirrorRowsApiTests
                     var commands = await MeasureAsync(() => scope.ServiceProvider.GetRequiredService<RecalculationService>()
                         .RecalculateAllAsync(s.Doc.DocumentId, new PeriodKey(Jan), CancellationToken.None)).ConfigureAwait(false);
                     var after = await SessionPagesAsync(db).ConfigureAwait(false);
-                    var (pages, found) = table.Read(after);
+                    if (prices.Count == 0)
+                    {
+                        withoutApprovals.UnionWith(table.Kinds);
+                    }
+
+                    var (pages, found) = table.Read(after, withoutApprovals);
                     Assert.Equal((5m + october) * (factor ? 2 : 1), await SharedAsync(client, page).ConfigureAwait(false));
                     return (commands.Total, pages, found);
                 }
