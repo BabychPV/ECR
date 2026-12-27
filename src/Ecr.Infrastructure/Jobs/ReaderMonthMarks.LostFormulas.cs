@@ -191,7 +191,9 @@ public sealed partial class ReaderMonthMarks
                               FROM (SELECT CAST(NULL AS bigint) AS CopyId
                                      UNION ALL
                                     SELECT c.Id FROM doc.DocumentSheet AS c
-                                     WHERE c.DocumentId = {0} AND c.SheetDefId = f.SheetDefId AND c.CopyOfId IS NOT NULL) AS o
+                                      JOIN cfg.SheetDef AS named ON named.Id = c.SheetDefId
+                                      JOIN cfg.SheetDef AS sheet ON sheet.Id = f.SheetDefId AND sheet.Code = named.Code
+                                     WHERE c.DocumentId = {0} AND c.CopyOfId IS NOT NULL) AS o
                              WHERE APPLOCK_TEST(N'public', {{SheetEditGate.ResourceSql("{0}", "f.SheetDefId", "f.PeriodKey", "o.CopyId")}},
                                                 N'Shared', N'Session') = 0) THEN 1 ELSE 0 END
                   FROM (SELECT m.PeriodKey, t.SheetDefId, MAX(m.ChangedAt) AS ChangedAt

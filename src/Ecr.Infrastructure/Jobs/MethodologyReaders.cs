@@ -126,7 +126,10 @@ internal sealed class MethodologyReaders
 
     private const string HasCopySql =
         """
-        CAST(CASE WHEN EXISTS (SELECT 1 FROM doc.DocumentSheet AS cs JOIN cfg.TableDef AS ct ON ct.SheetDefId = cs.SheetDefId
+        CAST(CASE WHEN EXISTS (SELECT 1 FROM doc.DocumentSheet AS cs
+                                 JOIN cfg.SheetDef AS named ON named.Id = cs.SheetDefId
+                                 JOIN cfg.SheetDef AS sheet ON sheet.Code = named.Code
+                                 JOIN cfg.TableDef AS ct ON ct.SheetDefId = sheet.Id
                                 WHERE cs.DocumentId = i.DocumentId AND cs.CopyOfId IS NOT NULL AND ct.Id = i.TableDefId)
                   THEN 1 ELSE 0 END AS bit) AS HasCopy
         """;
