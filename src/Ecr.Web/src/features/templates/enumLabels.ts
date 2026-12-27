@@ -11,7 +11,7 @@ import { t } from '@/shared/i18n';
  *
  * ⚠ The keys are literals in every branch, not a template with the value: this is how the
  * catalog guard (`EndpointCoverageTests`) sees them and requires a seed row — the same
- * choice as in `UsageKindLabel`, `TableEditor.rowModeLabel`.
+ * choice as in `UsageKindLabel`.
  *
  * ⚠ An unknown value (a new enum member on the server before the client) —
  * the value itself, not empty: a person must see WHAT is there.
@@ -43,7 +43,7 @@ export function dataTypeLabel(value: string): string {
   }
 }
 
-/** The table row forming method (`TableRowMode`) — the existing `TableEditor` keys. */
+/** The table row forming method (`TableRowMode`). */
 export function rowModeLabel(value: string): string {
   switch (value) {
     case 'Fixed':
@@ -52,6 +52,22 @@ export function rowModeLabel(value: string): string {
       return t('tableDef.rowModeDynamic');
     case 'Mixed':
       return t('tableDef.rowModeMixed');
+    default:
+      return value;
+  }
+}
+
+/** The table layout (`TableLayoutKind`). */
+export function layoutKindLabel(value: string): string {
+  switch (value) {
+    case 'MonthsInColumns':
+      return t('tableDef.layoutMonthsInColumns');
+    case 'MonthsInRows':
+      return t('tableDef.layoutMonthsInRows');
+    case 'Static':
+      return t('tableDef.layoutStatic');
+    case 'PerPeriodInstance':
+      return t('tableDef.layoutPerPeriodInstance');
     default:
       return value;
   }

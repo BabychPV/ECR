@@ -1,11 +1,13 @@
 import { t } from '@/shared/i18n';
-import { diffValueLabel } from '@/features/templates/enumLabels';
+import { diffValueLabel, layoutKindLabel, rowModeLabel } from '@/features/templates/enumLabels';
+import { catalogMonthName } from '@/shared/format/monthName';
 
 /**
  * A changed property in the preview of a move to another version: its name, what it was and what it becomes.
  *
- * The server sends the property and the words of the code (`VersionMigrationPlanner`). A property not known here, and a text a person wrote
- * (a header, a default value), are shown as they came.
+ * The server sends the property and the words of the code (`VersionMigrationPlanner`), and names a unit and a registry itself. A text a person
+ * wrote (a header, a default value) is shown as it came, and so is a property not known here: `migrationChangeText.guard.test.ts` reads the
+ * properties from the server's source and is red for one without a text.
  */
 export function migrationChangeText(field: string, oldValue: string | null | undefined, newValue: string | null | undefined): string {
   return `${fieldLabel(field)}: ${valueText(field, oldValue)} → ${valueText(field, newValue)}`;
@@ -13,6 +15,24 @@ export function migrationChangeText(field: string, oldValue: string | null | und
 
 function fieldLabel(field: string): string {
   switch (field) {
+    case 'Name':
+      return t('sheets.name');
+    case 'Code':
+      return t('columns.code');
+    case 'RowMode':
+      return t('tableDef.rowMode');
+    case 'LayoutKind':
+      return t('tableDef.layoutKind');
+    case 'MonthPlacement':
+      return t('columns.month');
+    case 'MonthLink':
+      return t('documents.migrateFieldMonthLink');
+    case 'IsReadOnly':
+      return t('rows.readOnly');
+    case 'CellFormulas':
+      return t('methodologies.formulas');
+    case 'Bindings':
+      return t('methodologies.outputCoverageBindings');
     case 'DataType':
       return t('columns.dataType');
     case 'IsRequired':
@@ -47,11 +67,19 @@ function fieldLabel(field: string): string {
 }
 
 function valueText(field: string, value: string | null | undefined): string {
-  if (value === null || value === undefined) return '—';
+  if (value === null || value === undefined || value === '') return '—';
   switch (field) {
     case 'DataType':
     case 'IsRequired':
       return diffValueLabel('Modified', value);
+    case 'RowMode':
+      return rowModeLabel(value);
+    case 'LayoutKind':
+      return layoutKindLabel(value);
+    case 'MonthPlacement':
+      return value === 'none' ? t('columns.monthNone') : (catalogMonthName(Number(value)) ?? value);
+    case 'IsReadOnly':
+      return value === 'readOnly' ? t('mapping.yes') : value === 'editable' ? t('mapping.no') : value;
     case 'IsHidden':
     case 'ShowTotal':
       return value === 'True' ? t('mapping.yes') : value === 'False' ? t('mapping.no') : value;

@@ -1,0 +1,82 @@
+using Ecr.Application.Documents.VersionMigration;
+using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.TestKit;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Application.Tests.Documents;
+
+/// <summary>J01: units and registries in the preview of a move have names, each catalogue is read once.</summary>
+/// <remarks>
+/// Mutations: look a unit up only by its id - the declared relabel is red; leave out <c>FindDefinitionByIdAsync</c> - the switched off
+/// registry is red; take the first name instead of the reader's language - ru is red.
+/// </remarks>
+[Trait(TestCategories.Stage, TestCategories.Stage8)]
+public sealed class VersionMigrationItemNamesTests
+{
+    private readonly IUnitCatalog _units = Substitute.For<IUnitCatalog>();
+    private readonly IRegistryStore _registries = Substitute.For<IRegistryStore>();
+
+    public VersionMigrationItemNamesTests()
+    {
+        var units = new[]
+        {
+            new UnitRef(11, "pct_vol", 7, SymbolL10n: new Dictionary<string, string> { ["en"] = "pct_vol" }),
+            new UnitRef(12, "t", 1, SymbolL10n: new Dictionary<string, string> { ["en"] = "t", ["ru"] = "т" }),
+        };
+        _units.GetAsync(Arg.Any<CancellationToken>())
+            .Returns(new UnitCatalogSnapshot(units.ToDictionary(u => u.Code, StringComparer.OrdinalIgnoreCase), new Dictionary<string, int>()));
+
+        IReadOnlyList<RegistryDef> active = [Registry(5, "PLACES", ("en", "Places"), ("ru", "Места")), Registry(6, "NAMELESS")];
+        _registries.ListDefinitionsAsync(Arg.Any<CancellationToken>()).Returns(active);
+        var switchedOff = Registry(7, "OLD_PLACES", ("en", "Old places"));
+        _registries.FindDefinitionByIdAsync(7, Arg.Any<CancellationToken>()).Returns(switchedOff);
+    }
+
+    [Theory]
+    [InlineData("en", "UnitId", "11", "12", "% vol", "t")]
+    [InlineData("ru", "UnitId", "11", "12", "% vol", "т")]
+    [InlineData("ru", "UnitId", "pct_vol", "t", "% vol", "т")]
+    [InlineData("en", "UnitId", null, "11", null, "% vol")]
+    [InlineData("ru", "LookupRegistryDefId", "7", "5", "Old places", "Места")]
+    [InlineData("en", "LookupRegistryDefId", "6", "404", "NAMELESS", "404")]
+    [InlineData("en", "Ordinal", "11", "5", "11", "5")]
+    public async Task A_value_is_said_as_a_person_knows_it(string language, string field, string? old, string? next, string? shownOld, string? shownNew)
+    {
+        var item = Assert.Single(await NamedAsync(language, Item(field, old, next)));
+
+        Assert.Equal((shownOld, shownNew), (item.OldValue, item.NewValue));
+    }
+
+    [Fact]
+    public async Task Each_catalogue_is_read_once_and_only_when_an_item_needs_it()
+    {
+        var other = Item("Ordinal", "1", "2");
+        Assert.Same(other, Assert.Single(await NamedAsync("en", other)));
+        await _units.DidNotReceive().GetAsync(Arg.Any<CancellationToken>());
+        await _registries.DidNotReceive().ListDefinitionsAsync(Arg.Any<CancellationToken>());
+
+        await NamedAsync("en", [.. Enumerable.Range(0, 20).SelectMany(_ => new[] { Item("UnitId", "11", "12"), Item("LookupRegistryDefId", "7", "5") })]);
+        await _units.Received(1).GetAsync(Arg.Any<CancellationToken>());
+        await _registries.Received(1).ListDefinitionsAsync(Arg.Any<CancellationToken>());
+        await _registries.Received(1).FindDefinitionByIdAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    private Task<IReadOnlyList<VersionMigrationItem>> NamedAsync(string language, params VersionMigrationItem[] items)
+        => VersionMigrationItemNames.ResolveAsync(items, _units, _registries, language, CancellationToken.None);
+
+    private static VersionMigrationItem Item(string field, string? old, string? next)
+        => new("S.T.C", "Modified", ChangeClass.Guarded, 1, field, old, next);
+
+    private static RegistryDef Registry(int id, string code, params (string Language, string Name)[] names)
+    {
+        var registry = new RegistryDef(
+            EcrCode.Create(code), new LocalizedText(names.ToDictionary(n => n.Language, n => n.Name)), isTemporal: false);
+        typeof(Entity<int>).GetProperty("Id")!.SetValue(registry, id);
+        return registry;
+    }
+}
