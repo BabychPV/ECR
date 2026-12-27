@@ -182,7 +182,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "B179 L2: «документ-споживач × період є» — екземпляри оригіналу (SheetCopyId == null); перерахунок методологій — лише оригінал; "
             + "readers by a template formula: the original or a copy, the document is recalculated with its copies",
         ["src/Ecr.Infrastructure/Persistence/GasCompositionStore.cs"] =
-            "D-NEW: замкнений період складу газу — затверджений аркуш ОРИГІНАЛУ (ApprovalState.SheetCopyId == null), як і результати методологій",
+            "D-610: замкнений період складу газу — затверджений аркуш ОРИГІНАЛУ (ApprovalState.SheetCopyId == null), як і результати методологій",
         ["src/Ecr.Infrastructure/Jobs/MethodologyReaders.cs"] =
             "fx-common-column-freshness: DISTINCT tables of a document in a year, the originals and the copies alike",
         ["src/Ecr.Infrastructure/Jobs/FailedFormulaJobMarks.cs"] =

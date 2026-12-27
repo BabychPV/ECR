@@ -75,15 +75,15 @@ public sealed record FlertRegistrySet(
 
 /// <summary>
 /// Довідники складу газу <c>STREAM</c> → <c>STREAM_CASE</c> → <c>GAS_COMPOSITION</c> і <c>COMPONENT</c> за
-/// FEATURE-REGISTRY-TABLES §11.4 з правилом <c>SUM_100</c>, якщо їх немає (<c>D-476</c> F0; власник — ECR, D-NEW).
+/// FEATURE-REGISTRY-TABLES §11.4 з правилом <c>SUM_100</c>, якщо їх немає (<c>D-476</c> F0; власник — ECR, D-610).
 /// </summary>
 /// <remarks>
 /// ⛔ Не <c>seed/features/*.sql</c>: файл сіду фічі несе лише рядки інтерфейсу, а довідники заводить код
 /// (той самий принцип, що <c>ProvisionAirLimitsHandler.EnsureAreaRegistryAsync</c>). Міграції не потрібно.
 /// <para>
-/// ⚠ D-NEW (людина 24.11): власник складу — ECR. Довідники заводяться <see cref="RegistrySourceKind.Local"/>; ручні
+/// ⚠ D-610 (людина 24.11): власник складу — ECR. Довідники заводяться <see cref="RegistrySourceKind.Local"/>; ручні
 /// правки загальними редакторами однаково відхиляються (<c>ExternalRegistryGuard</c> → «сторінка Склад газу»), пише
-/// лише сторінка «Склад газу» і разовий імпорт. Колишнє дзеркало <c>External</c> (стенди до D-NEW) перемикається на
+/// лише сторінка «Склад газу» і разовий імпорт. Колишнє дзеркало <c>External</c> (стенди до D-610) перемикається на
 /// <c>Local</c> рядком журналу структури (<see cref="AdoptOperation"/>).
 /// </para>
 /// <para>
@@ -107,7 +107,7 @@ public sealed class FlertRegistryProvisioner(
     /// <summary>Операція рядка <c>aud.StructureChange</c> створеного довідника.</summary>
 public const string ProvisionOperation = "ProvisionFlert";
 
-    /// <summary>Операція рядка <c>aud.StructureChange</c>: колишнє дзеркало перейшло у власність ECR (D-NEW).</summary>
+    /// <summary>Операція рядка <c>aud.StructureChange</c>: колишнє дзеркало перейшло у власність ECR (D-610).</summary>
     public const string AdoptOperation = "AdoptGasComposition";
 
     private static readonly (string Code, string En, string Ru, CellDataType Type, bool Required)[] StreamFields =
@@ -139,7 +139,7 @@ public const string ProvisionOperation = "ProvisionFlert";
     ];
 
     /// <summary>
-    /// Поля, що з'явилися після першого випуску дзеркала (D-NEW): у наявному довіднику їх ДОДАЄ провізія (необов'язкові,
+    /// Поля, що з'явилися після першого випуску дзеркала (D-610): у наявному довіднику їх ДОДАЄ провізія (необов'язкові,
     /// нічого не ламають), а не відмовляє як на несумісність.
     /// </summary>
     private static readonly HashSet<string> AddedLaterFields = new(StringComparer.Ordinal) { FlertCompositionSchema.CaseFlertAliases };
@@ -512,7 +512,7 @@ public const string ProvisionOperation = "ProvisionFlert";
     /// <summary>
     /// Наявний довідник складу: поля, які пишуть імпорт і сторінка «Склад газу», є й мають потрібний тип. Відсутнє поле з
     /// <see cref="AddedLaterFields"/> — додається. Колишнє дзеркало FLERT (<c>External</c>) переходить у власність ECR
-    /// (<c>Local</c>, D-NEW) рядком <c>aud.StructureChange</c> <see cref="AdoptOperation"/>.
+    /// (<c>Local</c>, D-610) рядком <c>aud.StructureChange</c> <see cref="AdoptOperation"/>.
     /// </summary>
     private async Task AdoptAsync(
         RegistryDef def,
@@ -573,7 +573,7 @@ public const string ProvisionOperation = "ProvisionFlert";
 
         if (switched)
         {
-            warnings.Add($"{def.Code}: джерело {oldKind} → Local (власник — ECR, D-NEW)");
+            warnings.Add($"{def.Code}: джерело {oldKind} → Local (власник — ECR, D-610)");
         }
 
         // Довідник щойно перечитано не буде: у def.Fields нового поля немає, тож читаємо заново.

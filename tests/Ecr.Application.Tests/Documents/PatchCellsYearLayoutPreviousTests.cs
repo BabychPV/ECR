@@ -16,7 +16,7 @@ using Xunit;
 namespace Ecr.Application.Tests.Documents;
 
 /// <summary>
-/// LAND-YEAR G6 (D-NEW-2, «лише річна розкладка»): «попереднє» значення комірки, яке судить <c>C7</c> («той самий
+/// LAND-YEAR G6 (D-494, «лише річна розкладка»): «попереднє» значення комірки, яке судить <c>C7</c> («той самий
 /// вимкнений запис, що вже стоїть, проходить»), у версії <c>YearWithMonthColumns</c> читається у ВЛАСНИКА колонки, а не
 /// у фізичній комірці перегляду.
 /// </summary>
@@ -191,7 +191,7 @@ public sealed class PatchCellsYearLayoutPreviousTests
     }
 
     /// <summary>
-    /// Контроль D-NEW-2: версія <c>PerMonthCopies</c> під прапором Q-17 — «попереднє» фізичне, як до G6: той самий
+    /// Контроль D-494: версія <c>PerMonthCopies</c> під прапором Q-17 — «попереднє» фізичне, як до G6: той самий
     /// вимкнений запис відхиляється (порожня комірка перегляду), і жодного читання екземплярів року до відмови.
     /// </summary>
     [Fact] [Trait(TestCategories.Stage, TestCategories.Stage6)]

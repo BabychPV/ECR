@@ -9,7 +9,7 @@ import { testTheme } from '@/test/render';
 import { GasCompositionPage } from '../GasCompositionPage';
 
 /**
- * The "Gas composition" page (D-NEW): list, search, one-time FLERT import band (only while there are no streams) and the stream drawer with
+ * The "Gas composition" page (D-610): list, search, one-time FLERT import band (only while there are no streams) and the stream drawer with
  * the version scale.
  *
  * ⛔ Proof: remove the ``import.available`` condition in ``GasCompositionPage.tsx`` — "no import band when streams exist"
@@ -129,7 +129,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('D-NEW: сторінка «Склад газу»', () => {
+describe('D-610: сторінка «Склад газу»', () => {
   it('перелік: номер, назва і позначка Σ; технічного Id у колонках немає', async () => {
     serve();
     await loadCatalog('en', 'private');

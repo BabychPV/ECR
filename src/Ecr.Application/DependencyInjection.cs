@@ -344,7 +344,7 @@ public static class DependencyInjection
         services.TryAddSingleton<Ports.IProjectWindowResolver>(Projects.ProjectWindowResolver.Instance); // project-window
 
         // Робочий процес (модулі 3.4–3.6)
-        // ✎ P-1124-3 (D-NEW, людина 24.11): проведення стану аркушів у зрізи звітності прибрано разом
+        // ✎ P-1124-3 (D-609, людина 24.11): проведення стану аркушів у зрізи звітності прибрано разом
         // із конструктором зрізів — звітність лише SSRS над сирим шаром rpt.*.
 
         // ✎ D-451: листи «Аркуш подано/повернуто» (вимкнені, доки немає правила матриці) — після коміту дії.
@@ -648,7 +648,7 @@ public static class DependencyInjection
         services.AddScoped<Calculations.Subjects.CalcSubjectViewRefresh>(); // ✎ calc-pi-2b: rpt.cs_<Code>
         services.AddScoped<Calculations.Subjects.CalcSubjectCompositionSweep>(); // ✎ integ-flert-ui (AC-4)
         services.AddScoped<Calculations.Subjects.ExportCalcSubjectResultsHandler>(); // ✎ integ-flert-ui: вивантаження «Flaring»
-        services.AddScoped<GasComposition.GasCompositionService>(); // D-NEW: сторінка «Склад газу» (власник — ECR)
+        services.AddScoped<GasComposition.GasCompositionService>(); // D-610: сторінка «Склад газу» (власник — ECR)
         services.AddScoped<Registries.LockedMonthsAtCommit>();
         services.AddScoped<Registries.FlaringRegistryLock>(); // DESIGN-sg-flaring §5.7 (C4): замкнені місяці довідників факелів
         services.AddScoped<Localization.ReadableNames>();

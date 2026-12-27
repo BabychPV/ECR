@@ -3297,13 +3297,13 @@ public sealed partial class PatchCellsHandler(
     /// (<c>ICellStore.ReadCellsAsync</c>), і бюджет 300 мс на 100 комірок
     /// інакше не витримати.
     /// <para>
-    /// ✎ LAND-YEAR G6 (D-NEW-2, «лише річна розкладка»): у версії <c>YearWithMonthColumns</c>
+    /// ✎ LAND-YEAR G6 (D-494, «лише річна розкладка»): у версії <c>YearWithMonthColumns</c>
     /// (<see cref="IMonthColumnRouter.RoutesComputedVersion"/>) «попереднє» колонки з чужим власником (місячна <c>M09</c>
     /// у річному перегляді — власник 202609) береться у ВЛАСНИКА за <c>RowKey</c> — те саме, що бачить сітка й куди ляже
     /// запис (<see cref="PlanOwnerBaselineAsync"/>/<see cref="ReadRequiredInputBaselineAsync"/>). Інакше <c>C7</c>
     /// («той самий вимкнений запис, що вже стоїть, проходить») і D-461 (текст замість числової формули) судили б за
     /// порожньою або застарілою фізичною коміркою перегляду. Версії <c>PerMonthCopies</c> під прапором Q-17 — фізично,
-    /// як і доти: план власників коштує 1–14 запитів на PATCH, і D-NEW-2 обмежує його річною розкладкою.
+    /// як і доти: план власників коштує 1–14 запитів на PATCH, і D-494 обмежує його річною розкладкою.
     /// </para>
     /// </remarks>
     private async Task<IReadOnlyDictionary<CellAddress, CellValueData>> ReadPreviousValuesAsync(

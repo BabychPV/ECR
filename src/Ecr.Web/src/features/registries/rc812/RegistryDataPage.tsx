@@ -133,7 +133,7 @@ export function RegistryDataPage(): JSX.Element {
   // sees the target's rights: without this condition the grid would be editable, and every save and the live `dryRun`
   // check (also a POST) would fail with 403 (L9-18; the same as `SheetActions` in the document grid).
   const simulation = session.data?.isSimulation === true;
-  // D-NEW (human 24.11): gas composition registries (`STREAM`, `STREAM_CASE`, `GAS_COMPOSITION`) are written only by the "Gas composition" page
+  // D-610 (human 24.11): gas composition registries (`STREAM`, `STREAM_CASE`, `GAS_COMPOSITION`) are written only by the "Gas composition" page
   // (version timeline, closed periods, Σ) — here they are read-only, with a link there. Before the import from FLERT or the first stream the
   // registry does not exist — this is an expected state, not an error: neutral text instead of a red "not found" and no "New entry".
   const definitionMissing = definition.error instanceof EcrApiError && definition.error.problem.status === 404;

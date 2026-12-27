@@ -11,7 +11,7 @@ namespace Ecr.Architecture.Tests;
 /// ⛔ Нумерація <see cref="DocumentStatus"/> (<c>wf.ApprovalState.Status</c>, колонка <c>Status</c>/<c>_Status</c> у
 /// сирих вʼюхах: 1 = Submitted, 2 = Approved). Звіт регулятора, що взяв не те число, мовчки віддав би чернетку чи
 /// відхилене. Зміна нумерації енума ламає цей тест, доки SQL не збігся.
-/// ✎ P-1124-3 (D-NEW): друга нумерація (<c>SnapshotStatus</c>, вʼюха зрізу <c>rpt.v_WaterReport_v1</c>) прибрана разом
+/// ✎ P-1124-3 (D-609): друга нумерація (<c>SnapshotStatus</c>, вʼюха зрізу <c>rpt.v_WaterReport_v1</c>) прибрана разом
 /// зі зрізами звітності.
 /// </remarks>
 public sealed class StatusNumberingTests

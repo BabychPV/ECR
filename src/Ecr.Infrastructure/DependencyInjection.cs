@@ -740,7 +740,7 @@ public static class DependencyInjection
         services.AddScoped<Jobs.SubmissionSnapshotRetentionJob>();
         services.AddScoped<Jobs.SupersededResultsSweepJob>();
 
-        // D-476 / D-NEW: разовий імпорт складу газу FLERT → STREAM/STREAM_CASE/GAS_COMPOSITION (власник — ECR).
+        // D-476 / D-610: разовий імпорт складу газу FLERT → STREAM/STREAM_CASE/GAS_COMPOSITION (власник — ECR).
         services.AddScoped<Jobs.FlertRegistryProvisioner>();
         services.AddSingleton(_ => new Jobs.FlaringRegistrySeedSource(null, Jobs.FlaringSeedDefaults.From(key => configuration[key]))); // fx-flert-stream-ids: рядки факелів — локальний файл поза git
         services.AddScoped<Jobs.FlaringRegistryProvisioner>(); // SGF-flaring §5.7: FLARE_LOCATION, LP_SOUR_SPLIT, TOX_GAS_STREAM
@@ -848,7 +848,7 @@ public static class DependencyInjection
         // ✎ integ-flert-ui (AC-4): перерахунок суб'єктів за зміною складу — маркер (постановка після правки складу) і клас (розклад).
         services.AddScoped<Jobs.CalcSubjectCompositionJob>();
         services.AddScoped<Application.Calculations.Subjects.ICalcSubjectCompositionJob, Jobs.CalcSubjectCompositionJob>();
-        services.AddScoped<IFlertCompositionSyncJob, Jobs.FlertCompositionSyncJob>(); // D-NEW: «Імпортувати з FLERT» (разово)
+        services.AddScoped<IFlertCompositionSyncJob, Jobs.FlertCompositionSyncJob>(); // D-610: «Імпортувати з FLERT» (разово)
         services.AddScoped<IFlertSyncStatusReader, Jobs.FlertSyncStatusReader>();
         services.AddScoped<IRegistryImpactRecalculationJob, Jobs.RegistryImpactRecalculationJob>(); // RT-25: батьківська задача перерахунку зачеплених
 

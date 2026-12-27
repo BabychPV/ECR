@@ -21,7 +21,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Ecr.Application.GasComposition;
 
 /// <summary>
-/// Сторінка «Склад газу» (D-NEW, людина 24.11): потоки, кейси і версії складу — власник ECR. Дані живуть у довідниках
+/// Сторінка «Склад газу» (D-610, людина 24.11): потоки, кейси і версії складу — власник ECR. Дані живуть у довідниках
 /// <c>STREAM</c> → <c>STREAM_CASE</c> → <c>GAS_COMPOSITION</c> (форма, яку читають методології, не змінюється); писати їх
 /// можна лише тут — загальні редактори довідників відмовляють (<see cref="ExternalRegistryGuard"/>).
 /// </summary>

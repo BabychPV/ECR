@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace Ecr.Application.Calculations;
 
 /// <summary>
-/// Template batch AC-3 (D-NEW, human 20.12: "yes, but for the validity period of the new methodology version; a version has a range"):
+/// Template batch AC-3 (D-614, human 20.12: "yes, but for the validity period of the new methodology version; a version has a range"):
 /// after a methodology version is published, recalculate the bound documents ONLY for the periods inside the version's
 /// validity range.
 /// </summary>

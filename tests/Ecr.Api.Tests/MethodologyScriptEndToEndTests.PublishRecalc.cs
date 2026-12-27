@@ -30,7 +30,7 @@ public sealed partial class MethodologyScriptEndToEndTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Requirement", "D-NEW-template-batch-AC3")]
+    [Trait("Requirement", "D-614-template-batch-AC3")]
     public async Task Публікація_перераховує_лише_пораховані_періоди_і_звільняє_подання()
     {
         const int other = 209906;

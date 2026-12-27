@@ -45,7 +45,7 @@ DELETE FROM sec.Permission     WHERE Code           = N'Template.Migrate';
 -- наслідок подання аркуша, ручна позначка дала б позначити поданим неподане.
 DELETE FROM sec.RolePermission WHERE PermissionCode IN (N'Calculation.EditScript', N'Report.MarkSubmitted');
 DELETE FROM sec.Permission     WHERE Code           IN (N'Calculation.EditScript', N'Report.MarkSubmitted');
--- ✎ P-1124-3 (D-NEW, людина 24.11 «можеш прибрати, якщо не потрібні»): права зрізів звітності й конструктора звітів.
+-- ✎ P-1124-3 (D-609, людина 24.11 «можеш прибрати, якщо не потрібні»): права зрізів звітності й конструктора звітів.
 -- Те саме робить міграція P1124RemoveReportSnapshots; тут — на випадок бази, де їх повернули руками після оновлення.
 DELETE FROM sec.RolePermission WHERE PermissionCode IN (N'Report.BuildSnapshot', N'Report.ViewSnapshot', N'Report.Export', N'Report.EditDefinition');
 DELETE FROM sec.Permission     WHERE Code           IN (N'Report.BuildSnapshot', N'Report.ViewSnapshot', N'Report.Export', N'Report.EditDefinition');
@@ -72,7 +72,7 @@ USING (VALUES
   (N'Calculation.Publish',      N'Calculation', 1),
   (N'Calculation.Recalculate',  N'Calculation', 0), (N'Calculation.ManageRequiredInputs', N'Calculation', 0),
   (N'Report.ViewRegulatory',    N'Report',      0),
-  -- ✎ P-1124-3 (D-NEW, людина 24.11): `Report.BuildSnapshot`, `Report.ViewSnapshot`, `Report.Export` і
+  -- ✎ P-1124-3 (D-609, людина 24.11): `Report.BuildSnapshot`, `Report.ViewSnapshot`, `Report.Export` і
   -- `Report.EditDefinition` прибрано разом зі зрізами й конструктором звітів (рядки й роздачі на наявній базі видаляє
   -- міграція P1124RemoveReportSnapshots). Звіти будує SSRS із сирого шару `rpt.*`.
   -- ⚠ НЕБЕЗПЕЧНЕ (1) навмисно, і це — механізм,
@@ -164,7 +164,7 @@ USING (VALUES
   -- шаблоном `%`; решті ролей адміністратор видає свідомо. Кожне застосування — причина й запис у журнал структури.
   (N'Calculation.ReopenSubjectPeriod', N'Calculation', 0),
   -- B80:source-binding ── кінець секції ──
-  -- GAS:composition ── права сторінки «Склад газу» (D-NEW, людина 24.11: власник складу газу — ECR) ──
+  -- GAS:composition ── права сторінки «Склад газу» (D-610, людина 24.11: власник складу газу — ECR) ──
   -- Глобальні (`PermissionScopes.Global`), не небезпечні (0): перегляд — довідкові дані розрахунків; зміна — версії з
   -- датою дії, замкнені періоди незмінні, усе в журналі. `SystemAdministrator` бере обидва шаблоном `%`; перегляд решті
   -- вбудованих ролей із `Registry.View` — секція `GAS:composition` нижче; зміну іншим ролям адміністратор видає свідомо.
@@ -829,7 +829,7 @@ WHEN NOT MATCHED THEN INSERT (RoleId, PermissionCode) VALUES (s.RoleId, s.Permis
 GO
 -- PERMITS: permissions ── роздача ── кінець секції ──
 
--- GAS:composition ── роздача перегляду складу газу (D-NEW) ──
+-- GAS:composition ── роздача перегляду складу газу (D-610) ──
 -- Кожна вбудована роль, що бачить довідники (`Registry.View`), бачить і склад газу: це ті самі дані, що читають
 -- розрахунки. Зміна (`GasComposition.Edit`) — лише `SystemAdministrator` (шаблон `%`), як `Calculation.EditConstant`.
 MERGE sec.RolePermission AS t
@@ -870,7 +870,7 @@ WHEN NOT MATCHED THEN INSERT (RoleId, PermissionCode) VALUES (s.RoleId, s.Permis
 GO
 
 -- SEC:RPT ── Переглядач звітів (рішення людини 2026-09-29) ─────────────────
--- ✎ P-1124-3 (D-NEW, людина 24.11 «можеш прибрати, якщо не потрібні»): зрізи звітності, їхній вміст і книга
+-- ✎ P-1124-3 (D-609, людина 24.11 «можеш прибрати, якщо не потрібні»): зрізи звітності, їхній вміст і книга
 -- прибрані разом із правами `Report.ViewSnapshot`/`Report.Export`/`Report.BuildSnapshot`/`Report.EditDefinition`
 -- (міграція P1124RemoveReportSnapshots видаляє їх і їхні роздачі на наявній базі). Роль `ReportViewer` ЛИШАЄТЬСЯ:
 -- на live її мають 2 користувачі (перевірено read-only 24.11). Її право — `Report.ViewRegulatory`: головна показує

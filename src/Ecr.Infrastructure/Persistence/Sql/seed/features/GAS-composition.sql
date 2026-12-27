@@ -1,4 +1,4 @@
--- GAS:composition ── ru/kz: сторінка «Склад газу» (D-NEW, людина 24.11: власник складу газу — ECR); власна порція ──
+-- GAS:composition ── ru/kz: сторінка «Склад газу» (D-610, людина 24.11: власник складу газу — ECR); власна порція ──
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
@@ -385,7 +385,7 @@ OPTION (RECOMPILE);
 GO
 -- GAS:composition ── кінець секції ──
 
--- GAS:composition ── en: сторінка «Склад газу» (D-NEW); ru/kz — порцією GAS:composition вище ──
+-- GAS:composition ── en: сторінка «Склад газу» (D-610); ru/kz — порцією GAS:composition вище ──
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
@@ -607,7 +607,7 @@ OPTION (RECOMPILE);
 GO
 -- GAS:composition ── кінець секції ──
 
--- GAS:composition ── прибрані ключі: щоденний синк FLERT і панель «Синхронізувати зараз» зняті (D-NEW) ──
+-- GAS:composition ── прибрані ключі: щоденний синк FLERT і панель «Синхронізувати зараз» зняті (D-610) ──
 INSERT INTO #UiRemoved ([Key], Lang, OldVal)
 SELECT v.[Key], v.Lang, v.OldVal
   FROM (VALUES

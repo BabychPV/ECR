@@ -1099,7 +1099,7 @@ calc.CalculationStep WHERE …` — кроки до `D-565` лежать у `Tra
 `tools/land-test-doc` і `tools/land/postcheck` для таких методологій пишуть «not evaluable», а не 0. Користувач бачить те
 саме в панелі «Calculation problems» документа (пояснення або кнопка «show step»).
 
-### 4.3. Склад газу: власник ECR, разовий імпорт із FLERT (`FlertCompositionSyncJob`, `D-476`, D-NEW 24.11)
+### 4.3. Склад газу: власник ECR, разовий імпорт із FLERT (`FlertCompositionSyncJob`, `D-476`, D-610 24.11)
 
 Склад газу (потоки, кейси, версії мол.% компонентів) з 24.11 веде **ECR** — сторінка **Configure → Gas composition**
 (`/admin/gas-composition`, права `GasComposition.View` / `GasComposition.Edit`). Дані лежать у довідниках

@@ -18,7 +18,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Реалізація <see cref="IGasCompositionStore"/> над довідниками складу газу (D-NEW).</summary>
+/// <summary>Реалізація <see cref="IGasCompositionStore"/> над довідниками складу газу (D-610).</summary>
 /// <param name="db">Контекст.</param>
 /// <param name="policy">How long to wait for the lock of a sheet; <c>null</c> - as <see cref="SheetEditGatePolicy.Default"/>.</param>
 /// <remarks>
