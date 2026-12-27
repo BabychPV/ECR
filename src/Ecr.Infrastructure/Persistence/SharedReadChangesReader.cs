@@ -50,13 +50,17 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
     /// Whether the sheet <c>s</c> was approved while the calculation <c>r</c> ran: then it was left out, and the calculation doesn't say so. The state
     /// alone doesn't know it any more after the sheet was returned and approved again.
     /// </summary>
+    /// <remarks>
+    /// ⛔ The approvals, and the calculation itself, are found by the document whatever the statistics say. With a plan made while the tables were small the
+    /// server read all of them at every question: 3,232 pages instead of 21 with 1,650 calculations and 1,320 approvals.
+    /// </remarks>
     private static readonly string WasApproved = $"""
         (EXISTS (SELECT 1
-                   FROM wf.ApprovalState AS st
+                   FROM wf.ApprovalState AS st WITH (FORCESEEK (UQ_ApprovalState (DocumentId, SheetDefId, PeriodKey, SheetCopyId)))
                   WHERE st.DocumentId = @document AND st.PeriodKey = @period AND st.SheetDefId = s.Id AND st.SheetCopyId IS NULL
                     AND st.ApprovedAt <= COALESCE(r.FinishedAt, r.StartedAt) AND (st.Status = {(byte)DocumentStatus.Approved} OR st.ReopenedAt > r.StartedAt))
          OR ISNULL((SELECT TOP (1) ev.ToStatus
-                      FROM wf.ApprovalEvent AS ev
+                      FROM wf.ApprovalEvent AS ev WITH (FORCESEEK (IX_ApprovalEvent_Document (DocumentId, PeriodKey, At)))
                      WHERE ev.DocumentId = @document AND ev.PeriodKey = @period AND ev.SheetDefId = s.Id AND ev.SheetCopyId IS NULL
                        AND ev.At <= COALESCE(r.FinishedAt, r.StartedAt)
                      ORDER BY ev.At DESC, ev.Id DESC), 0) = {(byte)DocumentStatus.Approved})
@@ -124,7 +128,8 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
         SELECT s.Id, v.At, v.IsRun, v.IsExact
           FROM OPENJSON(@sheets) WITH (Id int '$.{nameof(SharedReadSheet.SheetDefId)}', At datetime2(3) '$.{nameof(SharedReadSheet.SubmittedAt)}') AS s
           JOIN doc.Document AS d ON d.Id = @document
-          LEFT JOIN calc.CalculationRun AS r ON r.ProjectId = d.ProjectId AND r.PeriodKey = @period AND r.DocumentId = d.Id
+          LEFT JOIN calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                             ON r.ProjectId = d.ProjectId AND r.PeriodKey = @period AND r.DocumentId = d.Id
                                             AND r.Status = N'{CalculationRun.CurrentStatus}'
          CROSS APPLY (VALUES {Moments}) AS v(At, IsRun, IsExact)
          WHERE v.IsExact = 1 OR v.At <= IIF(v.IsRun = 1, DATEADD(SECOND, -@margin, @from), @from)
