@@ -1667,7 +1667,7 @@
   "src/Ecr.Calculations/ScriptPreviewRunner.cs|literal": 3,
   "src/Ecr.Calculations/ScriptProgramCache.cs|comment": 18,
   "src/Ecr.Calculations/ScriptProgramLoader.cs|comment": 23,
-  "src/Ecr.Calculations/ScriptProgramLoader.cs|literal": 5,
+  "src/Ecr.Calculations/ScriptProgramLoader.cs|literal": 4,
   "src/Ecr.Calculations/ScriptRowRun.cs|comment": 69,
   "src/Ecr.Calculations/ScriptRowRun.cs|literal": 2,
   "src/Ecr.Calculations/ScriptRowSelector.cs|comment": 18,

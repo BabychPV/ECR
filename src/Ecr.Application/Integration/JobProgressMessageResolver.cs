@@ -130,8 +130,11 @@ public static class JobProgressMessageResolver
             ? new Dictionary<string, string>(StringComparer.Ordinal)
             : new Dictionary<string, string>(
                 // A period whose kind is known first: the first quarter is not January.
-                UiStringResolver.WithLocalizedPeriods(
-                    strings, MessageNames.ForSentence(MessageNames.FromStorage(envelope.Params, strings.LanguageCode))),
+                // The reason of a refusal is a key too, as in the answer of a request.
+                UiStringResolver.WithLocalizedReason(
+                    strings,
+                    UiStringResolver.WithLocalizedPeriods(
+                        strings, MessageNames.ForSentence(MessageNames.FromStorage(envelope.Params, strings.LanguageCode)))),
                 StringComparer.Ordinal);
 
         // A period is named, not shown as its key: «202612» says nothing to a reader. A year («2026») is no key and stays.
