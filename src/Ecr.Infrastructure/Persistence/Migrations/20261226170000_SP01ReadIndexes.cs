@@ -10,7 +10,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
     /// documents by template and of the runs that go on get the project (and the month and document) as well.
     /// </summary>
     /// <remarks>
-    /// No data is changed. <c>ONLINE</c> only where the edition has it (<c>EngineEdition</c> 3, 5, 8); an index that is already there stays. The
+    /// No data is changed. <c>ONLINE</c> only where the edition has it (<c>EngineEdition</c> 3, 5, 8); an index that is already there stays, one of the two
+    /// that somebody has removed is made. The
     /// index of the partitioned <c>ext.RowWindowValue</c> takes the partitions of its table by itself. The fifth one, on
     /// <c>aud.SecurityEvent</c>, is in <c>11-audit-tables.sql</c>, where the table is. The way back removes the four, gives the two their
     /// former definition and loses nothing.
@@ -49,7 +50,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                                 WHERE k.object_id = OBJECT_ID(N'{i.Table}') AND k.index_id = INDEXPROPERTY(OBJECT_ID(N'{i.Table}'), N'{i.Name}', 'IndexID')
                                   AND COL_NAME(k.object_id, k.column_id) = N'ProjectId')
                 BEGIN
-                    SET @sp01Create = N'CREATE NONCLUSTERED INDEX {i.Name} ON {i.Table} {i.Definition} WITH (DROP_EXISTING = ON'
+                    SET @sp01Create = N'CREATE NONCLUSTERED INDEX {i.Name} ON {i.Table} {i.Definition} WITH (DROP_EXISTING = '
+                                      + CASE WHEN INDEXPROPERTY(OBJECT_ID(N'{i.Table}'), N'{i.Name}', 'IndexID') IS NULL THEN N'OFF' ELSE N'ON' END
                                       + CASE WHEN {engineEdition} IN (3, 5, 8) THEN N', ONLINE = ON);' ELSE N');' END;
                     EXEC sys.sp_executesql @sp01Create;
                 END;
@@ -72,7 +74,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
         {
             foreach (var (name, table, _, former) in Widened)
             {
-                migrationBuilder.Sql($"CREATE NONCLUSTERED INDEX {name} ON {table} {former} WITH (DROP_EXISTING = ON);");
+                migrationBuilder.Sql($"""
+                    IF INDEXPROPERTY(OBJECT_ID(N'{table}'), N'{name}', 'IndexID') IS NULL
+                        CREATE NONCLUSTERED INDEX {name} ON {table} {former};
+                    ELSE
+                        CREATE NONCLUSTERED INDEX {name} ON {table} {former} WITH (DROP_EXISTING = ON);
+                    """);
             }
 
             foreach (var (name, table, _) in Indexes)
