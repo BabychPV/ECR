@@ -99,7 +99,7 @@ public sealed class GetCellChangesHandler(
         CellChangeFilter filter, CursorRequest page, CancellationToken ct)
         => (await ReadAsync(filter, page, ct).ConfigureAwait(false)).Page;
 
-    /// <summary><see cref="HandleAsync"/> that also says whether the history of one cell may lack entries.</summary>
+    /// <summary><see cref="HandleAsync"/> that also says whether the list may lack entries.</summary>
     /// <param name="filter">Window and filters.</param>
     /// <param name="page">Page.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -370,7 +370,8 @@ public sealed class GetCellChangesHandler(
     /// Як <see cref="WithVisibleLineageAsync"/>, плюс родоводи видимих колонок (для згортання переліку, ✎ AC-14).
     /// Фільтр за ОДНІЄЮ колонкою документа (без рядка) теж розгортається на її родовід: пункт «Column» — це логічна
     /// колонка, а зміни до переносу проєкту лежать на Id старої версії.
-    /// <c>MayMiss</c>: for one cell, the moves of the project leave it open whether ids of former versions belong to the column.
+    /// <c>MayMiss</c>: of some id of a former version the moves of the project leave it open whether it is one of the columns asked for, and the filter
+    /// has it for none of them.
     /// </summary>
     private async Task<(
         CellChangeFilter Filter, IReadOnlySet<int>? Visible, IReadOnlyDictionary<int, IReadOnlyList<int>>? Lineages, bool MayMiss)>
@@ -391,8 +392,10 @@ public sealed class GetCellChangesHandler(
         if (filter.IsSingleCell)
         {
             var cell = filter.ColumnDefId!.Value;
-            var (lineage, mayMiss) = await columns.LineageOfOneAsync(cell, filter.DocumentId, ct).ConfigureAwait(false);
-            return (filter with { VisibleColumnIds = lineage, ColumnLineage = lineage }, lineage.ToHashSet(), null, mayMiss);
+            var (certain, open) = await columns.LineageWithDoubtAsync([cell], filter.DocumentId, ct).ConfigureAwait(false);
+            var lineage = certain.GetValueOrDefault(cell) ?? [cell];
+            var own = lineage.ToHashSet();
+            return (filter with { VisibleColumnIds = lineage, ColumnLineage = lineage }, own, null, MayMiss([cell], open, own));
         }
 
         var visible = readable.VisibleColumnIds();
@@ -401,22 +404,29 @@ public sealed class GetCellChangesHandler(
             return (filter with { VisibleColumnIds = visible }, new HashSet<int>(), null, false);
         }
 
-        var lineages = await columns.LineageAsync(visible, filter.DocumentId, ct).ConfigureAwait(false);
+        var (lineages, inDoubt) = await columns.LineageWithDoubtAsync(visible, filter.DocumentId, ct).ConfigureAwait(false);
         IReadOnlyList<int> widened = [.. visible.Concat(lineages.Values.SelectMany(v => v)).Distinct().Order()];
         var result = filter with { VisibleColumnIds = widened };
+        var shown = widened.ToHashSet();
+        IReadOnlyList<int> asked = visible;
+        var listed = shown;
 
         // ✎ AC-14: «Column» = логічна колонка. Група — з родоводів ВИДИМИХ колонок, тож прихованих вона не додає.
         if (filter.ColumnDefId is { } picked && LineageGroups(lineages) is { } groups && groups.TryGetValue(picked, out var group))
         {
             IReadOnlyList<int> members = [.. groups.Where(p => p.Value == group).Select(p => p.Key).Order()];
+            (asked, listed) = (members, members.ToHashSet());
             if (members.Count > 1)
             {
                 result = result with { ColumnLineage = members };
             }
         }
 
-        return (result, widened.ToHashSet(), lineages, false);
+        return (result, shown, lineages, MayMiss(asked, inDoubt, listed));
     }
+
+    private static bool MayMiss(IEnumerable<int> asked, IReadOnlyDictionary<int, IReadOnlyList<int>> inDoubt, HashSet<int> listed)
+        => asked.Any(c => inDoubt.GetValueOrDefault(c) is { } open && open.Any(id => !listed.Contains(id)));
 
     /// <summary>
     /// Q-17: історія ОДНІЄЇ комірки таблиці «місяці в колонках», переглянутої в періоді, що не володіє колонкою, —
