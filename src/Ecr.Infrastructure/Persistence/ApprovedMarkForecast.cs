@@ -10,7 +10,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <param name="metadata">The versions of the template.</param>
 /// <param name="monthCodes">Names of months in columns.</param>
 /// <param name="router">Router of the columns.</param>
-public sealed class ApprovedMarkForecast(
+public sealed partial class ApprovedMarkForecast(
     EcrDbContext db, IDependencyGraphProvider graph, IMetadataCache metadata, MonthColumnCodes? monthCodes = null, IMonthColumnRouter? router = null)
     : IApprovedMarkForecast
 {

@@ -2420,20 +2420,25 @@ public sealed class MigrateDocumentVersionHandler(
             .Concat(changes?.Notices ?? []));
 
         // F268: only for the person who is about to confirm; the move itself makes the marks.
-        var toMark = approvedMarks is null || !dryRun || target.WorkflowMode == WorkflowMode.None
-            ? []
-            : await approvedMarks.FindAsync(
-                MovedNumbers.Of(
-                    projectId, from, to, plan, scope.LockedSheetRefs ?? [], range.PeriodKeys,
-                    await ClosedMonthsAsync(scope.DocumentIds, [.. range.PeriodKeys.Where(p => p >= range.FromPeriodKey)], ct).ConfigureAwait(false),
-                    fillers, [.. LostColumns(lostOverrides, plan)], await store.ListBindingsAsync(source.Id, target.Id, ct).ConfigureAwait(false)),
-                ct).ConfigureAwait(false);
+        IReadOnlyList<ApprovedMonthToMark> toMark = [];
+        var owed = false;
+        if (approvedMarks is not null && dryRun && target.WorkflowMode != WorkflowMode.None)
+        {
+            var move = MovedNumbers.Of(
+                projectId, from, to, plan, scope.LockedSheetRefs ?? [], range.PeriodKeys,
+                await ClosedMonthsAsync(scope.DocumentIds, [.. range.PeriodKeys], ct).ConfigureAwait(false),
+                fillers, [.. LostColumns(lostOverrides, plan)], await store.ListBindingsAsync(source.Id, target.Id, ct).ConfigureAwait(false))
+                with { Documents = scope.DocumentIds };
+            toMark = await approvedMarks.FindAsync(move, ct).ConfigureAwait(false);
+            owed = await approvedMarks.CalculationOwedAsync(move, ct).ConfigureAwait(false);
+        }
 
         // F82: above all of them, the dialog shows only the first items. The numbers are not counted: that would read every cell of the project.
         ordered = [.. ordered.OrderByDescending(i => i.Kind == VersionMigrationPlanner.UnitLimitsEnforcedKind)];
         IReadOnlyList<VersionMigrationWarning>? warnings = typed.Count == 0
             ? range.Warnings
             : [.. range.Warnings ?? [], new VersionMigrationWarning(TypedNotRecognisedWarning, "documents.migrateWarnTypedNotRecognised")];
+        warnings = owed ? [.. warnings ?? [], new VersionMigrationWarning(CalculationOwedWarning, "documents.migrateWarnCalculationOwed")] : warnings;
 
         var dto = new DocumentVersionMigrationDto(
             documentId, projectId, scope.DocumentIds.Count,
@@ -2500,6 +2505,9 @@ public sealed class MigrateDocumentVersionHandler(
 
     /// <summary>Code of the warning that explains <see cref="TypedNotRecognisedKind"/> and says what to do.</summary>
     internal const string TypedNotRecognisedWarning = "typedNumbersNotRecognised";
+
+    /// <summary>Code of the warning that a calculation is still owed: it may mark approved months the list does not name.</summary>
+    internal const string CalculationOwedWarning = "calculationOwed";
 
     /// <summary>Code of the warning that the months differ in more cells than the list has for this reader.</summary>
     internal const string MoreDifferencesWarning = "moreDifferences";

@@ -714,6 +714,13 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
 
       <ApprovedMarks report={report} name={name} />
 
+      {(report.warnings ?? []).some((w) => w.code === 'calculationOwed') && (
+        // The list above knows only what the move changes: a calculation that is still owed may mark other approved months.
+        <Alert color="statusWarning" data-migrate-warn-calculation-owed="">
+          {t('documents.migrateWarnCalculationOwed')}
+        </Alert>
+      )}
+
       {report.canApply ? (
         <Alert color="statusSuccess" data-migrate-can-apply="">
           {t('documents.migrateCanApply')}

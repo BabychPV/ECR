@@ -9,7 +9,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'documents.migratePeriodRange', N'ru', N'{from} – {to}'),
     (N'documents.migratePeriodRange', N'kz', N'{from} – {to}'),
     (N'documents.migrateMoreApprovedMarks', N'ru', N'Ещё утверждённых месяцев, не показанных в списке: {count}'),
-    (N'documents.migrateMoreApprovedMarks', N'kz', N'Тізімде көрсетілмеген тағы бекітілген айлар: {count}')
+    (N'documents.migrateMoreApprovedMarks', N'kz', N'Тізімде көрсетілмеген тағы бекітілген айлар: {count}'),
+    (N'documents.migrateWarnCalculationOwed', N'ru', N'Расчёт ещё не выполнен. Он может отметить и другие утверждённые месяцы: сначала пересчитайте.'),
+    (N'documents.migrateWarnCalculationOwed', N'kz', N'Есептеу әлі орындалмаған. Ол басқа бекітілген айларды да белгілеуі мүмкін: алдымен қайта есептеңіз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -19,7 +21,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'documents.migrateApprovedMarks', N'en', N'After the move these approved months may be marked as "data has changed". The numbers in them will not change.', 1),
     (N'documents.migrateApprovedMarkItem', N'en', N'Document {document}, sheet {sheet}: {periods}', 1),
     (N'documents.migratePeriodRange', N'en', N'{from} to {to}', 1),
-    (N'documents.migrateMoreApprovedMarks', N'en', N'More approved months that the list does not show: {count}', 1)
+    (N'documents.migrateMoreApprovedMarks', N'en', N'More approved months that the list does not show: {count}', 1),
+    (N'documents.migrateWarnCalculationOwed', N'en', N'A calculation is still owed. It may mark further approved months: calculate first.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

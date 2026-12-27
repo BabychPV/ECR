@@ -14,6 +14,14 @@ public interface IApprovedMarkForecast
     /// <param name="move">What the move changes.</param>
     /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<ApprovedMonthToMark>> FindAsync(ApprovedMarkQuestion move, CancellationToken ct);
+
+    /// <summary>
+    /// Whether a calculation is owed in the project that has approved months: one waits or runs, or an open month of a moved document is out of date or
+    /// was never calculated. What it will write is in no list of <see cref="FindAsync"/>.
+    /// </summary>
+    /// <param name="move">What the move changes.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<bool> CalculationOwedAsync(ApprovedMarkQuestion move, CancellationToken ct);
 }
 
 /// <summary>An approved month of a sheet.</summary>
@@ -33,7 +41,7 @@ public readonly record struct MovedCells(int ColumnDefId, string? RowKey);
 /// <param name="TargetVersionId">Version after.</param>
 /// <param name="PeriodKeys">All months of the project.</param>
 /// <param name="FromPeriodKey">The first month that moves; 0 - all move.</param>
-/// <param name="Closed">Months nobody may type into.</param>
+/// <param name="Closed">Months of the moved documents nobody may type into.</param>
 /// <param name="Signed">Submitted and approved sheets of these months, by the source version.</param>
 /// <param name="Sheets">Sheet of the source version - of the target version.</param>
 /// <param name="Columns">Column of the target version - of the source version.</param>
@@ -42,6 +50,9 @@ public sealed record ApprovedMarkQuestion(
     IReadOnlyCollection<CalculationTarget> Closed, IReadOnlyList<VersionMigrationLockedSheet> Signed, IReadOnlyDictionary<int, int> Sheets,
     IReadOnlyDictionary<int, int> Columns)
 {
+    /// <summary>The documents that move.</summary>
+    public IReadOnlyCollection<long> Documents { get; init; } = [];
+
     /// <summary>Cells that a new or another formula, or a rollup, calculates.</summary>
     public IReadOnlyCollection<MovedCells> Calculated { get; init; } = [];
 
