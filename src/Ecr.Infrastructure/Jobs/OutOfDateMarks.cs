@@ -73,6 +73,21 @@ public static class OutOfDateMarks
     /// <summary>The place in <see cref="MarkAsync"/> of <see cref="Going"/>.</summary>
     private const string GoingHere = "/*without a run: going on*/";
 
+    /// <summary>The place in <see cref="MarkAsync"/> of <see cref="Current"/>.</summary>
+    private const string CurrentHere = "/*without a run: current*/";
+
+    /// <summary>
+    /// The month has a present run: that of the document, and only without it that of the whole project. In this order and each by its key: joined by OR
+    /// the server chose, asked for both or read the runs of all documents of the month.
+    /// </summary>
+    private const string Current = """
+        OR CASE WHEN EXISTS (SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                              WHERE r.ProjectId = @project AND r.PeriodKey = m.p AND r.Status = N'Current' AND r.DocumentId = m.d) THEN 1
+                WHEN EXISTS (SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                              WHERE r.ProjectId = @project AND r.PeriodKey = m.p AND r.Status = N'Current' AND r.DocumentId IS NULL) THEN 1
+                ELSE 0 END = 1
+        """;
+
     /// <summary>
     /// The runs of the project and of the documents asked for that go on; the runs of its other documents are not kept. ⛔ Read before the
     /// current ones and not in one condition with them: a run that ends in between is found by one of the two. A run that begins later waits
@@ -192,6 +207,7 @@ public static class OutOfDateMarks
                 sql.Format
                     .Replace(StoredHere, stored, StringComparison.Ordinal)
                     .Replace(GoingReadHere, goingRead, StringComparison.Ordinal)
+                    .Replace(CurrentHere, Current, StringComparison.Ordinal)
                     .Replace(GoingHere, going, StringComparison.Ordinal),
                 sql.GetArguments()),
             "@now", at is null ? "SELECT o.d AS DocumentId, o.p AS PeriodKey, @now AS ChangedAt FROM OPENJSON(@sheets) WITH (d bigint, p int) AS o" : JournalOrder.NoMonths,
@@ -224,10 +240,7 @@ public static class OutOfDateMarks
                                                         AND a.Status = {(byte)DocumentStatus.Approved}))
                                    ORDER BY t.Ordinal, i.Id) AS ti
                      WHERE ({withoutRun} = 1
-                            OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
-                                        WHERE r.ProjectId = @project AND r.PeriodKey = m.p AND r.Status = N'Current' AND r.DocumentId = m.d)
-                            OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
-                                        WHERE r.ProjectId = @project AND r.PeriodKey = m.p AND r.Status = N'Current' AND r.DocumentId IS NULL)
+                            /*without a run: current*/
                             /*without a run: going on*/
                             /*without a run: stored*/)
                     OPTION (RECOMPILE)
@@ -274,10 +287,7 @@ public static class OutOfDateMarks
                                          JOIN cfg.TableDef AS ot ON ot.Id = own.TableDefId
                                         WHERE own.DocumentId = m.d AND own.PeriodKey = m.p AND ot.SheetDefId = m.s)
                        AND ({withoutRun} = 1
-                            OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
-                                        WHERE r.ProjectId = @project AND r.PeriodKey = m.p AND r.Status = N'Current' AND r.DocumentId = m.d)
-                            OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
-                                        WHERE r.ProjectId = @project AND r.PeriodKey = m.p AND r.Status = N'Current' AND r.DocumentId IS NULL)
+                            /*without a run: current*/
                             /*without a run: going on*/
                             /*without a run: stored*/)
                     OPTION (RECOMPILE)
