@@ -206,7 +206,8 @@ describe('opening a document: which requests go', () => {
 
     const ofDocument = urls.filter((url) => url.startsWith('documents/1') || url.startsWith('projects/1/periods'));
     expect(ofDocument[0]).toBe('documents/1/opening');
-    expect(ofDocument[1]).toMatch(new RegExp(`^documents/1/tables/${String(opened)}\\d\\d/compact`));
+    // Which of them goes first is the matter of `requestLane`, which is off in vitest and has a test of its own.
+    expect(ofDocument.filter((url) => /\/compact/.test(url) && !url.includes('submission-targets'))[0]).toMatch(new RegExp(`^documents/1/tables/${String(opened)}\\d\\d/compact`));
     expect(urls.filter((url) => /^(documents\/1(\/tables)?(\?|$)|projects\/1\/periods)/.test(url))).toEqual([]);
     expect(duplicates(urls)).toEqual([]);
   }, SlowEnvTimeout);
@@ -217,6 +218,8 @@ describe('opening a document: which requests go', () => {
 
     expect(urls).toContain(`documents/1/tables?periodKey=${String(Month)}`);
     expect(urls.filter((url) => url.endsWith('/opening'))).toHaveLength(1);
+    // Today is no month of this project: the nearest one, January, is not where the link leads.
+    expect(urls.filter((url) => url.includes(String(Anchor)))).toEqual([]);
   }, SlowEnvTimeout);
 
   it('C06: a late answer does not put older parts over what the page has read meanwhile', async () => {

@@ -62,6 +62,10 @@ function mockFetch(layout: string): void {
           })),
         });
       }
+      // The server names the month of a link without one; the page asks nothing by a month before that answer.
+      if (url.includes('/api/v1/documents/1/opening')) {
+        return jsonResponse({ calendar: null, document: null, periodKey: layout === 'YearWithMonthColumns' ? Anchor : Current, tables: null });
+      }
       if (url.includes('/validation')) return jsonResponse({ documentId: 1, periodKey: Anchor, messages: [], validated: false });
       if (url.includes('/tables/status')) return jsonResponse([]);
       if (url.includes('/tables')) return jsonResponse([]);
