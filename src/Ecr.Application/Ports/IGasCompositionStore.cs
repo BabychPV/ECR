@@ -154,8 +154,8 @@ public interface IGasCompositionStore
     public Task<IReadOnlyList<GasLockedPeriod>> ListLockedPeriodsAsync(IReadOnlyCollection<int> registryDefIds, CancellationToken ct);
 
     /// <summary>
-    /// Waits until no sheet that reads the reference lists is being approved in a month of the given dates, and lets no approval of a submitted
-    /// one begin until the current transaction ends. Before <see cref="ListLockedPeriodsAsync(GasRegistryIds, CancellationToken)"/> in the
+    /// Waits until no sheet that reads the reference lists is being approved in a month of the given dates and no such month is being closed,
+    /// and lets neither begin until the current transaction ends. Before <see cref="ListLockedPeriodsAsync(GasRegistryIds, CancellationToken)"/> in the
     /// transaction of a change: an approval that is not committed yet is not among the locked months, and would keep a number of the
     /// composition that is no longer there.
     /// </summary>

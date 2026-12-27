@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Persistence/GasCompositionStore.cs
 using System.Data;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Errors;
 using Ecr.Application.GasComposition;
@@ -410,6 +411,41 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
             EXEC @code = sp_getapplock @Resource = @name, @LockMode = 'Shared', @LockOwner = 'Transaction', @LockTimeout = @wait;
         END;
 
+        """;
+
+    /// <summary>
+    /// After the sheets: the months of the change that are not closed, one lock for each row to the end of the transaction. The job that closes a
+    /// month writes its row first and commits later; a snapshot shows the month open until then. A closing that comes after waits for the change.
+    /// Nothing is locked when nothing reads the lists. The rows are taken by their number, like the job writes them.
+    /// </summary>
+    /// <remarks>
+    /// LOCK_TIMEOUT does not accept a variable - an integer is written into the text (not user input); it is put back before the end. A lock
+    /// not had in time is answered like that of a sheet.
+    /// </remarks>
+    private static string EnterOpenMonths(int timeoutMs) => $"""
+
+        IF @code >= 0 AND (EXISTS (SELECT 1 FROM @read) OR EXISTS (SELECT 1 FROM @formulaSheets))
+        BEGIN
+            DECLARE @months TABLE (Id int NOT NULL PRIMARY KEY);
+            INSERT INTO @months (Id)
+            SELECT p.Id FROM doc.Period AS p
+             WHERE p.State <> @Closed AND p.PeriodEnd >= @From AND (@To IS NULL OR p.PeriodStart < @To);
+
+            DECLARE @state int;
+            SET LOCK_TIMEOUT {timeoutMs.ToString(CultureInfo.InvariantCulture)};
+            BEGIN TRY
+                SELECT @state = MAX(CAST(p.State AS int))
+                  FROM @months AS m
+                 INNER LOOP JOIN doc.Period AS p WITH (REPEATABLEREAD, ROWLOCK, FORCESEEK) ON p.Id = m.Id;
+            END TRY
+            BEGIN CATCH
+                SET LOCK_TIMEOUT -1;
+                IF ERROR_NUMBER() <> 1222 THROW;
+                SET @code = {SheetEditGate.LockTimedOut.ToString(CultureInfo.InvariantCulture)};
+            END CATCH;
+            SET LOCK_TIMEOUT -1;
+        END;
+
         SET @Result = @code;
         """;
 
@@ -432,7 +468,8 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
 
         await using var command = db.Database.GetDbConnection().CreateCommand();
         command.Transaction = transaction.GetDbTransaction();
-        command.CommandText = EnterSubmittedSheets;
+        command.CommandText = EnterSubmittedSheets + EnterOpenMonths((int)Math.Min(int.MaxValue, timeout.TotalMilliseconds));
+        command.Parameters.Add(new SqlParameter("@Closed", SqlDbType.TinyInt) { Value = (byte)PeriodState.Closed });
         command.Parameters.Add(new SqlParameter("@Registries", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(registryIds) });
         command.Parameters.Add(new SqlParameter("@Versions", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(versions) });
         command.Parameters.Add(new SqlParameter("@TemplateFormula", SqlDbType.TinyInt) { Value = RegistryUse.TemplateFormulaSource });
@@ -443,8 +480,8 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
         var result = new SqlParameter("@Result", SqlDbType.Int) { Direction = ParameterDirection.Output };
         command.Parameters.Add(result);
 
-        // Longer than the wait for the locks: the server answers with its code before the client gives up.
-        command.CommandTimeout = (int)Math.Ceiling(timeout.TotalSeconds) + 30;
+        // Longer than both waits: the server answers with its code before the client gives up.
+        command.CommandTimeout = (2 * (int)Math.Ceiling(timeout.TotalSeconds)) + 30;
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
         var code = (int)result.Value!;
@@ -452,7 +489,7 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
         {
             throw new ConcurrencyConflictException(
                 ErrorCodes.SheetBusy,
-                "A sheet calculated from the gas composition is being approved: nothing is written, try again in a moment.",
+                "A sheet calculated from these data is being approved, or its month closed: nothing is written, try again in a moment.",
                 new Dictionary<string, object?> { ["messageKey"] = GasCompositionRules.BeingApprovedKey });
         }
 
