@@ -529,19 +529,21 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
                 : Busy(documentId, sheet.SheetDefId, new PeriodKey(sheet.PeriodKey), mode, code));
 
         // Read by a statement that begins after the last lock (see EnterSharedAsync); the months with row locks come with it. A state of a
-        // version without approval means nothing (WorkflowNoneQueries).
+        // version without approval means nothing (WorkflowNoneQueries). ⛔ The hints: with a plan made for small tables the server worked out the version
+        // of the month for the approvals of ALL documents, 267,875 pages for 13 states beside 1,300 others; with them it reads 258, whatever the
+        // statistics say.
         var periods = sheets.Select(s => s.PeriodKey).Distinct().ToList();
         var asked = System.Text.Json.JsonSerializer.Serialize(periods);
         var found = await db.Database
             .SqlQuery<SheetStateOrRowLock>(
                 $"""
                 SELECT a.SheetDefId, a.SheetCopyId, a.PeriodKey, a.Status
-                  FROM wf.ApprovalState AS a
+                  FROM wf.ApprovalState AS a WITH (FORCESEEK (IX_ApprovalState_Document (DocumentId, PeriodKey)))
                  WHERE a.DocumentId = {documentId}
                    AND a.PeriodKey IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({asked}) AS j)
                    AND NOT EXISTS (SELECT 1
                                      FROM doc.Document AS d
-                                     JOIN cfg.TemplateVersion AS v
+                                     JOIN cfg.TemplateVersion AS v WITH (FORCESEEK (PK_TemplateVersion (Id)))
                                        ON v.Id = CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, a.PeriodKey)
                                                       ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, a.PeriodKey) END
                                     WHERE d.Id = a.DocumentId AND v.WorkflowMode = {(byte)WorkflowMode.None})
