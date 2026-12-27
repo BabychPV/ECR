@@ -82,6 +82,19 @@ describe('columnTotals: сума того, що видно', () => {
     expect(totals.get('C1')).toEqual({ sum: '12.5', count: 2 });
   });
 
+  it('F13: a late row of an approved first month is left out of the columns the server names, and counts in the others', () => {
+    const late = { ...row('r2', { C1: '3', M10: '5' }), addedAfterApproval: true };
+    const totals = columnTotals(
+      slice(
+        [{ ...column({ code: 'C1' }), leavesLateRowsOut: true } as ColumnDto, column({ id: 2, code: 'M10' })],
+        [row('r1', { C1: '4' }), late],
+      ),
+    );
+
+    expect(totals.get('C1')).toEqual({ sum: '4', count: 1 });
+    expect(totals.get('M10')).toEqual({ sum: '5', count: 1 });
+  });
+
   it('колонка без жодного заповненого значення взагалі не має підсумку — не «0»', () => {
     const totals = columnTotals(slice([column({ code: 'C1' })], [row('r1', {}), row('r2', { C1: null })]));
 

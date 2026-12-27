@@ -339,6 +339,9 @@ public sealed record ColumnDto(
 
     /// <summary>The column is empty here for that reason; false with months named - the page of a year shows the value of the open ones.</summary>
     public bool IsLeftOut { get; init; }
+
+    /// <summary>The page of a year whose first month is approved: the total leaves out the rows added after that (<c>RowDto.AddedAfterApproval</c>).</summary>
+    public bool LeavesLateRowsOut { get; init; }
 }
 
 /// <summary>
@@ -409,4 +412,11 @@ public sealed record RowDto(
     bool IsOrphaned = false,
     CellStyleDto? Style = null,
     IReadOnlyDictionary<string, string>? Defaults = null,
-    string? ParentRowKey = null);
+    string? ParentRowKey = null)
+{
+    /// <summary>
+    /// The page of a year shows a row added after its first month was approved: not counted in the columns that say so
+    /// (<c>ColumnDto.LeavesLateRowsOut</c>) until that month is returned to work.
+    /// </summary>
+    public bool AddedAfterApproval { get; init; }
+}

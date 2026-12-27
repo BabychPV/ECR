@@ -558,6 +558,14 @@ public sealed record TableInstanceRef(
     /// <c>null</c> - not read, ask.
     /// </summary>
     public bool? HasLateColumns { get; init; }
+
+    /// <summary>
+    /// A sheet of the document is approved in the period of the instance, read with the instance itself. <c>false</c> - none, so the month has no
+    /// late rows (<c>LateRowRule</c>) and nobody asks for them; <c>null</c> - not read, ask <see cref="IRowStore.GetLateRowIdsAsync"/>.
+    /// </summary>
+    /// <remarks>Not a column of the reads that write their own SQL (years, archive): they answer <c>null</c>.</remarks>
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool? HasApprovedSheet { get; init; }
 }
 
 /// <summary>One live row key to look up in <see cref="IRowStore.GetRowIdsOfKeysAsync"/>.</summary>

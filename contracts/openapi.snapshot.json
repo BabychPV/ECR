@@ -9305,6 +9305,10 @@
             "default": false,
             "type": "boolean"
           },
+          "leavesLateRowsOut": {
+            "description": "The page of a year whose first month is approved: the total leaves out the rows added after that (`RowDto.AddedAfterApproval`).",
+            "type": "boolean"
+          },
           "lookupFilter": {
             "type": [
               "null",
@@ -9624,6 +9628,13 @@
       "CompactRowDto": {
         "description": "✎ perf-doc93: рядок компактного зрізу. Поле, якого немає, — типове значення RowDto.",
         "properties": {
+          "a": {
+            "description": "bool RowDto.AddedAfterApproval; absent - `false`.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "c": {
             "description": "Пари «індекс у IReadOnlyList&lt;string&gt; CompactTableSliceDto.CellColumns, значення» поспіль: `[0, \"1.5\", 3, null]`.\nПрисутня пара зі значенням `null` — явна порожнеча, відсутня — «не заповнювали» (R-B4), як і в IReadOnlyDictionary&lt;string, object?&gt; RowDto.Cells.",
             "type": "array"
@@ -26146,6 +26157,17 @@
               "array"
             ]
           },
+          "leftOut": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RowsLeftOutDto",
+                "description": "F13: new rows that approved months do not take; `null` - every month takes them."
+              }
+            ]
+          },
           "outOfWindow": {
             "description": "Адреси `rowKey:columnCode` комірок, записаних за політикою `Warn`\nпоза вікном доступу (`ФВ-2.16`, `D-239`): у журналі вони\nпозначені `IsOutOfWindow`. Порожній — таких не було.",
             "items": {
@@ -37681,6 +37703,10 @@
       "RowDto": {
         "description": "Рядок зі значеннями. Ключ у Cells — код колонки.",
         "properties": {
+          "addedAfterApproval": {
+            "description": "The page of a year shows a row added after its first month was approved: not counted in the columns that say so\n(`ColumnDto.LeavesLateRowsOut`) until that month is returned to work.",
+            "type": "boolean"
+          },
           "cells": {
             "additionalProperties": {},
             "description": "Значення; ключ — код колонки. Присутній ключ зі значенням\n            `null` означає <b>явну порожнечу</b>, відсутній ключ — «не заповнювали» (R-B4).",
@@ -37757,6 +37783,17 @@
       "RowKeyResponse": {
         "description": "Створений рядок динамічної таблиці.",
         "properties": {
+          "leftOut": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RowsLeftOutDto",
+                "description": "F13: the approved months that do not take the row; `null` - every month takes it."
+              }
+            ]
+          },
           "recalculationJobId": {
             "description": "Задача формул нового рядка (колонки `SHEETNAME()`); `null` — задачі немає. Клієнт стежить за нею, як за\n`recalculationJobId` PATCH.",
             "type": [
@@ -38151,6 +38188,41 @@
         },
         "required": [
           "rowKeys"
+        ],
+        "type": "object"
+      },
+      "RowsLeftOutDto": {
+        "description": "F13: new rows that approved months do not take. They count there only after the month is returned to work.",
+        "properties": {
+          "hiddenMonths": {
+            "description": "There are others, which he may not see.",
+            "type": "boolean"
+          },
+          "months": {
+            "description": "The approved months the reader may see, named by the kind of the periods of the project; `null` - he sees none of them.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rowNames": {
+            "description": "The first of the rows, as the table shows them: the number of the row, never a technical key.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "description": "How many rows there are.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "months",
+          "hiddenMonths",
+          "rowNames",
+          "rows"
         ],
         "type": "object"
       },

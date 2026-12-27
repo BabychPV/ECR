@@ -395,6 +395,7 @@ public sealed class GetTableSliceHandler(
         // ✎ HU-16 (Q-17): склад рядків таблиці «місяці в колонках» — за якорем року. Екземпляр не-якірного періоду
         // (Scheduled/Open…), створений до прапора чи до появи якоря, не має дзеркал — добираємо їх (лише рядки).
         // Прапор вимкнено / таблиця поза маршрутизацією / період сам якір — жодного звернення до бази.
+        IReadOnlySet<long> notCounted = new HashSet<long>();
         // RS: копії аркушів Q-17 не підтримують (рішення людини 03.11) — власний склад рядків, без дзеркал якоря.
         if (monthRouter is { Enabled: true } && instance.SheetCopyId is null && monthRouter.AppliesToTable(table))
         {
@@ -428,15 +429,24 @@ public sealed class GetTableSliceHandler(
                                            .ConfigureAwait(false);
                 }
             }
-            else if (anchor is not null
+            else if (anchor is not null && instance.HasApprovedSheet != false
                      && await rowStore
                          .GetLateRowIdsAsync(
-                             [tableInstanceId], new Domain.ValueObjects.PeriodKey(instance.PeriodKey), Security.LateRowsOf.Page, ct)
+                             [tableInstanceId], new Domain.ValueObjects.PeriodKey(instance.PeriodKey),
+                             snapshot.YearLayout ? Security.LateRowsOf.Month : Security.LateRowsOf.Page, ct)
                          .ConfigureAwait(false) is { Count: > 0 } late)
             {
                 // R4: the first month holds the rows of the whole year; approved, its page shows those it was approved with.
                 // The page is taken from these rows below, so its rows, its number of rows and its token have no late one either.
-                rowIds = Security.LateRows.Without(rowIds, late);
+                // F13: the page of a year shows them, marked: the sums of the approved month leave them out.
+                if (snapshot.YearLayout)
+                {
+                    notCounted = late;
+                }
+                else
+                {
+                    rowIds = Security.LateRows.Without(rowIds, late);
+                }
             }
         }
 
@@ -635,6 +645,7 @@ public sealed class GetTableSliceHandler(
             {
                 AddedAfterApprovalOf = approvedWithout.GetValueOrDefault(c.Id),
                 IsLeftOut = lateCells.LeftOut.Contains(c.Id),
+                LeavesLateRowsOut = notCounted.Count > 0 && Security.LateRows.AreLeftOutOf(c, instance.PeriodKey),
                 ShowTotal = c.ShowsTotal,
             })
             .ToList();
@@ -754,7 +765,10 @@ public sealed class GetTableSliceHandler(
                 IsOrphaned: orphans.TryGetValue(r.RowId, out var orph) && orph,
                 Style: StyleOf(styleById, r.Def?.StyleId),
                 Defaults: RowDefaults(r.Def, visibleColumnCodes),
-                ParentRowKey: r.Def?.ParentRowDefId is { } parentId ? rowKeyByDefId.GetValueOrDefault(parentId) : null))
+                ParentRowKey: r.Def?.ParentRowDefId is { } parentId ? rowKeyByDefId.GetValueOrDefault(parentId) : null)
+            {
+                AddedAfterApproval = notCounted.Contains(r.RowId),
+            })
             .ToList();
 
         // 5. Компактні мапи: grid має одразу знати, що сіре і чому (заборони),

@@ -289,6 +289,7 @@ import { useLoadingRowGuard, type LoadingPlace } from './loadingRowGuard';
 import { GridStatusBar } from './GridStatusBar';
 import { useOutOfWindowMarks } from './outOfWindowMarks';
 import {
+  isCounted,
   isTotalableColumn,
   showsTotal,
   isTotalsRow,
@@ -4973,9 +4974,12 @@ export function gridColumns(
         const calcError = calcErrorOf(slice, rowKey, column.code);
         // A row added after the first month of the year was approved has no number: the same line, and the words say which month holds it.
         const emptyYearHint = calcError === null ? (emptyYearCells.get(waitingCellKey(rowKey, column.code)) ?? null) : null;
+        // F13: a row its approved month does not have. The number stays, the sums of that month leave it out, and the words say why.
+        const lateRow = rowIndexOf(slice).get(rowKey);
+        const notCountedHint = lateRow === undefined || isCounted(lateRow, column) ? null : t('grid.rowAfterApproval');
         const calcErrorClass =
-          emptyYearHint !== null || calcError?.kind === 'Blocked' ? 'ecr-cell-calc-stale' : calcError === null ? null : 'ecr-cell-calc-error';
-        const calcErrorHintText = calcError === null ? emptyYearHint : calcErrorHint(calcError);
+          (calcError === null && notCountedHint !== null) || emptyYearHint !== null || calcError?.kind === 'Blocked' ? 'ecr-cell-calc-stale' : calcError === null ? null : 'ecr-cell-calc-error';
+        const calcErrorHintText = calcError === null ? (emptyYearHint ?? notCountedHint) : calcErrorHint(calcError);
 
         // The source has another value than the approved one: a corner on top of the state, the words in `title`.
         const sourceWaits = waitingCells.size > 0 && waitingCells.has(waitingCellKey(rowKey, column.code));
