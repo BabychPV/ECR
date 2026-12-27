@@ -268,7 +268,8 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
         return [.. entries.Select(e =>
         {
             var v = new Row(values, fields, e.Id);
-            return new GasComponentRecord(e.Id, e.Code, NamesOf(e.Code, e.DisplayL10n), v.Text("FORMULA"), v.Number("MW"), e.Ordinal,
+            return new GasComponentRecord(e.Id, e.Code, NamesOf(e.Code, e.DisplayL10n), v.Text(FlertCompositionSchema.ComponentFormula),
+                v.Number(FlertCompositionSchema.ComponentMolarMass), e.Ordinal,
                 v.Text(FlertCompositionSchema.ComponentGroup));
         })];
     }

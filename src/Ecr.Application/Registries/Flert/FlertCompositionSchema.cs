@@ -128,6 +128,12 @@ public static class FlertCompositionSchema
     /// <summary>GAS_COMPOSITION: мол.%.</summary>
     public const string RowMolPct = "MOL_PCT";
 
+    /// <summary>COMPONENT: chemical formula. A field of the product: the provisioning creates it, like every other field named here.</summary>
+    public const string ComponentFormula = "FORMULA";
+
+    /// <summary>COMPONENT: molar mass, g/mol. A field of the product, as <see cref="ComponentFormula"/>.</summary>
+    public const string ComponentMolarMass = "MW";
+
     /// <summary>COMPONENT: ім'я колонки FLERT / HYSYS (псевдонім імпорту).</summary>
     public const string ComponentHysysName = "HYSYS_NAME";
 

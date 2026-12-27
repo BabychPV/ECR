@@ -153,9 +153,9 @@ public const string ProvisionOperation = "ProvisionFlert";
 
     private static readonly (string Code, string En, string Ru, CellDataType Type, bool Required)[] ComponentFields =
     [
-        ("FORMULA", "Formula", "Формула", CellDataType.String, false),
+        (FlertCompositionSchema.ComponentFormula, "Formula", "Формула", CellDataType.String, false),
         (FlertCompositionSchema.ComponentHysysName, "HYSYS / source column", "Имя HYSYS / колонки источника", CellDataType.String, false),
-        ("MW", "Molar mass, g/mol", "Молярная масса, г/моль", CellDataType.Decimal, false),
+        (FlertCompositionSchema.ComponentMolarMass, "Molar mass, g/mol", "Молярная масса, г/моль", CellDataType.Decimal, false),
         ("N_C", "Carbon atoms", "Атомов C", CellDataType.Int, false),
         ("N_H", "Hydrogen atoms", "Атомов H", CellDataType.Int, false),
         ("N_S", "Sulphur atoms", "Атомов S", CellDataType.Int, false),

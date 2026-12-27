@@ -1083,6 +1083,10 @@ public sealed partial class GasCompositionService(
     private static IReadOnlyList<int> Normalized(IReadOnlyList<int> registryIds, IReadOnlyList<int> pair)
         => registryIds.Intersect(pair).Any() ? [.. registryIds.Union(pair)] : registryIds;
 
+    /// <summary>
+    /// The month of a calculation subject. Its keys are always months (<c>RunCalcSubjectHandler</c> refuses another one); a period of a project
+    /// can be a quarter or a year and is never found this way, only by its dates or its year.
+    /// </summary>
     private static int? PeriodKey(DateOnly? date) => date is { } d ? (d.Year * 100) + d.Month : null;
 
     /// <summary>✎ integ-flert-ui: ціль злиття проходу перерахунку суб'єктів за зміною складу.</summary>
