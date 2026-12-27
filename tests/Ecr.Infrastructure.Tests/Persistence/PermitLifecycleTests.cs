@@ -53,7 +53,7 @@ public sealed class PermitLifecycleTests(SqlServerFixture sql)
         // Повторна активація — не чернетка.
         await using var again = await h.NextRequestAsync();
         var notDraft = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => again.ActivatePermit.HandleAsync(a.Id, default));
-        Assert.Equal("err.ECR-PRM-4096.notDraft", notDraft.Details!["messageKey"]);
+        Assert.Equal(("err.ECR-PRM-4096.notDraft", "LC-1"), (notDraft.Details!["messageKey"], notDraft.Details.GetValueOrDefault("number")));
 
         // Перетин із чинним A — 4092; сама чернетка A не заважала створенню (R2).
         await using var clash = await h.NextRequestAsync();
@@ -97,7 +97,7 @@ public sealed class PermitLifecycleTests(SqlServerFixture sql)
         await using var draftEnd = await h.NextRequestAsync();
         var notActive = await Assert.ThrowsAsync<ConcurrencyConflictException>(
             () => draftEnd.EndPermit.HandleAsync(permit.Id, new EndPermitRequest("достатньо довга причина", new DateOnly(2026, 12, 1)), default));
-        Assert.Equal("err.ECR-PRM-4096.notActive", notActive.Details!["messageKey"]);
+        Assert.Equal(("err.ECR-PRM-4096.notActive", "LC-END"), (notActive.Details!["messageKey"], notActive.Details.GetValueOrDefault("number")));
 
         await using var activate = await h.NextRequestAsync();
         await activate.ActivatePermit.HandleAsync(permit.Id, default);
@@ -144,7 +144,7 @@ public sealed class PermitLifecycleTests(SqlServerFixture sql)
         // Чернетку не поновлюють.
         await using var draftRenew = await h.NextRequestAsync();
         var notRenewable = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => draftRenew.RenewPermit.HandleAsync(source.Id, null, default));
-        Assert.Equal("err.ECR-PRM-4096.notRenewable", notRenewable.Details!["messageKey"]);
+        Assert.Equal(("err.ECR-PRM-4096.notRenewable", "LC-RN"), (notRenewable.Details!["messageKey"], notRenewable.Details.GetValueOrDefault("number")));
 
         await using var activate = await h.NextRequestAsync();
         await activate.ActivatePermit.HandleAsync(source.Id, default);

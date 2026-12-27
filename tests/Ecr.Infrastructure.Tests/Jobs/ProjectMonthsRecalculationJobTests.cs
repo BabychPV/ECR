@@ -82,6 +82,9 @@ public sealed class ProjectMonthsRecalculationJobTests
         var error = await Assert.ThrowsAsync<BusinessRuleException>(() => world.RunAsync(world.Jobs[^1].Request));
 
         Assert.False(JobRetryPolicy.IsWorthRetrying(error));
+
+        // J16: the reason names the documents, the server log is closed to the person who reads it.
+        Assert.Equal("1", error.Details!.GetValueOrDefault("documentIds"));
         Assert.Equal([30.0, 60.0, 120.0], world.Jobs.Select(j => j.Delay.TotalSeconds));
         Assert.Equal([1, 2, 3], world.Jobs.Select(j => j.Request.Attempt));
         Assert.All(world.Jobs, j => Assert.Equal([1L], j.Request.Documents.Select(d => d.Document)));
