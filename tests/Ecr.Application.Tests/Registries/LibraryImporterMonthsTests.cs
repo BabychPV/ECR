@@ -1,6 +1,7 @@
 using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries.Retirement;
+using Ecr.Domain.Abstractions;
 using Ecr.TestKit;
 using NSubstitute;
 using Xunit;
@@ -15,6 +16,7 @@ public sealed class LibraryImporterMonthsTests
 {
     private const int Library = 1;
     private const int Importer = 2;
+    private static readonly int[] ImporterVersions = [20, 21, 22];
 
     /// <summary>
     /// The first version of the importer reads a formula that the edition of March 2099 doesn't have; from June on a second version reads nothing.
@@ -110,7 +112,7 @@ public sealed class LibraryImporterMonthsTests
         store.ListMethodologyVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(versions);
         store.ListUnapprovedMonthsAsync(Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(months);
         store.ListImportsAsync(Arg.Any<CancellationToken>())
-            .Returns(new[] { 20, 21, 22 }.ToLookup(version => version, _ => Library));
+            .Returns(ImporterVersions.ToLookup(version => version, _ => Library));
         store.ListFormulaTextsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(call => formulas.Where(f => call.Arg<IReadOnlyCollection<int>>().Contains(f.VersionId)).ToList());
 

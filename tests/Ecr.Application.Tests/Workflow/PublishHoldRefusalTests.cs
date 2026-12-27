@@ -80,7 +80,7 @@ public sealed class PublishHoldRefusalTests
 
         async Task<object?> MonthsOfAsync(ISourceCascadePendingGate gate)
             => (await SourceCascadePendingCheck.FindAsync(
-                gate, DocumentId, Period, "Submit", CancellationToken.None, seesMonth: (_, _) => Task.FromResult(true), names: names))!
+                gate, DocumentId, Period, "Submit", CancellationToken.None, seesMonth: (_, _, _) => Task.FromResult(true), names: names))!
                 .Details!.GetValueOrDefault("months");
     }
 
