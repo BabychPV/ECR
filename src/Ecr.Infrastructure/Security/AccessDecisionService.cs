@@ -3736,12 +3736,21 @@ public sealed class AccessDecisionService(
         => snapshot.Sheets.FirstOrDefault(s => s.Id == sheetDefId)?.TemplateVersionId ?? snapshot.TemplateVersionId;
 
     /// <summary>✎ B79 (квіз 16.11): аркуш документа → Id його КОПІЙ (включених) — для замків аркушів-читачів. Один запит.</summary>
+    /// <remarks>
+    /// By the code of the sheet, in every version of its template: after a move from a later year on the copies name the sheets
+    /// of the new version, and the earlier months stand on the old one. A sheet without the same code there is not found.
+    /// </remarks>
     private async Task<Dictionary<int, IReadOnlyList<long>>> SheetCopiesAsync(long documentId, CancellationToken ct)
     {
-        var rows = await db.DocumentSheets
-            .AsNoTracking()
-            .Where(s => s.DocumentId == documentId && s.CopyOfId != null && s.IsIncluded)
-            .Select(s => new { s.SheetDefId, s.Id })
+        var rows = await (
+                from copy in db.DocumentSheets.AsNoTracking()
+                where copy.DocumentId == documentId && copy.CopyOfId != null && copy.IsIncluded
+                join named in db.SheetDefs.AsNoTracking() on copy.SheetDefId equals named.Id
+                join current in db.TemplateVersions.AsNoTracking() on named.TemplateVersionId equals current.Id
+                join version in db.TemplateVersions.AsNoTracking() on current.TemplateId equals version.TemplateId
+                join sheet in db.SheetDefs.AsNoTracking()
+                    on new { TemplateVersionId = version.Id, named.Code } equals new { sheet.TemplateVersionId, sheet.Code }
+                select new { SheetDefId = sheet.Id, copy.Id })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
