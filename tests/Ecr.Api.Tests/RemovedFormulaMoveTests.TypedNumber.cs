@@ -100,6 +100,11 @@ public sealed partial class RemovedFormulaMoveTests
     {
         var s = await _moves.ArrangeAsync(
             DocumentVersionMigrationTests.Target.OnlyLabels, publishTarget: false, extraPermission: permission).ConfigureAwait(false);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO sec.RolePermission (RoleId, PermissionCode)
+             SELECT RoleId, N'Document.View' FROM sec.RoleAssignment WHERE UserId = {s.UserId}
+             """).ConfigureAwait(false);
         var opened = (s.Doc.PeriodKey.Value, s.Doc.TableInstanceId);
         if (yearLayout)
         {

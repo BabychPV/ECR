@@ -96,18 +96,23 @@ public sealed partial class RemovedFormulaMoveTests(SqlServerFixture sql)
         }
     }
 
-    /// <summary>A formula of a row that names no column fills the columns of the row that take a number; where the new version has it still, the number stays.</summary>
+    /// <summary>
+    /// A formula of a row that names no column fills the columns of the row that take a number, one of a cell only that cell; where the new version has it
+    /// still, the number stays.
+    /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(FormulaScope.Row, false)]
+    [InlineData(FormulaScope.Row, true)]
+    [InlineData(FormulaScope.Cell, false)]
+    [InlineData(FormulaScope.Cell, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "P61")]
-    public async Task A_number_of_a_formula_of_a_row_goes_only_with_that_formula(bool stays)
+    public async Task A_number_of_a_formula_of_a_row_or_a_cell_goes_only_with_that_formula(FormulaScope scope, bool stays)
     {
         var s = await _moves.ArrangeAsync(DocumentVersionMigrationTests.Target.OnlyLabels, publishTarget: false).ConfigureAwait(true);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
-        await PublishAsync(db, s, FormulaScope.Row, stays, yearLayout: false).ConfigureAwait(true);
+        await PublishAsync(db, s, scope, stays, yearLayout: false).ConfigureAwait(true);
 
         var (named, left, journal) = await MoveAsync(s).ConfigureAwait(true);
 
@@ -152,9 +157,9 @@ public sealed partial class RemovedFormulaMoveTests(SqlServerFixture sql)
         Ecr.Infrastructure.Persistence.EcrDbContext db, DocumentVersionMigrationTests.Scenario s, FormulaScope scope, bool stays, bool yearLayout)
     {
         var (from, to) = (s.Doc.ColumnDefIds[1], s.TargetColumns["C2"]);
-        int? column = scope == FormulaScope.Column ? from : null;
-        int? row = scope == FormulaScope.Row ? s.Doc.RowDefIds[0] : null;
-        var type = scope == FormulaScope.Row ? CellDataType.Formula : CellDataType.Calculated;
+        int? column = scope == FormulaScope.Row ? null : from;
+        int? row = scope == FormulaScope.Column ? null : s.Doc.RowDefIds[0];
+        var type = scope == FormulaScope.Column ? CellDataType.Calculated : CellDataType.Formula;
         await db.Database.ExecuteSqlAsync(
             $"""
              UPDATE cfg.ColumnDef SET DataType = {(byte)type} WHERE Id IN ({from}, {to});
@@ -166,8 +171,8 @@ public sealed partial class RemovedFormulaMoveTests(SqlServerFixture sql)
         {
             await db.Database.ExecuteSqlAsync(
                 $"""
-                 INSERT INTO cfg.FormulaDef (TableDefId, RowDefId, Scope, Dialect, Expression)
-                 SELECT r.TableDefId, r.Id, {(byte)scope}, 0, N'6 * 7'
+                 INSERT INTO cfg.FormulaDef (TableDefId, ColumnDefId, RowDefId, Scope, Dialect, Expression)
+                 SELECT r.TableDefId, CASE WHEN {(byte)scope} = {(byte)FormulaScope.Cell} THEN {to} END, r.Id, {(byte)scope}, 0, N'6 * 7'
                    FROM cfg.RowDef AS r JOIN cfg.RowDef AS o ON o.RowKey = r.RowKey
                   WHERE r.TableDefId = {s.TargetTableDefId} AND o.Id = {row};
                  """).ConfigureAwait(false);
@@ -183,7 +188,11 @@ public sealed partial class RemovedFormulaMoveTests(SqlServerFixture sql)
     }
 
     /// <summary>Preview, then the move: what the preview names, the number of the first row and how many entries say that it is gone.</summary>
-    private async Task<(string? Named, decimal? Left, int Journal)> MoveAsync(DocumentVersionMigrationTests.Scenario s)
+    /// <param name="s">Scenario.</param>
+    /// <param name="replaced">How many typed numbers the preview says are replaced.</param>
+    /// <param name="kind">The kind of the item to look for.</param>
+    private async Task<(string? Named, decimal? Left, int Journal)> MoveAsync(
+        DocumentVersionMigrationTests.Scenario s, long replaced = 0, string kind = Kind)
     {
         using var app = new EcrApiFactory(sql);
         using var client = await DocumentVersionMigrationTests.SignedInAsync(app, s.UserName).ConfigureAwait(false);
@@ -191,8 +200,8 @@ public sealed partial class RemovedFormulaMoveTests(SqlServerFixture sql)
         var preview = await dry.Content.ReadAsStringAsync().ConfigureAwait(false);
         Assert.True(dry.StatusCode == HttpStatusCode.OK, preview);
         var items = JsonDocument.Parse(preview).RootElement.GetProperty("items").EnumerateArray().ToList();
-        Assert.DoesNotContain(items, i => i.GetProperty("kind").GetString() == "OverrideLost");
-        var named = items.Where(i => i.GetProperty("kind").GetString() == Kind).ToList();
+        Assert.Equal(replaced, items.Where(i => i.GetProperty("kind").GetString() == "OverrideLost").Sum(i => i.GetProperty("values").GetInt64()));
+        var named = items.Where(i => i.GetProperty("kind").GetString() == kind).ToList();
         Assert.All(named, i => Assert.EndsWith($".C2_{s.Tag}", i.GetProperty("path").GetString(), StringComparison.Ordinal));
 
         using var moved = await DocumentVersionMigrationTests.PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(false);
