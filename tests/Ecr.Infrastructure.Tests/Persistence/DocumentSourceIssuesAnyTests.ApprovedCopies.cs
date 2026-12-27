@@ -1,6 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/DocumentSourceIssuesAnyTests.ApprovedCopies.cs
 using Ecr.Application.Ports;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -60,13 +61,38 @@ public sealed partial class DocumentSourceIssuesAnyTests
         Assert.Null(Assert.Single(await ListAsync(land.DocumentId)).ApprovedSheets);
     }
 
-    /// <summary>The panel names the sheet of the copy once, and the document list marks the month.</summary>
+    /// <summary>The original and its copy both hold older numbers while another sheet is open: each has its number, as on its tab.</summary>
+    /// <remarks>Red before the repair: one name without a number for the two.</remarks>
+    [Fact]
+    [Trait("Requirement", "sweep-B-1")]
+    public async Task The_original_and_its_copy_are_named_apart()
+    {
+        var w = await ArrangeAsync();
+        var land = w.World.Land;
+        await ApproveLandAsync(w);
+        await SourceIssueWorld.AddCopyStateAsync(sql, land.DocumentId, land.SheetDefId, March, Approved.AddHours(-1), Approved);
+        await OpenSheetBesideAsync(w);
+
+        await ChangeAsync(w.World.Source.DocumentId, w.BoundColumnId, Approved.AddHours(2));
+
+        var name = await LandSheetNameAsync(w);
+        Assert.Equal([$"{name} 1", $"{name} 2"], Assert.Single(await ListAsync(land.DocumentId)).ApprovedSheets?.Select(s => s.NameL10n.Values["en"]));
+        Assert.Equal([March], (await ListedAsync([land.DocumentId]))[land.DocumentId]);
+    }
+
+    private async Task<string> LandSheetNameAsync(AnyWorld w)
+    {
+        await using var db = sql.CreateContext();
+        return (await db.SheetDefs.AsNoTracking().Where(s => s.Id == w.World.Land.SheetDefId).Select(s => s.NameL10n).SingleAsync()).Values["en"];
+    }
+
+    /// <summary>The panel names the copy with its number, and the document list marks the month.</summary>
     private async Task AssertCopyNamedAsync(AnyWorld w)
     {
         var land = w.World.Land;
         var issue = Assert.Single(await ListAsync(land.DocumentId));
         Assert.Equal((ISourceIssueReader.SourceChangedAfterApproval, (DateTime?)Approved), (issue.Kind, issue.ApprovedAt));
-        Assert.Equal([land.SheetDefId], issue.ApprovedSheets?.Select(s => s.SheetDefId));
+        Assert.Equal([$"{await LandSheetNameAsync(w)} 2"], issue.ApprovedSheets?.Select(s => s.NameL10n.Values["en"]));
         Assert.Equal([March], (await ListedAsync([land.DocumentId]))[land.DocumentId]);
     }
 }
