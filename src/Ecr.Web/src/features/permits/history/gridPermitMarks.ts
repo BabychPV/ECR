@@ -140,7 +140,9 @@ function splitHint(mark: SplitCellMark): string {
   const { month } = monthOf(mark.month.month);
   const name = formatMonthName(month);
   if (mark.isCalculated) {
-    if (!mark.outOfDate) return t('permits.divide.divided', { month: name });
+    if (mark.isSplit) return t('permits.divide.divided', { month: name });
+    // A number a person put in place of the formula's one, not divided yet: the words of the Inspector.
+    if (!mark.outOfDate) return t('permits.divide.why', { month: name, ...wholeTo(mark) });
     const { entered, number } = divideNumbers(mark);
 
     return t('permits.divide.outOfDate', { month: name, entered: formatDecimal(entered) ?? entered, number: formatDecimal(number) ?? number, ...wholeTo(mark) });

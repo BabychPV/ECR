@@ -105,6 +105,8 @@ public sealed partial class MonthMirrorYearNumberTests
                 if (ofTotal)
                 {
                     await AddTotalAsync(s, SharedNumber).ConfigureAwait(false);
+                    // An empty cell is not a zero: January + October is empty while one of them is.
+                    await PutAsync(s, Jan, s.RowKey, "M1", 0m).ConfigureAwait(false);
                 }
                 else
                 {

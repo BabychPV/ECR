@@ -44,6 +44,13 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
 
     private const string ArchivePartBefore = "AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id)";
 
+    /// <summary>F252: the rows and cells of the owner months are looked up by key; golden leaves the way to the server.</summary>
+    private static readonly (string Now, string Before)[] OwnerSeeks =
+    [
+        ("JOIN doc.TableRow AS ow WITH (FORCESEEK) ON ", "JOIN doc.TableRow AS ow ON "),
+        ("JOIN doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId))) ON x.PeriodKey = ow.PeriodKey ", "JOIN doc.CellValue AS x ON x.PeriodKey = ow.PeriodKey "),
+    ];
+
     /// <summary>The own run is not read for a row of a year sheet, whose numbers come from the owner months.</summary>
     private const string OwnRunLeftOut = " AND NOT (p.PeriodKind = 0 AND ti.SheetCopyId IS NULL)";
 
@@ -160,7 +167,7 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
                     withOwnRun++;
                 }
 
-                now = WithoutOwnerSource(now);
+                now = OwnerSeeks.Aggregate(WithoutOwnerSource(now), (t, seek) => t.Replace(seek.Now, seek.Before, StringComparison.Ordinal));
 
                 // Where a join hint fixes the order, the sheet is joined before the rows: the same lines in another place.
                 if (now.Contains(" HASH JOIN ", StringComparison.Ordinal) || now.Contains(" LOOP JOIN ", StringComparison.Ordinal))

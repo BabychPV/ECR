@@ -857,10 +857,14 @@ internal sealed partial class SupersededResultsPurger(
     {
         for (var attempt = 1; ; attempt++)
         {
+            var reset = false;
             try
             {
-                await using var command = CreateCommand(sql, parameters());
-                return Convert.ToInt32(await command.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+                // The settings of the session go back with the statement itself; only one that failed needs a command more (ResetSessionAsync).
+                await using var command = CreateCommand($"{sql}\n{SessionDefaultsSql}", parameters());
+                var count = Convert.ToInt32(await command.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+                reset = true;
+                return count;
             }
             catch (SqlException ex)
                 when ((ex.Number is DeadlockVictimError or LockTimeoutError) && attempt < Attempts)
@@ -869,7 +873,10 @@ internal sealed partial class SupersededResultsPurger(
             }
             finally
             {
-                await ResetSessionAsync().ConfigureAwait(false);
+                if (!reset)
+                {
+                    await ResetSessionAsync().ConfigureAwait(false);
+                }
             }
         }
     }
@@ -884,12 +891,15 @@ internal sealed partial class SupersededResultsPurger(
     private static SqlParameter Clone(SqlParameter p)
         => new(p.ParameterName, p.SqlDbType) { Value = p.Value };
 
+    /// <summary>What the statements of the cleaning change for their session, as it was.</summary>
+    private const string SessionDefaultsSql = "SET DEADLOCK_PRIORITY NORMAL; SET LOCK_TIMEOUT -1; SET XACT_ABORT OFF;";
+
     private async Task ResetSessionAsync()
     {
         try
         {
             await using var command = db.Database.GetDbConnection().CreateCommand();
-            command.CommandText = "SET DEADLOCK_PRIORITY NORMAL; SET LOCK_TIMEOUT -1; SET XACT_ABORT OFF;";
+            command.CommandText = SessionDefaultsSql;
             command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
             await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
         }
