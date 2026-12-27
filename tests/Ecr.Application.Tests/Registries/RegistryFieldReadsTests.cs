@@ -80,7 +80,8 @@ public sealed class RegistryFieldReadsTests
         var current = CurrentMethodologyVersions.Of(
             versions,
             [.. months.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                .Select(m => DateOnly.Parse(m, System.Globalization.CultureInfo.InvariantCulture))]);
+                .Select(m => DateOnly.Parse(m, System.Globalization.CultureInfo.InvariantCulture))
+                .Select(m => (m, m.AddMonths(1).AddDays(-1)))]);
 
         Assert.Equal(expected, string.Join(',', current.Select(v => v.Version.Id).Order()));
     }

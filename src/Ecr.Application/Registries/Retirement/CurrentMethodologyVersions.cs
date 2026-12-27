@@ -4,36 +4,44 @@ using Ecr.Domain.Entities.Calculations;
 namespace Ecr.Application.Registries.Retirement;
 
 /// <summary>
-/// Which methodology versions count: by the rule of the run a month takes the highest published or deprecated version that
-/// starts no later than its last day (<see cref="MethodologyVersionKey.Currency"/>); the months are those not approved yet. The newest
-/// published version counts in any case.
+/// Which methodology versions count: those in force on any day of a period. A document is calculated with the version of the last day, a
+/// calculation without a document with the version of the day of each row; on a day it is the highest published or deprecated one that
+/// has started (<see cref="MethodologyVersionKey.Currency"/>). The periods are those not approved yet. The newest published version counts in
+/// any case.
 /// </summary>
 public static class CurrentMethodologyVersions
 {
-    /// <summary>Versions that count, each with the last days of the periods that take it (none for a version that only is the newest).</summary>
+    /// <summary>Versions that count, each with the periods it is in force in (none for a version that only is the newest).</summary>
     /// <param name="versions">Published and deprecated versions.</param>
-    /// <param name="months">Last days of the periods that are not approved: the run takes the version of that day.</param>
-    public static IReadOnlyList<(MethodologyReaderVersion Version, IReadOnlyList<DateOnly> Months)> Of(
-        IReadOnlyList<MethodologyReaderVersion> versions, IReadOnlyCollection<DateOnly> months)
+    /// <param name="periods">First and last days of the periods that are not approved.</param>
+    public static IReadOnlyList<(MethodologyReaderVersion Version, IReadOnlyList<(DateOnly Start, DateOnly End)> Periods)> Of(
+        IReadOnlyList<MethodologyReaderVersion> versions, IReadOnlyCollection<(DateOnly Start, DateOnly End)> periods)
     {
         ArgumentNullException.ThrowIfNull(versions);
-        ArgumentNullException.ThrowIfNull(months);
+        ArgumentNullException.ThrowIfNull(periods);
 
-        var result = new List<(MethodologyReaderVersion, IReadOnlyList<DateOnly>)>();
-        var ordered = months.Distinct().Order().ToList();
+        var result = new List<(MethodologyReaderVersion, IReadOnlyList<(DateOnly Start, DateOnly End)>)>();
+        var ordered = periods.Distinct().Order().ToList();
         foreach (var methodology in versions.Where(v => v.EffectiveFrom is not null).GroupBy(v => v.MethodologyId))
         {
             var highestFirst = methodology
                 .OrderByDescending(v => new MethodologyVersionKey(v.EffectiveFrom, v.Version, v.Id), MethodologyVersionKey.Currency)
                 .ToList();
-            var taken = ordered
-                .Select(month => (Month: month, Version: highestFirst.Find(v => v.EffectiveFrom <= month)))
-                .Where(m => m.Version is not null)
-                .ToLookup(m => m.Version!.Id, m => m.Month);
             var newest = highestFirst.Find(v => v.IsPublished);
-            result.AddRange(highestFirst
-                .Where(v => v == newest || taken.Contains(v.Id))
-                .Select(v => (v, (IReadOnlyList<DateOnly>)[.. taken[v.Id]])));
+            DateOnly? next = null;
+            foreach (var version in highestFirst)
+            {
+                // Of several that start on one day only the highest is ever in force.
+                var from = version.EffectiveFrom!.Value;
+                List<(DateOnly Start, DateOnly End)> taken = next is null || from < next
+                    ? [.. ordered.Where(p => from <= p.End && (next is null || p.Start < next))]
+                    : [];
+                next = from;
+                if (version == newest || taken.Count > 0)
+                {
+                    result.Add((version, taken));
+                }
+            }
         }
 
         return result;
