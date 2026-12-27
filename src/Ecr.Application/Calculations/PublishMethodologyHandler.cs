@@ -2046,85 +2046,66 @@ public sealed class PublishMethodologyHandler(
     private async Task<PublishRecalculationOutcome?> QueueRangeRecalculationAsync(
         Methodology methodology, MethodologyVersion version, CancellationToken ct)
     {
+        // Consumed once: a later publish in the same scope never dispatches this request's intent.
+        var publishIntent = _publishIntent;
+        _publishIntent = null;
+        if (recalcOutbox is not null && publishIntent is { } intent)
+        {
+            // The intent looks for the calculations that ran during the publication too, and is repeated until it is done.
+            _publishMarks = null;
+            var outcome = await recalcOutbox.DispatchNowAsync(intent, ct).ConfigureAwait(false);
+            return outcome?.Detail as PublishRecalculationOutcome ?? new PublishRecalculationOutcome(0, 0, 0, Failed: true);
+        }
+
         await MarkOverlappingRunAsync(methodology, version).ConfigureAwait(false);
         if (recalculation is null)
         {
             return null;
         }
 
-        // Consumed once: a later publish in the same scope never dispatches this request's intent.
-        var publishIntent = _publishIntent;
-        _publishIntent = null;
-        if (recalcOutbox is not null && publishIntent is { } intent)
-        {
-            var outcome = await recalcOutbox.DispatchNowAsync(intent, ct).ConfigureAwait(false);
-            return outcome?.Detail as PublishRecalculationOutcome ?? new PublishRecalculationOutcome(0, 0, 0, Failed: true);
-        }
-
         return await MethodologyPublishRecalculation.EnqueueAsync(bindings, recalculation, logger, methodology, version, ct);
     }
 
-    /// <summary>A3: the range-recalculation intent and the marks of its months, the last statements of the publish transaction.</summary>
+    /// <summary>A3: the marks of the months in the range and the intent to recalculate them, the last statements of the publish transaction.</summary>
     /// <remarks>
     /// ⛔ F46: the numbers of these months are old from the publication on, whatever becomes of the jobs. The marks come last: a calculation
-    /// that began before them does not take them away.
+    /// that began before them does not take them away. Only the intent follows them: it tells what was marked and since when, so a calculation that
+    /// begins between the marks and the commit is looked for after the commit, however often that fails (G06).
     /// </remarks>
     private async Task AddPublishIntentAsync(Methodology methodology, MethodologyVersion version, CancellationToken ct)
     {
         _publishMarks = null;
-        _publishIntent = await recalcOutbox
-            .TryAddAsync(recalculation is null ? null : RecalcIntents.ForMethodologyPublish(methodology.Id, version.Id), ct)
-            .ConfigureAwait(false);
-        if (bindingMonths is null)
+        _publishIntent = null;
+        if (bindingMonths is not null)
         {
-            return;
+            var at = clock.UtcNow;
+            var tables = await bindings.ListReachedTablesAsync(methodology.Id, ct).ConfigureAwait(false);
+            var months = await OverlappingRunMark
+                .ListInForceAsync(bindingMonths, recalculation, tables, at, clock.UtcNow, methodology, version, ct).ConfigureAwait(false);
+            var written = months.Count > 0 ? await bindingMonths.MarkPublishedAsync(tables, months, ct).ConfigureAwait(false) : 0;
+
+            // ⛔ Only what was written: months taken for marked are asked after the commit only for the runs that began since.
+            _publishMarks = new PublicationMarks(tables, written > 0 ? months : [], at);
         }
 
-        var at = clock.UtcNow;
-        var tables = await bindings.ListReachedTablesAsync(methodology.Id, ct).ConfigureAwait(false);
-        var months = await MonthsInForceAsync(tables, at, methodology, version, ct).ConfigureAwait(false);
-        var written = months.Count > 0 ? await bindingMonths.MarkPublishedAsync(tables, months, ct).ConfigureAwait(false) : 0;
-
-        // ⛔ Only what was written: months taken for marked are asked after the commit only for the runs that began since.
-        _publishMarks = new PublicationMarks(tables, written > 0 ? months : [], at);
+        if (recalculation is not null)
+        {
+            _publishIntent = await recalcOutbox
+                .TryAddAsync(
+                    RecalcIntents.ForMethodologyPublish(methodology.Id, version.Id, _publishMarks?.At, _publishMarks?.Months.Count > 0), ct)
+                .ConfigureAwait(false);
+        }
     }
 
     /// <summary>
-    /// Months of the tables that are calculated, or were being calculated since <paramref name="since"/> (a first calculation too: it may have read the
-    /// version from before), in which the version is in force (the rule of the engine) and which the publication recalculates. The
-    /// mark says that the system calculates the month by itself, so a month that is closed or archived gets none: when it opens, its number is
-    /// compared with the publications.
-    /// </summary>
-    private async Task<IReadOnlyList<CalculatedTableMonth>> MonthsInForceAsync(
-        IReadOnlyList<int> tables, DateTime since, Methodology methodology, MethodologyVersion version, CancellationToken ct)
-    {
-        if (bindingMonths is null || tables.Count == 0)
-        {
-            return [];
-        }
-
-        var months = (await OverlappingRunMark.ListReachedAsync(bindingMonths, tables, since, clock.UtcNow, ct).ConfigureAwait(false))
-            .Where(m => ReferenceEquals(methodology.VersionOn(m.PeriodEnd), version))
-            .ToList();
-        if (months.Count == 0 || recalculation is null)
-        {
-            return months;
-        }
-
-        static CalculationTarget TargetOf(CalculatedTableMonth m) => new(m.DocumentId, new PeriodKey(m.PeriodKey));
-        var calculable = (await recalculation.FilterRecalculableAsync([.. months.Select(TargetOf)], ct).ConfigureAwait(false)).ToHashSet();
-        return months.FindAll(m => calculable.Contains(TargetOf(m)));
-    }
-
-    /// <summary>
-    /// After the commit: a calculation that ran during the publication may have read the old version, its months are marked again. Never
-    /// throws: the version is published.
+    /// Without an intent, after the commit: a calculation that ran during the publication may have read the old version, its months are marked again.
+    /// Never throws: the version is published.
     /// </summary>
     private async Task MarkOverlappingRunAsync(Methodology methodology, MethodologyVersion version)
     {
         var marks = _publishMarks;
         _publishMarks = null;
-        if (marks is null || marks.Tables.Count == 0 || bindingMonths is null)
+        if (marks is null || marks.Tables.Count == 0 || bindingMonths is not { } store)
         {
             return;
         }
@@ -2133,8 +2114,10 @@ public sealed class PublishMethodologyHandler(
         {
             await OverlappingRunMark
                 .WriteAsync(
-                    bindingMonths, marks.Tables, marks.At, marks.Months,
-                    token => MonthsInForceAsync(marks.Tables, marks.At, methodology, version, token), published: true)
+                    store, marks.Tables, marks.At, marks.Months,
+                    token => OverlappingRunMark.ListInForceAsync(
+                        store, recalculation, marks.Tables, marks.At, clock.UtcNow, methodology, version, token),
+                    published: true)
                 .ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

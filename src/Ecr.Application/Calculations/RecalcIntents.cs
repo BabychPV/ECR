@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 
 namespace Ecr.Application.Calculations;
 
@@ -70,8 +71,10 @@ public static class RecalcIntents
     /// <summary>A3 intent.</summary>
     /// <param name="methodologyId">Methodology.</param>
     /// <param name="versionId">The published version.</param>
-    public static RecalcIntent ForMethodologyPublish(int methodologyId, int versionId)
-        => Create(MethodologyPublished, Invariant($"version{versionId}"), new MethodologyPublishedPayload(methodologyId, versionId));
+    /// <param name="at">Moment of the publication, before its months were listed; <c>null</c> - nobody marks months.</param>
+    /// <param name="marked">The publication has marked months itself.</param>
+    public static RecalcIntent ForMethodologyPublish(int methodologyId, int versionId, DateTime? at = null, bool marked = false)
+        => Create(MethodologyPublished, Invariant($"version{versionId}"), new MethodologyPublishedPayload(methodologyId, versionId, at, marked));
 
     /// <summary>One document and year of a published range.</summary>
     /// <remarks>The key names the periods, not the version: two publishes over the same periods are the same work.</remarks>
@@ -172,8 +175,8 @@ public static class RecalcIntents
     /// <summary>A2 payload.</summary>
     public sealed record OpenedPeriodPayload(int ProjectId, IReadOnlyList<int> PeriodKeys);
 
-    /// <summary>A3 payload.</summary>
-    public sealed record MethodologyPublishedPayload(int MethodologyId, int VersionId);
+    /// <summary>A3 payload. One stored without a moment: its publication has looked for the calculations that ran during it by itself.</summary>
+    public sealed record MethodologyPublishedPayload(int MethodologyId, int VersionId, DateTime? At = null, bool Marked = false);
 
     /// <summary>A4 payload.</summary>
     public sealed record SourceApprovalPayload(
@@ -201,11 +204,18 @@ public static class RecalcIntents
 /// ⛔ It runs inside the publish request and in one transaction, so its cost must not depend on the number of documents: enqueueing
 /// them here held the job queue for thousands of statements, and a second publish or an edit of the same documents waited for all of
 /// them. The dispatcher takes each part in its own short transaction, and a part that fails is retried without the others.
+/// <para>
+/// G06: a calculation that ran during the publication may have read the version from before. Its months are marked again here, with the parts: a failure or
+/// a stopped process leaves the intent waiting, and with it the look. Two commands when nothing ran, one of them for the tables of the methodology.
+/// </para>
 /// </remarks>
 public sealed class MethodologyPublishedIntentHandler(
     IMethodologyStore methodologies,
     ICalculationBindingStore bindings,
-    IRecalcOutbox outbox) : IRecalcIntentHandler
+    IRecalcOutbox outbox,
+    IBindingMonthStore? bindingMonths = null,
+    ICalculationTrigger? recalculation = null,
+    IClock? clock = null) : IRecalcIntentHandler
 {
     /// <inheritdoc />
     public string Kind => RecalcIntents.MethodologyPublished;
@@ -223,6 +233,17 @@ public sealed class MethodologyPublishedIntentHandler(
 
         var plan = await MethodologyPublishRecalculation.PlanAsync(bindings, methodology, version, ct).ConfigureAwait(false);
         await outbox.AddDueAsync(RecalcIntents.MethodologyDocument, [.. plan.Select(RecalcIntents.ForMethodologyDocument)], ct).ConfigureAwait(false);
+        if (p.At is { } at && bindingMonths is { } months && clock is { } utc)
+        {
+            var tables = await bindings.ListReachedTablesAsync(methodology.Id, ct).ConfigureAwait(false);
+            await OverlappingRunMark
+                .WriteAsync(
+                    months, tables, at, p.Marked,
+                    token => OverlappingRunMark.ListInForceAsync(months, recalculation, tables, at, utc.UtcNow, methodology, version, token),
+                    published: true)
+                .ConfigureAwait(false);
+        }
+
         return new RecalcIntentOutcome(
             true, new PublishRecalculationOutcome(plan.Sum(p => p.PeriodKeys.Count), plan.Count, FailedPeriods: 0, Failed: false));
     }
