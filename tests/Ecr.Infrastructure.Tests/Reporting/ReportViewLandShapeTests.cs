@@ -665,6 +665,29 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
         Assert.DoesNotContain("RowDef", own.Scans.Keys);
     }
 
+    /// <summary>What the server holds as rows and pages of the two tables whose counts a test sets, an index a line.</summary>
+    private async Task<List<string>> CountsAsync()
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT CONCAT(OBJECT_NAME(s.object_id), N' ', s.index_id, N': ', SUM(s.row_count), N' rows, ', SUM(s.in_row_data_page_count), N' pages')
+              FROM sys.dm_db_partition_stats AS s
+             WHERE s.object_id IN (OBJECT_ID(N'doc.TableRow'), OBJECT_ID(N'cfg.RowDef'))
+             GROUP BY s.object_id, s.index_id
+             ORDER BY s.object_id, s.index_id;
+            """;
+        var counts = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            counts.Add(reader.GetString(0));
+        }
+
+        return counts;
+    }
+
     /// <summary>
     /// F257: how many rows the server expects does not decide how it finds the fixed row. With statistics of the time before a load it expected few
     /// rows of the view, or few fixed rows, and read all 300 fixed rows for each of the 3 600 rows of the view: 1 080 000 rows, now and then.
@@ -680,42 +703,68 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
         var views = new[] { s.View, s.View[..s.View.LastIndexOf("_v", StringComparison.Ordinal)] };   // of the version, and the one that stays
         System.Xml.Linq.XNamespace sp = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
         var wrong = new List<string>();
-        foreach (var (rows, fixedRows) in new[] { (s.Rows, 300), (1, 300), (s.Rows, 6), (1, 1) })
+        var before = await CountsAsync();
+        try
         {
-            await using (var connection = new SqlConnection(sql.ConnectionString))
+            foreach (var (rows, fixedRows) in new[] { (s.Rows, 300), (1, 300), (s.Rows, 6), (1, 1) })
             {
-                await connection.OpenAsync();
-                await using var command = connection.CreateCommand();
-                command.CommandText = $"""
-                    UPDATE STATISTICS doc.TableRow WITH ROWCOUNT = {rows}, PAGECOUNT = {(rows / 60) + 1};
-                    UPDATE STATISTICS cfg.RowDef WITH ROWCOUNT = {fixedRows}, PAGECOUNT = {(fixedRows / 50) + 1};
-                    ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;
-                    """;
-                await command.ExecuteNonQueryAsync();
-            }
-
-            foreach (var view in views)
-            {
-                var query = $"SELECT * FROM rpt.[{view}]";
-                var run = await MeasureAsync(query);
-                var read = (await PlanAsync(query)).Descendants(sp + "RelOp")
-                    .Where(o => ((string?)o.Attribute("PhysicalOp") ?? "").Contains("Spool", StringComparison.Ordinal)
-                                || o.Elements().Elements(sp + "Object").Any(x => (string?)x.Attribute("Table") == "[RowDef]"))
-                    .Select(o => (Name: $"{o.Elements().Elements(sp + "Object").Select(x => (string?)x.Attribute("Alias")).FirstOrDefault()} {(string?)o.Attribute("PhysicalOp")}",
-                        Rows: o.Elements(sp + "RunTimeInformation").Elements(sp + "RunTimeCountersPerThread")
-                            .Sum(c => Math.Max((long)c.Attribute("ActualRows")!, (long?)c.Attribute("ActualRowsRead") ?? 0))))
-                    .Where(o => o.Rows > 0).ToList();
-                var report = $"{view}, expected rows {rows}, fixed rows {fixedRows}: pages {run.Reads}, cpu {run.CpuMs} ms, read [{string.Join(", ", read.Select(o => $"{o.Name} {o.Rows}"))}]";
-                output.WriteLine(report);
-                Assert.Equal(s.Rows, run.Rows);
-                Assert.Contains(read, o => o.Name.StartsWith("[rwd]", StringComparison.Ordinal));
-                if (read.Any(o => o.Rows > 2L * s.Rows))
+                await using (var connection = new SqlConnection(sql.ConnectionString))
                 {
-                    wrong.Add(report);
+                    await connection.OpenAsync();
+                    await using var command = connection.CreateCommand();
+                    command.CommandText = $"""
+                        UPDATE STATISTICS doc.TableRow WITH ROWCOUNT = {rows}, PAGECOUNT = {(rows / 60) + 1};
+                        UPDATE STATISTICS cfg.RowDef WITH ROWCOUNT = {fixedRows}, PAGECOUNT = {(fixedRows / 50) + 1};
+                        ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;
+                        """;
+                    await command.ExecuteNonQueryAsync();
+                }
+
+                if (rows == 1)
+                {
+                    Assert.NotEqual(before, await CountsAsync());
+                }
+
+                foreach (var view in views)
+                {
+                    var query = $"SELECT * FROM rpt.[{view}]";
+                    var run = await MeasureAsync(query);
+                    var read = (await PlanAsync(query)).Descendants(sp + "RelOp")
+                        .Where(o => ((string?)o.Attribute("PhysicalOp") ?? "").Contains("Spool", StringComparison.Ordinal)
+                                    || o.Elements().Elements(sp + "Object").Any(x => (string?)x.Attribute("Table") == "[RowDef]"))
+                        .Select(o => (Name: $"{o.Elements().Elements(sp + "Object").Select(x => (string?)x.Attribute("Alias")).FirstOrDefault()} {(string?)o.Attribute("PhysicalOp")}",
+                            Rows: o.Elements(sp + "RunTimeInformation").Elements(sp + "RunTimeCountersPerThread")
+                                .Sum(c => Math.Max((long)c.Attribute("ActualRows")!, (long?)c.Attribute("ActualRowsRead") ?? 0))))
+                        .Where(o => o.Rows > 0).ToList();
+                    var report = $"{view}, expected rows {rows}, fixed rows {fixedRows}: pages {run.Reads}, cpu {run.CpuMs} ms, read [{string.Join(", ", read.Select(o => $"{o.Name} {o.Rows}"))}]";
+                    output.WriteLine(report);
+                    Assert.Equal(s.Rows, run.Rows);
+                    Assert.Contains(read, o => o.Name.StartsWith("[rwd]", StringComparison.Ordinal));
+                    if (read.Any(o => o.Rows > 2L * s.Rows))
+                    {
+                        wrong.Add(report);
+                    }
                 }
             }
         }
+        finally
+        {
+            // The counts set above stay with the tables: the next plans in this database would be made for them.
+            await using var connection = new SqlConnection(sql.ConnectionString);
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandTimeout = 600;
+            command.CommandText = """
+                DBCC UPDATEUSAGE (0, N'doc.TableRow') WITH COUNT_ROWS, NO_INFOMSGS;
+                DBCC UPDATEUSAGE (0, N'cfg.RowDef') WITH COUNT_ROWS, NO_INFOMSGS;
+                UPDATE STATISTICS doc.TableRow WITH FULLSCAN;
+                UPDATE STATISTICS cfg.RowDef WITH FULLSCAN;
+                ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
 
+        Assert.Equal(before, await CountsAsync());
         Assert.True(wrong.Count == 0, string.Join(Environment.NewLine, wrong));
     }
 
