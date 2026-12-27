@@ -1310,11 +1310,15 @@ public sealed partial class TestDataSourceConnectionHandler(
     /// <summary>Джерело вже відхилило збережений пароль; до заміни пароля з'єднання не відкривається (R-03).</summary>
     public const string FailureCredentialsRejected = "credentialsRejected";
 
+    /// <summary>The server answered and closed the connection during the sign-in: perhaps the password, perhaps not.</summary>
+    public const string FailureSignInDropped = "signInDropped";
+
     /// <summary>Усі категорії відмови, які може віддати проба.</summary>
     public static readonly IReadOnlyList<string> FailureCategories =
     [
         FailureAuth, FailureUnreachable, FailureTls, FailureTimeout, FailureOther, FailureAdapterNotRegistered,
         FailureNotConfigured, FailureQuery, FailureCredentialsUnreadable, FailureCredentialsRejected,
+        FailureSignInDropped,
     ];
 
     /// <summary>Відповідь «відмова» з категорією.</summary>
@@ -1678,6 +1682,11 @@ public sealed partial class TestDataSourceConnectionHandler(
                               || (e is EcrException ecr && ecr.Details?.GetValueOrDefault("reason") is "timeout")))
         {
             return FailureTimeout;
+        }
+
+        if (chain.Exists(e => e is EcrException ecr && ecr.Details?.GetValueOrDefault("reason") is FailureSignInDropped))
+        {
+            return FailureSignInDropped;
         }
 
         if (chain.Exists(e => e is SourceQueryFailedException))

@@ -726,6 +726,19 @@ public sealed partial class SqlDataSource(
                 });
         }
 
+        if (numbers.Contains(ClosedDuringSignIn))
+        {
+            return new BusinessRuleException(
+                SourceUnavailable,
+                $"SQL-джерело {source.Code} закрило з'єднання під час входу (помилка SQL Server {number}, кореляція {LogConnectFailure(source.Code, raw, number, known)}); подробиці — в журналі сервера.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0503.signInDropped",
+                    ["reason"] = "signInDropped",
+                    ["dataSource"] = source.Code,
+                });
+        }
+
         return new BusinessRuleException(
             SourceUnavailable,
             $"SQL-джерело {source.Code} не з'єднується (помилка SQL Server {number}, кореляція {LogConnectFailure(source.Code, raw, number, known)}); подробиці — в журналі сервера.",
@@ -746,6 +759,12 @@ public sealed partial class SqlDataSource(
     /// bring the account lockout closer.
     /// </remarks>
     private static readonly int[] AuthenticationErrors = [18456, 18452, 18470, 18486, 18487, 18488];
+
+    /// <summary>
+    /// The server answered and closed the connection during the sign-in: a wrong user name or password, but also no free connections or an
+    /// encryption it does not accept. Not proven to be the password, so it is not an authentication refusal and sets no marker.
+    /// </summary>
+    private const int ClosedDuringSignIn = 233;
 
     /// <summary>Whether the SQL Server error number is a login refusal.</summary>
     /// <param name="number">Error number.</param>

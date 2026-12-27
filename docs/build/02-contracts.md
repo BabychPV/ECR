@@ -1615,6 +1615,7 @@ public interface ICalcSubjectEvaluator
 "integration.test.connectedNoCatalog" }`. Категорії відмови проби доповнено `notConfigured`
 (`SourceNotConfiguredException`) і `query` (`SourceQueryFailedException`, ключ `err.ECR-INT-0422.catalogQueryFailed`);
 коди помилок ті самі (`ECR-INT-0503`, `ECR-INT-0422`), нових немає.
+✎ 2026-12-27: plus `signInDropped` (`ECR-INT-0503`, `details.reason`, key `err.ECR-INT-0503.signInDropped`): SQL error 233, the server closed the connection during the sign-in.
 
 ```csharp
 // src/Ecr.Application/Ports/IExternalConnectionCheck.cs
