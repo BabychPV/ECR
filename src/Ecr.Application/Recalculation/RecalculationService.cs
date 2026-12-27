@@ -1900,9 +1900,19 @@ public sealed partial class RecalculationService(
 
             // A job starts again by itself. A submission or an approval (it holds its sheet) doesn't: the person is told to repeat it.
             Errors.ConcurrencyConflictException ChangedMeanwhile(int month, int sheet)
-                => heldSheet is null
-                    ? StateChanged(instance.DocumentId, month, sheet)
-                    : SheetsChangedMeanwhile(instance.DocumentId, month, sheet);
+            {
+                if (heldSheet is null)
+                {
+                    return StateChanged(instance.DocumentId, month, sheet);
+                }
+
+                if (logger is not null)
+                {
+                    LogSheetsChangedMeanwhile(logger, instance.DocumentId, sheet, month);
+                }
+
+                return SheetsChangedMeanwhile(instance.DocumentId);
+            }
 
             // A sheet returned to work since: what reads it was calculated with the number it had. The job starts again.
             if (pending.ApprovedSheets is { } wereApproved
@@ -2710,21 +2720,22 @@ public sealed partial class RecalculationService(
 
     /// <summary>
     /// The same for a submission or an approval: another sheet or another month changed its state while the numbers were calculated. The transaction of
-    /// the action is rolled back, and nobody repeats it but the person.
+    /// the action is rolled back, and nobody repeats it but the person. Which sheet and month it was stands in the log of the server.
     /// </summary>
-    private static Errors.ConcurrencyConflictException SheetsChangedMeanwhile(long documentId, int periodKey, int sheetDefId)
+    private static Errors.ConcurrencyConflictException SheetsChangedMeanwhile(long documentId)
         => new(
             "ECR-CALC-0409",
-            $"Sheet {sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture)} of document "
-            + $"{documentId.ToString(System.Globalization.CultureInfo.InvariantCulture)} changed its state in month "
-            + $"{periodKey.ToString(System.Globalization.CultureInfo.InvariantCulture)} during a submission or an approval: nothing was saved.",
+            $"Another sheet or month of document {documentId.ToString(System.Globalization.CultureInfo.InvariantCulture)} changed its state "
+            + "during a submission or an approval: nothing was saved.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-CALC-0409.sheetsChangedMeanwhile",
                 ["documentId"] = documentId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["periodKey"] = periodKey.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
             });
+
+    [Microsoft.Extensions.Logging.LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information,
+        Message = "A submission or an approval in document {DocumentId} was refused: sheet {SheetDefId} changed its state in month {PeriodKey} meanwhile.")]
+    private static partial void LogSheetsChangedMeanwhile(Microsoft.Extensions.Logging.ILogger logger, long documentId, int sheetDefId, int periodKey);
 
     /// <summary>Обчислює одну формулу в усіх її цільових комірках.</summary>
     /// <remarks>
