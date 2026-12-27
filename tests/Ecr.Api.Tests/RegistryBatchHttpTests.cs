@@ -238,10 +238,16 @@ public sealed class RegistryBatchHttpTests(SqlServerFixture sql)
         Assert.Equal("11", await db.RegistryValues.AsNoTracking()
             .Where(v => v.RegistryEntryId == id && v.ValueString != null).Select(v => v.ValueString).SingleAsync());
 
-        // The name is a field like the others: a third form of that time cannot replace the new one.
+        // The name is a field like the others: a third form of that time cannot replace the new one. The stream it carries is the one that is
+        // there already, so nobody loses anything by it.
         var (third, thirdBody) = await SaveFormAsync(client, fixture, id, opened, new() { ["en"] = "Another" }, new() { ["STREAM"] = "11" });
         Assert.True(third == HttpStatusCode.Conflict, $"{third}: {thirdBody}\n{app.ErrorsText}");
-        Assert.Equal("Name, Stream", thirdBody.GetProperty("fieldNames").GetString());
+        Assert.Equal("Name", thirdBody.GetProperty("fieldNames").GetString());
+
+        // Two people correct the same number to the same value: there is nothing to choose between.
+        var (same, sameBody) = await SaveFormAsync(client, fixture, id, opened, new(), new() { ["T_C"] = "7.0" });
+        Assert.True(same == HttpStatusCode.OK, $"{same}: {sameBody}\n{app.ErrorsText}");
+        Assert.Equal(7m, await TemperatureAsync(id));
     }
 
     /// <summary>D01: different fields of one record, both saves on their way at the same moment - both changes stay.</summary>

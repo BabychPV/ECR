@@ -173,8 +173,10 @@ public interface IGasCompositionStore
     /// <param name="from">First day the change touches.</param>
     /// <param name="to">The day after the last one; <c>null</c> - without an end.</param>
     /// <param name="ct">Cancellation.</param>
+    /// <param name="atMost">A shorter wait than the usual one, for a caller that already holds rows others need; <c>null</c> - the usual one.</param>
     /// <exception cref="Ecr.Application.Errors.ConcurrencyConflictException">The approval has not ended in time.</exception>
-    public Task WaitForApprovalsAsync(IReadOnlyCollection<int> registryDefIds, DateOnly from, DateOnly? to, CancellationToken ct);
+    public Task WaitForApprovalsAsync(
+        IReadOnlyCollection<int> registryDefIds, DateOnly from, DateOnly? to, CancellationToken ct, TimeSpan? atMost = null);
 
     /// <summary>Роки з відкритими/пільговими залежними документами для кожного довідника складу (only named uses, as above).</summary>
     /// <param name="ids">Довідники.</param>

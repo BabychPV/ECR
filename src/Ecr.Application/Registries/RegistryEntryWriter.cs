@@ -1222,7 +1222,7 @@ public sealed class RegistryEntryWriter(
     private static bool IsBlank(object? raw) => raw is null || raw is string text && string.IsNullOrWhiteSpace(text);
 
     /// <summary>Типізоване значення поля — для порівняння до/після і для аудиту.</summary>
-    private static object? RawValue(RegistryValue value, CellDataType dataType) => dataType switch
+    internal static object? RawValue(RegistryValue value, CellDataType dataType) => dataType switch
     {
         CellDataType.String => value.ValueString,
         CellDataType.Int or CellDataType.Decimal => value.ValueNumeric,

@@ -366,13 +366,11 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
             .Distinct()
             .ToListAsync(ct);
 
-    /// <summary>
-    /// The sheets in review in the months of the change that show a number of the lists: by a methodology (the original of any sheet of a document
-    /// with its results, as in the question about locked months) or by a formula on the sheet or its copy. Their locks are those of
-    /// <see cref="SheetEditGate"/>, shared like the lock of an edit: an approval holds its sheet alone from its first action to its commit.
-    /// Taken in one order, with one time for all of them, and stopped at the first refusal.
-    /// </summary>
-    private static readonly string EnterSubmittedSheets = $"""
+    /// <summary>The name of the lock of a sheet in review.</summary>
+    private static readonly string SubmittedSheet = SheetEditGate.ResourceSql("s.DocumentId", "s.SheetDefId", "s.PeriodKey", "s.SheetCopyId");
+
+    /// <summary>What reads the lists, for <see cref="TakeSheets"/> and <see cref="EnterOpenMonths"/>.</summary>
+    private const string EnterSheets = """
         SET NOCOUNT ON;
         DECLARE @until datetime2(3) = DATEADD(millisecond, @LockTimeout, SYSUTCDATETIME());
         DECLARE @read TABLE (Id int NOT NULL PRIMARY KEY);
@@ -387,28 +385,52 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
            AND u.RegistryDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@Registries) AS j);
 
         DECLARE @sheets TABLE (Ord int IDENTITY(1, 1) NOT NULL PRIMARY KEY, [Resource] nvarchar(255) NOT NULL);
-        INSERT INTO @sheets ([Resource])
-        SELECT {SheetEditGate.ResourceSql("s.DocumentId", "s.SheetDefId", "s.PeriodKey", "s.SheetCopyId")}
-          FROM wf.ApprovalState AS s
-          JOIN doc.Document AS d ON d.Id = s.DocumentId
-          JOIN doc.Period AS p ON p.ProjectId = d.ProjectId AND p.PeriodKey = s.PeriodKey
-         WHERE s.Status = @Submitted
-           AND p.PeriodEnd >= @From AND (@To IS NULL OR p.PeriodStart < @To)
-           AND (s.SheetDefId IN (SELECT f.SheetDefId FROM @formulaSheets AS f)
-                OR (s.SheetCopyId IS NULL
-                    AND EXISTS (SELECT 1 FROM @read AS v
-                                  JOIN calc.CalculationResult AS r ON r.PeriodKey = s.PeriodKey AND r.DocumentId = s.DocumentId
-                                                                   AND r.MethodologyVersionId = v.Id)))
-         ORDER BY s.DocumentId, s.SheetDefId, s.PeriodKey, s.SheetCopyId;
+        DECLARE @count int = 0, @ord int = 0, @code int = 0, @name nvarchar(255), @wait int, @round int, @new int;
 
-        DECLARE @count int = @@ROWCOUNT, @ord int = 0, @code int = 0, @name nvarchar(255), @wait int;
-        WHILE @ord < @count AND @code >= 0
+        """;
+
+    /// <summary>How often the sheets are listed again before the change is refused: each time somebody submitted another one during the wait.</summary>
+    private const int MaxSheetRounds = 5;
+
+    /// <summary>
+    /// The sheets in review in the months of the change that show a number of the lists: by a methodology (the original of any sheet of a document
+    /// with its results, as in the question about locked months) or by a formula on the sheet or its copy. Their locks are those of
+    /// <see cref="SheetEditGate"/>, shared like the lock of an edit: an approval holds its sheet alone from its first action to its commit.
+    /// Taken in one order, with one time for all of them, and stopped at the first refusal. Then they are listed again until none is new: one
+    /// that was submitted while another was waited for can be approved too. After more than <see cref="MaxSheetRounds"/> lists with something
+    /// new the change is refused like after a long wait.
+    /// </summary>
+    private static readonly string TakeSheets = $"""
+
+        SELECT @round = 0, @new = CASE WHEN EXISTS (SELECT 1 FROM @read) OR EXISTS (SELECT 1 FROM @formulaSheets) THEN 1 ELSE 0 END;
+        WHILE @new > 0 AND @code >= 0
         BEGIN
-            SET @ord += 1;
-            SELECT @name = [Resource] FROM @sheets WHERE Ord = @ord;
-            SET @wait = DATEDIFF(millisecond, SYSUTCDATETIME(), @until);
-            IF @wait < 0 SET @wait = 0;
-            EXEC @code = sp_getapplock @Resource = @name, @LockMode = 'Shared', @LockOwner = 'Transaction', @LockTimeout = @wait;
+            INSERT INTO @sheets ([Resource])
+            SELECT {SubmittedSheet}
+              FROM wf.ApprovalState AS s
+              JOIN doc.Document AS d ON d.Id = s.DocumentId
+              JOIN doc.Period AS p ON p.ProjectId = d.ProjectId AND p.PeriodKey = s.PeriodKey
+             WHERE s.Status = @Submitted
+               AND p.PeriodEnd >= @From AND (@To IS NULL OR p.PeriodStart < @To)
+               AND (s.SheetDefId IN (SELECT f.SheetDefId FROM @formulaSheets AS f)
+                    OR (s.SheetCopyId IS NULL
+                        AND EXISTS (SELECT 1 FROM @read AS v
+                                      JOIN calc.CalculationResult AS r ON r.PeriodKey = s.PeriodKey AND r.DocumentId = s.DocumentId
+                                                                       AND r.MethodologyVersionId = v.Id)))
+               AND NOT EXISTS (SELECT 1 FROM @sheets AS had WHERE had.[Resource] = {SubmittedSheet})
+             ORDER BY s.DocumentId, s.SheetDefId, s.PeriodKey, s.SheetCopyId;
+
+            SET @new = @@ROWCOUNT;
+            SELECT @count += @new, @round += 1;
+            IF @new > 0 AND @round > @MaxRounds SET @code = {SheetEditGate.LockTimedOut.ToString(CultureInfo.InvariantCulture)};
+            WHILE @ord < @count AND @code >= 0
+            BEGIN
+                SET @ord += 1;
+                SELECT @name = [Resource] FROM @sheets WHERE Ord = @ord;
+                SET @wait = DATEDIFF(millisecond, SYSUTCDATETIME(), @until);
+                IF @wait < 0 SET @wait = 0;
+                EXEC @code = sp_getapplock @Resource = @name, @LockMode = 'Shared', @LockOwner = 'Transaction', @LockTimeout = @wait;
+            END;
         END;
 
         """;
@@ -446,6 +468,18 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
             SET LOCK_TIMEOUT -1;
         END;
 
+        """;
+
+    /// <summary>
+    /// Before <see cref="TakeSheets"/> once more, after the months: without waiting, because whoever holds a sheet may wait for a month held here.
+    /// </summary>
+    private const string NoMoreWaiting = """
+
+        SET @until = SYSUTCDATETIME();
+        """;
+
+    private const string ReturnCode = """
+
         SET @Result = @code;
         """;
 
@@ -457,7 +491,8 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
     }
 
     /// <inheritdoc />
-    public async Task WaitForApprovalsAsync(IReadOnlyCollection<int> registryDefIds, DateOnly from, DateOnly? to, CancellationToken ct)
+    public async Task WaitForApprovalsAsync(
+        IReadOnlyCollection<int> registryDefIds, DateOnly from, DateOnly? to, CancellationToken ct, TimeSpan? atMost = null)
     {
         ArgumentNullException.ThrowIfNull(registryDefIds);
         var transaction = db.Database.CurrentTransaction
@@ -465,10 +500,16 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
         List<int> registryIds = [.. registryDefIds.Distinct()];
         var versions = await ReadingVersionsAsync(registryIds, ct).ConfigureAwait(false);
         var timeout = (policy ?? SheetEditGatePolicy.Default).LockTimeout;
+        if (atMost is { } shorter && shorter < timeout)
+        {
+            timeout = shorter;
+        }
 
         await using var command = db.Database.GetDbConnection().CreateCommand();
         command.Transaction = transaction.GetDbTransaction();
-        command.CommandText = EnterSubmittedSheets + EnterOpenMonths((int)Math.Min(int.MaxValue, timeout.TotalMilliseconds));
+        command.CommandText = EnterSheets + TakeSheets + EnterOpenMonths((int)Math.Min(int.MaxValue, timeout.TotalMilliseconds))
+                              + NoMoreWaiting + TakeSheets + ReturnCode;
+        command.Parameters.Add(new SqlParameter("@MaxRounds", SqlDbType.Int) { Value = MaxSheetRounds });
         command.Parameters.Add(new SqlParameter("@Closed", SqlDbType.TinyInt) { Value = (byte)PeriodState.Closed });
         command.Parameters.Add(new SqlParameter("@Registries", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(registryIds) });
         command.Parameters.Add(new SqlParameter("@Versions", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(versions) });

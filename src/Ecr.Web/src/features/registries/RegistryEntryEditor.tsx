@@ -408,15 +408,15 @@ export function ValidityEditor({
     if (opening !== null) setOpening(null);
   } else if (opening?.id !== entry.id) {
     setOpening({ id: entry.id });
-    setFrom(entry.validFrom ?? '');
-    setTo(entry.validTo ?? '');
   } else if (opening.version === undefined && detail.data !== undefined && !detail.isFetching) {
     // Once: a later read behind the open dialog must not pass the typed dates off as an answer to somebody else's.
     setOpening({ id: entry.id, version: detail.data.version ?? null });
-    // A date typed while the record was being read stays.
-    if (from === (entry.validFrom ?? '')) setFrom(detail.data.validFrom ?? '');
-    if (to === (entry.validTo ?? '')) setTo(detail.data.validTo ?? '');
+    setFrom(detail.data.validFrom ?? '');
+    setTo(detail.data.validTo ?? '');
   }
+
+  // No date is typed before the record is read: it would be saved with the version of a change this person has not seen.
+  const reading = entry !== null && opening?.version === undefined;
 
   const save = useMutation({
     mutationFn: () =>
@@ -449,18 +449,26 @@ export function ValidityEditor({
       {detail.error !== null && <ErrorAlert error={detail.error} onRetry={() => void detail.refetch()} />}
 
       <Suspense fallback={<Skeleton height="var(--ecr-ctl-height)" />}>
-        <DateOnlyInput
-          label={t('registries.validFrom')}
-          description={t('registries.validityHint')}
-          value={from}
-          onChange={setFrom}
-          autoFocus
-        />
+        {reading ? (
+          <Skeleton height="var(--ecr-ctl-height)" />
+        ) : (
+          <DateOnlyInput
+            label={t('registries.validFrom')}
+            description={t('registries.validityHint')}
+            value={from}
+            onChange={setFrom}
+            autoFocus
+          />
+        )}
       </Suspense>
 
       <Box mt="sm">
         <Suspense fallback={<Skeleton height="var(--ecr-ctl-height)" />}>
-          <DateOnlyInput label={t('registries.validTo')} value={to} onChange={setTo} />
+          {reading ? (
+            <Skeleton height="var(--ecr-ctl-height)" />
+          ) : (
+            <DateOnlyInput label={t('registries.validTo')} value={to} onChange={setTo} />
+          )}
         </Suspense>
       </Box>
 
@@ -469,7 +477,7 @@ export function ValidityEditor({
           {t('common.cancel')}
         </Button>
         <Button
-          disabled={entry !== null && opening?.version === undefined}
+          disabled={reading}
           loading={saveLoading}
           onClick={() => {
             // ⛔ B145b: a closing dialog (`entry` already cleared, `Modal` still ~200 ms in the DOM) sends no request —
