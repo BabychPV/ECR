@@ -112,19 +112,26 @@ public sealed partial class OtherPeoplesDataCostTests
             select (Months: m, Since: s);
         foreach (var (months, since) in questions)
         {
-            SqlParameter[] Parameters() =>
+            // Each command declares variables of its own under names the others take as parameters.
+            SqlParameter[] OfRecords() =>
+            [
+                new("@documentId", w.Doc.DocumentId), Moment("@since", since), new("@periods", Json(months)),
+                new("@months", Json(months.Select(p => new { p, s = since.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture), c = w.Doc.ColumnDefIds }))),
+            ];
+            SqlParameter[] OfSheet() =>
             [
                 new("@documentId", w.Doc.DocumentId), new("@copy", SqlDbType.BigInt) { Value = DBNull.Value }, Moment("@since", since),
-                new("@months", Json(months.Select(p => new { p, s = since.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture), c = w.Doc.ColumnDefIds }))),
-                new("@periods", Json(months)), new("@columns", Json(w.Doc.ColumnDefIds.Select(c => new { p = months[0], c }))),
-                new("@sheet", w.Doc.SheetDefId), new("@period", months[0]), new("@known", SqlDbType.BigInt) { Value = 0L }, new("@action", SqlDbType.TinyInt) { Value = (byte)0 },
+                new("@columns", Json(w.Doc.ColumnDefIds.Select(c => new { p = months[0], c }))), new("@sheet", w.Doc.SheetDefId), new("@period", months[0]),
+                new("@known", SqlDbType.BigInt) { Value = 0L }, new("@action", SqlDbType.TinyInt) { Value = (byte)0 }, new("@periods", Json(months)),
             ];
-            var ofMonths = await FirstAsync(w.Db, FormerCounts, column: 0, Parameters());
+            SqlParameter[] OfMonths() => [.. OfRecords().Where(p => p.ParameterName != "@periods"), new("@copy", SqlDbType.BigInt) { Value = DBNull.Value }];
+
+            var ofMonths = await FirstAsync(w.Db, FormerCounts, column: 0, OfRecords());
             seen += ofMonths;
-            Assert.Equal(ofMonths, await FirstAsync(w.Db, AuditReader.SubmittedMarkSql, column: 0, Parameters()));
+            Assert.Equal(ofMonths, await FirstAsync(w.Db, AuditReader.SubmittedMarkSql, column: 0, OfSheet()));
             Assert.Equal(
-                await FirstAsync(w.Db, FormerCounts, column: 1, Parameters()),
-                await FirstAsync(w.Db, AuditReader.ChangedMarkSql, column: 2, Parameters(), result: 1));
+                await FirstAsync(w.Db, FormerCounts, column: 1, OfRecords()),
+                await FirstAsync(w.Db, AuditReader.ChangedMarkSql, column: 2, OfMonths(), result: 1));
         }
 
         Assert.True(seen > 0);
