@@ -51,7 +51,7 @@ internal sealed class YearNumbers
 
         // A project of its own periods may have one of a single month: it keeps its numbers itself.
         return calendar.Exists(m => m != period.Value)
-               && await periods.FindPeriodKindAsync(documentId, ct).ConfigureAwait(false) is null or PeriodKind.Monthly
+               && (await periods.FindPeriodKindAsync(documentId, ct).ConfigureAwait(false) is null or PeriodKind.Monthly)
             ? Of(snapshot, period, calendar.Append(period.Value))
             : Of(snapshot, period, []);
     }

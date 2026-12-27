@@ -479,7 +479,7 @@ public sealed class RecalculateDocumentHandler(
         var templateId = await documents.FindTemplateIdAsync(documentId, ct).ConfigureAwait(false);
         // A quarter keeps its own copy of the document, whatever the layout: it is calculated by itself, as the card says.
         return layouts.IsYearVersion(await timeline.VersionOfAsync(projectId, templateId, periodKey.Value, ct).ConfigureAwait(false))
-               && await periods.FindPeriodKindAsync(documentId, ct).ConfigureAwait(false) is null or Domain.Enums.PeriodKind.Monthly
+               && (await periods.FindPeriodKindAsync(documentId, ct).ConfigureAwait(false) is null or Domain.Enums.PeriodKind.Monthly)
             ? periodKey.Year
             : null;
     }
