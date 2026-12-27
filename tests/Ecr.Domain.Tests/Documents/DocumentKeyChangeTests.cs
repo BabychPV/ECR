@@ -45,5 +45,6 @@ public sealed class DocumentKeyChangeTests
         Assert.Equal("err.ECR-DOC-0409.rekeyLocked", error.Details!["messageKey"]);
         Assert.Equal("Approved", error.Details["reason"]);
         Assert.Equal("2", error.Details["sheetDefId"]);
+        Assert.True(error.Details.ContainsKey("documentId"), "The refusal needs the document to call the period as its project does.");
     }
 }

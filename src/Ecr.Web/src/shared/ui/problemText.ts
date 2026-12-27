@@ -136,8 +136,8 @@ function catalogDetailOf(problem: EcrApiError['problem']): string | null {
   const params: Record<string, string | number> = {};
   const kind = problem.extensions2?.['periodKind'];
   for (const [name, value] of Object.entries(problem.extensions2 ?? {})) {
-    // The two lists a sentence names, as on the server (`WithLocalizedPeriods`, `RowKeyText.ListOf`).
-    if (name === 'periods' && typeof value === 'string' && typeof kind === 'string') {
+    // The periods and the rows a sentence names, as on the server (`WithLocalizedPeriods`, `RowKeyText.ListOf`).
+    if ((name === 'periods' || name === 'periodKey') && typeof value === 'string' && typeof kind === 'string') {
       params[name] = value.replace(PeriodKeyInList, (key) => formatPeriodKey(Number(key), kind) || key);
       continue;
     }
@@ -195,6 +195,7 @@ const NameOf: Readonly<Record<string, string>> = {
   months: 'sheetMonths',
   headerFieldCodes: 'headerFieldNames',
   projectId: 'projectName',
+  documentId: 'documentKey',
 };
 
 /**

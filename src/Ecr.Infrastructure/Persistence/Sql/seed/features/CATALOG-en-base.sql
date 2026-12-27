@@ -230,7 +230,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-INT-0502.piWebApiUnauthorized',    N'en', N'PI Web API answered {status} on {path}: the source does not accept the credentials.', 1),
     (N'err.ECR-INT-0503.piWebApiErrorStatus',     N'en', N'PI Web API answered {status} on {path}.', 1),
     (N'err.ECR-INT-0503.piWebApiTimeout',         N'en', N'PI Web API did not answer {path} within {attempts} attempts: request timed out. The server or the network to it is too slow: one attempt waits 30 s, and no setting changes that. Try again later. If this repeats, ask the administrator to check the load of the PI Web API server and the network to it. If a data collection fails this way, the administrator can also lower Collection:ChunkDays in the settings of the ECR service (1 at least), so that one request covers fewer days, and restart the service.', 1),
-    (N'err.ECR-INT-0422.sourceUnitMismatch',      N'en', N'Attribute "{sourcePath}" reports unit "{actualUnitCode}", but the mapping declares unit {declaredUnitId}. Collection has stopped.', 1),
+    (N'err.ECR-INT-0422.sourceUnitMismatch',      N'en', N'Attribute "{sourcePath}" reports unit "{actualUnitCode}", but the mapping declares unit "{declaredUnitId}". Collection has stopped. Correct the unit in the mapping or in the source, then start the collection again.', 1),
     (N'err.ECR-INT-0422.unitMissingFromSnapshot', N'en', N'Unit {unitId} is not in the unit catalog: the conversion at the boundary cannot proceed.', 1),
     (N'err.ECR-INT-0503.sourcePathTooLong',     N'en', N'The entity path is longer than {maxLength} characters, so it cannot be sent to source "{dataSource}". A truncated path is not an error but silence: the source would answer "no such entity".', 1),
     (N'err.ECR-INT-0502.credentialsRefused',    N'en', N'The SQL source "{dataSource}" refused the service credentials. This is not a temporary outage: the collection will not retry.', 1),
@@ -730,12 +730,12 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-DOC-0409.recallWrongState',      N'en', N'Only a submitted sheet can be recalled; the sheet is {status}.', 1),
     (N'err.ECR-DOC-0409.recallStepSigned',      N'en', N'The sheet can no longer be recalled: approval has already started.', 1),
     -- Document.Delete: only a draft document can be deleted (decision 2026-09-21).
-    (N'err.ECR-DOC-0409.deleteNotDraft',        N'en', N'Only a draft document can be deleted; sheet {sheetDefId} for period {periodKey} is {reason}.', 1),
+    (N'err.ECR-DOC-0409.deleteNotDraft',        N'en', N'Only a draft document can be deleted; sheet "{sheetDefId}" for {periodKey} is in the state "{reason}". A document that was submitted is kept: correct its data instead of deleting it.', 1),
     (N'err.ECR-DOC-0409.deleteHasHistory',      N'en', N'Only a draft document can be deleted; this document has already been through approval.', 1),
     -- ⛔ L10-06: мапа подій джерела посилається на документ — відмова 409, а не FK 547 → 500.
     (N'err.ECR-DOC-0409.deleteHasEventMap',     N'en', N'The document cannot be deleted: a source event mapping writes into it. Remove the mapping first.', 1),
     -- Document.ChangeKey: controlled business key change (FV-3.9).
-    (N'err.ECR-DOC-0409.rekeyLocked',           N'en', N'The document key cannot be changed: sheet {sheetDefId} for period {periodKey} is {reason}.', 1),
+    (N'err.ECR-DOC-0409.rekeyLocked',           N'en', N'The document key cannot be changed: sheet "{sheetDefId}" for {periodKey} is in the state "{reason}". Return the sheet to work first, then change the key.', 1),
     (N'err.ECR-DOC-0409.rekeyLockedHidden',     N'en', N'The document key cannot be changed: the document has submitted or approved sheets.', 1),
     (N'err.ECR-DOC-0409.rekeyDuplicate',        N'en', N'Another document of this project already has the key "{businessKey}".', 1),
     (N'err.ECR-DOC-0409.rekeyStale',            N'en', N'The document key has changed since it was read; it is now "{businessKey}".', 1),
@@ -746,7 +746,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-DOC-0422.sheetGroupRules',       N'en', N'The selected sheets break the sheet group rules.', 1),
     -- B-14 (Calculations + Workflow + Audit): ReplaceApprovalRouteHandler —
     -- two consecutive steps of a project's approval route share the same role.
-    (N'err.ECR-DOC-0422.approvalRouteConsecutiveRole', N'en', N'Steps {stepA} and {stepB} share the same role {roleId}: the second one would be passed by the same person right after the first, so it adds no approval.', 1),
+    (N'err.ECR-DOC-0422.approvalRouteConsecutiveRole', N'en', N'Steps {stepA} and {stepB} have the same role: the second one would be passed by the same person right after the first, so it adds no approval. Choose another role for one of them, or remove it.', 1),
     -- Sheet lock (SheetEditGate) not acquired in time: the other action is still running.
     (N'err.ECR-DOC-4091.sheetBeingSubmitted',   N'en', N'This sheet is being submitted right now. Your changes were not saved; try again in a moment.', 1),
     (N'err.ECR-DOC-4091.sheetBeingEdited',      N'en', N'This sheet is being saved or recalculated right now. The sheet was not submitted; try again in a moment.', 1),

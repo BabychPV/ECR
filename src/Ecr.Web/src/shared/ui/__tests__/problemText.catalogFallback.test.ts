@@ -21,6 +21,7 @@ const Strings: Record<string, string> = {
   'periods.month.1': 'January',
   'periods.month.3': 'March',
   'periods.quarterOf': 'Q{quarter} {year}',
+  'err.ECR-CALC-0422.resultsTooLarge': 'Document {documentId} for {periodKey}: too much.',
   'err.ECR-PRD-0409.openPeriods': 'Project {projectCode}: periods not locked ({count}): {periods}.',
   'err.ECR-ROW-0409.rowKeysExist': 'The table already has at least one of the rows ({rowKeys}).',
   'row.addedByUser': '(added by a user)',
@@ -116,6 +117,17 @@ describe('problemText: сервер без каталогу — текст із 
     const messageKey = 'err.ECR-PRD-0409.openPeriods';
     expect(detailOf({ messageKey, projectCode: 'KPO', count: '4', periods: '202601, 202603 … (+2)', ...(periodKind ? { periodKind } : {}) }))
       .toBe(`Project KPO: periods not locked (4): ${periods}.`);
+  });
+
+  // G01-E5. Red before the fix: the sentence had '202603', and the number of the document although its key is known.
+  it.each([
+    ['Monthly', 'March 2026'],
+    ['Quarterly', 'Q3 2026'],
+    [undefined, '202603'],
+  ])('one period and its document are named: %s', (periodKind, period) => {
+    const messageKey = 'err.ECR-CALC-0422.resultsTooLarge';
+    expect(detailOf({ messageKey, documentId: '7', documentKey: 'DOC-A', periodKey: '202603', ...(periodKind ? { periodKind } : {}) }))
+      .toBe(`Document DOC-A for ${period}: too much.`);
   });
 
   // Red before the fix: the list is no text, so the sentence kept '{rowKeys}'.

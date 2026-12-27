@@ -182,6 +182,7 @@ public sealed class CalculationRowStatusStore(EcrDbContext db) : ICalculationRow
         }
 
         // Same «what is current» as results: the document's own current run wins over the project run.
+        // The project first, for both: the index of current runs begins with it, and a run of a document has the project of its document.
         var runs = await db.CalculationRuns.AsNoTracking()
             .Where(r => r.Status == CalculationRun.CurrentStatus && r.PeriodKey == periodKey
                         && r.ProjectId == projectId && (r.DocumentId == documentId || r.DocumentId == null))
