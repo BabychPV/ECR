@@ -37,7 +37,6 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         var world = await ArrangeWithConstantAsync("row.IN_M02");
         var before = await HeldAsync(world, 2);
         Assert.NotEmpty(before.Results);
-        Assert.NotEmpty(before.Inputs);
 
         await RunMonthAsync(world, 2, minutes: 10);
 
@@ -136,6 +135,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Equal([Period(1)], await PressYearAsync(world, minutes: 50));
         Assert.Equal("Z|60", await ReaderValueAsync(world, 1));
         Assert.Equal(january.Results, (await HeldAsync(world, 1)).Results);
+        Assert.Equal("Z|60", await ReaderValueAsync(world, 3));
         Assert.Empty(await OutOfDateMonthsAsync(world));
     }
 

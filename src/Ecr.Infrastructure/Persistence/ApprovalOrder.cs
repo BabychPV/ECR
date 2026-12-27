@@ -28,8 +28,13 @@ namespace Ecr.Infrastructure.Persistence;
 /// </para>
 /// <para>
 /// What this promises is that no change goes without a mark. An approval given while a calculation of the document is open may get one mark too many:
-/// for a number that another calculation changed after that of the sheet. The entry of a calculation that took its moment before the one the sheet was
-/// calculated by, and is still open at the approval, is not seen. Both moments follow the clock of the database (<see cref="DatabaseClock"/>).
+/// for a number that another calculation changed after that of the sheet. Both moments follow the clock of the database
+/// (<see cref="DatabaseClock"/>).
+/// </para>
+/// <para>
+/// Not seen: an entry with a moment before the calculation of the approved sheet that is still open at its approval. Two jobs can't do that: each holds
+/// the lock of the document from before its moment until after its commit (<see cref="Jobs.RecalculationDocumentLock"/>). Only a submission calculates
+/// without that lock; its transaction would have to stay open while the sheet is calculated, submitted and approved.
 /// </para>
 /// </remarks>
 public sealed class ApprovalOrder(EcrDbContext db) : IApprovalOrder

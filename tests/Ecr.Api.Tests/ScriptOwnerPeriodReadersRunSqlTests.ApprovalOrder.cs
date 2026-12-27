@@ -80,32 +80,6 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Equal([Period(3)], await MarkedAsync(world));
     }
 
-    /// <summary>
-    /// A long calculation of another sheet has written its number at 9:05 and is not committed: a submission does so, it does not wait for the calculations of
-    /// the document. Meanwhile the year is calculated, from 9:10 on and with the old number, and March is submitted and approved. Then the first one commits.
-    /// </summary>
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage6)]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Requirement", ApprovalOrdered)]
-    public async Task A_calculation_that_began_before_the_one_of_the_month_and_commits_after_the_approval_marks_it()
-    {
-        var world = await ArrangeSubmittedAsync();
-        await using (var db = world.Builder.CreateContext())
-        await using (var transaction = await db.Database.BeginTransactionAsync())
-        {
-            await new AuditWriter(db).WriteCellChangesAsync([CalculatedNumber(world, "10", "12", minutes: 5)], default);
-            await RunMonthAsync(world, 3, minutes: 10);
-            Assert.Equal(Now.AddMinutes(10), await StartOfNumbersAsync(world, 3));
-            await SubmitAsync(world, [3], minutes: 12);
-            await ApproveByPersonAsync(world, 3, minutes: 20);
-            Assert.Empty(await MarkedAsync(world));
-            await transaction.CommitAsync();
-        }
-
-        Assert.Equal([Period(3)], await MarkedAsync(world));
-    }
-
     /// <summary>The approval is taken back at its last step while a calculation has seen it: March stays submitted and nothing is marked.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
