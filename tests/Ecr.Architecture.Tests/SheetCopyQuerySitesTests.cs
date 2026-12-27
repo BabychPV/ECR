@@ -60,6 +60,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/SheetEditGate.cs"] = "applock :c{copy}, стан своєї копії",
         ["src/Ecr.Infrastructure/Persistence/EditAssignmentManagementStore.cs"] =
             "аудит BL-3: подані стани документа рахуються і оригіналу, і копій — передача власника блокується будь-яким поданим",
+        ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.cs"] =
+            "I24: is the table of a number still there, whatever copy it is of; the copy itself is read with a lock against its deletion.",
         ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Unchanged.cs"] =
             "H20: a decision about any sheet of the month, original or copy, keeps the present run as it is.",
         ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Year.cs"] =

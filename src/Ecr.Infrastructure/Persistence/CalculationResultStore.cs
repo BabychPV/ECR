@@ -431,7 +431,10 @@ public sealed partial class CalculationResultStore(
     private const string RunningStatus = "Running";
 
     /// <summary>What the switch reads of the run under the lock.</summary>
-    private sealed record StoredRun(string Status, int? PeriodKey);
+    /// <param name="Status">State of the run.</param>
+    /// <param name="PeriodKey">Its month.</param>
+    /// <param name="GoneTables">I24: tables its numbers belong to and which are no more: a copy of a sheet was deleted meanwhile.</param>
+    private sealed record StoredRun(string Status, int? PeriodKey, int GoneTables);
 
     /// <summary>How many displaced run keys in one switch UPDATE (the SQL Server parameter ceiling is 2100).</summary>
     private const int SupersedeChunkSize = 1_000;
@@ -449,9 +452,26 @@ public sealed partial class CalculationResultStore(
         // `Running`, while `AbandonedWorkSweeper` has already closed the run as `Failed` (a live long run), and the cleanup could
         // remove its rows. Such a run does not become current: a refusal, the previous one stays current. The row lock
         // also holds off the sweeper's counter `UPDATE … SET Status = 'Failed'` until our commit - the check is atomic.
+        //
+        // I24: the same command asks for the tables of a run of one document that are gone (project runs are not made any more). The row of a
+        // copy is read with a shared lock until the commit: a deletion of the copy that is still open is waited for, one that comes later waits
+        // (DocumentSheetCopyStore). CopyOfId is asked for and not only the row: the foreign key would let the server leave the join out.
+        var (ofDocument, inMonth) = (run.DocumentId ?? 0L, run.PeriodKey ?? 0);
         var stored = await db.Database
             .SqlQuery<StoredRun>(
-                $"SELECT Status, PeriodKey FROM calc.CalculationRun WITH (UPDLOCK, ROWLOCK) WHERE Id = {calculationRunId}")
+                $"""
+                SELECT ru.Status, ru.PeriodKey,
+                       (SELECT COUNT(*)
+                          FROM (SELECT DISTINCT cr.TableInstanceId AS Id FROM calc.CalculationResult AS cr
+                                 WHERE cr.PeriodKey = {inMonth} AND cr.DocumentId = {ofDocument} AND cr.CalculationRunId = {calculationRunId}
+                                   AND cr.TableInstanceId IS NOT NULL) AS own
+                         WHERE NOT EXISTS (SELECT 1 FROM doc.TableInstance AS ti WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id)))
+                                             LEFT JOIN doc.DocumentSheet AS ds WITH (REPEATABLEREAD, ROWLOCK, FORCESEEK (PK_DocumentSheet (Id)))
+                                                    ON ds.Id = ti.SheetCopyId
+                                            WHERE ti.PeriodKey = {inMonth} AND ti.Id = own.Id
+                                              AND (ti.SheetCopyId IS NULL OR ds.CopyOfId IS NOT NULL))) AS GoneTables
+                  FROM calc.CalculationRun AS ru WITH (UPDLOCK, ROWLOCK) WHERE ru.Id = {calculationRunId}
+                """)
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
         var storedStatus = stored?.Status;
@@ -577,6 +597,26 @@ public sealed partial class CalculationResultStore(
                     $"Run {calculationRunId} left out rows that run {presentRunId} holds, and they were not copied. It will not become current; "
                     + "the previous result stays current.");
             }
+        }
+
+        // I24: the copy of a sheet was deleted after this run had read it. While the previous run is still current: what was taken over from it
+        // for an approved sheet is there as well and stays, whereas the deletion took the numbers of the copy from every run.
+        if (stored.GoneTables > 0)
+        {
+            await db.Database.ExecuteSqlAsync(
+                    $"""
+                     DELETE cr FROM calc.CalculationResult AS cr
+                      WHERE cr.PeriodKey = {inMonth} AND cr.DocumentId = {ofDocument} AND cr.CalculationRunId = {calculationRunId}
+                        AND cr.TableInstanceId IS NOT NULL
+                        AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS ti WHERE ti.PeriodKey = {inMonth} AND ti.Id = cr.TableInstanceId)
+                        AND NOT EXISTS (SELECT 1 FROM arc.TableInstance AS ta WHERE ta.PeriodKey = {inMonth} AND ta.Id = cr.TableInstanceId)
+                        AND NOT EXISTS (SELECT 1 FROM calc.CalculationResult AS kept
+                                          JOIN calc.CalculationRun AS present ON present.Id = kept.CalculationRunId AND present.Status = N'Current'
+                                         WHERE kept.PeriodKey = {inMonth} AND kept.DocumentId = {ofDocument}
+                                           AND kept.CalculationRunId <> {calculationRunId} AND kept.TableInstanceId = cr.TableInstanceId);
+                     """,
+                    ct)
+                .ConfigureAwait(false);
         }
 
         // Q-17: which runs this call un-currents - for cleaning up their rows AFTER the commit.

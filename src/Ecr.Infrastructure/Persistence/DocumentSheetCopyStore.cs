@@ -275,18 +275,8 @@ public sealed class DocumentSheetCopyStore(EcrDbContext db) : IDocumentSheetCopy
                 .Where(v => v.PeriodKey == key && instances.Any(i => i.Id == v.TableInstanceId))
                 .ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
-            // I24: the calculated numbers of the copy have no key to its instances either; left behind, the reports would add them up without a sheet.
-            await db.CalculationResults
-                .Where(r => r.PeriodKey == key && r.DocumentId == documentId && instances.Any(i => i.Id == r.TableInstanceId))
-                .ExecuteDeleteAsync(ct).ConfigureAwait(false);
             await rows.ExecuteDeleteAsync(ct).ConfigureAwait(false);
-            await instances.ExecuteDeleteAsync(ct).ConfigureAwait(false);
         }
-
-        // AN-69: поточні проблеми розрахунку цієї копії.
-        await db.CalculationIssues
-            .Where(i => i.DocumentId == documentId && i.SheetCopyId == sheetCopyId)
-            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
         // ⛔ D-3: історія дозволів копії (J01) — зовнішнього ключа на копію немає. Частини — по одному періоду
         // (відсічка партицій); періоди — з самих частин (поділ може лежати в місяці, де екземплярів копії вже немає).
@@ -322,6 +312,13 @@ public sealed class DocumentSheetCopyStore(EcrDbContext db) : IDocumentSheetCopy
             .Where(s => s.DocumentId == documentId && s.SheetCopyId == sheetCopyId)
             .ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
+        await DeleteResultsAndInstancesAsync(documentId, sheetCopyId, periodKeys, ct).ConfigureAwait(false);
+
+        // AN-69: поточні проблеми розрахунку цієї копії.
+        await db.CalculationIssues
+            .Where(i => i.DocumentId == documentId && i.SheetCopyId == sheetCopyId)
+            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+
         var removed = await db.DocumentSheets.AsNoTracking()
             .Where(s => s.Id == sheetCopyId && s.DocumentId == documentId && s.CopyOfId != null)
             .Select(s => new { s.CopyOfId })
@@ -352,5 +349,41 @@ public sealed class DocumentSheetCopyStore(EcrDbContext db) : IDocumentSheetCopy
         }
 
         return cells;
+    }
+
+    /// <summary>
+    /// I24: the calculated numbers of the copy have no key to its tables; left behind, the reports would add them up without a sheet.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ A calculation may have read the copy before its deletion and write the numbers after it. The one point both sides meet at is the row
+    /// of the copy in <c>doc.DocumentSheet</c>: here it is taken exclusively, a run that becomes current reads it with a shared lock until its
+    /// commit (<see cref="CalculationResultStore.SwitchCurrentRunAsync"/>). The run is first: the deletion waits and then sees all its numbers.
+    /// The deletion is first: the run waits, finds the copy gone and leaves its numbers out. It may already hold numbers it took over and has
+    /// not committed; they are skipped here (READPAST), or the two would wait for each other. An edit never takes this row.
+    /// Taken late, after everything else that is deleted: from here on the deletion waits for nothing a run holds.
+    /// </remarks>
+    private async Task DeleteResultsAndInstancesAsync(long documentId, long sheetCopyId, List<int> periodKeys, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            DECLARE @copy bigint;
+            SELECT @copy = ds.Id FROM doc.DocumentSheet AS ds WITH (XLOCK, HOLDLOCK, ROWLOCK, FORCESEEK (PK_DocumentSheet (Id))) WHERE ds.Id = {sheetCopyId};
+            """,
+            ct).ConfigureAwait(false);
+
+        foreach (var key in periodKeys.Order())
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                DELETE cr FROM calc.CalculationResult AS cr WITH (READPAST, ROWLOCK)
+                 WHERE cr.PeriodKey = {key} AND cr.DocumentId = {documentId}
+                   AND cr.TableInstanceId IN (SELECT ti.Id FROM doc.TableInstance AS ti
+                                               WHERE ti.PeriodKey = {key} AND ti.DocumentId = {documentId} AND ti.SheetCopyId = {sheetCopyId});
+                """,
+                ct).ConfigureAwait(false);
+            await db.TableInstances
+                .Where(i => i.PeriodKeyValue == key && i.DocumentId == documentId && i.SheetCopyId == sheetCopyId)
+                .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        }
     }
 }
