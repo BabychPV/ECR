@@ -260,6 +260,35 @@ public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// E17: a published version may have a binding of a whole-year column from the time when saving one was not refused. It is named with its table and
+    /// column. The month column of the same version is none, nor the binding once it is switched off.
+    /// </summary>
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [Trait("Finding", "E17")]
+    public async Task A_binding_of_a_column_kept_once_for_the_year_is_found(bool monthColumn, bool active, bool found)
+    {
+        var world = await World.ArrangeAsync(sql);
+        var bindingId = await world.BindAsync("OUT_A");
+        await world.ExecuteAsync(FormattableString.Invariant($"""
+            UPDATE cfg.TableDef SET LayoutKind = {(byte)TableLayoutKind.MonthsInColumns} WHERE Id = {world.Doc.TableDefId};
+            UPDATE cfg.ColumnDef SET IsMonthColumn = {(monthColumn ? 1 : 0)}, MonthNumber = {(monthColumn ? "1" : "NULL")} WHERE Id = {world.Doc.ColumnDefIds[0]};
+            UPDATE cfg.TemplateVersion SET Layout = {(byte)TemplateLayout.YearWithMonthColumns}, Status = {(byte)TemplateVersionStatus.Published},
+                   PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1
+             WHERE Id = {world.Doc.TemplateVersionId};
+            UPDATE cfg.CalculationBinding SET IsActive = {(active ? 1 : 0)} WHERE Id = {bindingId};
+            """));
+
+        var own = (await Checks().RunAllAsync(1000, CancellationToken.None))
+            .Where(o => o.RuleCode == "BINDING_YEAR_COLUMN").SelectMany(o => o.Findings).Where(f => f.EntityId == bindingId).ToList();
+
+        Assert.Equal(found, own.Count == 1);
+        Assert.All(own, f => Assert.Contains("OUT_A", f.Message, StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// R4: рядок з усіма обов'язковими входами без результату й без проблеми — знахідка; той самий рядок із результатом,
     /// із проблемою, з незаповненим входом чи відсіяний фільтром активності — ні.
     /// </summary>
