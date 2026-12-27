@@ -133,7 +133,7 @@ public sealed class ScriptMaterializer(
             return new ScriptMaterialization(0, [], dependencies);
         }
 
-        var (added, bound, left) = await BindOutputsAsync(methodologyId, script, environment, catalog, ct).ConfigureAwait(false);
+        var (added, bound, left, ofYear) = await BindOutputsAsync(methodologyId, script, environment, catalog, ct).ConfigureAwait(false);
         await methodologies.ReplaceDependenciesAsync(methodologyId, dependencies, ct).ConfigureAwait(false);
 
         // ✎ D-568: поля власної таблиці, які читає скрипт (прохід читача — RecalculationJob.ReaderPeriodsOfOwnersAsync).
@@ -145,6 +145,7 @@ public sealed class ScriptMaterializer(
         return new ScriptMaterialization(added.Count, bound, dependencies, added)
         {
             LeftForUnit = left,
+            LeftForYear = ofYear,
             HoldRetiredFields = registries is null
                 ? null
                 : token => RefuseRetiredFieldReadsAsync(versionId, methodologyId, script, environment.RowTables, hold: true, token),
@@ -363,7 +364,8 @@ public sealed class ScriptMaterializer(
     /// A pair whose units do not fit is refused only when it is new: the tables here belong to published template versions, which nobody can change. When
     /// the version published before gave the same result to the same table, the column stays as it is and the publication names it.
     /// </remarks>
-    private async Task<(IReadOnlyList<CalculationBinding> Added, IReadOnlyList<string> Bound, IReadOnlyList<ColumnLeftForUnit> Left)> BindOutputsAsync(
+    private async Task<(IReadOnlyList<CalculationBinding> Added, IReadOnlyList<string> Bound, IReadOnlyList<ColumnLeftForUnit> Left,
+        IReadOnlyList<ColumnLeftForYear> OfYear)> BindOutputsAsync(
         int methodologyId, CompiledScript script, ScriptEnvironment environment, UnitCatalogSnapshot catalog, CancellationToken ct)
     {
         var existing = await bindings.ListAsync(methodologyId, ct).ConfigureAwait(false);
@@ -375,6 +377,7 @@ public sealed class ScriptMaterializer(
         // fx-publish-duplicate-binding: output added by this publish, by column.
         var addedTo = new Dictionary<int, string>();
         var left = new List<ColumnLeftForUnit>();
+        var ofYear = new List<ColumnLeftForYear>();
         EarlierPublication? earlier = null;
 
         // True - the pair is from before and is left alone; false - it is new. The commands run only when units do not fit.
@@ -406,6 +409,14 @@ public sealed class ScriptMaterializer(
                                           && b.MethodologyId == methodologyId
                                           && string.Equals(b.OutputCode, output.Code, StringComparison.OrdinalIgnoreCase)))
                     {
+                        continue;
+                    }
+
+                    // E17: only new pairs; one from before stays, and the consistency check names it.
+                    if (table.KeepsOnceForYear(column))
+                    {
+                        var place = await PlaceAsync(table, ct).ConfigureAwait(false);
+                        ofYear.Add(new ColumnLeftForYear(output.Code, table.TableCode, column.Code, place?.Version.Version ?? table.TemplateCode));
                         continue;
                     }
 
@@ -459,7 +470,7 @@ public sealed class ScriptMaterializer(
             }
         }
 
-        return (added, [.. script.Outputs.Where(o => bound.Contains(o.Code)).Select(o => o.Code)], left);
+        return (added, [.. script.Outputs.Where(o => bound.Contains(o.Code)).Select(o => o.Code)], left, ofYear);
     }
 
     /// <summary>The table with the name of its template version, for a text.</summary>

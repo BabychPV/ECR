@@ -277,7 +277,9 @@ public sealed class BindingOverview
                 .ToHashSet();
             foreach (var output in _script.Outputs)
             {
-                var columns = ScriptOutputColumns.Of(table, output, monthNames).ToList();
+                // A column kept once for the year is not connected by a publication (E17); one that is connected already counts.
+                var columns = ScriptOutputColumns.Of(table, output, monthNames)
+                    .Where(c => pairs.Contains((c.Id, output.ToUpperInvariant())) || !table.KeepsOnceForYear(c)).ToList();
                 var free = columns.Count(c => !pairs.Contains((c.Id, output.ToUpperInvariant())));
                 if (free > 0)
                 {

@@ -1954,9 +1954,9 @@ public sealed class PublishMethodologyHandler(
                     diff = await WithSwitchedOffAsync(diff, switchedOff, token).ConfigureAwait(false);
                 }
 
-                if (checkedScript.LeftForUnit.Count > 0)
+                if (checkedScript.LeftForUnit.Count + checkedScript.LeftForYear.Count > 0)
                 {
-                    diff = await WithLeftForUnitAsync(diff, checkedScript.LeftForUnit, token).ConfigureAwait(false);
+                    diff = await WithLeftColumnsAsync(diff, checkedScript, token).ConfigureAwait(false);
                 }
 
                 var importers = await EnterRetirementTurnAsync(methodology, from, checkedScript.HoldRetiredFields, token).ConfigureAwait(false);
@@ -2087,14 +2087,22 @@ public sealed class PublishMethodologyHandler(
             : null;
     }
 
-    /// <summary>The columns left without a result because of their unit, as text for the person.</summary>
-    private async Task<MethodologyPublicationDiff> WithLeftForUnitAsync(
-        MethodologyPublicationDiff diff, IReadOnlyList<ColumnLeftForUnit> left, CancellationToken ct)
+    /// <summary>The columns left without a result because of their unit or because they are kept once for the year, as text for the person.</summary>
+    private async Task<MethodologyPublicationDiff> WithLeftColumnsAsync(
+        MethodologyPublicationDiff diff, ScriptMaterialization script, CancellationToken ct)
     {
         var strings = uiCatalog is null
             ? null
             : await uiCatalog.GetAsync(currentUser.Language, ct).ConfigureAwait(false);
-        return diff with { Warnings = [.. diff.Warnings ?? [], .. left.Select(c => OutputColumnUnits.Warning(strings, c))] };
+        return diff with
+        {
+            Warnings =
+            [
+                .. diff.Warnings ?? [],
+                .. script.LeftForUnit.Select(c => OutputColumnUnits.Warning(strings, c)),
+                .. script.LeftForYear.Select(c => c.Describe(strings)),
+            ],
+        };
     }
 
     /// <summary>The switched off bindings in the answer and in the record of the publication: as data and as text for the person.</summary>

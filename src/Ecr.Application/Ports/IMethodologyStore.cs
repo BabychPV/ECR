@@ -937,6 +937,17 @@ public sealed record LiveTable(
     /// <summary>Layout of the table.</summary>
     public Ecr.Domain.Enums.TableLayoutKind LayoutKind { get; init; }
 
+    /// <summary>
+    /// The column is kept once for the year, so a result of a month has no place in it. The one question of all who connect columns by themselves; publishing
+    /// a template and saving a binding ask the same (<see cref="Ecr.Application.Templates.PublishChecks.HasOneValueForYear"/>).
+    /// </summary>
+    /// <param name="column">Column of the table.</param>
+    public bool KeepsOnceForYear(LiveColumn column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        return Ecr.Application.Templates.PublishChecks.HasOneValueForYear(Layout, LayoutKind, column.IsMonthColumn);
+    }
+
     /// <summary>Which name each month column of the table holds.</summary>
     /// <param name="monthCodes">Naming of month columns that the template does not link.</param>
     public MonthColumnNames MonthNames(MonthColumnCodes monthCodes)
