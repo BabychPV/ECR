@@ -159,7 +159,7 @@ public sealed partial class DocumentPermitHistoryTests
         }
 
         Assert.Equal(20m, await CellAsync(s).ConfigureAwait(true));
-        Assert.Equal((false, true, "5,7"), await HistoryCellAsync(client, s).ConfigureAwait(true));
+        Assert.Equal((false, true, "5,7"), await HistoryCellAsync(client, s, asked: true).ConfigureAwait(true));
 
         // F04: one finding for the cell - the error that asks for the division, not also the warning about the old parts.
         var found = (await FindingsAsync(client, s).ConfigureAwait(true)).Where(f => f.Column == s.DataColumnCode && f.Rule is PartsRule or "PERMIT-SPLIT");
@@ -276,13 +276,16 @@ public sealed partial class DocumentPermitHistoryTests
             $"UPDATE doc.CellValue SET ValueNumeric = {value.ToString(CultureInfo.InvariantCulture)} WHERE ColumnDefId = @id;", s.DataColumnId);
 
     /// <summary>The cell as the page gets it: divided, calculated, its parts.</summary>
-    private static async Task<(bool IsSplit, bool IsCalculated, string Parts)> HistoryCellAsync(HttpClient client, Scenario s)
+    /// <param name="client">Client.</param>
+    /// <param name="s">Scenario.</param>
+    /// <param name="asked">The page names the cell among those still to divide: a number of a person, not one of the formula.</param>
+    private static async Task<(bool IsSplit, bool IsCalculated, string Parts)> HistoryCellAsync(HttpClient client, Scenario s, bool asked = false)
     {
         using var response = await client.GetAsync(new Uri($"{Base(s)}?periodKey=202601", UriKind.Relative)).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body}");
         var month = Assert.Single(Assert.Single(JsonDocument.Parse(body).RootElement.GetProperty("rows").EnumerateArray()).GetProperty("splitMonths").EnumerateArray());
-        Assert.DoesNotContain(month.GetProperty("columnCodes").EnumerateArray(), c => c.GetString() == s.DataColumnCode);
+        Assert.Equal(asked, month.GetProperty("columnCodes").EnumerateArray().Any(c => c.GetString() == s.DataColumnCode));
         var cell = Assert.Single(month.GetProperty("cells").EnumerateArray(), c => c.GetProperty("columnCode").GetString() == s.DataColumnCode);
         var parts = cell.GetProperty("parts").EnumerateArray().Select(p => p.ValueKind switch
         {
