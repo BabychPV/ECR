@@ -135,9 +135,9 @@ public sealed partial class FieldMapConversionStore(
                ROW_NUMBER() OVER (PARTITION BY n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code, kept.PeriodKey
                                   ORDER BY x.HasNumber DESC, CASE WHEN n.PeriodKey = kept.PeriodKey THEN 1 ELSE 0 END DESC, n.PeriodKey DESC, n.Doubt DESC) AS Place
           FROM (SELECT f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, nm.Code, r.PeriodKey, c.ChangedAt, c.Id, nm.Doubt,
-                       ROW_NUMBER() OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, nm.Code, r.PeriodKey, nm.Doubt,
+                       ROW_NUMBER() OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, wanted.N, r.PeriodKey, nm.Doubt,
                                                        CASE WHEN nm.Doubt = 1 THEN c.ColumnDefId END, CASE WHEN nm.Doubt = 1 THEN b.Visit END ORDER BY c.Id DESC) AS Nth,
-                       SUM(CASE WHEN nm.Doubt = 0 THEN 1 ELSE 0 END) OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, nm.Code, r.PeriodKey
+                       SUM(CASE WHEN nm.Doubt = 0 THEN 1 ELSE 0 END) OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, wanted.N, r.PeriodKey
                                                                                 ORDER BY c.Id DESC ROWS UNBOUNDED PRECEDING) AS CertainSince
                   FROM (SELECT DISTINCT DocumentId, ProjectId, TableDefId, RowKey, FromKey, ToKey FROM @found WHERE Marked = 0) AS f
                   JOIN doc.TableInstance AS i
@@ -153,7 +153,8 @@ public sealed partial class FieldMapConversionStore(
                               UNION ALL
                               SELECT b.Code, CAST(b.Doubt AS int) WHERE b.Code IS NOT NULL) AS nm
                   -- A row has entries of all its columns: those of other codes are left out before they are sorted and numbered, by code.
-                  JOIN (SELECT DISTINCT Code FROM @found WHERE Marked = 0) AS wanted ON wanted.Code = nm.Code) AS n
+                  -- They are numbered by N, which only this join knows: by the code itself the server may number all entries first and join later.
+                  JOIN (SELECT Code, MIN(ColumnDefId) AS N FROM @found WHERE Marked = 0 GROUP BY Code) AS wanted ON wanted.Code = nm.Code) AS n
           JOIN @found AS kept
             ON kept.DocumentId = n.DocumentId AND kept.TableDefId = n.TableDefId AND kept.RowKey = n.RowKey AND kept.FromKey = n.FromKey
            AND kept.Code = n.Code AND kept.Marked = 0 AND (kept.IsMonth = 0 OR kept.PeriodKey = n.PeriodKey)
