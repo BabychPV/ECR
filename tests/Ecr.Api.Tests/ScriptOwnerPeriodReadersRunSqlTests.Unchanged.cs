@@ -33,8 +33,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [Trait("Requirement", Unchanged)]
     public async Task A_recalculation_without_a_change_keeps_the_results_and_moves_the_moment()
     {
-        var world = await ArrangeReadersAsync(Change.NewVersion, Library.None);
-        await CalculateYearAsync(world);
+        // A field read by the code of its column is an input of the calculation; row.IN[2] is kept in its steps only.
+        var world = await ArrangeWithConstantAsync("row.IN_M02");
         var before = await HeldAsync(world, 2);
         Assert.NotEmpty(before.Results);
         Assert.NotEmpty(before.Inputs);
@@ -365,7 +365,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>The year at rest with one more methodology in February whose number is 7 whatever the input is.</summary>
-    private async Task<World> ArrangeWithConstantAsync()
+    private async Task<World> ArrangeWithConstantAsync(string read = "row.IN[2]")
     {
         var world = await ArrangeReadersAsync(Change.NewVersion, Library.None);
         await using (var db = world.Builder.CreateContext())
@@ -376,7 +376,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             await db.SaveChangesAsync();
         }
 
-        await PublishRecordedAsync(world, "W02", Code("W", 2), "row.IN[2]", " * 0 + 7", library: false);
+        await PublishRecordedAsync(world, "W02", Code("W", 2), read, " * 0 + 7", library: false);
         await CalculateYearAsync(world);
         return world;
     }
