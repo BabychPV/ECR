@@ -536,6 +536,25 @@ public sealed class CascadeRecalculationTests
         Assert.Equal(0m, Assert.Single(Applied()).Value.ValueNumeric);
     }
 
+    /// <summary>F13: r3 was added after the approval of the month. Its sum leaves the row out until the month is returned to work.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Requirement", "F13")]
+    [InlineData(true, 100)]
+    [InlineData(false, 125)]
+    public async Task A_sum_of_an_approved_month_leaves_out_the_rows_added_later(bool approved, int expected)
+    {
+        ArrangePredicateScenario();
+        IReadOnlySet<long> late = approved ? new HashSet<long> { 2003 } : new HashSet<long>();
+        _rows.GetLateRowIdsAsync(
+                Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<PeriodKey>(), Arg.Any<Ecr.Application.Security.LateRowsOf>(), Arg.Any<CancellationToken>())
+            .Returns(late);
+
+        await Service(approvedMonth: approved).RecalculateAllAsync(DocumentId, Period, CancellationToken.None, writeApproved: true);
+
+        Assert.Equal((decimal?)expected, Assert.Single(Applied()).Value.ValueNumeric);
+    }
+
     /// <summary>Ідентифікатори, зібрані <see cref="ArrangePredicateScenario"/>.</summary>
     private sealed record PredicateScenario(
         long ItemsInstance, int ItemsTableId, int WasteTypeId, int AmountId, long Row1Id,
@@ -650,7 +669,7 @@ public sealed class CascadeRecalculationTests
         return dirty;
     }
 
-    private RecalculationService Service(CancellationTokenSource? cancelOnPeriod = null)
+    private RecalculationService Service(CancellationTokenSource? cancelOnPeriod = null, bool approvedMonth = false)
     {
         _units.GetAsync(Arg.Any<CancellationToken>()).Returns(UnitCatalogSnapshot.Empty);
 
@@ -668,6 +687,12 @@ public sealed class CascadeRecalculationTests
                 cancelOnPeriod?.Cancel();
                 return new PeriodBounds(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31));
             });
+
+        if (approvedMonth)
+        {
+            periods.FindEvaluationStateAsync(DocumentId, Period.Value, Arg.Any<CancellationToken>())
+                .Returns(new PeriodEvaluationState(PeriodState.Open, AwaitingOpen: false, HasApprovedSheet: true));
+        }
 
         // ⛔ `DAT-02` п. 4 (`S-04`): запис і аудит перерахунку тепер ідуть
         // через `IUnitOfWork.ExecuteInTransactionAsync`. Без цього налаштування
