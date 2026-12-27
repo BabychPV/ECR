@@ -225,7 +225,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     {
         IReadOnlyCollection<long> ids = [tableInstanceId];
 
-        var rows = await SliceRowsAsync(RowStore.TableInstancesByIdQuery(db, ids), byInstance: false, ct)
+        var rows = await SliceRowsAsync(RowStore.TableInstancesByIdQuery(db, ids, TablesByKey()), byInstance: false, ct)
             .ConfigureAwait(false);
 
         if (rows.Cells.Count == 0
@@ -253,7 +253,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
     {
         var rows = await SliceRowsAsync(
-                RowStore.TableInstancesInPeriodQuery(db, [tableInstanceId], periodKey), byInstance: false, ct)
+                RowStore.TableInstancesInPeriodQuery(db, [tableInstanceId], periodKey, TablesByKey()), byInstance: false, ct)
             .ConfigureAwait(false);
 
         return FormulaOverlay.Apply(tableInstanceId, await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false), periodKey: periodKey.Value);
@@ -301,8 +301,12 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             return new Dictionary<long, IReadOnlyList<CellRecord>>();
         }
 
+        // The join hint also keeps the order as it is written: the asked tables, then their rows, then the cells (TablesByKey says why).
         var rows = await SliceRowsAsync(
-                db.TableInstances.AsNoTracking().Where(t => tableInstanceIds.Contains(t.Id)), byInstance: true, ct)
+                db.TableInstances.FromSqlRaw(
+                    "SELECT y.* FROM (SELECT DISTINCT CAST(j.[value] AS bigint) AS Id FROM OPENJSON({0}) AS j) AS a INNER HASH JOIN doc.TableInstance AS y ON y.Id = a.Id",
+                    System.Text.Json.JsonSerializer.Serialize(tableInstanceIds)),
+                byInstance: true, ct)
             .ConfigureAwait(false);
 
         return FormulaOverlay.Apply(tableInstanceIds, await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false));
@@ -319,7 +323,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         }
 
         var rows = await SliceRowsAsync(
-                RowStore.TableInstancesInPeriodQuery(db, tableInstanceIds, periodKey), byInstance: true, ct)
+                RowStore.TableInstancesInPeriodQuery(db, tableInstanceIds, periodKey, TablesByKey()), byInstance: true, ct)
             .ConfigureAwait(false);
 
         return FormulaOverlay.Apply(tableInstanceIds, await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false), periodKey.Value);
@@ -572,6 +576,15 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         ("IsCalculated", nameof(SliceRow.IsCalculated)),
         ("IsEmpty", nameof(SliceRow.IsEmpty)),
     ];
+
+    /// <summary>The table instances, found by the asked ids first and never by the month alone.</summary>
+    /// <remarks>
+    /// ⛔ F260: the seek on <see cref="RowsOfTheTables"/> alone does not say WHICH tables come first. With a plan for small tables the server took every
+    /// table of the month, looked up the rows of each and compared the ids last: 916 pages of <c>doc.TableRow</c> instead of 2 beside 400 tables. The seek
+    /// on both columns needs the ids before it. With true statistics the cells and the rows cost the same as without the hint.
+    /// </remarks>
+    private IQueryable<Domain.Entities.Documents.TableInstance> TablesByKey()
+        => db.TableInstances.FromSqlRaw("SELECT y.* FROM doc.TableInstance AS y WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id)))");
 
     /// <summary>The rows, found by their table and never by the month alone.</summary>
     /// <remarks>
