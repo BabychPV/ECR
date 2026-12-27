@@ -104,12 +104,14 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
     /// </summary>
     [Theory]
     [Trait("Requirement", "F171")]
-    [InlineData("rpt.v_CalculationResult", "HUNDRED", 100)]
-    [InlineData("rpt.v_CalculationResult", "THOUSAND", 1000)]
-    [InlineData("rpt.v_CalculationResultByPermit", "THOUSAND", 1000)]
-    public async Task A_result_of_an_archived_year_reads_its_own_months_and_no_others(string view, string document, int rows)
+    [InlineData("rpt.v_CalculationResult", "HUNDRED", 100, false)]
+    [InlineData("rpt.v_CalculationResult", "THOUSAND", 1000, false)]
+    [InlineData("rpt.v_CalculationResult", "THOUSAND", 1000, true)]
+    [InlineData("rpt.v_CalculationResultByPermit", "THOUSAND", 1000, false)]
+    [InlineData("rpt.v_CalculationResultByPermit", "THOUSAND", 1000, true)]
+    public async Task A_result_of_an_archived_year_reads_its_own_months_and_no_others(string view, string document, int rows, bool expectsFewRows)
     {
-        await world.ExpectAsync(fewRows: false);
+        await world.ExpectAsync(expectsFewRows);
 
         var (shown, taken) = await world.RowsTakenAsync(document, alias: "[w]", view: view);
 
@@ -348,6 +350,69 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
         while (await reader.NextResultAsync());
 
         return (shown, taken);
+    }
+
+    /// <summary>The archive holds the same twenty times more: other documents of the year, and other years. The database is that of one class, and is dropped with it.</summary>
+    internal async Task GrowAsync()
+    {
+        await using var connection = await OpenAsync();
+        for (var i = 1; i <= 20; i++)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandTimeout = 300;
+            var (ids, period, document) = (i * 100_000_000L, i % 2 == 0 ? 50 * i : 0, i % 2 == 0 ? 0 : i * 1_000_000L);
+            command.CommandText = $"""
+                INSERT INTO arc.TableInstance WITH (TABLOCK) (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
+                SELECT PeriodKey - {period}, Id + {ids}, DocumentId + {document}, TableDefId, CreatedAt, ModifiedAt, SheetCopyId FROM arc.TableInstance WHERE Id < 100000000;
+                INSERT INTO arc.TableRow WITH (TABLOCK) (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, ModifiedAt)
+                SELECT PeriodKey - {period}, Id + {ids}, TableInstanceId + {ids}, RowKey, Ordinal, IsDeleted, ModifiedAt FROM arc.TableRow WHERE Id < 100000000;
+                INSERT INTO arc.CellValue WITH (TABLOCK) (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, ValueRegistryEntryId, IsCalculated, IsEmpty)
+                SELECT PeriodKey - {period}, TableRowId + {ids}, ColumnDefId, TableDefId, ValueNumeric, ValueRegistryEntryId, IsCalculated, IsEmpty FROM arc.CellValue WHERE TableRowId < 100000000;
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        await ExpectAsync(fewRows: false);
+    }
+
+    /// <summary>The first run of a report of January: rows, and the memory its plan asks for, is given and uses, in KB.</summary>
+    internal async Task<(int Shown, long Wanted, long Granted, long Used)> MemoryAsync(string view, string document, int level)
+    {
+        await using var connection = await OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = $"SET STATISTICS XML ON; SELECT * FROM {view} WHERE DocumentKey = @document AND PeriodKey = 202601 "
+                              + $"OPTION (RECOMPILE, USE HINT ('QUERY_OPTIMIZER_COMPATIBILITY_LEVEL_{level}'));";
+        command.Parameters.AddWithValue("@document", document);
+        var (shown, memory) = (0, (XElement?)null);
+        await using var reader = await command.ExecuteReaderAsync();
+        do
+        {
+            while (await reader.ReadAsync())
+            {
+                if (reader.FieldCount > 1)
+                {
+                    shown++;
+                }
+                else if (reader.GetValue(0) is string text && text.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
+                {
+                    memory = XDocument.Parse(text).Descendants().Single(e => e.Name.LocalName == "MemoryGrantInfo");
+                }
+            }
+        }
+        while (await reader.NextResultAsync());
+
+        long Of(string name) => (long?)memory!.Attribute(name) ?? 0;
+        return (shown, Of("SerialDesiredMemory"), Of("GrantedMemory"), Of("MaxUsedMemory"));
+    }
+
+    /// <summary>Edition and version of the server.</summary>
+    internal async Task<string> ServerAsync()
+    {
+        await using var connection = await OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT CONCAT(CAST(SERVERPROPERTY('Edition') AS nvarchar(100)), N' ', CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(50)))";
+        return (string)(await command.ExecuteScalarAsync())!;
     }
 
     private static long RowsOfStep(XElement step, string? alias)
