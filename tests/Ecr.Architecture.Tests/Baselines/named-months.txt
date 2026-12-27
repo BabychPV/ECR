@@ -200,6 +200,7 @@ answer|DocumentRequiredInputsDto|OwnCheck
 answer|DocumentSummary|OwnCheck
 answer|DocumentVersionDto|OwnCheck
 answer|DocumentVersionMigrationDto|Echo
+answer|DocumentVersionMoveDto|OwnCheck
 answer|EditAssignmentSliceDto|OwnCheck
 answer|FormulaErrorSourceDto|OwnCheck
 answer|HeaderRecalculationJobDto|Echo

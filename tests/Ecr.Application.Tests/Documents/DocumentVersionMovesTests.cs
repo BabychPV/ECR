@@ -78,6 +78,7 @@ public sealed class DocumentVersionMovesTests
         Assert.Equal(expected.Split('|'), move.TypedColumns);
         Assert.Equal(omitted, move.TypedColumnsOmitted);
         Assert.Equal(("1", "2", (int?)null, "Olena Koval", At), (move.FromVersion, move.ToVersion, move.FromPeriodKey, move.ByDisplayName, move.At));
+        Assert.True(move.WholeProject);
     }
 
     /// <summary>A move that begins after the open month did not touch it, and one of another template did not touch this document.</summary>
@@ -113,7 +114,7 @@ public sealed class DocumentVersionMovesTests
 
         var move = Assert.Single((await world.Handler.HandleAsync(DocumentId, October, year: false, CancellationToken.None)).Moves);
 
-        Assert.Equal(("1", "2", named), (move.FromVersion, move.ToVersion, move.FromPeriodKey));
+        Assert.Equal(("1", "2", named, false), (move.FromVersion, move.ToVersion, move.FromPeriodKey, move.WholeProject));
     }
 
     [Theory]

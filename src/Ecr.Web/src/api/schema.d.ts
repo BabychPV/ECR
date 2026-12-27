@@ -49974,7 +49974,8 @@ export interface components {
             byDisplayName: string;
             /**
              * Format: int32
-             * @description The first month that moved; `null` - the whole project.
+             * @description The first month that moved, when it is one of the months the reader sees; `null` - it is not, or the whole project moved
+             *     (`WholeProject`).
              */
             fromPeriodKey: null | number;
             /** @description Number of the version before. */
@@ -49988,6 +49989,8 @@ export interface components {
             typedColumns: string[];
             /** @description There were others: the record has a limit, or it cannot be told whether the reader may see them. */
             typedColumnsOmitted: boolean;
+            /** @description The whole project moved, not from some month on. */
+            wholeProject: boolean;
         };
         /** @description Moves of the project of the document to other versions of the template, newest first (F191). */
         DocumentVersionMovesDto: {

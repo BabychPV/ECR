@@ -15573,7 +15573,7 @@
             "type": "string"
           },
           "fromPeriodKey": {
-            "description": "The first month that moved; `null` - the whole project.",
+            "description": "The first month that moved, when it is one of the months the reader sees; `null` - it is not, or the whole project moved\n(`WholeProject`).",
             "format": "int32",
             "type": [
               "null",
@@ -15598,6 +15598,10 @@
           "typedColumnsOmitted": {
             "description": "There were others: the record has a limit, or it cannot be told whether the reader may see them.",
             "type": "boolean"
+          },
+          "wholeProject": {
+            "description": "The whole project moved, not from some month on.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -15607,7 +15611,8 @@
           "toVersion",
           "fromPeriodKey",
           "typedColumns",
-          "typedColumnsOmitted"
+          "typedColumnsOmitted",
+          "wholeProject"
         ],
         "type": "object"
       },
