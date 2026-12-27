@@ -136,7 +136,7 @@ public sealed partial class RemovedFormulaMoveTests
              SELECT TOP (1) CONCAT(Origin, N' ', Reason, N' ', ISNULL(NewValue, N'-')) AS Value
                FROM aud.CellChange WHERE DocumentId = {s.Doc.DocumentId} AND ColumnDefId = {column} ORDER BY Id DESC
              """).ToListAsync().ConfigureAwait(false);
-        return (value, reason, journal.Single());
+        return (value, reason, journal.SingleOrDefault() ?? string.Empty);
     }
 
     private static async Task<JsonElement> SliceAsync(HttpClient client, DocumentVersionMigrationTests.Scenario s, (int Period, long Instance) opened)

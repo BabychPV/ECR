@@ -252,16 +252,24 @@ public sealed partial class RemovedFormulaMoveTests
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         await PublishAsync(db, s, FormulaScope.Column, stays: false, yearLayout: false).ConfigureAwait(true);
         var policy = new PeriodPolicy(EcrCode.Create($"P61{s.Doc.TemplateId}"), 0, 1, 2, 45);
-        db.PeriodPolicies.Add(policy);
-        (await db.Projects.SingleAsync(p => p.Id == s.Doc.ProjectId).ConfigureAwait(true)).Activate(DateTime.UtcNow.AddDays(-1));
+        var open = new PeriodPolicy(EcrCode.Create($"P61O{s.Doc.TemplateId}"), 0, PeriodPolicy.MaxOffsetDays, PeriodPolicy.MaxOffsetDays, 45);
+        db.PeriodPolicies.AddRange(policy, open);
         await db.SaveChangesAsync().ConfigureAwait(true);
+
+        // The rule of a template holds in an active project, and the start of the application sets the states of its months: the project keeps them open.
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             UPDATE doc.Project
+                SET Status = {(byte)ProjectStatus.Active}, PeriodPolicyId = {open.Id}, PeriodEnd = '2035-12-31', [Year] = NULL
+              WHERE Id = {s.Doc.ProjectId}
+             """).ConfigureAwait(true);
         var own = await db.ProjectTemplates.SingleOrDefaultAsync(t => t.ProjectId == s.Doc.ProjectId && t.TemplateId == s.Doc.TemplateId).ConfigureAwait(true)
                   ?? db.ProjectTemplates.Add(new ProjectTemplate(s.Doc.ProjectId, s.Doc.TemplateId, s.Doc.TemplateVersionId)).Entity;
         own.SetRule(ProjectTemplateRuleKind.Monthly, policy.Id, null, yearEndAutoReopen: false, Project.MaxWindowOffsetDays);
         await db.SaveChangesAsync().ConfigureAwait(true);
-        Assert.Equal(0, await db.Periods.CountAsync(p => p.ProjectId == s.Doc.ProjectId && p.State == PeriodState.Closed).ConfigureAwait(true));
 
         Assert.Equal((null, 42m, 0), await MoveAsync(s).ConfigureAwait(true));
+        Assert.Equal(0, await db.Periods.CountAsync(p => p.ProjectId == s.Doc.ProjectId && p.State == PeriodState.Closed).ConfigureAwait(true));
     }
 
     /// <summary>What fills C2 of the new version instead of the formula.</summary>
