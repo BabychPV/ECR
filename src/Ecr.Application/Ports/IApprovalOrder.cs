@@ -10,7 +10,8 @@ public interface IApprovalOrder
     /// what was committed before the look is then judged, and what comes after it gets a later moment.
     /// </summary>
     /// <param name="documentId">Document.</param>
+    /// <param name="at">Moment of the approval, UTC.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns><c>true</c> - a calculation is open that this approval cannot see.</returns>
-    public Task<bool> EnterAsync(long documentId, CancellationToken ct);
+    public Task<bool> EnterAsync(long documentId, DateTime at, CancellationToken ct);
 }

@@ -459,7 +459,7 @@ public sealed class ApproveSheetHandler(
         var now = clock.UtcNow;
 
         // ⛔ After the moment and before anything is judged (see the port): a calculation is committed by now and judged below, or it is open.
-        var calculationOpen = approved && approvalOrder is not null && await approvalOrder.EnterAsync(documentId, ct).ConfigureAwait(false);
+        var calculationOpen = approved && approvalOrder is not null && await approvalOrder.EnterAsync(documentId, now, ct).ConfigureAwait(false);
 
         // `BE-11`: стан ДО дії — для журналу переходів.
         var fromStatus = state.Status;
