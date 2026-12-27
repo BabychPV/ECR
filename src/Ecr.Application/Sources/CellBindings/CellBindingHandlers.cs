@@ -104,7 +104,8 @@ public sealed class CreateCellBindingsHandler(
     IClock clock,
     ICellSourceCatalog? cellSources = null,
     IMonthColumnRouter? monthRouter = null,
-    ICellFillers? fillers = null)
+    ICellFillers? fillers = null,
+    IMaterializationScheduler? materialization = null)
 {
     /// <summary>Операція в журналі структурних змін.</summary>
     public const string AuditOperation = "CreateCellSourceBinding";
@@ -286,6 +287,9 @@ public sealed class CreateCellBindingsHandler(
         List<CellSourceBinding> created = [];
         var map = existingMap;
         var kept = 0;
+
+        // The points of a field that is collected already are here; the next collection reads only its own last days.
+        var collected = newMap is null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             // Asked once more, now under the lock: somebody may have set up another filler since the answer above.
@@ -321,10 +325,19 @@ public sealed class CreateCellBindingsHandler(
                         "integrationAudit.cellBindingCreated", ("column", passing[i].Code), ("row", rowKey), ("field", sourceField)),
                     innerCt).ConfigureAwait(false);
             }
+
+            if (collected && materialization is { EnlistsInCallerTransaction: true })
+            {
+                await materialization.EnqueueAfterBindingChangeAsync([.. created.Select(b => b.Id)], innerCt).ConfigureAwait(false);
+            }
         }, ct).ConfigureAwait(false);
 
         // ✎ D-603 (крок 5): нова прив'язка діє на доступ і зріз одразу — кеш прив'язок версії скинуто після коміту.
         await (cellSources?.InvalidateTableAsync(tableDefId, ct) ?? Task.CompletedTask).ConfigureAwait(false);
+        if (collected && materialization is { EnlistsInCallerTransaction: false })
+        {
+            await materialization.EnqueueAfterBindingChangeAsync([.. created.Select(b => b.Id)], ct).ConfigureAwait(false);
+        }
 
         return Result(
             dryRun: false,
@@ -463,7 +476,8 @@ public sealed class UpdateCellBindingHandler(
     IUnitOfWork uow,
     IAuditWriter audit,
     IClock clock,
-    ICellSourceCatalog? cellSources = null)
+    ICellSourceCatalog? cellSources = null,
+    IMaterializationScheduler? materialization = null)
 {
     /// <summary>Операція в журналі структурних змін.</summary>
     public const string AuditOperation = "UpdateCellSourceBinding";
@@ -503,10 +517,14 @@ public sealed class UpdateCellBindingHandler(
             ?? throw new InvalidOperationException($"Прив'язка {id} зникла між двома читаннями.");
         var old = IntegrationConfigAudit.Snapshot(CellBindingSupport.ToDto(row));
 
+        var before = Rule(binding);
         var now = clock.UtcNow;
         binding.ChangeFold(command.Aggregation, command.IsStep, now);
         binding.ChangeWindow(window, now);
         binding.SetAllowManualOverride(command.AllowManualOverride, now);
+
+        // The permission to type over the number does not change it.
+        var refold = before != Rule(binding);
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
@@ -516,13 +534,25 @@ public sealed class UpdateCellBindingHandler(
                 old, IntegrationConfigAudit.Snapshot(CellBindingSupport.ToDto(binding, row.ColumnCode, row.MonthNumber, row.SourceEntityId, row.SourceField)),
                 IntegrationConfigAudit.Reason("integrationAudit.cellBindingChanged", ("column", row.ColumnCode), ("row", binding.RowKey)),
                 innerCt).ConfigureAwait(false);
+            if (refold && materialization is { EnlistsInCallerTransaction: true })
+            {
+                await materialization.EnqueueAfterBindingChangeAsync([id], innerCt).ConfigureAwait(false);
+            }
         }, ct).ConfigureAwait(false);
 
         // ✎ D-603 (крок 5): дозвіл ручного значення діє на доступ одразу.
         await (cellSources?.InvalidateTableAsync(binding.TableDefId, ct) ?? Task.CompletedTask).ConfigureAwait(false);
+        if (refold && materialization is { EnlistsInCallerTransaction: false })
+        {
+            await materialization.EnqueueAfterBindingChangeAsync([id], ct).ConfigureAwait(false);
+        }
 
         return CellBindingSupport.ToDto(binding, row.ColumnCode, row.MonthNumber, row.SourceEntityId, row.SourceField);
     }
+
+    /// <summary>What the number is worked out by: the fold and the bounds of the window as they are stored.</summary>
+    private static (AggregationKind Fold, bool IsStep, CellWindowKind Kind, (int, int, int) From, (int, int, int) To) Rule(CellSourceBinding b)
+        => (b.Aggregation, b.IsStep, b.WindowKind, (b.StartMonthOffset, b.StartDay, b.StartHour), (b.EndMonthOffset, b.EndDay, b.EndHour));
 }
 
 /// <summary>

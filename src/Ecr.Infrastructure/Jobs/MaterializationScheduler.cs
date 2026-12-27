@@ -176,6 +176,30 @@ public sealed partial class MaterializationScheduler(
         await MaterializationTargets.EnqueueOfInstancesAsync(jobs, targets, ct).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// One job per project and month, as after a collection. A month whose document has no instance of the table shows no number yet, so
+    /// nothing old can stay there. An approved sheet keeps its number: the job records the refusal.
+    /// </remarks>
+    public async Task EnqueueAfterBindingChangeAsync(IReadOnlyCollection<int> bindingIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(bindingIds);
+
+        if (db.Database.CurrentTransaction is not null && !EnlistsInCallerTransaction)
+        {
+            throw new InvalidOperationException(
+                "Materialization after a change of a cell binding is enqueued only after the change commits: the transaction is still open.");
+        }
+
+        if (bindingIds.Count == 0)
+        {
+            return;
+        }
+
+        var targets = await MaterializationTargets.FindOpenOfBindingsAsync(db, bindingIds, ct).ConfigureAwait(false);
+        await MaterializationTargets.EnqueueAsync(jobs, targets, range: null, ct).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// The year sheets into which a write may have been held back because of a month of <paramref name="sheetDefId"/>: the sheet
     /// itself and the sheets whose columns its formulas read.

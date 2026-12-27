@@ -2664,6 +2664,7 @@ public interface IRowWindowTrigger
 public interface IMaterializationScheduler
 {
     public Task EnqueueAfterTransitionAsync(int projectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
+    public Task EnqueueAfterBindingChangeAsync(IReadOnlyCollection<int> bindingIds, CancellationToken ct); // C10: a new binding, a changed fold or window: its open months
 }
 
 public static class PeriodMaterializationTrigger

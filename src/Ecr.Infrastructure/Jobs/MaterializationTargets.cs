@@ -3,6 +3,8 @@ using System.Data;
 using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -410,12 +412,19 @@ internal static class MaterializationTargets
         DateOnly? periodEndNotBefore,
         DateOnly? periodStartNotAfter,
         long? documentId,
-        CancellationToken ct)
+        CancellationToken ct,
+        List<int>? bindingIds = null)
     {
+        var bindings = db.CellSourceBindings.AsNoTracking().Where(b => b.IsActive);
+        if (bindingIds is not null)
+        {
+            bindings = bindings.Where(b => bindingIds.Contains(b.Id));
+        }
+
         var bound =
-            from b in db.CellSourceBindings.AsNoTracking()
+            from b in bindings
             join m in db.EntityFieldMaps.AsNoTracking() on b.EntityFieldMapId equals m.Id
-            where b.IsActive && m.IsActive
+            where m.IsActive
             join t in db.TableInstances.AsNoTracking().OriginalOnly() on b.TableDefId equals t.TableDefId
             join d in db.Documents.AsNoTracking() on t.DocumentId equals d.Id
             join p in db.Periods.AsNoTracking()
@@ -511,6 +520,36 @@ internal static class MaterializationTargets
                     g.PeriodStart, g.PeriodEnd, g.TimeZoneId, g.State, g.TableDefId, HasBindings: true));
             }
         }
+    }
+
+    /// <summary>The open months in which these cell bindings of one table have a window, the newest first.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="bindingIds">Bindings.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<List<MaterializationTarget>> FindOpenOfBindingsAsync(
+        EcrDbContext db, IReadOnlyCollection<int> bindingIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(bindingIds);
+
+        var ids = bindingIds.ToList();
+        var months = await (
+                from b in db.CellSourceBindings.AsNoTracking()
+                where ids.Contains(b.Id)
+                join c in db.ColumnDefs.AsNoTracking() on b.ColumnDefId equals c.Id
+                select c.IsMonthColumn ? c.MonthNumber : null)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        List<MaterializationTarget> targets = [];
+        await AddBindingTargetsAsync(db, targets, null, null, null, null, null, documentId: null, ct, ids).ConfigureAwait(false);
+
+        // A month column outside the period has no window there: the rule of the job itself.
+        return [.. targets
+            .Where(t => t.State is PeriodState.Open or PeriodState.Grace
+                        && months.Exists(m => CellWindowRule.Resolve(t.PeriodStart, t.PeriodEnd, m, spec: null, TimeZoneInfo.Utc) is not null))
+            .OrderByDescending(t => t.PeriodKey)];
     }
 
     /// <summary>

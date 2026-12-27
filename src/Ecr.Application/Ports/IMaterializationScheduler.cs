@@ -75,6 +75,18 @@ public interface IMaterializationScheduler
     /// <param name="ct">Cancellation token.</param>
     public Task CreatePermitRowsAfterSheetReturnAsync(long documentId, int sheetDefId, int periodKey, CancellationToken ct)
         => Task.CompletedTask;
+
+    /// <summary>
+    /// Cell bindings of one table were set up, or their fold or window changed: puts the fold of every open month they have a window in
+    /// into the queue, over the points that are collected already. Closed months stay.
+    /// </summary>
+    /// <param name="bindingIds">Bindings, already saved.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// The next collection folds only the months of its own interval; an older one would keep the number of the old setting. Called as
+    /// <see cref="EnqueueAfterTransitionAsync"/>: after the commit, or last in the transaction (<see cref="EnlistsInCallerTransaction"/>).
+    /// </remarks>
+    public Task EnqueueAfterBindingChangeAsync(IReadOnlyCollection<int> bindingIds, CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>
