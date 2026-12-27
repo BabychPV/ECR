@@ -2,6 +2,7 @@
 using System.Globalization;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -86,6 +87,65 @@ public sealed partial class SharedReadChangesReaderTests
         var among = await PagesAsync(question, answer => Assert.Equal((false, 0, 0), (answer.Unknown, answer.Cells.Count, answer.Formulas.Count)));
         output.WriteLine($"20 formulas with a registry and 2 sheets: pages alone/among {OtherDocuments} documents = {alone}/{among}");
         Assert.True(Math.Max(alone, among) <= 2_000 && among <= alone + 60, $"{alone}/{among}");
+    }
+
+    /// <summary>
+    /// The plan is kept for a long time, and it may be made while the server takes the tables for almost empty: in a new installation, or before the
+    /// statistics are refreshed. The calculation and the approvals of the one month are found by their document then too.
+    /// </summary>
+    /// <remarks>Mutation: drop a <c>FORCESEEK</c> from the moments of the sheets - the calculations and the approvals of all documents are read, the
+    /// approvals through a work table, two pages each.</remarks>
+    [Fact]
+    public async Task The_calculations_and_approvals_of_others_are_not_read_by_a_plan_for_small_tables()
+    {
+        var doc = await _builder.BuildAsync(Period);
+        var other = await _builder.BuildAsync(Period);
+        await RunAsync(doc, Approved.AddMinutes(-30), "doc");
+        var question = Question(doc.DocumentId, doc.ColumnDefIds, [], [], [new SharedReadSheet(doc.SheetDefId, null)], far: false);
+        await using var db = _builder.CreateContext();
+        db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+        await db.Database.ExecuteSqlAsync($"""
+            DECLARE @n TABLE (N int NOT NULL PRIMARY KEY);
+            INSERT INTO @n (N) SELECT TOP ({OtherDocuments * 2}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b;
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt, ModulesProfileJson)
+            SELECT d.ProjectId, {Period}, d.Id + 70000000 + n.N, N'Current', {Approved}, {Approved}, REPLICATE(N' ', 500)
+              FROM doc.Document AS d CROSS JOIN @n AS n WHERE d.Id = {other.DocumentId};
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt)
+            SELECT {other.DocumentId}, {other.SheetDefId}, 300000 + n.N, {(byte)DocumentStatus.Approved}, {Approved} FROM @n AS n;
+            INSERT INTO wf.ApprovalEvent (DocumentId, SheetDefId, PeriodKey, FromStatus, ToStatus, Action, At)
+            SELECT {other.DocumentId}, {other.SheetDefId}, 300000 + n.N, 1, {(byte)DocumentStatus.Approved}, 1, {Approved} FROM @n AS n;
+            """);
+        try
+        {
+            var known = await PagesAsync(question, Nothing);
+            await db.Database.ExecuteSqlRawAsync("""
+                UPDATE STATISTICS calc.CalculationRun WITH ROWCOUNT = 2, PAGECOUNT = 1;
+                UPDATE STATISTICS wf.ApprovalState WITH ROWCOUNT = 2, PAGECOUNT = 1;
+                UPDATE STATISTICS wf.ApprovalEvent WITH ROWCOUNT = 2, PAGECOUNT = 1;
+                EXEC sys.sp_recompile N'calc.CalculationRun'; EXEC sys.sp_recompile N'wf.ApprovalState'; EXEC sys.sp_recompile N'wf.ApprovalEvent';
+                """);
+            var small = await PagesAsync(question, Nothing);
+
+            output.WriteLine($"pages with a plan for {OtherDocuments * 2} calculations and approvals of others / for small tables = {known}/{small}");
+            Assert.True(small <= known + 200, $"{known}/{small}");
+        }
+        finally
+        {
+            // The other tests of the database: no such months, and the real count of rows.
+            await db.Database.ExecuteSqlAsync($"""
+                DELETE FROM wf.ApprovalEvent WHERE DocumentId = {other.DocumentId} AND PeriodKey > 300000;
+                DELETE FROM wf.ApprovalState WHERE DocumentId = {other.DocumentId} AND PeriodKey > 300000;
+                DELETE FROM calc.CalculationRun WHERE DocumentId > {other.DocumentId + 70_000_000L} AND DocumentId <= {other.DocumentId + 70_000_000L + (OtherDocuments * 2)};
+                """);
+            await db.Database.ExecuteSqlRawAsync("""
+                DBCC UPDATEUSAGE (0, 'calc.CalculationRun') WITH COUNT_ROWS, NO_INFOMSGS;
+                DBCC UPDATEUSAGE (0, 'wf.ApprovalState') WITH COUNT_ROWS, NO_INFOMSGS;
+                DBCC UPDATEUSAGE (0, 'wf.ApprovalEvent') WITH COUNT_ROWS, NO_INFOMSGS;
+                EXEC sys.sp_recompile N'calc.CalculationRun'; EXEC sys.sp_recompile N'wf.ApprovalState'; EXEC sys.sp_recompile N'wf.ApprovalEvent';
+                """);
+        }
+
+        static void Nothing(SharedReadChanges answer) => Assert.Equal((false, 0, 0), (answer.Unknown, answer.Cells.Count, answer.Formulas.Count));
     }
 
     /// <summary>
