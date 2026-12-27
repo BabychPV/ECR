@@ -351,7 +351,10 @@ public sealed class SaveCellSplitsHandler(
                 ? PermitSplitUnit.OfPeriod(period, bounds)
                 : PermitSplitUnit.Month(new DateOnly(period.Year, period.Sequence, 1));
         var inMonth = PermitTimeline.InUnit(spans, unit);
-        if (inMonth.Count < 2)
+
+        // F05: a number that this month only shows is divided in the month that keeps it.
+        var yearNumbers = await YearNumbers.ReadAsync(periods, snapshot, documentId, period, bounds, ct).ConfigureAwait(false);
+        if (inMonth.Count < 2 || yearNumbers.AreOfAnotherMonth(table, instance.SheetCopyId, item.RowKey))
         {
             throw PartsInvalid("Цей місяць не ділиться між дозволами.");
         }

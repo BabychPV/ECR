@@ -93,7 +93,7 @@ public sealed class ImportSplitCells(
         var divided = stored
             .Where(s => s.Value.Any(p => p.ValueNumeric is not null))
             .ToDictionary(s => s.Key, s => s.Value.ConvertAll(Part.Of));
-        await AddSharedAsync(documentId, period, snapshot, permitColumns, monthOf, candidates, rowPermitOf, divided, ct).ConfigureAwait(false);
+        await AddSharedAsync(documentId, period, snapshot, byId, permitColumns, monthOf, candidates, rowPermitOf, divided, ct).ConfigureAwait(false);
         if (divided.Count == 0)
         {
             return new Dictionary<ImportCellAddress, IReadOnlyList<ImportSplitPart>?>();
@@ -123,6 +123,7 @@ public sealed class ImportSplitCells(
         long documentId,
         PeriodKey period,
         TemplateVersionSnapshot snapshot,
+        Dictionary<int, TableDef> tables,
         Dictionary<int, List<int>> permitColumns,
         Dictionary<int, int> monthOf,
         Dictionary<ImportCellAddress, bool> candidates,
@@ -169,7 +170,10 @@ public sealed class ImportSplitCells(
             ? await periods.FindPeriodBoundsAsync(documentId, period.Value, ct).ConfigureAwait(false)
             : null;
 
-        foreach (var cell in numbers)
+        // F05: the workbook of a later month holds the numbers of the year too; they are divided where they are kept.
+        var yearNumbers = await YearNumbers.ReadAsync(periods, snapshot, documentId, period, bounds, ct).ConfigureAwait(false);
+
+        foreach (var cell in numbers.Where(n => !yearNumbers.AreOfAnotherMonth(tables[n.TableDefId], n.SheetCopyId, n.RowKey)))
         {
             var unit = monthOf.TryGetValue(cell.ColumnDefId, out var month)
                 ? PermitSplitUnit.Month(new DateOnly(period.Year, month, 1))
