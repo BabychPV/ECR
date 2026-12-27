@@ -89,6 +89,94 @@ public sealed class RefusalsNameThingsTests
         }
     }
 
+    /// <summary>The refusals that name a sheet in a period: the state by its label and the period as the screens call it.</summary>
+    [Theory]
+    [Trait("Finding", "G01-E5")]
+    [InlineData("err.ECR-DOC-0409.rekeyLocked")]
+    [InlineData("err.ECR-DOC-0409.deleteNotDraft")]
+    public async Task A_sheet_is_named_with_its_state_and_its_period(string key)
+    {
+        foreach (var language in RefusalSentences.Languages)
+        {
+            var sentence = await SentenceAsync(
+                key,
+                language,
+                ("reason", "Approved"), ("sheetDefId", Id), ("sheetName", "Sheet A"), ("periodKey", "209903"), ("periodKind", "Monthly"));
+
+            Assert.Contains("Sheet A", sentence, StringComparison.Ordinal);
+            Assert.Contains(Text(language, "status.sheet.Approved"), sentence, StringComparison.Ordinal);
+            Assert.Contains(Text(language, "periods.month.3"), sentence, StringComparison.Ordinal);
+            Assert.DoesNotContain("209903", sentence, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [Trait("Finding", "G01-E8")]
+    [InlineData("err.ECR-CALC-0422.resultsTooLarge")]
+    [InlineData("err.ECR-CALC-4222.inputCellsOverBudget")]
+    public async Task A_refusal_about_too_much_data_has_no_number_of_a_document_or_a_table(string key)
+    {
+        foreach (var language in RefusalSentences.Languages)
+        {
+            var sentence = await SentenceAsync(
+                key,
+                language,
+                ("documentId", Id), ("documentKey", "DOC-A"), ("tableInstanceId", Id), ("periodKey", "209903"), ("periodKind", "Monthly"),
+                ("code", "METHOD_A"), ("cells", "6"), ("limit", "5"), ("max", "7"));
+
+            Assert.DoesNotContain(Id, sentence, StringComparison.Ordinal);
+            Assert.DoesNotContain("209903", sentence, StringComparison.Ordinal);
+            Assert.DoesNotContain("{", sentence, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    [Trait("Finding", "G01-E9")]
+    public async Task The_declared_unit_of_a_source_is_named_by_its_code()
+    {
+        foreach (var language in RefusalSentences.Languages)
+        {
+            var sentence = await SentenceAsync(
+                "err.ECR-INT-0422.sourceUnitMismatch",
+                language,
+                ("sourcePath", "TAG-A"), ("actualUnitCode", "t"), ("declaredUnitId", Id), ("declaredUnitCode", "kg"));
+
+            Assert.Contains("kg", sentence, StringComparison.Ordinal);
+            Assert.DoesNotContain(Id, sentence, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [Trait("Finding", "G01-E10")]
+    [InlineData("Approve", "Read", "editAssign.level.Approve", "editAssign.level.Read")]
+    [InlineData("Manage", "None", "enum.grantLevel.Manage", "editAssign.level.None")]
+    public async Task A_level_is_named_by_its_label(string level, string own, string levelLabel, string ownLabel)
+    {
+        foreach (var language in RefusalSentences.Languages)
+        {
+            var sentence = await SentenceAsync(
+                "err.ECR-ACCS-0403.editAssignmentLevelAboveOwn", language, ("level", level), ("ownLevel", own));
+
+            Assert.Contains(Text(language, levelLabel), sentence, StringComparison.Ordinal);
+            Assert.Contains($"({Text(language, ownLabel)})", sentence, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    [Trait("Finding", "G01-E10")]
+    public async Task Two_steps_with_one_role_are_named_without_the_number_of_the_role()
+    {
+        foreach (var language in RefusalSentences.Languages)
+        {
+            var sentence = await SentenceAsync(
+                "err.ECR-DOC-0422.approvalRouteConsecutiveRole", language, ("stepA", "3"), ("stepB", "4"), ("roleId", Id));
+
+            Assert.Contains("3", sentence, StringComparison.Ordinal);
+            Assert.DoesNotContain(Id, sentence, StringComparison.Ordinal);
+            Assert.DoesNotContain("{", sentence, StringComparison.Ordinal);
+        }
+    }
+
     /// <summary>A reason stored before an update is read with the text of today, and has only the parameters it was stored with.</summary>
     [Fact]
     [Trait("Finding", "J16")]

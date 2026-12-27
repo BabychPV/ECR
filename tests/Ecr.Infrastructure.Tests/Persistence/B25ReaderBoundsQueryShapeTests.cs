@@ -106,10 +106,34 @@ public sealed class B25ReaderBoundsQueryShapeTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// G01-C5: for a reader with limits the command names no index, and yet the server looks only at the document asked about. Green from the
+    /// start: a guard, so that the late edits of others never come into the price of a card.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "G01-C5")]
+    public async Task The_mark_for_a_reader_with_limits_does_not_cost_more_with_late_edits_of_other_documents()
+    {
+        var asked = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Period);
+        var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Period);
+        await LateEditsAsync(asked.DocumentId, asked.ColumnDefIds[0], 1);
+        var limited = Participant(asked, hiddenColumns: [asked.ColumnDefIds[0]]);
+
+        var before = await LateEditPagesAsync(asked.DocumentId, expected: false, limited);
+        foreach (var _ in Enumerable.Range(0, 20))
+        {
+            await LateEditsAsync(other.DocumentId, other.ColumnDefIds[0], 1_000);
+        }
+
+        var after = await LateEditPagesAsync(asked.DocumentId, expected: false, limited);
+
+        Assert.True(after <= before + 8, $"{before} pages, and {after} beside 20 000 late edits of another document.");
+    }
+
+    /// <summary>
     /// Pages of <c>aud.CellChange</c> that the mark of the document reads, for one month and for all. The command of the store is recorded
     /// and run again with <c>ExecuteNonQuery</c>: the messages of <c>STATISTICS IO</c> do not reach an asynchronous reader.
     /// </summary>
-    private async Task<int> LateEditPagesAsync(long documentId, bool expected)
+    private async Task<int> LateEditPagesAsync(long documentId, bool expected, DocumentListFilter limits = default)
     {
         var commands = new CommandCopies("aud.CellChange");
         await using (var db = sql.CreateContext(commands))
@@ -118,7 +142,7 @@ public sealed class B25ReaderBoundsQueryShapeTests(SqlServerFixture sql)
             foreach (var period in new int?[] { Period, null })
             {
                 Assert.Equal(expected, await store.HasVisibleLateEditsAsync(
-                    documentId, new PeriodKeyFilter(period), default, CancellationToken.None));
+                    documentId, new PeriodKeyFilter(period), limits, CancellationToken.None));
             }
         }
 
