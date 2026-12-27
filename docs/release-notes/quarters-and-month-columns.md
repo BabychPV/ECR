@@ -14,7 +14,5 @@
   Open quarters change at their next calculation, approved ones stay.
 - Reports: the field "month" of a data set gives the month the quarter begins in (4 for quarter 2, before 2). A report that filters or joins the data set
   by this field in a project of quarters needs the new number; the filters and joins inside a data set do not use it. Projects of months are the same.
-
-Known limits:
-
-- A draft version of a template that is already in a project of quarters can still get a month column.
+- A draft of a template that a project of quarters uses already can still get a month column, but it is not published any more: the message names the project
+  and what to do. A version that is published stays as it is.

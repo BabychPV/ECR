@@ -1514,6 +1514,17 @@ public static class PublishChecks
                 : string.Join(", ", codes.Take(3)) + (codes.Count > 3 ? ", …" : string.Empty);
     }
 
+    /// <summary>F250: the version has columns of single months and a project on it has periods that are neither months nor a year.</summary>
+    /// <param name="projectCode">Code of the project; <c>null</c> - the person may see none of them, so it is not named.</param>
+    public static ExpressionDiagnostic ProjectWithoutMonths(string? projectCode)
+        => new(
+            "ECR-TMPL-0422",
+            $"The version has columns for single months; the periods of the project {projectCode} that uses it are longer than a month.",
+            0,
+            1,
+            projectCode is null ? "err.ECR-TMPL-0422.projectWithoutMonthsUnnamed" : "err.ECR-TMPL-0422.projectWithoutMonths",
+            projectCode is null ? null : new Dictionary<string, string> { ["projectCode"] = projectCode });
+
     /// <summary>
     /// ✎ LAND-YEAR L0a: псевдоніми місячних входів методологій (<c>cfg.MonthInputAlias</c>) — відмова публікації
     /// (<c>ECR-TMPL-0422</c>, <c>monthInputAliasInvalid</c>), одна діагностика на таблицю.
