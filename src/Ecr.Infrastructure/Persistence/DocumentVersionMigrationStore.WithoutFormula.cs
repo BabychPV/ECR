@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.WithoutFormula.cs
 using System.Text.Json;
 using Ecr.Application.Documents.VersionMigration;
+using Ecr.Application.Ports;
 using Ecr.Application.Templates;
 using Ecr.Domain.Enums;
 using Microsoft.Data.SqlClient;
@@ -13,20 +14,23 @@ public sealed partial class DocumentVersionMigrationStore
 {
     /// <summary>
     /// The columns, N is their place in the list; and the rows of each. Id is the column of the cells, CellTableDefId and SheetDefId are of its version: the
-    /// numbers, their parts by permit and the approvals have been moved when they are taken. The tables of the months change version later, so theirs is
-    /// always the table of the source column.
+    /// numbers, their parts by permit and the approvals have been moved when they are taken, and before the move (@moved = 0) the approvals are those of the
+    /// source. The tables of the months change version later, so theirs is always the table of the source column. @closed: closed for the document, also by the
+    /// rule of its template alone.
     /// </summary>
     private const string WithoutFormulaColumnsSql = """
-        DECLARE @column TABLE (N int NOT NULL PRIMARY KEY, Id int NOT NULL, TableDefId int NOT NULL, CellTableDefId int NOT NULL, SheetDefId int NOT NULL,
-                               Mon int NOT NULL, OnceForYear bit NOT NULL, AllRows bit NOT NULL);
-        INSERT INTO @column (N, Id, TableDefId, CellTableDefId, SheetDefId, Mon, OnceForYear, AllRows)
-        SELECT j.n, j.c, s.TableDefId, c.TableDefId, t.SheetDefId, j.m, j.o, j.a
+        DECLARE @column TABLE (N int NOT NULL PRIMARY KEY, SourceId int NOT NULL, Id int NOT NULL, TableDefId int NOT NULL,
+                               CellTableDefId int NOT NULL, SheetDefId int NOT NULL, Mon int NOT NULL, OnceForYear bit NOT NULL, AllRows bit NOT NULL);
+        INSERT INTO @column (N, SourceId, Id, TableDefId, CellTableDefId, SheetDefId, Mon, OnceForYear, AllRows)
+        SELECT j.n, j.s, j.c, s.TableDefId, c.TableDefId, t.SheetDefId, j.m, j.o, j.a
           FROM OPENJSON(@columns) WITH (n int, s int, c int, m int, o bit, a bit) AS j
           JOIN cfg.ColumnDef AS s ON s.Id = j.s
           JOIN cfg.ColumnDef AS c ON c.Id = j.c
-          JOIN cfg.TableDef AS t ON t.Id = c.TableDefId;
+          JOIN cfg.TableDef AS t ON t.Id = CASE WHEN @moved = 1 THEN c.TableDefId ELSE s.TableDefId END;
         DECLARE @row TABLE (N int NOT NULL, RowKey nvarchar(100) NOT NULL, PRIMARY KEY (N, RowKey));
         INSERT INTO @row (N, RowKey) SELECT r.n, r.k FROM OPENJSON(@rows) WITH (n int, k nvarchar(100)) AS r;
+        DECLARE @closed TABLE (DocumentId bigint NOT NULL, PeriodKey int NOT NULL, PRIMARY KEY (DocumentId, PeriodKey));
+        INSERT INTO @closed (DocumentId, PeriodKey) SELECT x.d, x.p FROM OPENJSON(@closedMonths) WITH (d bigint, p int) AS x;
         """;
 
     /// <summary>
@@ -48,9 +52,8 @@ public sealed partial class DocumentVersionMigrationStore
                             WHERE a.DocumentId = i.DocumentId AND a.SheetDefId = k.SheetDefId AND a.Status IN (1, 2)
                               AND (a.SheetCopyId = i.SheetCopyId OR (a.SheetCopyId IS NULL AND i.SheetCopyId IS NULL))
                               AND (a.PeriodKey = i.PeriodKey OR (k.OnceForYear = 1 AND a.PeriodKey / 100 = i.PeriodKey / 100)))
-           AND NOT EXISTS (SELECT 1 FROM doc.Period AS p
-                            WHERE p.ProjectId = @projectId AND p.State = 3 -- PeriodState.Closed
-                              AND (p.PeriodKey = i.PeriodKey OR (k.OnceForYear = 1 AND p.PeriodKey / 100 = i.PeriodKey / 100)))
+           AND NOT EXISTS (SELECT 1 FROM @closed AS p
+                            WHERE p.DocumentId = d.Id AND (p.PeriodKey = i.PeriodKey OR (k.OnceForYear = 1 AND p.PeriodKey / 100 = i.PeriodKey / 100)))
         """;
 
     /// <summary>One portion of the numbers, with the parts by permit that divided them.</summary>
@@ -78,74 +81,96 @@ public sealed partial class DocumentVersionMigrationStore
         SELECT PeriodKey, TableRowId, ColumnDefId, DocumentId, RowKey, ValueNumeric, ValueString FROM @gone;
         """;
 
-    /// <summary>How many a person sees now, by column of the source version and month. Mon 0 and a month never name one column twice.</summary>
+    /// <summary>How many a person sees now, by column of the source version and month. A cell stands in one of the columns the list names for it.</summary>
     internal const string CountNumbersWithoutFormulaSql = WithoutFormulaColumnsSql + """
 
-        SELECT k.Id AS SourceColumnDefId, i.PeriodKey, COUNT_BIG(*) AS Numbers
+        SELECT k.SourceId AS SourceColumnDefId, i.PeriodKey, COUNT_BIG(*) AS Numbers
 
         """ + WithoutFormulaNumbersSql + """
 
            AND r.IsDeleted = 0 AND v.IsEmpty = 0
-         GROUP BY k.Id, i.PeriodKey
+         GROUP BY k.SourceId, i.PeriodKey
         OPTION (RECOMPILE);
         """;
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<ColumnWithoutFormula>> WithoutRollupTargetsAsync(IReadOnlyList<ColumnWithoutFormula> columns, CancellationToken ct)
+    public async Task<ColumnFillers> ReadFillersAsync(IReadOnlyCollection<int> columnDefIds, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(columns);
-        var ids = columns.Select(c => c.TargetColumnDefId).Distinct().ToList();
-        var maps = ids.Count == 0
-            ? []
-            : await (from r in db.TableRelations.AsNoTracking()
-                     where r.IsActive && r.RelationKind == TableRelationKind.Rollup
-                           && db.ColumnDefs.Any(c => ids.Contains(c.Id) && c.TableDefId == r.TargetTableDefId)
-                     select new { r.TargetTableDefId, r.MapJson })
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-        if (maps.Count == 0)
+        ArgumentNullException.ThrowIfNull(columnDefIds);
+        if (columnDefIds.Count == 0)
         {
-            return columns;
+            return ColumnFillers.None;
         }
 
-        var filled = maps
-            .Select(m => (m.TargetTableDefId, Code: RelationSpecParser.ParseRollup(m.MapJson) is { IsOk: true, Value: { } spec } ? spec.TargetColumn : null))
-            .ToHashSet();
-        var places = await db.ColumnDefs.AsNoTracking().Where(c => ids.Contains(c.Id)).Select(c => new { c.Id, c.TableDefId, c.Code })
-            .ToDictionaryAsync(c => c.Id, c => (c.TableDefId, (string?)c.Code), ct).ConfigureAwait(false);
-        return [.. columns.Where(c => !filled.Contains(places[c.TargetColumnDefId]))];
+        // As one parameter: a version may have thousands of columns.
+        var ids = JsonSerializer.Serialize(columnDefIds.Distinct());
+        var bound = await db.Database.SqlQuery<int>(
+                $"""
+                SELECT DISTINCT b.ColumnDefId AS Value
+                  FROM OPENJSON({ids}) AS j JOIN cfg.CalculationBinding AS b ON b.ColumnDefId = CAST(j.[value] AS int) AND b.IsActive = 1
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var rollups = await db.Database.SqlQuery<RollupInto>(
+                $"""
+                SELECT c.Id AS ColumnDefId, c.Code, r.MapJson
+                  FROM OPENJSON({ids}) AS j
+                  JOIN cfg.ColumnDef AS c ON c.Id = CAST(j.[value] AS int)
+                  JOIN cfg.TableRelationDef AS r ON r.TargetTableDefId = c.TableDefId AND r.IsActive = 1 AND r.RelationKind = {(byte)TableRelationKind.Rollup}
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var targets = rollups.Select(r => r.MapJson ?? string.Empty).Distinct(StringComparer.Ordinal).ToDictionary(
+            m => m, m => RelationSpecParser.ParseRollup(m) is { IsOk: true, Value: { } spec } ? spec.TargetColumn : null, StringComparer.Ordinal);
+        return new ColumnFillers(
+            rollups.Where(r => string.Equals(targets[r.MapJson ?? string.Empty], r.Code, StringComparison.Ordinal)).Select(r => r.ColumnDefId).ToHashSet(),
+            bound.ToHashSet());
     }
+
+    private sealed record RollupInto(int ColumnDefId, string Code, string? MapJson);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<NumberWithoutFormula>> TakeNumbersWithoutFormulaAsync(
-        int projectId, int fromPeriodKey, IReadOnlyList<ColumnWithoutFormula> columns, int batch, CancellationToken ct)
+        int projectId, int fromPeriodKey, IReadOnlyList<ColumnWithoutFormula> columns, IReadOnlyCollection<CalculationTarget> closed, int batch,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(columns);
         using var timeout = ExtendTimeout();
         return await db.Database
             .SqlQueryRaw<NumberWithoutFormula>(
                 TakeNumbersWithoutFormulaSql,
-                [.. WithoutFormulaParameters(projectId, fromPeriodKey, columns, c => c.TargetColumnDefId, moved: true), new SqlParameter("@batch", batch)])
+                [
+                    .. WithoutFormulaParameters(projectId, fromPeriodKey, [.. columns.Select(c => (c, c.TargetColumnDefId))], closed, moved: true),
+                    new SqlParameter("@batch", batch),
+                ])
             .ToListAsync(ct)
             .ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<NumbersWithoutFormulaCount>> CountNumbersWithoutFormulaAsync(
-        int projectId, int fromPeriodKey, IReadOnlyList<ColumnWithoutFormula> columns, CancellationToken ct)
+        int projectId, int fromPeriodKey, IReadOnlyList<ColumnWithoutFormula> columns, IReadOnlyCollection<CalculationTarget> closed, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(columns);
+
+        // After a move that was stopped a part of the numbers stands in the new columns already.
+        List<(ColumnWithoutFormula Column, int Id)> places =
+        [
+            .. columns.Select(c => (c, c.TargetColumnDefId)),
+            .. columns.Where(c => c.SourceColumnDefId != c.TargetColumnDefId).Select(c => (c, c.SourceColumnDefId)),
+        ];
         using var timeout = ExtendTimeout();
         return await db.Database
             .SqlQueryRaw<NumbersWithoutFormulaCount>(
-                CountNumbersWithoutFormulaSql, WithoutFormulaParameters(projectId, fromPeriodKey, columns, c => c.SourceColumnDefId, moved: false))
+                CountNumbersWithoutFormulaSql,
+                WithoutFormulaParameters(projectId, fromPeriodKey, places, closed, moved: false))
             .ToListAsync(ct)
             .ConfigureAwait(false);
     }
 
     /// <summary>After the move a column of a month holds that month alone, so the month is asked only before it.</summary>
     private object[] WithoutFormulaParameters(
-        int projectId, int fromPeriodKey, IReadOnlyList<ColumnWithoutFormula> columns, Func<ColumnWithoutFormula, int> idOf, bool moved)
+        int projectId, int fromPeriodKey, IReadOnlyList<(ColumnWithoutFormula Column, int Id)> columns, IReadOnlyCollection<CalculationTarget> closed, bool moved)
         =>
         [
             new SqlParameter("@projectId", projectId),
@@ -153,12 +178,20 @@ public sealed partial class DocumentVersionMigrationStore
             new SqlParameter("@columns", System.Data.SqlDbType.NVarChar, -1)
             {
                 Value = JsonSerializer.Serialize(
-                    columns.Select((c, n) => new { n, s = c.SourceColumnDefId, c = idOf(c), m = moved ? 0 : c.Month, o = c.OnceForYear, a = c.AllRows })),
+                    columns.Select((c, n) => new
+                    {
+                        n, s = c.Column.SourceColumnDefId, c = c.Id, m = moved ? 0 : c.Column.Month, o = c.Column.OnceForYear, a = c.Column.AllRows,
+                    })),
             },
             new SqlParameter("@rows", System.Data.SqlDbType.NVarChar, -1)
             {
-                Value = JsonSerializer.Serialize(columns.SelectMany((c, n) => c.Rows.Select(k => new { n, k }))),
+                Value = JsonSerializer.Serialize(columns.SelectMany((c, n) => c.Column.Rows.Select(k => new { n, k }))),
             },
+            new SqlParameter("@closedMonths", System.Data.SqlDbType.NVarChar, -1)
+            {
+                Value = JsonSerializer.Serialize(closed.Select(t => new { d = t.DocumentId, p = t.PeriodKey.Value })),
+            },
+            new SqlParameter("@moved", moved),
             TemplateParameter(),
             PrimaryParameter(),
         ];

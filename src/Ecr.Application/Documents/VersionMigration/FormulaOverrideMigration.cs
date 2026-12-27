@@ -37,10 +37,12 @@ public static class FormulaOverrideMigration
     /// <param name="marks">Позначки проєкту.</param>
     /// <param name="targetColumnOf">Колонка цільової версії для колонки позначки; <c>null</c> — відповідника немає.</param>
     /// <param name="target">Знімок цільової версії.</param>
+    /// <param name="fillers">What fills these columns of the target version besides formulas; <c>null</c> - nothing.</param>
     public static List<ProjectFormulaOverride> Lost(
         IReadOnlyList<ProjectFormulaOverride> marks,
         Func<int, int?> targetColumnOf,
-        TemplateVersionSnapshot target)
+        TemplateVersionSnapshot target,
+        ColumnFillers? fillers = null)
     {
         ArgumentNullException.ThrowIfNull(marks);
         ArgumentNullException.ThrowIfNull(targetColumnOf);
@@ -68,6 +70,13 @@ public static class FormulaOverrideMigration
             if (targetColumnOf(mark.Address.ColumnDefId) is not { } columnId
                 || !target.ColumnsById.TryGetValue(columnId, out var column)
                 || !tables.TryGetValue(column.TableDefId, out var table))
+            {
+                lost.Add(mark);
+                continue;
+            }
+
+            // P61: a rollup writes over the typed number, and the number of a methodology is shown in its place.
+            if (fillers?.Replaces(columnId) == true)
             {
                 lost.Add(mark);
                 continue;
@@ -169,6 +178,45 @@ public static class FormulaOverrideMigration
                 : group.Key.ToString(System.Globalization.CultureInfo.InvariantCulture);
             yield return new VersionMigrationItem(path, ItemKind, ChangeClass.Presentation, group.LongCount());
         }
+    }
+
+    /// <summary>Kind of the item: numbers typed over a formula that the year sheet will not show.</summary>
+    public const string NotOnYearSheetKind = "TypedNotOnYearSheet";
+
+    /// <summary>
+    /// P61: a year sheet shows a column without a month once, from the first month of the year, and nothing brings a marked number there. One typed in a later
+    /// month stays where it is, unseen, so the person learns it before the move. The same number typed in the first month too is shown.
+    /// </summary>
+    /// <param name="kept">The marks that stay.</param>
+    /// <param name="columnMap">Column of the source version to the one of the target.</param>
+    /// <param name="target">Target version.</param>
+    /// <param name="periodKeys">Months of the project.</param>
+    /// <param name="source">Source version.</param>
+    public static IEnumerable<VersionMigrationItem> NotOnYearSheet(
+        IReadOnlyList<ProjectFormulaOverride> kept, IReadOnlyDictionary<int, int> columnMap, TemplateVersionSnapshot target,
+        IReadOnlyList<int> periodKeys, TemplateVersionSnapshot source)
+    {
+        ArgumentNullException.ThrowIfNull(kept);
+        ArgumentNullException.ThrowIfNull(columnMap);
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(source);
+
+        var first = periodKeys.GroupBy(p => p / 100).ToDictionary(g => g.Key, g => g.Min());
+        var shared = kept
+            .Select(m => (Mark: m, Column: columnMap.TryGetValue(m.Address.ColumnDefId, out var mapped) ? mapped : m.Address.ColumnDefId))
+            .Where(m => target.ColumnsById.TryGetValue(m.Column, out var column) && !column.IsMonthColumn)
+            .ToList();
+        bool IsFirst(ProjectFormulaOverride m) => first.GetValueOrDefault(m.Address.PeriodKey.Value / 100) == m.Address.PeriodKey.Value;
+        var shown = shared.Where(m => IsFirst(m.Mark))
+            .Select(m => (m.Mark.DocumentId, m.Mark.RowKey, m.Column, m.Mark.Address.PeriodKey.Value / 100, m.Mark.Value)).ToHashSet();
+        return shared
+            .Where(m => !IsFirst(m.Mark)
+                        && !shown.Contains((m.Mark.DocumentId, m.Mark.RowKey, m.Column, m.Mark.Address.PeriodKey.Value / 100, m.Mark.Value)))
+            .GroupBy(m => m.Column).OrderBy(g => g.Key)
+            .Select(g => new VersionMigrationItem(
+                source.ColumnsById.TryGetValue(g.First().Mark.Address.ColumnDefId, out var column) ? PathOf(source, column) : PathOf(target, target.ColumnsById[g.Key]),
+                NotOnYearSheetKind, ChangeClass.Presentation, g.LongCount(),
+                NewValue: Permits.Validity.PermitMonthCoverage.DescribePeriods(g.Select(m => m.Mark.Address.PeriodKey.Value).Distinct().Order())));
     }
 
     /// <summary>Path of a column by codes, <c>SHEET.TABLE.COLUMN</c>.</summary>

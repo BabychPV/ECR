@@ -34,7 +34,8 @@ public sealed record VersionMigrationCellUsage(int ColumnDefId, int? RowDefId, l
 /// <c>Lost</c> — зникає разом із введеними значеннями; <c>Modified</c> —
 /// змінюється тлумачення (тип, одиниця, довідник, обов'язковість);
 /// <c>Presentation</c> — лише вигляд; <c>NumberWithoutFormula</c> — calculated numbers that go with their formula
-/// (<paramref name="Values"/> of them, <paramref name="NewValue"/> names the months).
+/// (<paramref name="Values"/> of them, <paramref name="NewValue"/> names the months);
+/// <c>TypedNotOnYearSheet</c> - numbers typed over a formula in months the year sheet does not show (counted and named the same way).
 /// </param>
 /// <param name="ChangeClass">Клас зміни (ФВ-7.3).</param>
 /// <param name="Values">Скільки введених значень зачіпає відмінність.</param>

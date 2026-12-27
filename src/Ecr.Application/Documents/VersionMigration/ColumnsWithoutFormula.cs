@@ -1,4 +1,5 @@
 // src/Ecr.Application/Documents/VersionMigration/ColumnsWithoutFormula.cs
+using Ecr.Application.Documents.FormulaOverride;
 using Ecr.Application.Recalculation;
 using Ecr.Application.Templates;
 using Ecr.Domain.Entities.Configuration;
@@ -32,6 +33,23 @@ public sealed record NumberWithoutFormula(
 /// <param name="PeriodKey">Month.</param>
 /// <param name="Numbers">Numbers.</param>
 public sealed record NumbersWithoutFormulaCount(int SourceColumnDefId, int PeriodKey, long Numbers);
+
+/// <summary>
+/// What gives columns of a version their numbers besides the formulas of the template (<see cref="FormulaOverridePolicy"/>, <see cref="FormulaOutputs"/>): the one
+/// answer to "who fills this column" for the preview, the marks of typed numbers and the numbers that are taken away.
+/// </summary>
+/// <param name="Totals">A rollup of another table writes the cell, over whatever stands there.</param>
+/// <param name="Results">A methodology gives the number. It is never written into the cell, but what stands there is not shown (<see cref="Calculations.CalculatedCellOverlay"/>).</param>
+/// <remarks>A source fills no computed column: a binding is refused there, and the load of a mapping leaves such a cell out.</remarks>
+public sealed record ColumnFillers(IReadOnlySet<int> Totals, IReadOnlySet<int> Results)
+{
+    /// <summary>Only the formulas.</summary>
+    public static ColumnFillers None { get; } = new(new HashSet<int>(), new HashSet<int>());
+
+    /// <summary>Neither of them knows a number a person typed over the calculated one.</summary>
+    /// <param name="columnDefId">Column.</param>
+    public bool Replaces(int columnDefId) => Totals.Contains(columnDefId) || Results.Contains(columnDefId);
+}
 
 /// <summary>
 /// Point 61: the new version has taken a formula away and nobody can type into its column. The number it left would be shown and reported for ever, and no

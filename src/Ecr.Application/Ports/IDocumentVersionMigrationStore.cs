@@ -322,11 +322,10 @@ public interface IDocumentVersionMigrationStore
     /// <param name="ct">Cancellation.</param>
     public Task<string?> ReadContentStateAsync(int projectId, CancellationToken ct) => Task.FromResult<string?>(null);
 
-    /// <summary>The columns without those that a rollup between tables fills: its number is worked out as before.</summary>
-    /// <param name="columns">Columns of the target version.</param>
+    /// <summary>What fills these columns besides formulas: two commands, however many columns.</summary>
+    /// <param name="columnDefIds">Columns of the target version.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<IReadOnlyList<ColumnWithoutFormula>> WithoutRollupTargetsAsync(IReadOnlyList<ColumnWithoutFormula> columns, CancellationToken ct)
-        => Task.FromResult(columns);
+    public Task<ColumnFillers> ReadFillersAsync(IReadOnlyCollection<int> columnDefIds, CancellationToken ct) => Task.FromResult(ColumnFillers.None);
 
     /// <summary>
     /// Takes one portion of the calculated numbers out of the columns, except those a submitted, approved or closed month shows; fewer than <paramref name="batch"/>
@@ -335,20 +334,26 @@ public interface IDocumentVersionMigrationStore
     /// <param name="projectId">Project.</param>
     /// <param name="fromPeriodKey">First month of the move; 0 - all.</param>
     /// <param name="columns">Columns of the target version.</param>
+    /// <param name="closed">The closed months of each document, by the rule of its template too.</param>
     /// <param name="batch">Size of the portion.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>What was taken, for the journal of the caller, who holds the transaction.</returns>
     public Task<IReadOnlyList<NumberWithoutFormula>> TakeNumbersWithoutFormulaAsync(
-        int projectId, int fromPeriodKey, IReadOnlyList<ColumnWithoutFormula> columns, int batch, CancellationToken ct)
+        int projectId, int fromPeriodKey, IReadOnlyList<ColumnWithoutFormula> columns, IReadOnlyCollection<CalculationTarget> closed, int batch,
+        CancellationToken ct)
         => Task.FromResult<IReadOnlyList<NumberWithoutFormula>>([]);
 
-    /// <summary>How many numbers <see cref="TakeNumbersWithoutFormulaAsync"/> would take, by column and month: asked before the move, without deleted rows.</summary>
+    /// <summary>
+    /// How many numbers <see cref="TakeNumbersWithoutFormulaAsync"/> would take, by column and month: asked before the move, without deleted rows. After a move
+    /// that was stopped too: those that stand in their new columns already are counted with the rest.
+    /// </summary>
     /// <param name="projectId">Project.</param>
     /// <param name="fromPeriodKey">First month of the move; 0 - all.</param>
     /// <param name="columns">Columns that lose their formula.</param>
+    /// <param name="closed">The closed months of each document, by the rule of its template too.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<NumbersWithoutFormulaCount>> CountNumbersWithoutFormulaAsync(
-        int projectId, int fromPeriodKey, IReadOnlyList<ColumnWithoutFormula> columns, CancellationToken ct)
+        int projectId, int fromPeriodKey, IReadOnlyList<ColumnWithoutFormula> columns, IReadOnlyCollection<CalculationTarget> closed, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<NumbersWithoutFormulaCount>>([]);
 
     /// <summary>

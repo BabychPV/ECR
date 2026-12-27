@@ -1270,7 +1270,7 @@ public sealed class MigrateDocumentVersionHandler(
 
                 // Point 61: what reads these numbers has to be worked out again without them. Before the marks are taken off
                 // below: a cell whose mark goes counts as calculated again, and a number a person typed must not be taken for one of a formula.
-                if (await TakeNumbersWithoutFormulaAsync(projectId, current, target.Id, plan, profile.UserId, innerCt).ConfigureAwait(false))
+                if (await TakeNumbersWithoutFormulaAsync(projectId, current, target.Id, plan, ofResults: false, profile.UserId, innerCt).ConfigureAwait(false))
                 {
                     formulaTables = Math.Max(formulaTables, 1);
                 }
@@ -1279,6 +1279,12 @@ public sealed class MigrateDocumentVersionHandler(
                 // знімаються, комірка знову обчислена (перерахунок проєкту нижче), журнал — FormulaRestored.
                 var released = await ReleaseLostOverridesAsync(projectId, target.Id, profile.UserId, plan.FromPeriodKey, innerCt).ConfigureAwait(false);
                 if (released > 0)
+                {
+                    formulaTables = Math.Max(formulaTables, 1);
+                }
+
+                // After the marks: a number typed over the formula has just become one of them, and no methodology writes over it either.
+                if (await TakeNumbersWithoutFormulaAsync(projectId, current, target.Id, plan, ofResults: true, profile.UserId, innerCt).ConfigureAwait(false))
                 {
                     formulaTables = Math.Max(formulaTables, 1);
                 }
@@ -1532,7 +1538,8 @@ public sealed class MigrateDocumentVersionHandler(
         var marks = OfDocuments(
             InScope(await formulaOverrides.ReadProjectAsync(projectId, ct).ConfigureAwait(false), fromPeriodKey), documents);
         Func<int, int?> targetColumnOf = column => to.ColumnsById.ContainsKey(column) ? column : null;
-        var lost = FormulaOverrideMigration.Lost(marks, targetColumnOf, to);
+        var fillers = await store.ReadFillersAsync([.. marks.Select(m => m.Address.ColumnDefId).Distinct()], ct).ConfigureAwait(false);
+        var lost = FormulaOverrideMigration.Lost(marks, targetColumnOf, to, fillers);
 
         // ✎ Аудит 31.10 (F2): цільова комірка без жодної формули — позначка знімається, але значення лишається
         // ЗВИЧАЙНИМ введеним (`IsCalculated = 0`, без `ReleaseAsync`): доти воно ставало «обчисленим» у колонці вводу, а
@@ -1576,34 +1583,47 @@ public sealed class MigrateDocumentVersionHandler(
     private const int NumbersWithoutFormulaPortion = 10_000;
 
     /// <summary>
-    /// Point 61: takes the numbers of formulas that the new version does not have out of the computed columns, with an entry in the journal for each. In
-    /// portions, so the memory does not grow with the project. Without such a column nothing is asked of the database.
+    /// Point 61: takes the numbers of formulas that the new version does not have out of the computed columns, with an entry in the journal for each that was
+    /// not empty. In portions, so the memory does not grow with the project. Without such a column nothing is asked of the database.
     /// </summary>
+    /// <param name="ofResults">
+    /// The columns that a methodology fills now, whose cell nobody writes any more; <c>false</c> - those that nothing fills. A rollup writes over the number, so
+    /// it stays until then.
+    /// </param>
     /// <returns>Whether there was one.</returns>
     private async Task<bool> TakeNumbersWithoutFormulaAsync(
-        int projectId, int sourceVersionId, int targetVersionId, VersionMigrationPlan plan, int userId, CancellationToken ct)
+        int projectId, int sourceVersionId, int targetVersionId, VersionMigrationPlan plan, bool ofResults, int userId, CancellationToken ct)
     {
         var to = await metadata.GetAsync(targetVersionId, ct).ConfigureAwait(false);
         var columns = ColumnsWithoutFormula.Of(await metadata.GetAsync(sourceVersionId, ct).ConfigureAwait(false), to, plan);
-        if (columns.Count == 0 || (columns = await store.WithoutRollupTargetsAsync(columns, ct).ConfigureAwait(false)).Count == 0)
+        var fillers = columns.Count == 0
+            ? ColumnFillers.None
+            : await store.ReadFillersAsync([.. columns.Select(c => c.TargetColumnDefId)], ct).ConfigureAwait(false);
+        columns = [.. columns.Where(c => !fillers.Totals.Contains(c.TargetColumnDefId) && fillers.Results.Contains(c.TargetColumnDefId) == ofResults)];
+        if (columns.Count == 0)
         {
             return false;
         }
+
+        var closed = await ClosedMonthsAsync(
+            await store.ListDocumentIdsAsync(projectId, ct).ConfigureAwait(false),
+            [.. (await store.ListPeriodKeysAsync(projectId, ct).ConfigureAwait(false)).Where(p => p >= plan.FromPeriodKey)], ct).ConfigureAwait(false);
 
         var any = false;
         IReadOnlyList<NumberWithoutFormula> taken;
         do
         {
             taken = await store
-                .TakeNumbersWithoutFormulaAsync(projectId, plan.FromPeriodKey, columns, NumbersWithoutFormulaPortion, ct)
+                .TakeNumbersWithoutFormulaAsync(projectId, plan.FromPeriodKey, columns, closed, NumbersWithoutFormulaPortion, ct)
                 .ConfigureAwait(false);
-            if (taken.Count > 0)
+            List<NumberWithoutFormula> numbers = [.. taken.Where(n => n.ValueNumeric is not null || n.ValueString is not null)];
+            if (numbers.Count > 0)
             {
                 any = true;
                 var now = clock.UtcNow;
                 await audit.WriteCellChangesAsync(
                     [
-                        .. taken.Select(n => new CellChangeRecord(
+                        .. numbers.Select(n => new CellChangeRecord(
                             now, new CellAddress(new Domain.ValueObjects.PeriodKey(n.PeriodKey), n.TableRowId, n.ColumnDefId), n.DocumentId, n.RowKey,
                             OldValue: n.ValueNumeric?.ToString(CultureInfo.InvariantCulture) ?? n.ValueString, NewValue: null, userId,
                             CellChangeOrigins.Recalculation, IsLateEdit: false, CorrelationId: null, Reason: FormulaOverrideMigration.UnformulatedReason)),
@@ -1614,6 +1634,24 @@ public sealed class MigrateDocumentVersionHandler(
         while (taken.Count == NumbersWithoutFormulaPortion);
 
         return any;
+    }
+
+    /// <summary>
+    /// The months each document may not be typed into, by the rule of its template and with the months opened for one document alone. One command a month,
+    /// whatever the number of documents.
+    /// </summary>
+    private async Task<IReadOnlyCollection<CalculationTarget>> ClosedMonthsAsync(
+        IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        var closed = new List<CalculationTarget>();
+        foreach (var period in periodKeys)
+        {
+            var states = await periods.FindPeriodStatesOfDocumentsAsync(documentIds, period, ct).ConfigureAwait(false);
+            closed.AddRange(states.Where(s => s.Value is null or PeriodState.Closed)
+                .Select(s => new CalculationTarget(s.Key, new Domain.ValueObjects.PeriodKey(period))));
+        }
+
+        return closed;
     }
 
     /// <summary>
@@ -1831,23 +1869,23 @@ public sealed class MigrateDocumentVersionHandler(
     /// </summary>
     private static List<ProjectFormulaOverride> LostOverrides(
         IReadOnlyList<ProjectFormulaOverride> marks, Dictionary<int, int> columnMap,
-        IReadOnlyList<VersionMigrationMonthColumn> monthColumns, TemplateVersionSnapshot to)
+        IReadOnlyList<VersionMigrationMonthColumn> monthColumns, TemplateVersionSnapshot to, ColumnFillers fillers)
     {
         int? Resolve(int column) => columnMap.TryGetValue(column, out var mapped) ? mapped : to.ColumnsById.ContainsKey(column) ? column : null;
 
         if (monthColumns.Count == 0)
         {
-            return FormulaOverrideMigration.Lost(marks, Resolve, to);
+            return FormulaOverrideMigration.Lost(marks, Resolve, to, fillers);
         }
 
         var months = monthColumns.ToDictionary(c => (c.SourceColumnDefId, c.MonthNumber), c => c.TargetColumnDefId);
         var sources = monthColumns.Select(c => c.SourceColumnDefId).ToHashSet();
-        var lost = FormulaOverrideMigration.Lost([.. marks.Where(m => !sources.Contains(m.Address.ColumnDefId))], Resolve, to);
+        var lost = FormulaOverrideMigration.Lost([.. marks.Where(m => !sources.Contains(m.Address.ColumnDefId))], Resolve, to, fillers);
         foreach (var group in marks.Where(m => sources.Contains(m.Address.ColumnDefId)).GroupBy(m => m.Address.PeriodKey.Value % 100))
         {
             var month = group.Key;
             lost.AddRange(FormulaOverrideMigration.Lost(
-                [.. group], column => months.TryGetValue((column, month), out var target) ? target : null, to));
+                [.. group], column => months.TryGetValue((column, month), out var target) ? target : null, to, fillers));
         }
 
         return lost;
@@ -2053,25 +2091,51 @@ public sealed class MigrateDocumentVersionHandler(
 
         // ✎ D-461: ручні значення, яких цільова формула не дозволяє, — пункти «OverrideLost» (перенос не блокують).
         var overrideMap = plan.Columns.ToDictionary(c => c.SourceColumnDefId, c => c.TargetColumnDefId);
-        var lostOverrides = formulaOverrides is null
+        var marks = formulaOverrides is null
             ? []
-            : LostOverrides(
-                OfDocuments(
-                    InScope(await formulaOverrides.ReadProjectAsync(projectId, ct).ConfigureAwait(false), range.FromPeriodKey),
-                    scope.DocumentIds.ToHashSet()),
-                overrideMap, plan.MonthColumns, to);
+            : OfDocuments(
+                InScope(await formulaOverrides.ReadProjectAsync(projectId, ct).ConfigureAwait(false), range.FromPeriodKey),
+                scope.DocumentIds.ToHashSet());
+
+        // Asked once for the marks and for the numbers without a formula below; without either nothing is asked.
+        var withoutFormula = ColumnsWithoutFormula.Of(from, to, plan);
+        var fillers = marks.Count == 0 && withoutFormula.Count == 0
+            ? ColumnFillers.None
+            : await store.ReadFillersAsync(
+                [
+                    .. withoutFormula.Select(c => c.TargetColumnDefId)
+                        .Concat(marks.Select(m => overrideMap.GetValueOrDefault(m.Address.ColumnDefId, m.Address.ColumnDefId)))
+                        .Concat(marks.Count == 0 ? [] : plan.MonthColumns.Select(c => c.TargetColumnDefId)).Distinct(),
+                ],
+                ct).ConfigureAwait(false);
+        var lostOverrides = LostOverrides(marks, overrideMap, plan.MonthColumns, to, fillers);
         if (lostOverrides.Count > 0)
         {
             plan = plan with { Items = [.. plan.Items, .. FormulaOverrideMigration.Items(lostOverrides, from)] };
         }
 
         // Point 61: the numbers that go with their formulas are named before the person confirms. Nothing is asked without such a column.
-        var withoutFormula = ColumnsWithoutFormula.Of(from, to, plan);
-        if (withoutFormula.Count > 0
-            && (withoutFormula = await store.WithoutRollupTargetsAsync(withoutFormula, ct).ConfigureAwait(false)).Count > 0)
+        // A column with another filler shows another number and not an empty cell, as after any change of a formula.
+        withoutFormula = [.. withoutFormula.Where(c => !fillers.Replaces(c.TargetColumnDefId))];
+        if (withoutFormula.Count > 0)
         {
-            var numbers = await store.CountNumbersWithoutFormulaAsync(projectId, range.FromPeriodKey, withoutFormula, ct).ConfigureAwait(false);
+            var closed = await ClosedMonthsAsync(
+                scope.DocumentIds, [.. range.PeriodKeys.Where(p => p >= range.FromPeriodKey)], ct).ConfigureAwait(false);
+            var numbers = await store.CountNumbersWithoutFormulaAsync(projectId, range.FromPeriodKey, withoutFormula, closed, ct).ConfigureAwait(false);
             plan = plan with { Items = [.. plan.Items, .. ColumnsWithoutFormula.Items(numbers, from)] };
+        }
+
+        if (yearTransition && marks.Count > lostOverrides.Count)
+        {
+            var lost = lostOverrides.ToHashSet();
+            plan = plan with
+            {
+                Items =
+                [
+                    .. plan.Items,
+                    .. FormulaOverrideMigration.NotOnYearSheet([.. marks.Where(m => !lost.Contains(m))], overrideMap, to, range.PeriodKeys, from),
+                ],
+            };
         }
 
         // ACC-OW: прапор знімає guardedWithData лише для нової комірочної формули на комірці зі значенням.

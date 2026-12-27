@@ -104,6 +104,9 @@ export function itemKindText(kind: string): string {
     // Point 61: the new version has no formula for a calculated column; the new value names the months.
     case 'NumberWithoutFormula':
       return t('documents.migrateKindNumberWithoutFormula');
+    // Point 61: the year sheet shows such a column from the first month only; the new value names the months.
+    case 'TypedNotOnYearSheet':
+      return t('documents.migrateKindTypedNotOnYearSheet');
     // fx-binding-change-marks-months: the numbers of a submitted or approved sheet would come from other bindings.
     case BindingsDiffer:
       return t('documents.migrateKindBindingsDiffer');
