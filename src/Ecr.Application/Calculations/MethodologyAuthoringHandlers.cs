@@ -1492,7 +1492,8 @@ public sealed class SaveCalculationBindingHandler(
 
         if (otherUnitId is not null)
         {
-            throw OutputColumnUnits.Refusal(outputCode, otherUnitId, column!.Code, column.UnitId, catalog);
+            throw OutputColumnUnits.Refusal(
+                outputCode, otherUnitId, column!.Code, column.UnitId, await TableOfAsync(column, ct).ConfigureAwait(false), catalog);
         }
 
         throw new BusinessRuleException(
@@ -1526,9 +1527,14 @@ public sealed class SaveCalculationBindingHandler(
         if (first is not null)
         {
             throw OutputColumnUnits.SecondUnitRefusal(
-                outputCode, first.ColumnCode, first.ColumnUnitId, column.Code, column.UnitId, await units.GetAsync(ct).ConfigureAwait(false));
+                outputCode, first.ColumnCode, first.ColumnUnitId, column.Code, column.UnitId,
+                await TableOfAsync(column, ct).ConfigureAwait(false), await units.GetAsync(ct).ConfigureAwait(false));
         }
     }
+
+    /// <summary>The table with its template version, for the text of a refusal.</summary>
+    private async Task<BoundTable?> TableOfAsync(BoundColumnRef column, CancellationToken ct)
+        => (await bindings.ListBoundTablesAsync([column.TableDefId], ct).ConfigureAwait(false) ?? []).FirstOrDefault(t => t.TableDefId == column.TableDefId);
 
     /// <summary>
     /// ⛔ fx-month-rows-two-numbers: a year table with its months in rows is kept and calculated in the first month of the year. A result of a

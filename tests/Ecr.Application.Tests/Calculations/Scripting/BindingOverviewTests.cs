@@ -312,8 +312,13 @@ public sealed class BindingOverviewTests
             return;
         }
 
-        await PublishAsync();
+        var published = await PublishAsync();
         Assert.Equal([1], _facts.Select(f => f.ColumnDefId));
+        Assert.Equal([("T1", "OUT_A_M02"), ("T2", "OUT_A")], published.LeftForUnit.Select(c => (c.TableCode, c.ColumnCode)));
+        Assert.Equal(
+            "Output OUT_A (t) is not connected to column T2.OUT_A of template version 1.10: the column shows m3, and the number would be wrong there. "
+            + "It was so before this publication, too. Set a matching unit in a new template version, or add an output in m3 to the methodology.",
+            OutputColumnUnits.Warning(null, published.LeftForUnit[1]));
     }
 
     /// <summary>The same problem in several tables is one line; another set of outputs is another line.</summary>
@@ -516,7 +521,7 @@ public sealed class BindingOverviewTests
     }
 
     /// <summary>Runs the real publication step over the same tables and keeps what it added.</summary>
-    private async Task PublishAsync()
+    private async Task<ScriptMaterialization> PublishAsync()
     {
         _bindings.ListAsync(MethodologyId, Arg.Any<CancellationToken>()).Returns(new List<CalculationBinding>());
         _bindings.When(b => b.Add(Arg.Any<CalculationBinding>())).Do(call =>
@@ -525,7 +530,7 @@ public sealed class BindingOverviewTests
             Bind(added.TableDefId, added.ColumnDefId, added.OutputCode, added.MatchJson, added.IsActive);
         });
 
-        await new ScriptMaterializer(_store, _drafts, ScriptTestKit.Catalog(), _bindings).MaterializeAsync(
+        return await new ScriptMaterializer(_store, _drafts, ScriptTestKit.Catalog(), _bindings).MaterializeAsync(
             50, MethodologyId, ScriptTestKit.Compile(Text).Script!, new ScriptEnvironment([], _live, []),
             new ScriptMaterializeOptions(Publish: true), default);
     }
