@@ -14,6 +14,12 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <summary>The statements that were written anew say what the former ones said; these are kept here word for word.</summary>
 public sealed partial class OtherPeoplesDataCostTests
 {
+    private static readonly string[] Statuses = ["Running", "Current", "Superseded"];
+
+    private static readonly int[] Begun = [-5, 5];
+
+    private static readonly int?[] Ended = [null, 1, 9];
+
     private const string FormerOverlap = """
         SELECT CASE WHEN EXISTS (
                  SELECT 1
@@ -53,9 +59,9 @@ public sealed partial class OtherPeoplesDataCostTests
         var yes = 0;
         var own = w.Doc.PeriodKey.Value;
         var runs =
-            from status in new[] { "Running", "Current", "Superseded" }
-            from begun in new[] { -5, 5 }
-            from ended in new int?[] { null, 1, 9 }
+            from status in Statuses
+            from begun in Begun
+            from ended in Ended
             from period in new int?[] { null, own, own + 300 }
             from document in new long?[] { null, w.Doc.DocumentId, w.Doc.DocumentId + 1 }
             select (status, begun, ended, period, document);
