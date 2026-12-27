@@ -1,6 +1,7 @@
 // src/Ecr.Application/Permits/History/PermitHistorySupport.cs
 using System.Globalization;
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Errors;

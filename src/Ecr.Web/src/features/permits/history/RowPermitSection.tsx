@@ -11,7 +11,7 @@ import { formatDecimal } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { AddRowPermitForm } from './AddRowPermitForm';
-import { cellKey, dayMonth, divideNumbers, dottedDate, isNothing, permitGridMarksOf, splitUnitLabel, wholeTo, wireDecimal, type SplitCellMark } from './splitModel';
+import { cellKey, dayMonth, divideNumbers, dottedDate, permitGridMarksOf, splitUnitLabel, wholeTo, wireDecimal, type SplitCellMark } from './splitModel';
 import { rowDisplayName } from './rowName';
 import { requestCellSplit } from './splitRequest';
 import { usePermitHistory } from './usePermitHistory';
