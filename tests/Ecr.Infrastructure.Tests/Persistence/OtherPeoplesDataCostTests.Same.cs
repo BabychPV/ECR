@@ -52,11 +52,14 @@ public sealed partial class OtherPeoplesDataCostTests
         var differ = new List<string>();
         var yes = 0;
         var own = w.Doc.PeriodKey.Value;
-        foreach (var status in new[] { "Running", "Current", "Superseded" })
-        foreach (var begun in new[] { -5, 5 })
-        foreach (var ended in new int?[] { null, 1, 9 })
-        foreach (var period in new int?[] { null, own, own + 300 })
-        foreach (var document in new long?[] { null, w.Doc.DocumentId, w.Doc.DocumentId + 1 })
+        var runs =
+            from status in new[] { "Running", "Current", "Superseded" }
+            from begun in new[] { -5, 5 }
+            from ended in new int?[] { null, 1, 9 }
+            from period in new int?[] { null, own, own + 300 }
+            from document in new long?[] { null, w.Doc.DocumentId, w.Doc.DocumentId + 1 }
+            select (status, begun, ended, period, document);
+        foreach (var (status, begun, ended, period, document) in runs)
         {
             await w.Db.Database.ExecuteSqlAsync($"""
                 DELETE FROM calc.CalculationRun WHERE ProjectId = {w.Doc.ProjectId};
@@ -97,8 +100,11 @@ public sealed partial class OtherPeoplesDataCostTests
 
         int[][] asked = [[202601], [202601, 202601], [202603, 202604, 202705], [202612, 202701], [202801]];
         var seen = 0L;
-        foreach (var months in asked)
-        foreach (var since in new[] { At.AddDays(-60), At, At.AddDays(20).AddSeconds(3600), At.AddDays(90) })
+        var questions =
+            from m in asked
+            from s in new[] { At.AddDays(-60), At, At.AddDays(20).AddSeconds(3600), At.AddDays(90) }
+            select (Months: m, Since: s);
+        foreach (var (months, since) in questions)
         {
             SqlParameter[] Parameters() =>
             [
