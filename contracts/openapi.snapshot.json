@@ -3055,6 +3055,16 @@
             "description": "✎ integ-flert-ui (AC-4): склад газу змінився після прогону — відкритий період уже стоїть у черзі на перерахунок,\nпогоджений лишається як є (екран: «склад змінено після погодження»).",
             "type": "boolean"
           },
+          "compositions": {
+            "description": "Gas compositions the shown numbers were calculated with although their components do not add up to 100 %: 20 at most are named and one\nmore entry counts the others; `null` — none.",
+            "items": {
+              "$ref": "#/components/schemas/CompositionIssueDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "lastAttempt": {
             "oneOf": [
               {

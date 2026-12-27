@@ -8,6 +8,8 @@ Only a composition the calculation has really read is named, with the deviation 
 
 The line goes with the next calculation after the correction. An approved month keeps its numbers and its line.
 
+A calculation without a document says the same in its list of months: a mark on the month, with the compositions, their sums and what to do in its hint. It is about the numbers shown, so it stays when a later run fails, and it goes with the next successful calculation after the correction. Months calculated before the update say nothing until then.
+
 **What it does not see.**
 
 - A changed allowed deviation starts no recalculation: the line is as it was at the last calculation.
@@ -15,7 +17,7 @@ The line goes with the next calculation after the correction. An approved month 
 - Formulas of the template itself that read a composition: only methodologies are watched.
 - A table whose methodology has no rules for rows keeps no findings of a calculation, this one included.
 - Documents calculated before the update say nothing until their next calculation.
-- A calculation without a document (a trial run of a methodology) says nothing.
+- A trial run of a methodology says nothing.
 - A methodology that loads the composition rows but not the registry of cases is not watched.
 - A condition that looks at the share of a component before it looks at the case can name a composition whose share the number then does not use.
 

@@ -44016,6 +44016,11 @@ export interface components {
              *     погоджений лишається як є (екран: «склад змінено після погодження»).
              */
             compositionChanged?: boolean;
+            /**
+             * @description Gas compositions the shown numbers were calculated with although their components do not add up to 100 %: 20 at most are named and one
+             *     more entry counts the others; `null` — none.
+             */
+            compositions?: null | components["schemas"]["CompositionIssueDto"][];
             lastAttempt?: null | components["schemas"]["CalcSubjectAttemptDto"];
             /**
              * Format: int64

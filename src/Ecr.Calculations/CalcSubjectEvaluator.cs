@@ -1,3 +1,4 @@
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
@@ -20,7 +21,11 @@ namespace Ecr.Calculations;
 /// <item>Трейс не збирається (<see cref="TraceLevel.Off"/>): результати суб'єкта пишуться без <c>calc.CalculationStep</c>.</item>
 /// </list>
 /// </remarks>
-public sealed class CalcSubjectEvaluator(IMethodologyStore methodologies, ScriptCalculationModule module) : ICalcSubjectEvaluator
+/// <param name="methodologies">Methodologies.</param>
+/// <param name="module">The script module.</param>
+/// <param name="compositions">Gas compositions; <c>null</c> - nobody says which wrong ones the rows used.</param>
+public sealed class CalcSubjectEvaluator(
+    IMethodologyStore methodologies, ScriptCalculationModule module, IGasCompositionStore? compositions = null) : ICalcSubjectEvaluator
 {
     /// <inheritdoc />
     public async Task<CalcSubjectEvaluation> EvaluateAsync(CalcSubjectEvaluationRequest request, CancellationToken ct)
@@ -33,6 +38,9 @@ public sealed class CalcSubjectEvaluator(IMethodologyStore methodologies, Script
         var withoutVersion = 0;
         var withErrors = 0;
         var rejected = new List<CalcSubjectRejection>();
+        GasRegistriesWithSumCheck? gas = null;
+        var gasAsked = false;
+        var wrong = new Dictionary<long, decimal>();
 
         var byVersion = request.Rows
             .Select((r, i) => (Row: r, Number: i + 1, Version: VersionOn(versions, r.Date ?? request.Bounds.PeriodEnd)))
@@ -84,6 +92,23 @@ public sealed class CalcSubjectEvaluator(IMethodologyStore methodologies, Script
                 binding = binding with { SourceDocuments = sources };
             }
 
+            // A wrong composition is used as it is, but the month says so, as a document does.
+            CompositionReads? reads = null;
+            if (compositions is not null && binding.Registries is { } snapshot)
+            {
+                if (!gasAsked)
+                {
+                    gas = await compositions.FindRegistriesWithSumCheckAsync(ct).ConfigureAwait(false);
+                    gasAsked = true;
+                }
+
+                if (gas is not null)
+                {
+                    reads = new CompositionReads(gas);
+                    binding = binding with { Registries = reads.Watch(snapshot), WatchRegistries = reads.Watch };
+                }
+            }
+
             foreach (var (row, number, _) in group)
             {
                 sources?.Reset();
@@ -112,9 +137,18 @@ public sealed class CalcSubjectEvaluator(IMethodologyStore methodologies, Script
 
                 outputs.Add(output);
             }
+
+            foreach (var (entry, sum) in reads?.TakeNew() ?? [])
+            {
+                wrong[entry] = sum;
+            }
         }
 
-        return new CalcSubjectEvaluation(outputs, withoutVersion, withErrors) { Rejections = rejected };
+        return new CalcSubjectEvaluation(outputs, withoutVersion, withErrors)
+        {
+            Rejections = rejected,
+            Compositions = [.. wrong.Select(w => new CalcSubjectComposition(w.Key, w.Value))],
+        };
     }
 
     /// <summary>
