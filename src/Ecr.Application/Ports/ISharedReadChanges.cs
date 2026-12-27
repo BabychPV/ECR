@@ -36,6 +36,12 @@ public sealed record SharedReadQuestion(
     long DocumentId, int FirstPeriodKey, DateTime Since, IReadOnlyCollection<int> EnteredColumns, IReadOnlyCollection<int> CalculatedColumns,
     IReadOnlyCollection<int> RegistryFormulas, int SheetDefId, IReadOnlyCollection<SharedReadSheet> Sheets, bool FarSheets);
 
+/// <summary>A calculated cell of the first month that is made of rows some of which were added after the approval.</summary>
+/// <param name="Total">The cell.</param>
+/// <param name="TableDefId">The table it reads; of several the one whose first late row is the oldest.</param>
+/// <param name="FirstLateRow">The late row of that table with the smallest id: the one that was added first.</param>
+public sealed record TotalOverLateRows(CellAddress Total, int TableDefId, long FirstLateRow);
+
 /// <summary>
 /// Whether what a shared number of a year template reads changed since the oldest approval in force. The number itself is kept while a
 /// month is approved, so this decides between "calculate" and "keep it with the mark".
@@ -78,17 +84,16 @@ public interface ISharedReadChanges
     public Task<SharedReadChanges> FindAsync(SharedReadQuestion question, CancellationToken ct);
 
     /// <summary>
-    /// Which totals may still count a row that was added after the approval of the first month: the last calculation since the row was added
+    /// Which totals may still count a row that was added after the approval of the first month: the last calculation since their first late row
     /// has written them and doesn't say that such rows are left out (<see cref="Security.LateRows.LeftOutReason"/>). A total that was
     /// not calculated since then doesn't count the row. If the journal no longer knows when the row was added, every total without that word may.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="firstPeriod">First month of the year.</param>
-    /// <param name="firstLateRow">The late row with the smallest id: the one that was added first.</param>
-    /// <param name="totals">Calculated cells of the first month.</param>
+    /// <param name="totals">The totals, each with the late row it is asked about.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>The default (test doubles) can't tell: every total may.</remarks>
     public Task<IReadOnlySet<CellAddress>> CountedWithLateRowsAsync(
-        long documentId, PeriodKey firstPeriod, long firstLateRow, IReadOnlyCollection<CellAddress> totals, CancellationToken ct)
-        => Task.FromResult<IReadOnlySet<CellAddress>>(new HashSet<CellAddress>(totals));
+        long documentId, PeriodKey firstPeriod, IReadOnlyCollection<TotalOverLateRows> totals, CancellationToken ct)
+        => Task.FromResult<IReadOnlySet<CellAddress>>(totals.Select(t => t.Total).ToHashSet());
 }
