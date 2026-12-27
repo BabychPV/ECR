@@ -158,6 +158,10 @@ public sealed class RegistryRowsQuery(EcrDbContext db) : IRegistryRowsQuery
     }
 
     /// <inheritdoc />
+    public Task<RegistryEntry?> FindEntryAsOfAsync(long registryEntryId, DateTime asOfUtc, CancellationToken ct)
+        => Entries(asOfUtc).SingleOrDefaultAsync(e => e.Id == registryEntryId, ct);
+
+    /// <inheritdoc />
     public async Task<VisibleEntryPage> PageVisibleEntriesAsync(
         VisibleEntriesFilter filter, long after, int take, CancellationToken ct)
     {
