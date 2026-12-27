@@ -47,6 +47,20 @@ public sealed class ColumnsWithoutFormulaTests
         Assert.Equal(expected, (column.AllRows ? "all but " : "only ") + string.Join(",", column.Rows));
     }
 
+    /// <summary>J17: in a project of quarters the preview names quarters.</summary>
+    [Theory]
+    [InlineData(PeriodKind.Monthly, "01.01–28.02.2026")]
+    [InlineData(PeriodKind.Quarterly, "Q1 2026, Q2 2026")]
+    [Trait("Finding", "J17")]
+    public void The_periods_of_the_numbers_are_named_by_their_kind(PeriodKind kind, string expected)
+    {
+        NumbersWithoutFormulaCount[] counts = [new(101, 202602, Held: false, 2), new(101, 202601, Held: false, 1)];
+
+        var item = Assert.Single(ColumnsWithoutFormula.Items(counts, Version(1, CellDataType.Calculated, FormulaScope.Column), periodKind: kind));
+
+        Assert.Equal((3L, expected), (item.Values, item.NewValue));
+    }
+
     private static TemplateVersionSnapshot Version(int version, CellDataType type, FormulaScope? scope)
     {
         var sheet = new SheetDef(version, EcrCode.Create("S"), Name("S"), 1);

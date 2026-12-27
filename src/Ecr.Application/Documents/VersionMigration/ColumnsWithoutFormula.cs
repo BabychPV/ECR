@@ -139,11 +139,13 @@ internal static class ColumnsWithoutFormula
     /// <param name="counts">Numbers by column and month.</param>
     /// <param name="source">Source version.</param>
     /// <param name="kind">What becomes of the numbers.</param>
+    /// <param name="periodKind">Kind of the periods of the project, which names them (J17); <c>null</c> - months.</param>
     public static IEnumerable<VersionMigrationItem> Items(
-        IEnumerable<NumbersWithoutFormulaCount> counts, TemplateVersionSnapshot source, string kind = ItemKind)
+        IEnumerable<NumbersWithoutFormulaCount> counts, TemplateVersionSnapshot source, string kind = ItemKind,
+        PeriodKind? periodKind = null)
         => counts.GroupBy(c => c.SourceColumnDefId).OrderBy(g => g.Key).Select(g => new VersionMigrationItem(
             FormulaOverrideMigration.PathOf(source, source.ColumnsById[g.Key]), kind, ChangeClass.Presentation, g.Sum(c => c.Numbers),
-            NewValue: Permits.Validity.PermitMonthCoverage.DescribePeriods(g.Select(c => c.PeriodKey).Distinct().Order())));
+            NewValue: Permits.Validity.PermitMonthCoverage.DescribePeriods(g.Select(c => c.PeriodKey).Distinct().Order(), periodKind)));
 
     /// <summary>Whether a formula fills the column in every row, and in which rows formulas of a row or of a cell do.</summary>
     /// <remarks>A formula of a row that names no column fills only the columns that take a number (<see cref="FormulaOutputs.TotalsOfRows"/>).</remarks>

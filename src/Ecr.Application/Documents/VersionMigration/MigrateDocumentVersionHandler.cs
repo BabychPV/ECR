@@ -2141,6 +2141,8 @@ public sealed class MigrateDocumentVersionHandler(
             var numbers = await store.CountNumbersWithoutFormulaAsync(
                 projectId, range.FromPeriodKey, withoutFormula, [.. closed.Where(c => c.PeriodKey.Value >= range.FromPeriodKey)], ct).ConfigureAwait(false);
 
+            var periodKind = numbers.Count == 0 ? null : await periods.FindPeriodKindAsync(documentId, ct).ConfigureAwait(false);
+
             // A methodology goes on giving the number, so a month opened again shows that one and nothing is left to take away.
             var results = withoutFormula.Where(c => fillers.Results.Contains(c.TargetColumnDefId)).Select(c => c.SourceColumnDefId).ToHashSet();
             plan = plan with
@@ -2148,9 +2150,9 @@ public sealed class MigrateDocumentVersionHandler(
                 Items =
                 [
                     .. plan.Items,
-                    .. ColumnsWithoutFormula.Items(numbers.Where(n => !n.Held), from),
+                    .. ColumnsWithoutFormula.Items(numbers.Where(n => !n.Held), from, periodKind: periodKind),
                     .. ColumnsWithoutFormula.Items(
-                        numbers.Where(n => n.Held && !results.Contains(n.SourceColumnDefId)), from, ColumnsWithoutFormula.KeptItemKind),
+                        numbers.Where(n => n.Held && !results.Contains(n.SourceColumnDefId)), from, ColumnsWithoutFormula.KeptItemKind, periodKind),
                 ],
             };
         }
