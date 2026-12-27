@@ -252,6 +252,75 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>
+    /// The category is changed, then the project moves to another version of the template, and February is calculated for the first time after that. A move
+    /// leaves the records of the journal where they are, under the column of the version it left. The row showed 20 and shows nothing now, so March, approved
+    /// with that 20, is out of date, as without the move. A change of another column before the move is no change of the category.
+    /// </summary>
+    [Theory]
+    [InlineData("CAT", false, 1)]
+    [InlineData("CATOLD", true, 1)]
+    [InlineData("CATOLD", false, 0)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "a691-7")]
+    public async Task An_approved_month_is_told_when_the_category_changed_before_a_move_to_another_version(string former, bool renamed, int expected)
+    {
+        var world = await ArrangeReadersAsync(Change.InputOfTheYear, Library.None);
+        await CalculateYearAsync(world);
+        await ApproveAsync(world, 3);
+        var category = await AddCategoryAsync(world, "gas");
+        int left;
+        await using (var db = world.Builder.CreateContext())
+        {
+            var binding = await db.CalculationBindings.SingleAsync(b => b.TableDefId == world.Doc.TableDefId && b.OutputCode == "M02");
+            binding.Update(
+                JsonSerializer.Serialize(new Dictionary<string, string> { [category.ToString(CultureInfo.InvariantCulture)] = "gas" }), isActive: true);
+            await db.SaveChangesAsync();
+
+            // The version the project has left, with its own id of the column; the document stands on the version of today.
+            var version = await new Ecr.Infrastructure.Persistence.TemplateVersionStore(db).CloneAsync(
+                world.Doc.TemplateVersionId, FormattableString.Invariant($"7.{Guid.NewGuid().GetHashCode() & 0xFFFFFF}.0.1"), 1, Now, CancellationToken.None);
+            left = await db.ColumnDefs
+                .Where(c => c.Code == "CAT"
+                            && db.TableDefs.Any(t => t.Id == c.TableDefId && t.Code == world.TableCode
+                                                     && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == version)))
+                .Select(c => c.Id)
+                .SingleAsync();
+            if (former != "CAT")
+            {
+                await db.Database.ExecuteSqlAsync($"UPDATE cfg.ColumnDef SET Code = {former} WHERE Id = {left}");
+            }
+
+            if (renamed)
+            {
+                await db.Database.ExecuteSqlAsync(
+                    $"""
+                     INSERT cfg.ColumnRenameProject (FromColumnDefId, ToColumnDefId, ProjectId)
+                     VALUES ({left}, {category}, {world.Doc.ProjectId})
+                     """);
+            }
+        }
+
+        await SetInputAsync(world, month: 2, 30m);
+        await JournalAsync(world, month: 2, "10", "30", minutes: 1);
+        await ChangeCategoryAsync(world, category, "gas", "oil", minutes: 1);
+        await using (var db = world.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+                $"UPDATE aud.CellChange SET ColumnDefId = {left} WHERE DocumentId = {world.Doc.DocumentId} AND ColumnDefId = {category}"));
+        }
+
+        await PressFebruaryAsync(world);
+
+        var recorded = await NumbersRecordedAsync(world);
+        var marked = await MarkedAsync(world);
+        Assert.True(
+            recorded == expected && marked.Length == expected,
+            $"the category became 'oil' under the former column '{former}'; written down {recorded} times, expected {expected}; called out of date: "
+            + $"{(marked.Length == 0 ? "none" : string.Join(", ", marked))}");
+    }
+
+    /// <summary>
     /// F92: two outputs of one methodology share a column, each for its own rows. One of the two bindings is switched on while the number of the other
     /// changes: that number is written down as well.
     /// </summary>
