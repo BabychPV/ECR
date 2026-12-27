@@ -122,6 +122,35 @@ public sealed class DocumentCalcStatusOwedTests
     }
 
     /// <summary>
+    /// F80: the page keeps the answer with the later moment. "Nothing is owed" from the memory of the server is as old as the question to the
+    /// gate, so a poll that began later does not win over the end of a job that was read in between.
+    /// </summary>
+    /// <remarks>Mutation: say the moment of the poll - it is later than that of the end of the job.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "F80")]
+    public async Task Answer_from_memory_is_as_old_as_the_question_to_the_gate()
+    {
+        var start = _time.Now.UtcDateTime;
+        _store.ActiveAsync(DocumentId, Period / 100, Arg.Any<CancellationToken>()).Returns(
+            new ActiveRecalculations(start, []), new ActiveRecalculations(start.AddSeconds(3), []), new ActiveRecalculations(start.AddSeconds(2), []));
+        Holds(CascadePendingReason.None);
+        using var cache = Cache();
+        var handler = Handler(7, cache);
+
+        var asked = await handler.HandleAsync(DocumentId, Period, CancellationToken.None);
+        var polled = await handler.HandleAsync(DocumentId, Period, CancellationToken.None);
+        Holds(CascadePendingReason.SourceCascade);
+        var settled = await handler.HandleAsync(DocumentId, Period, CancellationToken.None, afterJob: true);
+
+        Assert.Equal((start, start), (asked.ReadAt, polled.ReadAt));
+        Assert.Empty(polled.ActiveJobs);
+        Assert.Equal([CalcJobKinds.Owed], settled.ActiveJobs.Select(j => j.Kind));
+        Assert.Equal(start.AddSeconds(2), settled.ReadAt);
+        Assert.True(settled.ReadAt > polled.ReadAt);
+    }
+
+    /// <summary>
     /// A question to the gate that began before the job ended may be answered after the one that began later. Its answer is about the time before
     /// the job, so it does not take the place of the newer one: the page asks no more after "nothing is owed".
     /// </summary>

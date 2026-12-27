@@ -432,6 +432,15 @@ for (const width of [1366, 1600]) {
 
           return range.getClientRects()[0] ?? element.getBoundingClientRect();
         };
+        /** The lines of the name that are seen (a longer name has a hidden one below its box). */
+        const nameLines = (header: Element): DOMRect[] => {
+          const text = header.querySelector('.ecr-header-name > span > span') as Element;
+          const box = text.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(text);
+
+          return Array.from(range.getClientRects()).filter((line) => (line.top + line.bottom) / 2 < box.bottom);
+        };
         /** How many px of the vertical line through `x` answer for the element. */
         const height = (element: Element, x: number, y: number): number => {
           let px = 0;
@@ -449,18 +458,35 @@ for (const width of [1366, 1600]) {
           // In a column of numbers the lines end at one edge; with an asterisk or a counter the name is not the last on its line.
           const apart = numeric ? state.right - name.right : state.left - name.left;
           if ((!numeric || count === null) && Math.abs(apart) > 1) problems.push(`${who}: the state stands ${apart.toFixed(1)} px from the name`);
+          const unit = header.querySelector('.ecr-header-unit');
+          const middle = (state.top + state.bottom) / 2;
           if (status.tagName === 'BUTTON') {
             asked += 1;
-            const high = height(status, state.left + 3, (state.top + state.bottom) / 2);
-            if (high < 23.5) problems.push(`${who}: the state answers to ${high.toFixed(1)} px`);
+            for (const x of [state.left + 3, state.right - 3]) {
+              if (document.elementFromPoint(x, middle) !== status) problems.push(`${who}: a click on the text of the state does not reach it`);
+            }
+            // The texts of the name and of the unit belong to the header, so 24 px are asked for where neither stands: beside them, or without them.
+            const free = Array.from({ length: 60 }, (_, step) => header.getBoundingClientRect().left + 2 + step * 2);
+            const high = Math.max(...free.map((x) => height(status, x, middle + 1)));
+            const lines = nameLines(header);
+            if (high < 23.5 && lines.length < 2) problems.push(`${who}: the state answers to ${high.toFixed(1)} px`);
+            for (const text of [...lines, ...(unit === null ? [] : [textOf(unit)])]) {
+              const at = document.elementFromPoint(text.left + Math.min(text.width, 40) / 2, (text.top + text.bottom) / 2);
+              if (at === null || at === status || !header.contains(at)) problems.push(`${who}: a click on the name or the unit goes to the state`);
+            }
           }
+          if (status.scrollWidth > status.clientWidth + 1) problems.push(`${who}: the state is cut, ${String(status.clientWidth)} of ${String(status.scrollWidth)} px`);
           if (count !== null) {
             asked += 1;
             const ring = count.getBoundingClientRect();
             const high = height(count, (ring.left + ring.right) / 2, (ring.top + ring.bottom) / 2);
+            // Under the middle of the counter: its click must not take the line of the state.
+            const under = (ring.left + ring.right) / 2;
+            if (status.tagName === 'BUTTON' && under > state.left && under < state.right && document.elementFromPoint(under, state.top + 2) === count) {
+              problems.push(`${who}: the counter takes the clicks of the state below it`);
+            }
             if (high < 23.5 || ring.width < 23.5) problems.push(`${who}: the counter answers to ${ring.width.toFixed(1)} x ${high.toFixed(1)} px`);
           }
-          const unit = header.querySelector('.ecr-header-unit');
           if (unit !== null && unit.scrollWidth > unit.clientWidth) problems.push(`${who}: the unit is cut, ${String(unit.clientWidth)} of ${String(unit.scrollWidth)} px`);
         }
 
