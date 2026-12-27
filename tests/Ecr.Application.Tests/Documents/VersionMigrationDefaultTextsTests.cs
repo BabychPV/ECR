@@ -21,6 +21,8 @@ public sealed class VersionMigrationDefaultTextsTests
 {
     private const int States = 40;
 
+    private static readonly string[] PathsWithDefaults = ["S.NEW", "S.T#R1", "S.T.MORE", "S.T.STATE"];
+
     private enum NewTable
     {
         None,
@@ -147,7 +149,7 @@ public sealed class VersionMigrationDefaultTextsTests
             new() { ["STATE"] = "STOP", ["MORE"] = "RUN" }, NewTable.OfColumn);
         var plan = VersionMigrationPlanner.Plan(from, to, [], new Dictionary<int, long>());
         Assert.Equal(
-            new[] { "S.NEW", "S.T#R1", "S.T.MORE", "S.T.STATE" },
+            PathsWithDefaults,
             plan.Items.Where(i => i.Field == nameof(ColumnDef.DefaultValue)).Select(i => i.Path).Order(StringComparer.Ordinal));
 
         var items = await ResolveAsync(plan, from, to, "en");
