@@ -1286,12 +1286,11 @@ public sealed partial class RecalculationService(
             : null;
 
         SliceEvaluationContext NewContext(
-            IReadOnlyDictionary<long, IReadOnlyDictionary<string, Ecr.Expressions.Evaluation.ExpressionValue>>? fields,
-            Dictionary<int, IReadOnlyDictionary<string, long>> rowsOfSums)
+            IReadOnlyDictionary<long, IReadOnlyDictionary<string, Ecr.Expressions.Evaluation.ExpressionValue>>? fields)
             => new(
                 snapshot, values, headerValues,
                 periodContext,
-                catalogue, rowsOfSums, fields,
+                catalogue, countedRows, fields,
                 formulaDependencies: dependencies,
                 logger: logger,
                 registries: templateRegistries,
@@ -1308,8 +1307,7 @@ public sealed partial class RecalculationService(
                 SourceDocuments = sourceValues,
             };
 
-        var context = NewContext(registryFields, countedRows);
-        SliceEvaluationContext? withLateRows = null;
+        var context = NewContext(registryFields);
 
         // Результати групуються за екземпляром: кожна таблиця пишеться
         // своїм набором змін, бо `CellChangeSet` адресує один екземпляр.
@@ -1332,9 +1330,6 @@ public sealed partial class RecalculationService(
                 // The other mark is there when the whole year was approved and the number was not kept for its own sake.
                 .Where(p => p.ErrorCode is Domain.Entities.Calculations.FormulaError.YearApprovedCode or Domain.Entities.Calculations.FormulaError.ApprovedCode)
                 .Select(p => p.Address).ToHashSet();
-        var keptBefore = sharedLocks is null || lateRows.Count == 0
-            ? []
-            : persisted.Where(p => p.ErrorCode == Domain.Entities.Calculations.FormulaError.YearApprovedCode).Select(p => p.Address).ToHashSet();
 
         // Whether this pass itself writes another value into a shared cell that a number of months reads.
         bool WrittenNow(SharedRead read)
@@ -1345,46 +1340,66 @@ public sealed partial class RecalculationService(
                    : rowIdsByTable[read.TableDefId].TryGetValue(readRow, out var readRowId)
                      && writtenCells.ContainsKey(new CellAddress(periodKey, readRowId, read.ColumnDefId)));
 
-        // F13: an approved total from the time when late rows still counted. It holds such a row, so it would change now with no month changed:
-        // "today another number" is said beside it, and only "approved too" or the return to work writes it. Told by the number itself: with the
-        // late rows the formula gives exactly what is stored. Marked once, it stays until then.
-        bool HoldsLateRow(CellAddress address, int tableDefId, string rowKey)
-            => lateRows.Count > 0 && sharedLocks is { HasAny: true }
+        // F13: an approved total from the time when late rows still counted has such a row in it, so it would change now with no month changed.
+        // "Today another number" is said beside it, and only "approved too" or the return to work writes it. Its number doesn't tell: the rows or a
+        // month may have been edited since. Its last record does: a calculation that leaves the late rows out says so there.
+        var tablesWithLateRows = lateRows.Count == 0
+            ? new HashSet<int>()
+            : rowIdsByTable.Where(t => t.Value.Values.Any(lateRows.Contains)).Select(t => t.Key).ToHashSet();
+        var readsLateRows = tablesWithLateRows.Count == 0
+            ? new HashSet<int>()
+            : dependencies
+                .Where(d => d.RowKey is null && d.PeriodOffset is null or 0 && d.TableDefId is { } read && tablesWithLateRows.Contains(read))
+                .Select(d => d.FormulaDefId).OfType<int>().Concat(unknownReads).ToHashSet();
+        var leavesLateRowsOut = new HashSet<CellAddress>();
+        var heldTotals = new HashSet<CellAddress>();
+
+        bool IsApprovedNumber(CellAddress address, int tableDefId, string rowKey)
+            => sharedLocks is { HasAny: true }
                && stored.GetValueOrDefault(new CellKey(0, tableDefId, rowKey, address.ColumnDefId)) is { IsCalculated: true, IsEmpty: false }
                && sharedLocks.Shows(
                    tables.GetValueOrDefault(tableDefId), address, rowKey, row => rowMonths?.PeriodOfRow.ContainsKey((tableDefId, row)) == true,
                    row => snapshot.RowsByKey.ContainsKey((tableDefId, row)));
 
-        bool FormulaHoldsLateRow(
-            Domain.Entities.Configuration.TableDef table, Domain.Entities.Configuration.FormulaDef formula,
-            Ecr.Expressions.Parsing.ParsedExpression expression, string rowKey, CellAddress address, Ecr.Expressions.Evaluation.ExpressionValue counted)
+        // Without the journal nobody can tell, and the number stays.
+        async Task HoldTotalsAsync(HashSet<CellAddress> totals)
         {
-            var before = stored.GetValueOrDefault(new CellKey(0, table.Id, rowKey, address.ColumnDefId));
-            if (Same(counted) || !HoldsLateRow(address, table.Id, rowKey))
+            if (totals.Count > 0)
             {
-                return false;
+                heldTotals.UnionWith(sharedReadChanges is null
+                    ? totals
+                    : await sharedReadChanges
+                        .CountedWithLateRowsAsync(instance.DocumentId, periodKey, lateRows.Min(), totals, ct).ConfigureAwait(false));
+            }
+        }
+
+        async Task HoldTotalsOfAsync(IEnumerable<int> ids)
+        {
+            var totals = new HashSet<CellAddress>();
+            foreach (var formulaId in ids.Where(id => readsLateRows.Contains(id) && !rowLocal.Contains(id)))
+            {
+                if (!formulas.TryGetValue(formulaId, out var owner) || !rowIdsByTable.TryGetValue(owner.Table.Id, out var rows))
+                {
+                    continue;
+                }
+
+                foreach (var (rowKey, columnDefId) in Targets(owner.Table, owner.Formula, context.RowKeys.Of(owner.Table, owner.Formula), rows, rowFilter: null))
+                {
+                    if (!rows.TryGetValue(rowKey, out var rowId))
+                    {
+                        continue;
+                    }
+
+                    var address = new CellAddress(periodKey, rowId, columnDefId);
+                    leavesLateRowsOut.Add(address);
+                    if (IsApprovedNumber(address, owner.Table.Id, rowKey))
+                    {
+                        totals.Add(address);
+                    }
+                }
             }
 
-            if (keptBefore.Contains(address))
-            {
-                return true;
-            }
-
-            if (rowLocal.Contains(formula.Id))
-            {
-                return false;
-            }
-
-            withLateRows ??= NewContext(registryFields, rowIdsByTable);
-            withLateRows.UseFormula(formula, expression.Root);
-            withLateRows.CurrentTableDefId = table.Id;
-            withLateRows.CurrentRowKey = rowKey;
-            withLateRows.CurrentColumnDefId = address.ColumnDefId;
-            withLateRows.BeginCell();
-            return Same(formulaEngine.Evaluate(expression, withLateRows).Value);
-
-            bool Same(Ecr.Expressions.Evaluation.ExpressionValue value)
-                => ToCellValue(AsStored(value)) is { } number && CellValueComparison.AreEqual(before, number);
+            await HoldTotalsAsync(totals).ConfigureAwait(false);
         }
 
         void EvaluateTargets(IEnumerable<int> ids, bool narrowRows)
@@ -1449,10 +1464,11 @@ public sealed partial class RecalculationService(
                     sharedLocks,
                     row => snapshot.RowsByKey.ContainsKey((owner.Table.Id, row)),
                     approvedSheets,
-                    lateRows.Count > 0 && sharedLocks is { HasAny: true } ? FormulaHoldsLateRow : null);
+                    heldTotals);
             }
         }
 
+        await HoldTotalsOfAsync(targets).ConfigureAwait(false);
         EvaluateTargets(targets, narrowRows: true);
 
         // D-230: Rollup — ПІСЛЯ формул документа (значення джерела вже перераховані) і тим самим шляхом
@@ -1508,18 +1524,23 @@ public sealed partial class RecalculationService(
             };
             var relationWrites = await relationRecalculator!.ComputeForDocumentAsync(relationInput, ct).ConfigureAwait(false);
 
-            // F13: the approved totals of relations that hold a late row. Worked out a second time only when one of them would change.
-            string? RowOf(Calculations.RelationCellWrite write)
-                => rowKeyByRowIdByInstance.GetValueOrDefault(write.TargetInstanceId)?.GetValueOrDefault(write.Record.Address.TableRowId);
-            var changedTotals = relationWrites
-                .Where(w => !w.Unchanged && RowOf(w) is { } row && HoldsLateRow(w.Record.Address, w.Record.TableDefId, row))
-                .Select(w => w.Record.Address)
-                .ToHashSet();
-            var heldTotals = changedTotals.Where(keptBefore.Contains).ToHashSet();
-            if (changedTotals.Count > heldTotals.Count)
+            // F13: the same for the totals of relations.
+            if (tablesWithLateRows.Count > 0)
             {
-                var withThem = await relationRecalculator.ComputeForDocumentAsync(relationInput with { LateRows = NoLateRows }, ct).ConfigureAwait(false);
-                heldTotals.UnionWith(withThem.Where(w => w.Unchanged && changedTotals.Contains(w.Record.Address)).Select(w => w.Record.Address));
+                var totals = new HashSet<CellAddress>();
+                foreach (var write in relationWrites.Where(w => w.Rollup is null || tablesWithLateRows.Contains(w.Rollup.SourceTableDefId)))
+                {
+                    var address = write.Record.Address;
+                    leavesLateRowsOut.Add(address);
+                    if (!write.Unchanged
+                        && rowKeyByRowIdByInstance.GetValueOrDefault(write.TargetInstanceId)?.GetValueOrDefault(address.TableRowId) is { } row
+                        && IsApprovedNumber(address, write.Record.TableDefId, row))
+                    {
+                        totals.Add(address);
+                    }
+                }
+
+                await HoldTotalsAsync(totals).ConfigureAwait(false);
             }
 
             foreach (var relationWrite in relationWrites)
@@ -1684,11 +1705,16 @@ public sealed partial class RecalculationService(
                         var full = await LoadRegistryFieldsAsync(
                                 dependencies, [.. targets, .. cascadeTargets], tables, rowIdsByTable, values, catalogue, ct)
                             .ConfigureAwait(false);
-                        context = NewContext(full, countedRows);
-                        registryFields = full;
-                        withLateRows = null;
+                        context = NewContext(full);
                         registryFieldsNarrowed = false;
                     }
+
+                    if (tablesWithLateRows.Count > 0)
+                    {
+                        readsLateRows.UnionWith(cascadeUnknown);
+                    }
+
+                    await HoldTotalsOfAsync(cascadeTargets).ConfigureAwait(false);
 
                     // Рядкове звуження вимкнено: брудні рядки першого проходу не описують рядки цілі Rollup.
                     EvaluateTargets(cascadeTargets, narrowRows: false);
@@ -1745,6 +1771,7 @@ public sealed partial class RecalculationService(
             submittedYearWritten, rowMonths, marks, sharedLocks)
         {
             ApprovedSheets = approvedSheets?.Sheets ?? (readsApprovals ? new HashSet<int>() : null),
+            LeavesLateRowsOut = leavesLateRowsOut,
         };
     }
 
@@ -2151,7 +2178,7 @@ public sealed partial class RecalculationService(
                     instance.DocumentId, batch, rowKeyByRowIdByInstance, RecordIsLate, now, token, overridesActive,
                     SubmitCorrelationOf(heldSheet)
                         ?? (pending.StartedAt is { } startedAt ? Calculations.CalculationMark.Of(periodKey.Value, startedAt) : null),
-                    switchMarks)
+                    switchMarks, pending.LeavesLateRowsOut)
                     .ConfigureAwait(false);
             }
 
@@ -2277,6 +2304,9 @@ public sealed partial class RecalculationService(
 
         /// <summary>Sheets that were approved when the pass was worked out; <c>null</c> - the pass is of one sheet, or approvals don't matter to it.</summary>
         public IReadOnlySet<int>? ApprovedSheets { get; init; }
+
+        /// <summary>Totals over rows of which some were added after the approval: the record of their number says that those are left out.</summary>
+        public IReadOnlySet<CellAddress>? LeavesLateRowsOut { get; init; }
     }
 
     /// <summary>✎ C-1 (далі C-5, C-11): що завантажувач періодів бере й віддає понад значення комірок.</summary>
@@ -2426,7 +2456,8 @@ public sealed partial class RecalculationService(
         CancellationToken ct,
         bool lockOverrides = false,
         string? correlationId = null,
-        SwitchMarks? marks = null)
+        SwitchMarks? marks = null,
+        IReadOnlySet<CellAddress>? leavesLateRowsOut = null)
     {
         // ⚠ Старі значення читаються ДО запису — після `ApplyBatchAsync` їх уже
         // немає ніде, а саме вони й становлять половину запису аудиту
@@ -2485,7 +2516,8 @@ public sealed partial class RecalculationService(
                     SystemUserId,
                     Origin: "Recalculation",
                     isLateEdit(item.Target, r),
-                    CorrelationId: correlationId));
+                    CorrelationId: correlationId,
+                    Reason: leavesLateRowsOut?.Contains(r.Address) == true ? Security.LateRows.LeftOutReason : null));
             })],
             ct).ConfigureAwait(false);
 
@@ -2838,8 +2870,7 @@ public sealed partial class RecalculationService(
         SharedNumberLocks? sharedLocks = null,
         Func<string, bool>? isTemplateRow = null,
         ApprovedSheetsToday? approvedSheets = null,
-        Func<Domain.Entities.Configuration.TableDef, Domain.Entities.Configuration.FormulaDef, Ecr.Expressions.Parsing.ParsedExpression, string,
-            CellAddress, Ecr.Expressions.Evaluation.ExpressionValue, bool>? holdsLateRow = null)
+        HashSet<CellAddress>? heldTotals = null)
     {
         var (writtenCells, passErrors) = (upserts, errors);
 
@@ -2968,7 +2999,7 @@ public sealed partial class RecalculationService(
             errors.Ok(targetKey, targetAddress, table.Id, rowKey, formula.Id);
 
             // F13: from here on as any other kept number of the year.
-            if (!isKept && holdsLateRow?.Invoke(table, formula, parsed, rowKey, targetAddress, result.Value) == true)
+            if (!isKept && heldTotals?.Contains(targetAddress) == true)
             {
                 KeepShared(targetAddress, table.Id, rowKey, writtenCells, values, stored, sharedLocks!, approvedRows);
                 sharedLocks!.WithoutError.Add(targetAddress);

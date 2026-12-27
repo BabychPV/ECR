@@ -56,6 +56,7 @@ describe('cellChangeReasonText (D-461)', () => {
     expect(cellChangeReasonText('Version migration: no formula')).toBe(
       '⟦audit.reasonVersionMigrationNoFormula⟧',
     );
+    expect(cellChangeReasonText('Rows added after approval left out')).toBe('⟦audit.reasonLateRowsLeftOut⟧');
   });
 
   it('причина людини (навіть схожа на літерал) — як є; порожньої немає', () => {

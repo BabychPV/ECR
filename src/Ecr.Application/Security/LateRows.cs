@@ -23,6 +23,12 @@ public enum LateRowsOf
 /// <summary>R4: rows and cells of a month without the rows added after its approval.</summary>
 public static class LateRows
 {
+    /// <summary>
+    /// The reason (<c>aud.CellChange.Reason</c>) in the record of a calculated total that leaves the late rows out. A total without it may still
+    /// count them (<see cref="ISharedReadChanges.CountedWithLateRowsAsync"/>). The journal on the screen shows it in the language of the reader.
+    /// </summary>
+    public const string LeftOutReason = "Rows added after approval left out";
+
     /// <summary>Leaves the late rows out of what was read. One command for all instances, none where no late row is possible.</summary>
     /// <param name="rows">Rows.</param>
     /// <param name="view">What the rows are read for.</param>
