@@ -17,6 +17,7 @@ public sealed class ReportViewStatus(IClock? clock = null) : IReportViewStatus
     // ✎ P-4b P2: шаблон → версії, що чекають _vN (переживає злиття задач; забирає задача на старті).
     private readonly Dictionary<int, SortedSet<int>> _waiting = [];
     private readonly SortedDictionary<string, string> _tooWide = new(StringComparer.Ordinal);
+    private readonly SortedDictionary<string, int> _namesLeftOut = new(StringComparer.Ordinal);
     private long _sequence;
 
     /// <inheritdoc />
@@ -149,6 +150,31 @@ public sealed class ReportViewStatus(IClock? clock = null) : IReportViewStatus
             {
                 _tooWide[viewName] = tooWide;
             }
+        }
+    }
+
+    /// <inheritdoc />
+    public void NamesLeftOut(string viewName, int count)
+    {
+        lock (_gate)
+        {
+            if (count == 0)
+            {
+                _namesLeftOut.Remove(viewName);
+            }
+            else
+            {
+                _namesLeftOut[viewName] = count;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<KeyValuePair<string, int>> NamesLeftOut()
+    {
+        lock (_gate)
+        {
+            return [.. _namesLeftOut];
         }
     }
 

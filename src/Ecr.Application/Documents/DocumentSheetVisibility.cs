@@ -366,7 +366,7 @@ public static class DocumentSheetVisibility
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        return scope.HiddenSheetCodes().Count > 0 || scope.HiddenTableIds().Count > 0 || scope.HiddenColumnIds().Count > 0;
+        return scope.HidesAnything();
     }
 
     /// <summary>
@@ -398,7 +398,7 @@ public static class DocumentSheetVisibility
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        return Enumerable.Range(1, 12).Any(m => IsProjectNarrowed(scope.InPeriod(PeriodKey.Create(year, m))));
+        return scope.LimitsOfYear(year).Any(IsProjectNarrowed);
     }
 
     /// <summary>
@@ -419,7 +419,7 @@ public static class DocumentSheetVisibility
 
         var included = IncludedCodes(document);
         return year is { } y
-            ? Enumerable.Range(1, 12).Any(m => IsNarrowed(scope.InPeriod(PeriodKey.Create(y, m)), included))
+            ? scope.LimitsOfYear(y).Any(month => IsNarrowed(month, included))
             : scope.MonthSpans().Any(s => IsNarrowed(s.Scope, included));
     }
 
@@ -517,8 +517,7 @@ public static class DocumentSheetVisibility
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(sheetCodes);
 
-        return scope.HiddenTableIds().Count > 0
-               || scope.HiddenColumnIds().Count > 0
+        return scope.HidesTableOrColumn()
                || sheetCodes.Any(c => !scope.CanReadSheetCode(c));
     }
 

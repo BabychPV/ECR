@@ -215,7 +215,7 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
             + "SubstanceCode, SubstanceNameL10n, IsArchived, _WorkflowMode, PermitId, PermitEntryCode, PermitNumber, PermitSource";
         string[] added = ["TableInstance", "TableDef", "SheetDef", "DocumentSheet", "ApprovalState", "RowDef", "RegistryEntry", "TemplateVersion", "PermitSegment", "ColumnDef", "CellValue"];
 
-        long? smaller = null;
+        Dictionary<string, long>? smaller = null;
         var size = 0;
         foreach (var rows in new[] { 6, 300, 1000 })
         {
@@ -226,15 +226,19 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
             Assert.Contains("CalculationResult", tables);
             Assert.Empty(tables.Intersect(added, StringComparer.Ordinal));
 
-            var (_, read) = await CostAsync(all, doc.DocumentId, rows);
+            var (_, steps) = await CostAsync(all, doc.DocumentId, rows);
+            var read = steps.Values.Sum();
             Assert.True(read > rows, $"{rows} results: {read} rows read");
-            if (smaller is { } less)
+            if (smaller is not null)
             {
                 // A row key wrapped in a function inside the join is not caught here: the server answers it with a hash or merge join.
-                Assert.True(read - less <= 100L * (rows - size), $"{size} results: {less} rows read, {rows} results: {read}");
+                var less = smaller.Values.Sum();
+                Assert.True(
+                    read - less <= 100L * (rows - size),
+                    $"{size} results: {less} rows read, {rows} results: {read}. {Grown(smaller, steps, rows - size)}{Environment.NewLine}Read most for {size}: {Most(smaller)}");
             }
 
-            (smaller, size) = (read, rows);
+            (smaller, size) = (steps, rows);
         }
     }
 
@@ -363,8 +367,26 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
             UPDATE STATISTICS cfg.RowDef;
             """);
 
-    /// <summary>The tables a report with the given columns reads and the rows all steps of its plan read together.</summary>
-    private async Task<(HashSet<string> Tables, long Read)> CostAsync(string columns, long documentId, int rows)
+    /// <summary>The steps that grew most, in rows for each added result: a table that is read again for each one stands first, by name.</summary>
+    private static string Grown(Dictionary<string, long> less, Dictionary<string, long> more, int added)
+        => "Rows for each added result: " + string.Join("; ", more
+            .Select(s => (Step: s.Key, Rows: (s.Value - less.GetValueOrDefault(s.Key)) / (double)added))
+            .OrderByDescending(s => s.Rows).Take(20)
+            .Select(s => string.Create(CultureInfo.InvariantCulture, $"{s.Step} {s.Rows:0.0}")));
+
+    private static string Most(Dictionary<string, long> steps)
+        => string.Join("; ", steps.OrderByDescending(s => s.Value).Take(10).Select(s => $"{s.Key} {s.Value}"));
+
+    /// <summary>The kind of a step and the table or function it reads itself, not those of the steps under it.</summary>
+    private static string StepName(XElement step)
+    {
+        var place = step.Elements().Where(e => e.Name.LocalName is not ("OutputList" or "RunTimeInformation"))
+            .SelectMany(e => e.Elements()).FirstOrDefault(e => e.Name.LocalName == "Object");
+        return $"{(string?)step.Attribute("PhysicalOp")} {(string?)place?.Attribute("Table")} {(string?)place?.Attribute("Index")}".Trim();
+    }
+
+    /// <summary>The tables a report with the given columns reads, and the rows each kind of step of its plan reads.</summary>
+    private async Task<(HashSet<string> Tables, Dictionary<string, long> Steps)> CostAsync(string columns, long documentId, int rows)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
@@ -382,7 +404,7 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
             SET STATISTICS IO, XML ON;
             SELECT COUNT(*), SUM(CAST(CHECKSUM({columns}) AS bigint)) FROM rpt.v_CalculationResult WHERE DocumentId = {documentId};
             """;
-        var read = 0L;
+        var steps = new Dictionary<string, long>(StringComparer.Ordinal);
         await using var reader = await command.ExecuteReaderAsync();
         do
         {
@@ -394,13 +416,17 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
                     continue;
                 }
 
-                read += XDocument.Parse(reader.GetString(0)).Descendants().Where(e => e.Name.LocalName == "RunTimeCountersPerThread")
-                    .Sum(e => Math.Max((long?)e.Attribute("ActualRowsRead") ?? 0, (long?)e.Attribute("ActualRows") ?? 0));
+                foreach (var step in XDocument.Parse(reader.GetString(0)).Descendants().Where(e => e.Name.LocalName == "RelOp"))
+                {
+                    var name = StepName(step);
+                    steps[name] = steps.GetValueOrDefault(name) + step.Elements().Where(e => e.Name.LocalName == "RunTimeInformation").Elements()
+                        .Sum(e => Math.Max((long?)e.Attribute("ActualRowsRead") ?? 0, (long?)e.Attribute("ActualRows") ?? 0));
+                }
             }
         }
         while (await reader.NextResultAsync());
 
-        return (tables, read);
+        return (tables, steps);
     }
 
     /// <summary>Value, sheet, table, row, copy, state and substance of each result, the names in one language as a report takes them.</summary>

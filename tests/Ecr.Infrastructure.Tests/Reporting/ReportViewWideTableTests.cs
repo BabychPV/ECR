@@ -558,8 +558,8 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
     [Trait("Requirement", "rpt-wide-view-row-size")]
     [InlineData("")]
     [InlineData("; type conflict across versions, exposed as nvarchar: A, B")]
-    [InlineData("; 188 names of links, sheets or rows left out, the view has no room for them (1024 columns): L1_Name_en, L1_Name_ru")]
-    [InlineData("; type conflict across versions, exposed as nvarchar: A; 2 names of links, sheets or rows left out, the view has no room for them (1024 columns): L1_Name_en")]
+    [InlineData("; 188 names of links, sheets or rows left out, the view has no room for them (1024 columns, a row of 8060 bytes): L1_Name_en, L1_Name_ru")]
+    [InlineData("; type conflict across versions, exposed as nvarchar: A; 2 names of links, sheets or rows left out, the view has no room for them (1024 columns, a row of 8060 bytes): L1_Name_en")]
     public void The_remark_about_the_width_ends_before_what_else_was_said(string beside)
         => Assert.Equal(
             "template T, sheet S, table A: 9000 bytes, the limit is 8060",
@@ -660,6 +660,349 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         Assert.Equal(one.Statements, many.Statements);
     }
 
+    /// <summary>
+    /// The names of links and units: every join more in a wide view costs the server a second of planning, so the number of joins must not follow
+    /// the number of link columns or of languages. Counted in the plan, not measured by the clock.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "rpt-names-plan")]
+    public async Task The_plan_of_a_view_does_not_grow_with_its_links_and_units()
+    {
+        var languages = Convert.ToInt32((await QueryAsync("SELECT COUNT(*) FROM sys_ecr.Language WHERE IsActive = 1"))[0][0], CultureInfo.InvariantCulture);
+        Assert.True(languages > 1, $"{languages} languages");
+        var found = new Dictionary<string, List<(int Lookups, int Joins)>>(StringComparer.Ordinal);
+        foreach (var links in new[] { 2, 6 })
+        {
+            var columns = Codes("L", links, CellDataType.Lookup).Concat(Codes("U", links, CellDataType.Unit)).Concat(Codes("E", 24, CellDataType.Decimal)).ToList();
+            var (templateId, tpl) = await NewTemplateAsync();
+            var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
+            await SetLayoutAsync(v.VersionId, 1);
+            await GenerateAsync(v.VersionId, routing: false);
+            foreach (var suffix in new[] { "", "_v1", "_m" })
+            {
+                var view = Sanitize($"v_{tpl}_S_T") + suffix;
+                Assert.Equal(
+                    links * 2 * languages,
+                    (int)(await QueryAsync($"SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') AND name LIKE N'[LU]00_[_]Name[_]%'"))[0][0]!);
+
+                if (suffix != "_m")
+                {
+                    // Both halves of the view look a name up by its key, also where the server expects few records: one lookup for links, one for units.
+                    var text = await DefinitionAsync(view);
+                    var archive = text.IndexOf("arc.TableInstance", StringComparison.Ordinal);
+                    Assert.True(archive > 0, $"{view}: no archive half");
+                    Assert.Equal(2, Regex.Count(text[..archive], @"\bnm WITH \(FORCESEEK\)"));
+                    Assert.Equal(2, Regex.Count(text[archive..], @"\bnm WITH \(FORCESEEK\)"));
+                }
+
+                // The view of months carries the names through its list of months: a report that asks for none must not look them up there either.
+                Assert.DoesNotMatch(NameLookup, await PlanAsync($"SELECT _RowKey, E001 FROM rpt.[{view}]"));
+                var plan = await PlanAsync($"SELECT * FROM rpt.[{view}]");
+                var lookups = Regex.Count(plan, NameLookup);
+                var joins = Regex.Count(plan, "<RelOp [^>]*LogicalOp=\"[^\"]*(Join|Apply)\"");
+                Assert.True(joins > 0, "no join in the plan");
+                if (!found.TryGetValue(suffix, out var list))
+                {
+                    found[suffix] = list = [];
+                }
+
+                list.Add((lookups, joins));
+            }
+        }
+
+        Assert.All(found, f =>
+        {
+            Assert.Equal(4, f.Value[0].Lookups);   // records and units, months in work and archived ones
+            Assert.Equal(f.Value[0], f.Value[1]);
+        });
+    }
+
+    /// <summary>
+    /// Every link and unit has its own name in every language: two of one record, one that is empty, a deleted record, records without a name of
+    /// their own. So in a month in work, in an archived one, in a copy of the sheet and in another version of the same view.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "rpt-names-plan")]
+    public async Task Each_link_and_unit_of_a_row_has_its_own_name()
+    {
+        const int Work = 209901, Archived = 209902;
+        var columns = Codes("L", 6, CellDataType.Lookup).Concat(Codes("U", 3, CellDataType.Unit)).Concat(Codes("E", 2, CellDataType.Decimal)).ToList();
+        var (templateId, tpl) = await NewTemplateAsync();
+        var first = await AddColumnsVersionAsync(templateId, TableLayoutKind.PerPeriodInstance, columns);
+        var second = await AddColumnsVersionAsync(templateId, TableLayoutKind.PerPeriodInstance, columns, number: "2");
+        var doc = await NewDocumentAsync(first.VersionId, PeriodKind.Monthly);
+        var other = await NewDocumentAsync(second.VersionId, PeriodKind.Monthly);
+        await NamedCellsAsync(first, doc, Work, null);
+        await NamedCellsAsync(first, doc, Archived, null);
+        await NamedCellsAsync(second, other, Work, null);
+        var copy = Convert.ToInt64((await QueryAsync($"""
+            DECLARE @sheet int = (SELECT SheetDefId FROM cfg.TableDef WHERE Id = {first.TableId}), @own bigint;
+            INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId) VALUES ({doc}, @sheet);
+            SET @own = SCOPE_IDENTITY();
+            INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId, CopyOfId, CopyOrdinal) VALUES ({doc}, @sheet, @own, 2);
+            SELECT CAST(SCOPE_IDENTITY() AS bigint);
+            """))[0][0], CultureInfo.InvariantCulture);
+        await NamedCellsAsync(first, doc, Work, copy);
+        await ExecuteAsync($"""
+            INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
+            SELECT PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId FROM doc.TableInstance WHERE PeriodKey = {Archived} AND DocumentId = {doc};
+            INSERT INTO arc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
+            SELECT r.PeriodKey, r.Id, r.TableInstanceId, r.RowKey, r.RowDefId, r.Ordinal, r.IsDeleted, r.IsOrphaned, r.ModifiedAt
+              FROM doc.TableRow AS r JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId WHERE i.PeriodKey = {Archived} AND i.DocumentId = {doc};
+            INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
+            SELECT c.PeriodKey, c.TableRowId, c.ColumnDefId, c.TableDefId, c.ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
+              FROM doc.CellValue AS c JOIN arc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+              JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId WHERE i.PeriodKey = {Archived} AND i.DocumentId = {doc};
+            DELETE c FROM doc.CellValue AS c JOIN arc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId WHERE c.PeriodKey = {Archived} AND c.TableDefId = {first.TableId};
+            DELETE r FROM doc.TableRow AS r JOIN arc.TableRow AS a ON a.PeriodKey = r.PeriodKey AND a.Id = r.Id WHERE r.PeriodKey = {Archived};
+            DELETE i FROM doc.TableInstance AS i JOIN arc.TableInstance AS a ON a.PeriodKey = i.PeriodKey AND a.Id = i.Id WHERE i.PeriodKey = {Archived} AND i.DocumentId = {doc};
+            """);
+        await GenerateAsync(first.VersionId, routing: false);
+        await GenerateAsync(second.VersionId, routing: false);
+
+        var units = await QueryAsync("SELECT COALESCE(NULLIF(JSON_VALUE(u.NameL10n, N'$.\"en\"'), N''), u.Code) FROM uom.Unit AS u WHERE u.Id IN (SELECT MIN(Id) FROM uom.Unit UNION ALL SELECT MAX(Id) FROM uom.Unit) ORDER BY u.Id");
+        string[] mine = [$"{doc}/{Work}/1/False", $"{doc}/{Work}/2/False", $"{doc}/{Archived}/1/True"];
+        foreach (var (suffix, places) in new (string Suffix, string[] Places)[] { ("", [.. mine, $"{other}/{Work}/1/False"]), ("_v1", mine), ("_v2", [$"{other}/{Work}/1/False"]) })
+        {
+            var view = Sanitize($"v_{tpl}_S_T") + suffix;
+            var rows = await NamedAsync($"SELECT * FROM rpt.[{view}]");
+            string Place(Dictionary<string, object?> r)
+                => string.Create(CultureInfo.InvariantCulture, $"{r["_DocumentId"]}/{r["_PeriodKey"]}/{r["_SheetCopyOrdinal"]}/{Convert.ToBoolean(r["_IsArchived"], CultureInfo.InvariantCulture)}");
+            Assert.Equal(places.SelectMany(p => new[] { p + " R1", p + " R2" }).Order(StringComparer.Ordinal), rows.Select(r => Place(r) + " " + r["_RowKey"]).Order(StringComparer.Ordinal));
+            object?[] Names(Dictionary<string, object?> r, string language) => [.. columns.Where(c => c.Code[0] == 'L').Select(c => r[$"{c.Code}_Name_{language}"])];
+            Assert.All(rows.Where(r => (string)r["_RowKey"]! == "R1"), r =>
+            {
+                Assert.Equal(new object?[] { "A en", "B en", "C", null, "A en", "D" }, Names(r, "en"));
+                Assert.Equal(new object?[] { "A ru", "B en", "C ru", null, "A ru", "D" }, Names(r, "ru"));
+                Assert.Equal(new[] { units[0][0], null, units[1][0] }, new[] { r["U001_Name_en"], r["U002_Name_en"], r["U003_Name_en"] });
+            });
+            Assert.All(rows.Where(r => (string)r["_RowKey"]! == "R2"), r => Assert.Equal(new object?[] { "B en", null, null, null, null, "A en" }, Names(r, "en")));
+            Assert.Equal(
+                [("nvarchar", (short)8000, true)],
+                (await QueryAsync($"SELECT DISTINCT TYPE_NAME(user_type_id), max_length, is_nullable FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') AND name LIKE N'[LU]00_[_]Name[_]%'"))
+                    .Select(r => ((string)r[0]!, (short)r[1]!, (bool)r[2]!)));
+        }
+    }
+
+    /// <summary>
+    /// A report tool sorts, groups, joins and copies whole rows, and the server keeps rows of 8,060 bytes at most for that (error 511). The names go
+    /// into a view only while a filled row fits: long names, filled texts and all numbers. What finds no room is told, and no number is lost.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "rpt-names-row-size")]
+    [InlineData(275, "all")]
+    [InlineData(330, "some")]
+    [InlineData(400, "none")]
+    public async Task A_filled_row_with_names_can_be_sorted_grouped_joined_and_copied(int numbers, string named)
+    {
+        const int Period = 209901, Links = 3;
+        var languages = (await QueryAsync("SELECT Code FROM sys_ecr.Language WHERE IsActive = 1 ORDER BY Ordinal")).Select(r => (string)r[0]!).ToList();
+        var columns = Codes("E", numbers, CellDataType.Formula).Concat(Codes("S", 2, CellDataType.String)).Concat(Codes("L", Links, CellDataType.Lookup)).ToList();
+        var (templateId, tpl) = await NewTemplateAsync();
+        var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
+        await SetLayoutAsync(v.VersionId, 1);
+        var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+        var values = columns.ToDictionary(c => c.Code, c => c.Type switch { CellDataType.Formula => Number(7, 2), CellDataType.String => new string('t', 35), _ => (object?)null }, StringComparer.Ordinal);
+        await SeedPeriodAsync(doc, v, null, Period, columns, values);
+        await FillNamesAsync(v, doc, Period, languages);
+        await GenerateAsync(v.VersionId, routing: false);
+        var said = string.Join('\n', (await QueryAsync($"EXEC rpt.usp_GenerateStableViews @TemplateVersionId = {v.VersionId}, @MonthRouting = 0")).Select(r => string.Join('|', r)));
+
+        var stable = Sanitize($"v_{tpl}_S_T");
+        foreach (var view in new[] { stable, stable + "_v1" })
+        {
+            var all = (await QueryAsync($"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') ORDER BY column_id")).Select(r => (string)r[0]!).ToList();
+            var names = all.Where(c => c.Contains("_Name_", StringComparison.Ordinal) || c.StartsWith("_SheetName_", StringComparison.Ordinal)).ToList();
+            Assert.Equal(numbers, all.Count(c => c.Length == 4 && c[0] == 'E'));
+            Assert.Contains("_AddedAfterApproval", all);   // F13: the mark of a late row is no name, it stays also where no name fits
+
+            var list = string.Join(", ", all.Select(c => $"[{c}]"));
+            foreach (var query in new[]
+                     {
+                         $"SELECT * FROM rpt.[{view}] ORDER BY _RowOrdinal DESC, _RowKey",
+                         $"SELECT DISTINCT * FROM rpt.[{view}]",
+                         $"SELECT {list} FROM rpt.[{view}] GROUP BY {list}",
+                         $"SELECT a.* FROM rpt.[{view}] AS a INNER HASH JOIN (SELECT DISTINCT RowKey FROM doc.TableRow) AS k ON k.RowKey = a._RowKey",
+                         $"SELECT * INTO #copy FROM rpt.[{view}]; SELECT * FROM #copy",
+                     })
+            {
+                var row = Assert.Single(await NamedAsync(query), r => (string)r["_RowKey"]! == "R1");
+                Same(values.Where(e => e.Value is not null).ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal), row);
+                Assert.All(names, n => Assert.Equal(new string('n', 72) + n[(n.LastIndexOf('_') + 1)..], row[n]));
+            }
+
+            Assert.InRange(await FilledRowBytesAsync(view), 1, 8060);
+            Assert.All(names.GroupBy(n => n[..n.LastIndexOf('_')], StringComparer.Ordinal), g => Assert.Equal(languages.Count, g.Count()));   // in all languages or in none
+            var most = (Links + 1) * languages.Count;
+            Assert.True(named switch { "all" => names.Count == most, "none" => names.Count == 0, _ => names.Count > 0 && names.Count < most }, $"{view}: {names.Count} names of {most}, expected {named}");
+        }
+
+        Assert.Equal(named != "all", said.Contains("a row of 8060 bytes", StringComparison.Ordinal) && said.Contains($"L{Links:000}_Name_{languages[0]}", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The view with a row for each month gives month columns of any other code twice: as they are and once more under the name of their value. An
+    /// empty number is as long as a full one, so the names of links leave room for these too.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "rpt-names-row-size")]
+    public async Task A_filled_row_of_the_view_of_months_can_be_sorted_when_its_values_have_columns_of_their_own()
+    {
+        const int Period = 209901, Values = 32;
+        var languages = (await QueryAsync("SELECT Code FROM sys_ecr.Language WHERE IsActive = 1 ORDER BY Ordinal")).Select(r => (string)r[0]!).ToList();
+        var numbers = Enumerable.Range(0, Values * 12).Select(i => new WideColumn(string.Create(CultureInfo.InvariantCulture, $"E{i + 1:000}"), CellDataType.Decimal, (byte)((i % 12) + 1))).ToList();
+        var columns = numbers.Concat(Codes("L", 3, CellDataType.Lookup)).ToList();
+        var (templateId, tpl) = await NewTemplateAsync();
+        var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
+        await SetLayoutAsync(v.VersionId, 1);
+        await ExecuteAsync($"""
+            INSERT INTO cfg.MonthInputAlias (TableDefId, ColumnDefId, MonthNumber, Alias)
+            SELECT TableDefId, Id, MonthNumber, CONCAT(N'VAL', (Ordinal - 1) / 12) FROM cfg.ColumnDef WHERE TableDefId = {v.TableId} AND IsMonthColumn = 1;
+            """);
+        var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+        await SeedPeriodAsync(doc, v, null, Period, columns, columns.ToDictionary(c => c.Code, c => c.Type == CellDataType.Decimal ? Number(7, 2) : (object?)null, StringComparer.Ordinal));
+        await FillNamesAsync(v, doc, Period, languages);
+        await GenerateAsync(v.VersionId, routing: false);
+
+        var months = Sanitize($"v_{tpl}_S_T") + "_mm";
+        Assert.True(await ExistsAsync(months));
+        Assert.InRange(await FilledRowBytesAsync(months), 1, 8060);
+        var rows = (await NamedAsync($"SELECT * FROM rpt.[{months}] ORDER BY _RowKey, _Month")).Where(r => (string)r["_RowKey"]! == "R1").ToList();
+
+        Assert.Contains(rows, r => Convert.ToInt32(r["_Month"], CultureInfo.InvariantCulture) == 0);
+        Assert.Contains(rows, r => Equals(r["VAL31"], Number(7, 2)));
+        Assert.Equal(rows.Count, (await NamedAsync($"SELECT DISTINCT * FROM rpt.[{months}]")).Count(r => (string)r["_RowKey"]! == "R1"));
+    }
+
+    /// <summary>A report reads a name by its column: a view that has a name keeps it when a newer version of the table is too wide for names.</summary>
+    [Fact]
+    [Trait("Requirement", "rpt-names-row-size")]
+    public async Task A_name_a_view_has_stays_when_the_table_gets_wider()
+    {
+        var links = Codes("L", 2, CellDataType.Lookup);
+        var (templateId, tpl) = await NewTemplateAsync();
+        var narrow = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, [.. links, .. Codes("E", 5, CellDataType.Decimal)]);
+        await SetLayoutAsync(narrow.VersionId, 1);
+        await GenerateAsync(narrow.VersionId, routing: false);
+        var stable = Sanitize($"v_{tpl}_S_T");
+        Task<List<object?[]>> NamesAsync(string view)
+            => QueryAsync($"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') AND (name LIKE N'%[_]Name[_]%' OR name LIKE N'[_]SheetName[_]%') ORDER BY name");
+        var before = await NamesAsync(stable);
+        Assert.NotEmpty(before);
+
+        var wide = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, [.. links, .. Codes("E", 430, CellDataType.Decimal)], number: "2");
+        await SetLayoutAsync(wide.VersionId, 1);
+        await GenerateAsync(wide.VersionId, routing: false);
+
+        Assert.Equal(before.Select(r => r[0]), (await NamesAsync(stable)).Select(r => r[0]));
+        Assert.True(await ExistsAsync(stable + "_v2"));
+        Assert.Empty(await NamesAsync(stable + "_v2"));
+    }
+
+    /// <summary>
+    /// F13: a view made before the mark of a late row, whose names take every place that is left. The mark gets its place first, a name gives way:
+    /// without the mark a report can't get the sum of the page.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "F13")]
+    public async Task The_mark_of_a_late_row_takes_a_place_before_the_names_a_view_has()
+    {
+        var (templateId, tpl) = await NewTemplateAsync();
+        var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, Codes("E", 3, CellDataType.Decimal));
+        await SetLayoutAsync(v.VersionId, 0);
+        await GenerateAsync(v.VersionId, routing: false);
+        var view = Sanitize($"v_{tpl}_S_T");
+        var had = (await QueryAsync($"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') ORDER BY column_id")).Select(r => (string)r[0]!).ToList();
+        var names = had.Where(c => c.StartsWith("_SheetName_", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(names);
+        Assert.DoesNotContain("_AddedAfterApproval", had);
+        await SetLayoutAsync(v.VersionId, 1);
+
+        async Task<(string Sql, string? LeftOut)> ColumnsAsync(int room)
+        {
+            var row = Assert.Single(await QueryAsync($"SELECT Sql, LeftOut FROM rpt.fn_NameColumnsSql(N'{v.TableId}', N'{view}', {room}, 8060, N'[]', N'')"));
+            return ((string)row[0]!, (string?)row[1]);
+        }
+
+        var enough = await ColumnsAsync(names.Count + 1);
+        Assert.Contains("[_AddedAfterApproval]", enough.Sql, StringComparison.Ordinal);
+        Assert.All(names, n => Assert.Contains($"[{n}]", enough.Sql, StringComparison.Ordinal));
+        Assert.Null(enough.LeftOut);
+
+        var full = await ColumnsAsync(names.Count);
+        Assert.Contains("[_AddedAfterApproval]", full.Sql, StringComparison.Ordinal);
+        Assert.Contains("_SheetName_", full.LeftOut, StringComparison.Ordinal);
+        Assert.DoesNotContain("_AddedAfterApproval", full.LeftOut, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Bytes of a row that carries every number and names of 74 letters. The server may carry the numbers packed and sort a longer row, and with the
+    /// next plan refuse it, so the length is checked beside the reads.
+    /// </summary>
+    private async Task<int> FilledRowBytesAsync(string view) => (int)(await QueryAsync($"""
+        SELECT 4 + (COUNT(*) + 7) / 8 + SUM(CASE WHEN TYPE_NAME(system_type_id) NOT LIKE N'%char' THEN CAST(max_length AS int)
+                                                 WHEN name LIKE N'%[_]Name[_]%' OR name LIKE N'[_]SheetName[_]%' THEN 2 + 2 * 74 ELSE 2 END)
+          FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]')
+        """))[0][0]!;
+
+    /// <summary>Names of 74 letters in every language for the sheet and for a record that every link of row R1 points at.</summary>
+    private async Task FillNamesAsync(Version v, long doc, int period, List<string> languages)
+    {
+        var longNames = JsonSerializer.Serialize(languages.ToDictionary(l => l, l => new string('n', 72) + l, StringComparer.Ordinal));
+        await ExecuteAsync($$"""
+            DECLARE @reg int = (SELECT MAX(LookupRegistryDefId) FROM cfg.ColumnDef WHERE TableDefId = {{v.TableId}}), @entry bigint;
+            INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, CreatedAt, CreatedByUserId) VALUES (@reg, N'A', N'{{longNames}}', '2099-01-01', 1);
+            SET @entry = SCOPE_IDENTITY();
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId)
+            SELECT {{period}}, r.Id, cd.Id, {{v.TableId}}, @entry
+              FROM doc.TableRow AS r JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+              JOIN cfg.ColumnDef AS cd ON cd.TableDefId = i.TableDefId AND cd.LookupRegistryDefId IS NOT NULL
+             WHERE i.DocumentId = {{doc}} AND i.TableDefId = {{v.TableId}} AND r.RowKey = N'R1';
+            INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId, NameOverrideL10n) SELECT {{doc}}, SheetDefId, N'{{longNames}}' FROM cfg.TableDef WHERE Id = {{v.TableId}};
+            """);
+    }
+
+    /// <summary>Two rows with links and units; the records are those of the registry of the version, made once. B is deleted after it was chosen.</summary>
+    private async Task NamedCellsAsync(Version v, long documentId, int period, long? sheetCopyId)
+    {
+        var (_, r1, r2) = await InstanceAsync(documentId, period, v.TableId, sheetCopyId);
+        await ExecuteAsync($$"""
+            DECLARE @reg int = (SELECT MAX(LookupRegistryDefId) FROM cfg.ColumnDef WHERE TableDefId = {{v.TableId}});
+            IF NOT EXISTS (SELECT 1 FROM dic.RegistryEntry WHERE RegistryDefId = @reg)
+                INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, CreatedAt, CreatedByUserId)
+                VALUES (@reg, N'A', N'{"en":"A en","ru":"A ru","kz":"A kz"}', '2099-01-01', 1), (@reg, N'B', N'{"en":"B en"}', '2099-01-01', 1),
+                       (@reg, N'C', N'{"ru":"C ru","en":""}', '2099-01-01', 1), (@reg, N'D', N'no json', '2099-01-01', 1);
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId)
+            SELECT {{period}}, x.RowId, cd.Id, {{v.TableId}}, e.Id
+              FROM (VALUES ({{r1}}, N'L001', N'A'), ({{r1}}, N'L002', N'B'), ({{r1}}, N'L003', N'C'), ({{r1}}, N'L005', N'A'), ({{r1}}, N'L006', N'D'),
+                           ({{r2}}, N'L001', N'B'), ({{r2}}, N'L006', N'A')) AS x (RowId, Col, Entry)
+              JOIN cfg.ColumnDef AS cd ON cd.TableDefId = {{v.TableId}} AND cd.Code = x.Col
+              JOIN dic.RegistryEntry AS e ON e.RegistryDefId = @reg AND e.Code = x.Entry;
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueUnitId)
+            SELECT {{period}}, {{r1}}, cd.Id, {{v.TableId}}, CASE cd.Code WHEN N'U001' THEN (SELECT MIN(Id) FROM uom.Unit) ELSE (SELECT MAX(Id) FROM uom.Unit) END
+              FROM cfg.ColumnDef AS cd WHERE cd.TableDefId = {{v.TableId}} AND cd.Code IN (N'U001', N'U003');
+            UPDATE dic.RegistryEntry SET IsDeleted = 1, IsActive = 0, DeletedAt = '2099-02-01', DeletedByUserId = 1 WHERE RegistryDefId = @reg AND Code = N'B';
+            """);
+    }
+
+    private const string NameLookup = "<Object [^>]*Table=\"\\[(RegistryEntry|Unit)\\]\"";
+
+    /// <summary>The estimated plan of a query, as XML; nothing is run.</summary>
+    private async Task<string> PlanAsync(string query)
+    {
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = "SET SHOWPLAN_XML ON";
+        await command.ExecuteNonQueryAsync();
+        command.CommandText = query;
+        var plan = (string)(await command.ExecuteScalarAsync())!;
+        command.CommandText = "SET SHOWPLAN_XML OFF";
+        await command.ExecuteNonQueryAsync();
+        return plan;
+    }
+
     private static string YearCode(int group, int month) => string.Create(CultureInfo.InvariantCulture, $"G{group:00}_M{month:00}");
 
     private static CellDataType GroupType(int group)
@@ -709,9 +1052,20 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         var table = new TableDef(sheet.Id, EcrCode.Create("T"), Name("T"), 1, kind, TableRowMode.Fixed);
         db.TableDefs.Add(table);
         await db.SaveChangesAsync();
+        var registry = 0;
+        if (wanted.Any(c => c.Type == CellDataType.Lookup))
+        {
+            registry = (int)(await QueryAsync($"INSERT INTO cfg.RegistryDef (Code, NameL10n) OUTPUT inserted.Id VALUES (N'WIDE{version.Id}', N'{{}}')"))[0][0]!;
+        }
+
         var columns = wanted.Select((c, i) =>
         {
             var column = new ColumnDef(table.Id, EcrCode.Create(c.Code), Name(c.Code), i + 1, c.Type);
+            if (c.Type == CellDataType.Lookup)
+            {
+                column.SetLookup(registry);
+            }
+
             if (c.Month is { } month)
             {
                 column.SetMonth(true, month);

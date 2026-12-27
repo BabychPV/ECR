@@ -11,11 +11,10 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 
 /// <summary>
 /// The archived part of <c>rpt.v_DocumentCellsByPermit</c>: whose number is it, if the permit stands in another month of the archived year. As for the live
-/// months (<see cref="RptPermitCellCostTests"/>), only worked out for the whole set, as the archive is a columnstore.
+/// months (<see cref="RptPermitCellCostTests"/>), it is looked for by the keys of the row.
 /// </summary>
 /// <remarks>
-/// Mutation: <c>05-rpt-views.sql | MAX(bi.PeriodKey * | MIN(bi.PeriodKey *</c> (both places) gives the permit of the first month.
-/// Mutation: <c>05-rpt-views.sql | (SELECT TOP (9223372036854775807) bi.DocumentId | (SELECT bi.DocumentId</c> turns the test of F249 red.
+/// Mutation: <c>05-rpt-views.sql | ORDER BY bi.PeriodKey DESC) AS byr | ORDER BY bi.PeriodKey) AS byr</c> (both places) gives the permit of the first month.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -52,8 +51,8 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
     /// what this stands guard against.
     /// </summary>
     /// <remarks>
-    /// Rows and not pages: the pages of a columnstore are not told by step. Measured on a server of 2019 with this data: every table of the archive is
-    /// read once, 7,672 rows for a hundred and 9,472 for a thousand; made to go row by row it takes 7.8 million for a hundred.
+    /// Rows and not pages: the pages of a columnstore are not told by step. Measured on 2025: 19,012 rows for a thousand
+    /// shown; made to go through all documents for each row it takes 7.8 million for a hundred.
     /// </remarks>
     [Theory]
     [InlineData("HUNDRED", 100, true)]
@@ -73,30 +72,72 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
     }
 
     /// <summary>
-    /// F249: the permits of the year are worked out once for the whole report, whatever joins the server prefers. A server of 2025 worked them out anew
-    /// for each shown row and read all rows of the archive each time: a million pages and more than a minute for a thousand rows.
+    /// F249, E09: a shown row asks its own months for the permit, from December back to the one that has it (June: seven), whatever else the archive holds and
+    /// whatever joins the server prefers. Worked out for the whole archive, each report of a list of documents read all of it again for every shown row.
     /// </summary>
-    /// <remarks>
-    /// The report of one document is measured with the joins the server chooses. A report of the whole month is measured without the hash join, so that every
-    /// version of the server shows what the TOP is for: one that expects many rows keeps the year it has worked out. For one document it expects a single
-    /// row and keeps nothing: with the hint a server of 2019 went through the year 100 times for 100 rows, though its own choice is a hash join and one time.
-    /// Measured on 2019 and 2025: 3,118 rows for each of the two documents, 37,225 for the month, which is every row once; without the TOP 480,000.
-    /// </remarks>
-    [Fact]
+    /// <param name="document">Document; none: the month of a hundred other documents.</param>
+    /// <param name="list">The document is asked for in a list, so the server expects one row.</param>
+    /// <param name="hint">A further hint for the query.</param>
+    /// <param name="rows">Shown rows.</param>
+    [Theory]
     [Trait("Requirement", "F249")]
-    public async Task The_permits_of_an_archived_year_are_worked_out_once_and_not_for_each_shown_row()
+    [InlineData("HUNDRED", false, null, 100)]
+    [InlineData("THOUSAND", false, null, 1000)]
+    [InlineData("HUNDRED", true, null, 100)]
+    [InlineData("THOUSAND", true, null, 1000)]
+    [InlineData(null, false, null, 2000)]
+    [InlineData(null, false, "LOOP JOIN", 2000)]
+    public async Task A_shown_row_of_an_archived_year_reads_its_own_months_and_no_others(string? document, bool list, string? hint, int rows)
     {
         await world.ExpectAsync(fewRows: false);
 
-        var (few, takenForFew) = await world.RowsTakenAsync("HUNDRED", alias: "[br]");
-        var (many, takenForMany) = await world.RowsTakenAsync("THOUSAND", alias: "[br]");
-        var (month, takenForMonth) = await world.RowsTakenAsync(null, "LOOP JOIN", "[br]");
+        var (shown, taken) = await world.RowsTakenAsync(document, hint, "[br]", list);
 
-        output.WriteLine($"{takenForFew} rows of the archive for {few} shown, {takenForMany} for {many}, {takenForMonth} for {month} of a month without the hash join");
-        Assert.Equal((100, 1000, 2000), (few, many, month));
-        Assert.True(takenForFew > 0, "The step that reads the rows of the year was not found in the plan.");
-        Assert.Equal(takenForFew, takenForMany);
-        Assert.InRange(takenForMonth, 1, await world.RowsKeptAsync());
+        output.WriteLine($"{taken} rows of the archive for {shown} shown");
+        Assert.Equal(rows, shown);
+        Assert.InRange(taken, rows, rows * 7L);
+    }
+
+    /// <summary>
+    /// The same for the results of methodologies: the month of the result first, then the other months. Worked out for the whole archive, a report of one
+    /// document reserved memory for all of it (85 MB with 780,000 archived rows, now 7 MB) and did not finish in a minute.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "F171")]
+    [InlineData("rpt.v_CalculationResult", "HUNDRED", 100, false)]
+    [InlineData("rpt.v_CalculationResult", "THOUSAND", 1000, false)]
+    [InlineData("rpt.v_CalculationResult", "THOUSAND", 1000, true)]
+    [InlineData("rpt.v_CalculationResultByPermit", "THOUSAND", 1000, false)]
+    [InlineData("rpt.v_CalculationResultByPermit", "THOUSAND", 1000, true)]
+    public async Task A_result_of_an_archived_year_reads_its_own_months_and_no_others(string view, string document, int rows, bool expectsFewRows)
+    {
+        await world.ExpectAsync(expectsFewRows);
+
+        var (shown, taken) = await world.RowsTakenAsync(document, alias: "[w]", view: view);
+
+        output.WriteLine($"{taken} rows of the archive for {shown} results");
+        Assert.Equal(rows, shown);
+        Assert.InRange(taken, rows, rows * 8L);
+    }
+
+    /// <summary>
+    /// F229: the archive changes no number and no permit. Tables of a layout by month and of a year layout, months in columns or one per period, the permit
+    /// column with a month of its own or without; forty rows each, the permits differ from month to month, some are missing, some rows are deleted.
+    /// </summary>
+    /// <param name="view">View: every column is compared but the one that says where the month lies.</param>
+    [Theory]
+    [Trait("Requirement", "F229")]
+    [InlineData("rpt.v_DocumentCellsByPermit")]
+    [InlineData("rpt.v_DocumentNumbersByPermit")]
+    [InlineData("rpt.v_CalculationResult")]
+    [InlineData("rpt.v_CalculationResultByPermit")]
+    public async Task An_archived_year_shows_the_numbers_and_permits_it_showed_before(string view)
+    {
+        var (live, permits, lost, added) = await world.ArchivedAsync(view);
+
+        output.WriteLine($"{live} lines, {permits} with a permit");
+        Assert.True(permits > 1000 && permits < live, $"{permits} of {live} lines have a permit: the comparison would show little.");
+        Assert.Equal((0, 0), (lost, added));
     }
 }
 
@@ -162,6 +203,108 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
         }
     }
 
+    /// <summary>A view of tables of many kinds, live and then archived: lines, lines with a permit, lines only live, lines only archived. Nothing of it stays.</summary>
+    internal async Task<(int Live, int Permits, int Lost, int Added)> ArchivedAsync(string view)
+    {
+        await using var connection = await OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = $$"""
+            SET NOCOUNT ON; SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            DECLARE @t datetime2 = '2026-01-10', @reg int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'ARCPERMIT'), @layout tinyint = 0, @p int, @v int, @s int, @mv int;
+            SELECT No INTO #n FROM (SELECT TOP (100) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS No FROM sys.all_columns) AS x;
+            CREATE TABLE #tab (TableDefId int NOT NULL, DocumentId bigint NOT NULL, Q int NOT NULL, Permit int NOT NULL, Kind int NOT NULL);
+            INSERT INTO calc.Methodology (Code, NameL10n) VALUES (N'ARCSAME', N'{}');
+            INSERT INTO calc.MethodologyVersion (MethodologyId, Version, Level, Status, CreatedAt, CreatedByUserId) VALUES (SCOPE_IDENTITY(), N'1', 0, 0, @t, 1);
+            SET @mv = SCOPE_IDENTITY();
+            WHILE @layout <= 1
+            BEGIN
+                DECLARE @name nvarchar(20) = CONCAT(N'ARCSAME', @layout), @doc bigint, @kind int = 0;
+                INSERT INTO cfg.Template (Code, NameL10n, CreatedAt, CreatedByUserId) VALUES (@name, N'{}', @t, 1);
+                INSERT INTO cfg.TemplateVersion (TemplateId, Version, Status, CreatedAt, CreatedByUserId, Layout) VALUES (SCOPE_IDENTITY(), N'1', 0, @t, 1, @layout);
+                SET @v = SCOPE_IDENTITY();
+                INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal) VALUES (@v, N'S', N'{}', 1);
+                SET @s = SCOPE_IDENTITY();
+                INSERT INTO doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, TemplateVersionId, PeriodKind, PeriodPolicyId, TimeZoneId, Status)
+                VALUES (@name, N'{}', '20260101', '20261231', @v, 0, (SELECT MIN(Id) FROM doc.PeriodPolicy), N'Asia/Atyrau', 1);
+                SET @p = SCOPE_IDENTITY();
+                INSERT INTO doc.Period (ProjectId, PeriodKey, Sequence, PeriodStart, PeriodEnd, State, ComputedOpenAt, ComputedGraceAt, ComputedCloseAt, StateChangedAt)
+                SELECT @p, 202600 + No, No, DATEFROMPARTS(2026, No, 1), EOMONTH(DATEFROMPARTS(2026, No, 1)), 0, @t, @t, @t, @t FROM #n WHERE No <= {{Months}};
+                INSERT INTO doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId) VALUES (@p, @name, @t, 1, @t, 1);
+                SET @doc = SCOPE_IDENTITY();
+                WHILE @kind < 6  -- the layouts 0, 1 and 3; the permit column with March as its month, or without a month
+                BEGIN
+                    DECLARE @td int, @q int, @c int;
+                    INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode)
+                    VALUES (@s, CONCAT(N'T', @kind), N'{}', @kind + 1, CHOOSE(@kind / 2 + 1, 0, 1, 3), 0);
+                    SET @td = SCOPE_IDENTITY();
+                    INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType) VALUES (@td, N'Q', N'{}', 1, {{(int)CellDataType.Decimal}});
+                    SET @q = SCOPE_IDENTITY();
+                    INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType, IsMonthColumn, MonthNumber)
+                    SELECT @td, CONCAT(N'M', No), N'{}', 1 + No, {{(int)CellDataType.Decimal}}, 1, No FROM #n WHERE No <= {{Months}} AND @kind / 2 <> 1;
+                    INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType, LookupRegistryDefId, IsMonthColumn, MonthNumber)
+                    VALUES (@td, N'PERMIT', N'{}', 20, {{(int)CellDataType.Lookup}}, @reg, @kind % 2, CASE @kind % 2 WHEN 1 THEN 3 END);
+                    SET @c = SCOPE_IDENTITY();
+                    INSERT INTO #tab (TableDefId, DocumentId, Q, Permit, Kind) VALUES (@td, @doc, @q, @c, @kind);
+                    SET @kind += 1;
+                END;
+                UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = @t, PublishedByUserId = 1 WHERE Id = @v;
+                SET @layout += 1;
+            END;
+
+            SELECT NEXT VALUE FOR doc.TableInstanceSeq AS Id, 202600 + m.No AS PeriodKey, m.No AS Mo, t.* INTO #i FROM #tab AS t JOIN #n AS m ON m.No <= {{Months}};
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt) SELECT PeriodKey, Id, DocumentId, TableDefId, @t, @t FROM #i;
+            SELECT NEXT VALUE FOR doc.TableRowSeq AS Id, i.Id AS InstanceId, i.PeriodKey, i.Mo, i.DocumentId, i.TableDefId, i.Q, i.Permit, n.No,
+                   (n.No * 7 + i.Mo * 5 + i.Kind + n.No / i.Mo) % 9 AS Pick INTO #r
+              FROM #i AS i JOIN #n AS n ON n.No <= 40 AND (n.No + i.Mo) % 11 <> 0;  -- a row is missing in some months
+            INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, ModifiedAt)
+            SELECT PeriodKey, Id, InstanceId, CONCAT(N'R', No), No, CASE WHEN (No + Mo) % 13 = 0 THEN 1 ELSE 0 END, @t FROM #r;
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric)
+            SELECT PeriodKey, Id, Q, TableDefId, No * 100 + Mo FROM #r
+            UNION ALL
+            SELECT r.PeriodKey, r.Id, c.Id, r.TableDefId, r.No * 100 + r.Mo + 0.5 FROM #r AS r JOIN cfg.ColumnDef AS c ON c.TableDefId = r.TableDefId AND c.MonthNumber = r.Mo AND c.Id <> r.Permit;
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId)
+            SELECT r.PeriodKey, r.Id, r.Permit, r.TableDefId, e.Id FROM #r AS r  -- A to D, or none; every fifth row has none in the whole year
+              JOIN dic.RegistryEntry AS e ON e.RegistryDefId = @reg AND e.Code = CHOOSE(r.Pick + 1, N'A', N'B', N'C', N'D') WHERE r.No % 5 <> 0;
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+            SELECT d.ProjectId, 202600 + n.No, d.Id, N'Current', @t, @t FROM doc.Document AS d JOIN #n AS n ON n.No <= {{Months}} WHERE d.BusinessKey LIKE N'ARCSAME_';
+            INSERT INTO calc.CalculationResult (Id, PeriodKey, CalculationRunId, MethodologyVersionId, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId)
+            SELECT NEXT VALUE FOR calc.CalculationResultSeq, r.PeriodKey, u.Id, @mv, r.DocumentId, r.InstanceId, CONCAT(N'R', r.No), N'OUT', r.No, (SELECT MIN(Id) FROM uom.Unit)
+              FROM #r AS r JOIN calc.CalculationRun AS u ON u.DocumentId = r.DocumentId AND u.PeriodKey = r.PeriodKey;
+
+            UPDATE STATISTICS doc.TableInstance; UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.CellValue; UPDATE STATISTICS calc.CalculationResult;
+            SELECT * INTO #live FROM {{view}} WHERE DocumentId IN (SELECT DocumentId FROM #tab);
+            INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+            SELECT PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt FROM doc.TableInstance WHERE Id IN (SELECT Id FROM #i);
+            INSERT INTO arc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, ModifiedAt)
+            SELECT PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, ModifiedAt FROM doc.TableRow WHERE Id IN (SELECT Id FROM #r);
+            INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, ValueRegistryEntryId, IsCalculated, IsEmpty)
+            SELECT PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, ValueRegistryEntryId, IsCalculated, IsEmpty FROM doc.CellValue WHERE TableRowId IN (SELECT Id FROM #r);
+            DELETE doc.CellValue WHERE TableRowId IN (SELECT Id FROM #r);
+            DELETE doc.TableRow WHERE Id IN (SELECT Id FROM #r);
+            DELETE doc.TableInstance WHERE Id IN (SELECT Id FROM #i);
+            UPDATE STATISTICS arc.TableInstance; UPDATE STATISTICS arc.TableRow; UPDATE STATISTICS arc.CellValue;
+            SELECT * INTO #archived FROM {{view}} WHERE DocumentId IN (SELECT DocumentId FROM #tab);
+            IF EXISTS (SELECT 1 FROM #archived WHERE IsArchived = 0) OR EXISTS (SELECT 1 FROM #live WHERE IsArchived = 1) THROW 50000, N'A line was read from the wrong place.', 1;
+            ALTER TABLE #live DROP COLUMN IsArchived;
+            ALTER TABLE #archived DROP COLUMN IsArchived;
+            SELECT (SELECT COUNT(*) FROM #live), (SELECT COUNT(*) FROM #live WHERE PermitId IS NOT NULL),
+                   (SELECT COUNT(*) FROM (SELECT * FROM #live EXCEPT SELECT * FROM #archived) AS x), (SELECT COUNT(*) FROM (SELECT * FROM #archived EXCEPT SELECT * FROM #live) AS x)
+                 + ABS((SELECT COUNT(*) FROM #live) - (SELECT COUNT(*) FROM #archived));  -- EXCEPT does not see a line twice
+            ROLLBACK;
+            """;
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        var answer = (reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3));
+        while (await reader.NextResultAsync())
+        {
+            // to the end: an error of the ROLLBACK must not be lost
+        }
+
+        return answer;
+    }
+
     /// <summary>All rows of the three tables.</summary>
     internal async Task<long> RowsKeptAsync()
     {
@@ -176,14 +319,16 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
     /// <param name="document">Document; none: the hundred documents that stand beside.</param>
     /// <param name="hint">A further hint for the query.</param>
     /// <param name="alias">Only the steps that read a table under this name.</param>
-    internal async Task<(int Shown, long Taken)> RowsTakenAsync(string? document, string? hint = null, string? alias = null)
+    /// <param name="list">The document is asked for in a list.</param>
+    /// <param name="view">View.</param>
+    internal async Task<(int Shown, long Taken)> RowsTakenAsync(string? document, string? hint = null, string? alias = null, bool list = false, string view = "rpt.v_DocumentCellsByPermit")
     {
         await using var connection = await OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandTimeout = 300;
         command.CommandText =
-            "SET STATISTICS XML ON; SELECT * FROM rpt.v_DocumentCellsByPermit WHERE "
-            + (document is null ? "DocumentKey LIKE N'OTHER%'" : "DocumentKey = @document") + " AND PeriodKey = 202601 "
+            $"SET STATISTICS XML ON; SELECT * FROM {view} WHERE "
+            + (document is null ? "DocumentKey LIKE N'OTHER%'" : list ? "DocumentId IN (SELECT Id FROM doc.Document WHERE BusinessKey = @document)" : "DocumentKey = @document") + " AND PeriodKey = 202601 "
             + (hint is null ? "OPTION (RECOMPILE);" : $"OPTION (RECOMPILE, {hint});");
         command.Parameters.AddWithValue("@document", (object?)document ?? DBNull.Value);
         var (shown, taken) = (0, 0L);
@@ -205,6 +350,69 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
         while (await reader.NextResultAsync());
 
         return (shown, taken);
+    }
+
+    /// <summary>The archive holds the same twenty times more: other documents of the year, and other years. The database is that of one class, and is dropped with it.</summary>
+    internal async Task GrowAsync()
+    {
+        await using var connection = await OpenAsync();
+        for (var i = 1; i <= 20; i++)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandTimeout = 300;
+            var (ids, period, document) = (i * 100_000_000L, i % 2 == 0 ? 50 * i : 0, i % 2 == 0 ? 0 : i * 1_000_000L);
+            command.CommandText = $"""
+                INSERT INTO arc.TableInstance WITH (TABLOCK) (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
+                SELECT PeriodKey - {period}, Id + {ids}, DocumentId + {document}, TableDefId, CreatedAt, ModifiedAt, SheetCopyId FROM arc.TableInstance WHERE Id < 100000000;
+                INSERT INTO arc.TableRow WITH (TABLOCK) (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, ModifiedAt)
+                SELECT PeriodKey - {period}, Id + {ids}, TableInstanceId + {ids}, RowKey, Ordinal, IsDeleted, ModifiedAt FROM arc.TableRow WHERE Id < 100000000;
+                INSERT INTO arc.CellValue WITH (TABLOCK) (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, ValueRegistryEntryId, IsCalculated, IsEmpty)
+                SELECT PeriodKey - {period}, TableRowId + {ids}, ColumnDefId, TableDefId, ValueNumeric, ValueRegistryEntryId, IsCalculated, IsEmpty FROM arc.CellValue WHERE TableRowId < 100000000;
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        await ExpectAsync(fewRows: false);
+    }
+
+    /// <summary>The first run of a report of January: rows, and the memory its plan asks for, is given and uses, in KB.</summary>
+    internal async Task<(int Shown, long Wanted, long Granted, long Used)> MemoryAsync(string view, string document, int level)
+    {
+        await using var connection = await OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = $"SET STATISTICS XML ON; SELECT * FROM {view} WHERE DocumentKey = @document AND PeriodKey = 202601 "
+                              + $"OPTION (RECOMPILE, USE HINT ('QUERY_OPTIMIZER_COMPATIBILITY_LEVEL_{level}'));";
+        command.Parameters.AddWithValue("@document", document);
+        var (shown, memory) = (0, (XElement?)null);
+        await using var reader = await command.ExecuteReaderAsync();
+        do
+        {
+            while (await reader.ReadAsync())
+            {
+                if (reader.FieldCount > 1)
+                {
+                    shown++;
+                }
+                else if (reader.GetValue(0) is string text && text.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
+                {
+                    memory = XDocument.Parse(text).Descendants().Single(e => e.Name.LocalName == "MemoryGrantInfo");
+                }
+            }
+        }
+        while (await reader.NextResultAsync());
+
+        long Of(string name) => (long?)memory!.Attribute(name) ?? 0;
+        return (shown, Of("SerialDesiredMemory"), Of("GrantedMemory"), Of("MaxUsedMemory"));
+    }
+
+    /// <summary>Edition and version of the server.</summary>
+    internal async Task<string> ServerAsync()
+    {
+        await using var connection = await OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT CONCAT(CAST(SERVERPROPERTY('Edition') AS nvarchar(100)), N' ', CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(50)))";
+        return (string)(await command.ExecuteScalarAsync())!;
     }
 
     private static long RowsOfStep(XElement step, string? alias)
@@ -320,6 +528,16 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
         UNION ALL
         SELECT r.PeriodKey, r.Id, r.PermitColumn, r.TableDefId, NULL, e.Id, 0, 0
           FROM #rows AS r JOIN dic.RegistryEntry AS e ON e.RegistryDefId = @reg AND e.Code = r.Permit JOIN #n AS n ON n.No <= r.Permits;
+
+        -- One result of a methodology for each row of the two documents of the price.
+        INSERT INTO calc.Methodology (Code, NameL10n) VALUES (N'ARCPERMIT', N'{}');
+        INSERT INTO calc.MethodologyVersion (MethodologyId, Version, Level, Status, CreatedAt, CreatedByUserId) VALUES (SCOPE_IDENTITY(), N'1', 0, 0, @t, 1);
+        DECLARE @mv int = SCOPE_IDENTITY();
+        INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+        SELECT d.ProjectId, 202600 + n.No, d.Id, N'Current', @t, @t FROM doc.Document AS d JOIN #n AS n ON n.No <= {{Months}} WHERE d.BusinessKey IN (N'HUNDRED', N'THOUSAND');
+        INSERT INTO calc.CalculationResult (Id, PeriodKey, CalculationRunId, MethodologyVersionId, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId)
+        SELECT NEXT VALUE FOR calc.CalculationResultSeq, r.PeriodKey, u.Id, @mv, u.DocumentId, r.TableInstanceId, r.RowKey, N'OUT', r.No, (SELECT MIN(Id) FROM uom.Unit)
+          FROM #rows AS r JOIN doc.Document AS d ON d.BusinessKey = r.DocKey JOIN calc.CalculationRun AS u ON u.DocumentId = d.Id AND u.PeriodKey = r.PeriodKey;
 
         -- The permit of the header: A, from February on B.
         INSERT INTO doc.DocumentHeaderValue (DocumentId, HeaderFieldDefId, ValueRegistryEntryId)

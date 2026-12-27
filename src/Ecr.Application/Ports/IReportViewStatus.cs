@@ -94,6 +94,20 @@ public interface IReportViewStatus
     /// <returns>A copy.</returns>
     public IReadOnlyList<string> TooWide() => [];
 
+    /// <summary>
+    /// How many names of links and sheets a stable view has no room for (1,024 columns, a row of 8,060 bytes); 0 - it has them all, an earlier
+    /// remark is dropped. A run that found nothing to do says it too: after a restart nobody else would.
+    /// </summary>
+    /// <param name="viewName">Name of the view.</param>
+    /// <param name="count">How many.</param>
+    public void NamesLeftOut(string viewName, int count)
+    {
+    }
+
+    /// <summary>Views of <see cref="NamesLeftOut(string, int)"/> with their counts, by name.</summary>
+    /// <returns>A copy.</returns>
+    public IReadOnlyList<KeyValuePair<string, int>> NamesLeftOut() => [];
+
     /// <summary>Поточні незакриті збої.</summary>
     /// <returns>Знімок.</returns>
     public IReadOnlyList<ReportViewFailure> Snapshot();
