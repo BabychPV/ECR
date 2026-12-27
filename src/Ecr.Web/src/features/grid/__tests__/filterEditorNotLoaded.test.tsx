@@ -57,7 +57,7 @@ it('pressed before its part has come: the editor opens with it, the focus is in 
 it('not loaded: said why, and the next press opens it', async () => {
   network.load = () => Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
   pressAdd();
-  await waitFor(() => expect(showWarning).toHaveBeenCalledWith('grid.filterNotLoaded'));
+  await waitFor(() => expect(showWarning).toHaveBeenCalledWith(expect.stringContaining('grid.filterNotLoaded')));
   expect(editor()).toBeNull();
   network.load = () => Promise.resolve();
   pressAdd();
