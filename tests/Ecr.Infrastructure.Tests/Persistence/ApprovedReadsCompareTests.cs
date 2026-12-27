@@ -160,6 +160,65 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
         }
     }
 
+    /// <summary>
+    /// The joins of the statement are named, so on some tables the server may have no plan for it at all (error 8622), and only a run tells that. Every form
+    /// the mark sends is run, over records that let each of its parts run: of a person, typed over a total and taken away, of the approved calculation.
+    /// </summary>
+    [Fact]
+    public async Task The_server_has_a_plan_for_every_form_of_the_statement()
+    {
+        const int noPlan = 8622;
+        var (documentId, columns) = await ColumnsAsync(1, [CellDataType.Decimal, CellDataType.Decimal]);
+        var (column, ofOtherVersion) = (columns[0].Id, columns[1].Id);
+        await using var connection = await OpenAsync();
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+        Entry[] journal =
+        [
+            new(202602, 1, column, Start.AddMinutes(1), "7", "8"),
+            new(202602, 1, column, Start.AddMinutes(2), "8", "9", CellChangeOrigins.FormulaOverride),
+            new(202602, 2, column, Start.AddMinutes(3), "8", "9", CellChangeOrigins.FormulaRestored),
+            new(202602, 3, ofOtherVersion, Start.AddMinutes(4), "3", "5", CellChangeOrigins.Recalculation, Mark: CalculationMark.Of(202603, Start)),
+        ];
+        await JournalAsync(transaction, documentId, journal);
+        string[] texts = ["columns", "methodologies", "formulas"];
+        bool[] both = [false, true];
+        var forms =
+            from text in texts
+            from later in both
+            from typed in both
+            from versions in both
+            from full in both // A month with more records than are looked at.
+            from late in both // The rows of the approved month are told from later ones.
+            select (Text: text, Later: later, Typed: typed, Versions: versions, Full: full, Late: late);
+
+        foreach (var form in forms)
+        {
+            long? newestRow = form.Late ? 1 : null;
+            var months = form.Later ? AnyLater : 1 << 2;
+            List<Read>? reads = form.Text == "columns" ? null : [new Read(0, 0, true, months, true), new Read(0, column, true, months, true, newestRow)];
+            List<FormulaRead> formulas = form.Text == "formulas" ? [new FormulaRead(0, column, months, S: 1, R: newestRow, E: form.Typed)] : [];
+            var text = form.Text switch
+            {
+                "columns" => ApprovedReadsMark.ColumnsSql,
+                "formulas" => ApprovedReadsMark.DiffersWithFormulasSql,
+                _ => ApprovedReadsMark.DiffersSql,
+            };
+            await using var command = Command(
+                transaction, text, documentId, [new Target(0, 202603, Start)], reads, formulas, form.Full ? 1 : ApprovedReadsMark.WindowRows);
+            command.Parameters["@later"].Value = form.Later;
+            command.Parameters["@typed"].Value = form.Typed ? months : 0;
+            command.Parameters["@common"].Value = form.Versions ? JsonSerializer.Serialize(new[] { new { C = ofOtherVersion, K = column } }) : "[]";
+            try
+            {
+                await command.ExecuteNonQueryAsync();
+            }
+            catch (SqlException ex) when (ex.Number == noPlan)
+            {
+                Assert.Fail($"no plan for {form}"); // The error ends the transaction too: the other forms can't be asked any more.
+            }
+        }
+    }
+
     /// <summary>What is named, state by state. Each state has a column of its own in February; the sheets are approved in March.</summary>
     [Fact]
     public async Task Only_a_value_that_is_not_the_approved_one_names_the_sheet()
