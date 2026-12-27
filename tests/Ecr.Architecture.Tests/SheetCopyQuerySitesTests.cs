@@ -60,6 +60,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/SheetEditGate.cs"] = "applock :c{copy}, стан своєї копії",
         ["src/Ecr.Infrastructure/Persistence/EditAssignmentManagementStore.cs"] =
             "аудит BL-3: подані стани документа рахуються і оригіналу, і копій — передача власника блокується будь-яким поданим",
+        ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.cs"] =
+            "I24: is the table of a number still there, whatever copy it is of; the copy itself is read with a lock against its deletion.",
         ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Unchanged.cs"] =
             "H20: a decision about any sheet of the month, original or copy, keeps the present run as it is.",
         ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Year.cs"] =
@@ -328,7 +330,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "cells and results that aren't the submitted ones: instances of the copy asked for (@copy, NULL is the original)",
         ["src/Ecr.Infrastructure/Persistence/SupersededResultsPurger.cs"] =
             "the run of a submission is kept while the original or any copy waits for its decision: a run covers all of them, each "
-            + "submission keeps the run of its own moment",
+            + "submission keeps the run of its own moment; I24: numbers of deleted copies go unless any sheet of the month, original or copy, is approved",
         ["src/Ecr.Infrastructure/Persistence/AuditWriter.cs"] =
             "moment of a cell change: never before the latest submission of its document and month, original and copies alike "
             + "(the journal of cells knows no copy)",
