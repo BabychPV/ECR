@@ -22,7 +22,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed class UnitOfWork(
     EcrDbContext db, IClock? clock = null, Application.Common.ICurrentUser? currentUser = null,
-    Application.Security.AdminBypassRecorder? bypass = null) : IUnitOfWork
+    Application.Security.AdminBypassRecorder? bypass = null,
+    Application.Registries.FlaringEditsAtCommit? flaring = null) : IUnitOfWork
 {
     // ⚠ Годинник необов'язковий лише для тестів, що будують одиницю роботи
     // руками (`new UnitOfWork(db)`, їх десятки); контейнер завжди підставляє
@@ -918,6 +919,12 @@ public sealed class UnitOfWork(
     /// <summary>Останнє перед комітом: мітка змінених довідників (D1-03) і подія обходів адміністратора (AC-45).</summary>
     private async Task BeforeCommitAsync(CancellationToken ct)
     {
+        // H06: the months a changed list of the flares may not touch, once more, after the approvals under way.
+        if (flaring is not null)
+        {
+            await flaring.EnsureUnlockedAsync(ct).ConfigureAwait(false);
+        }
+
         await RestampRegistryDataChangesAsync(ct).ConfigureAwait(false);
         if (bypass is { HasPending: true })
         {

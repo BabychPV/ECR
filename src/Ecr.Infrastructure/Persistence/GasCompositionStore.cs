@@ -414,12 +414,19 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
         """;
 
     /// <inheritdoc />
-    public async Task WaitForApprovalsAsync(GasRegistryIds ids, DateOnly from, DateOnly? to, CancellationToken ct)
+    public Task WaitForApprovalsAsync(GasRegistryIds ids, DateOnly from, DateOnly? to, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(ids);
+        return WaitForApprovalsAsync([.. ids.All], from, to, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task WaitForApprovalsAsync(IReadOnlyCollection<int> registryDefIds, DateOnly from, DateOnly? to, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(registryDefIds);
         var transaction = db.Database.CurrentTransaction
                           ?? throw new InvalidOperationException("The locks of the sheets end with the transaction: outside one they protect nothing.");
-        List<int> registryIds = [.. ids.All];
+        List<int> registryIds = [.. registryDefIds.Distinct()];
         var versions = await ReadingVersionsAsync(registryIds, ct).ConfigureAwait(false);
         var timeout = (policy ?? SheetEditGatePolicy.Default).LockTimeout;
 

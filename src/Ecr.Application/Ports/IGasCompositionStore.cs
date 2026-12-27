@@ -168,6 +168,14 @@ public interface IGasCompositionStore
     /// </exception>
     public Task WaitForApprovalsAsync(GasRegistryIds ids, DateOnly from, DateOnly? to, CancellationToken ct);
 
+    /// <summary>The same for other reference lists (the lists of the flares).</summary>
+    /// <param name="registryDefIds">Reference lists.</param>
+    /// <param name="from">First day the change touches.</param>
+    /// <param name="to">The day after the last one; <c>null</c> - without an end.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <exception cref="Ecr.Application.Errors.ConcurrencyConflictException">The approval has not ended in time.</exception>
+    public Task WaitForApprovalsAsync(IReadOnlyCollection<int> registryDefIds, DateOnly from, DateOnly? to, CancellationToken ct);
+
     /// <summary>Роки з відкритими/пільговими залежними документами для кожного довідника складу (only named uses, as above).</summary>
     /// <param name="ids">Довідники.</param>
     /// <param name="ct">Скасування.</param>

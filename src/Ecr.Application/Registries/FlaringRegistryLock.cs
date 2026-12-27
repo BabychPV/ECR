@@ -46,7 +46,12 @@ public sealed record FlaringRegistryEdit(ValidityWindow? OldWindow, ValidityWind
 /// <item>обмеження (C4(d)): замкнений місяць, усі рядки якого відхилено, результату не має, тож не замикає.</item>
 /// </list>
 /// </remarks>
-public sealed class FlaringRegistryLock(IGasCompositionStore store, IAccessDecisionService access, ICurrentUser currentUser)
+/// <param name="store">Locked months.</param>
+/// <param name="access">Rights.</param>
+/// <param name="currentUser">Who changes the list.</param>
+/// <param name="atCommit">Asks once more at the end of the transaction; <c>null</c> - only in tests that build the lock by hand.</param>
+public sealed class FlaringRegistryLock(
+    IGasCompositionStore store, IAccessDecisionService access, ICurrentUser currentUser, FlaringEditsAtCommit? atCommit = null)
 {
     /// <summary>Роль довідника місць факела AF (✎ no-hardcode-templates PR8: довідник — за роллю, код — дані).</summary>
     public const string LocationRole = "flare.location";
@@ -90,15 +95,12 @@ public sealed class FlaringRegistryLock(IGasCompositionStore store, IAccessDecis
         }
 
         var locked = await store.ListLockedPeriodsAsync([definition.Id], ct).ConfigureAwait(false);
-        if (locked.Count == 0)
-        {
-            return;
-        }
-
         foreach (var range in ranges)
         {
             GasCompositionRules.RequireUnlocked(range, locked);
         }
+
+        atCommit?.Add(definition.Id, ranges);
     }
 
     /// <summary>Дати, на яких зміни змінюють видимий склад довідника.</summary>
