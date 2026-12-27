@@ -2276,6 +2276,8 @@ public sealed class MigrateDocumentVersionHandler(
 
         // F82: above all of them, the dialog shows only the first items. The numbers are not counted: that would read every cell of the project.
         ordered = [.. ordered.OrderByDescending(i => i.Kind == VersionMigrationPlanner.UnitLimitsEnforcedKind)];
+        var shown = await VersionMigrationItemNames.ResolveAsync([.. ordered.Take(MaxItems)], units, registries, currentUser.Language, ct)
+            .ConfigureAwait(false);
         IReadOnlyList<VersionMigrationWarning>? warnings = typed.Count == 0
             ? range.Warnings
             : [.. range.Warnings ?? [], new VersionMigrationWarning(TypedNotRecognisedWarning, "documents.migrateWarnTypedNotRecognised")];
@@ -2285,7 +2287,7 @@ public sealed class MigrateDocumentVersionHandler(
             source.Id, source.Version, target.Id, target.Version,
             mode, dryRun, Applied: false, CanApply: refusals.Count == 0, refusals,
             plan.TransferredValues, plan.LostValues, plan.GuardedValues, scope.LockedSheets,
-            [.. ordered.Take(MaxItems)], ordered.Count > MaxItems,
+            shown, ordered.Count > MaxItems,
             denied > 0 ? denied : null,
             mappingsRemapped,
             unmappedCount,

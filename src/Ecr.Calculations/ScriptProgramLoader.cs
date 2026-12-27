@@ -201,12 +201,21 @@ internal sealed class ScriptProgramLoader(IMethodologyStore methodologies, Scrip
         if (compilation.Script is not { } script || compilation.Diagnostics.Count > 0)
         {
             var first = compilation.Diagnostics.Count > 0 ? compilation.Diagnostics[0] : null;
+            var line = (first?.Line ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var reason = first?.Message.TrimEnd('.') ?? "unknown error";
+
+            // The values the text of the reason asks for come first: the script, the line and the reason of the sentence win over them.
             throw Failure(
-                "err.ECR-CALC-0422.scriptCompileFailed",
-                $"Скрипт {code} не компілюється: " + (first is null ? "невідома помилка" : $"{first.Code} ({first.Line}:{first.Column}) {first.Message}"),
-                ("code", code),
-                ("diagnostic", first?.Code ?? string.Empty),
-                ("line", first?.Line.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "0"));
+                "err.ECR-CALC-0422.scriptDoesNotCompile",
+                $"The script {code} does not compile. Line {line}: {reason}.",
+                [
+                    .. (first?.Params ?? new Dictionary<string, string>()).Select(p => (p.Key, p.Value)),
+                    ("script", code),
+                    ("line", line),
+                    ("diagnostic", first?.Code ?? string.Empty),
+                    ("reason", reason),
+                    ("reasonKey", first?.MessageKey ?? string.Empty),
+                ]);
         }
 
         return script;

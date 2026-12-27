@@ -312,7 +312,7 @@ public sealed partial class ReportViewYearComputedTests
                 INSERT INTO cfg.RowDef (TableDefId, RowKey, Ordinal, LabelL10n, RowKind, ParentRowDefId)
                 SELECT {table.Id}, CONCAT(N'X', n.No), 100 + n.No, (SELECT CONCAT(N'Added ', n.No) AS xb FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), {(int)RowKind.Item},
                        (SELECT Id FROM cfg.RowDef WHERE TableDefId = {table.Id} AND RowKey = N'G')
-                  FROM (SELECT TOP ({added}) ROW_NUMBER() OVER (ORDER BY o.object_id, o.column_id) AS No FROM sys.all_columns AS o) AS n;
+                  FROM (SELECT TOP ({added}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS No FROM sys.all_columns AS o CROSS JOIN sys.all_columns AS p) AS n;
                 INSERT INTO cfg.FormulaDef (TableDefId, Scope, ColumnDefId, RowDefId, Dialect, Expression)
                 SELECT f.TableDefId, f.Scope, f.ColumnDefId, x.Id, f.Dialect, f.Expression
                   FROM cfg.FormulaDef AS f JOIN cfg.RowDef AS s ON s.Id = f.RowDefId AND s.RowKey = N'SUM'
