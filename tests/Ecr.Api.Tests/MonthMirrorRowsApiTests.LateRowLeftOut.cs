@@ -271,7 +271,7 @@ public sealed partial class MonthMirrorRowsApiTests
                     UPDATE cfg.ColumnDef SET Ordinal = Ordinal + 100 WHERE TableDefId = {s.Doc.TableDefId} AND Id NOT IN ({s.ColumnIds["STR"]}, {s.ColumnIds["PLAIN"]});
                     UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Unit}, Ordinal = 50 WHERE Id = {s.ColumnIds["STR"]};
                     """).ConfigureAwait(false);
-                var second = await new Ecr.Infrastructure.Persistence.BulkCellLoader(s.Builder.ConnectionString, 1000)
+                var second = await new Ecr.Infrastructure.Persistence.BulkCellLoader(db.Database.GetConnectionString()!, 1000)
                     .ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None).ConfigureAwait(false);
                 var january = s.Others[Jan];
                 db.TableRows.Add(new TableRow(new PeriodKey(Jan), second, january.TableInstanceId, RowKey.Create("SECOND"), 2, DateTime.UtcNow));
