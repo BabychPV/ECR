@@ -55010,7 +55010,6 @@ export interface components {
              *     перерахунок (`RecalculationJobId`); `null` - перегляду немає.
              */
             computedCells?: null | components["schemas"]["ComputedCellDto"][];
-            /** @description F13: new rows that approved months do not take; `null` - every month takes them. */
             leftOut?: null | components["schemas"]["RowsLeftOutDto"];
             /**
              * @description Адреси `rowKey:columnCode` комірок, записаних за політикою `Warn`
@@ -60464,7 +60463,6 @@ export interface components {
         };
         /** @description Створений рядок динамічної таблиці. */
         RowKeyResponse: {
-            /** @description F13: the approved months that do not take the row; `null` - every month takes it. */
             leftOut?: null | components["schemas"]["RowsLeftOutDto"];
             /**
              * @description Задача формул нового рядка (колонки `SHEETNAME()`); `null` — задачі немає. Клієнт стежить за нею, як за

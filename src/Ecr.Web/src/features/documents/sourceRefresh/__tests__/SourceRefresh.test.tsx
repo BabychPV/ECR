@@ -4,7 +4,7 @@ import { MantineProvider, Menu } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import { testTheme } from '@/test/render';
-import { calcStatusKey, calcStatusPollMs } from '../../calcStatus/useDocumentCalcStatus';
+import { calcStatusKey, CalcStatusIdlePollMs, calcStatusPollMs } from '../../calcStatus/useDocumentCalcStatus';
 import type { DocumentCalcStatus } from '../../calcStatus/calcStatusModel';
 import { SourceRefreshItem, SourceRefreshLine } from '../SourceRefresh';
 
@@ -72,7 +72,7 @@ describe('the newest values of the source', () => {
     expect(line.textContent).toContain('workflow.sourceRefresh.holds');
     expect(item().getAttribute('aria-disabled')).toBe('true');
     expect(calcStatusPollMs(statusOf(refreshOf('Writing')), false, null, 0)).toBe(1000);
-    expect(calcStatusPollMs(statusOf(refreshOf('Failed')), false, null, 0)).toBe(false);
+    expect(calcStatusPollMs(statusOf(refreshOf('Failed')), false, null, 0)).toBe(CalcStatusIdlePollMs);
   });
 
   it('did not come: the source is named and it can be asked again', async () => {

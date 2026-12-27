@@ -11,7 +11,7 @@ function MoveRow({ move }: { readonly move: VersionMove }): JSX.Element {
   const periodName = usePeriodName();
 
   return (
-    <Stack gap={4} role="listitem" data-testid="document-version-move">
+    <Stack gap="xs" role="listitem" data-testid="document-version-move">
       <Group gap="xs">
         <Text size="sm" c="dimmed">
           <Timestamp value={move.at} />
@@ -30,7 +30,7 @@ function MoveRow({ move }: { readonly move: VersionMove }): JSX.Element {
         <Alert color="statusWarning" variant="light" data-testid="document-version-move-typed">
           <Text size="sm">{t('workflow.versionMoveTyped')}</Text>
           {move.typedColumns.length > 0 && (
-            <List size="sm" my={4}>
+            <List size="sm" my="xs">
               {move.typedColumns.map((column) => (
                 <List.Item key={column} style={{ overflowWrap: 'anywhere' }}>
                   {column}
@@ -69,7 +69,7 @@ export function VersionMoves({
       <Title order={3} size="sm">
         {t('workflow.versionMoves')}
       </Title>
-      <Stack gap="xs" role="list">
+      <Stack gap="sm" role="list">
         {moves.data.moves.map((move) => (
           <MoveRow key={move.at} move={move} />
         ))}
