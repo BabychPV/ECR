@@ -72,6 +72,11 @@ public sealed class VersionPathTests
         for (var i = 0; i < 20_000; i++)
         {
             var h = new History(random);
+            if (h.Entries.Count == 0)
+            {
+                continue; // Nothing was typed: there is no oldest entry to ask from.
+            }
+
             var oldest = h.Entries[random.Next(h.Entries.Count)].At;
             if (VersionPath.Of(h.Moves, Template, h.Renames.Count) is not { } whole)
             {
