@@ -6008,6 +6008,8 @@ GO
 --                       AND s.SheetCopyOrdinal = v._SheetCopyOrdinal AND s.PeriodKey = v._PeriodKey
 --   <view>_m (D-573):   the same, but instead of PeriodKey  s.[Year] = v._PeriodKey / 100
 --                       AND s.[Month] = CASE WHEN v._Month BETWEEN 1 AND 12 THEN v._Month ELSE v._PeriodKey % 100 END
+-- [Month] is the number of the period in the year, for this join. In a project of quarters 2 is April-June: the calendar month is
+-- MONTH(PeriodStart) of doc.Period by ProjectId and PeriodKey.
 -- The document's own current run wins over the project run (as in the results readers). No XML method (.value): it would
 -- fail with Msg 1934 for a reader with QUOTED_IDENTIFIER OFF; methodology codes (EcrCode) hold nothing XML escapes.
 -- ✎ P5 (project-window §10.4): the hot branch UNION ALL the archive branch - the same text with doc.TableInstance /

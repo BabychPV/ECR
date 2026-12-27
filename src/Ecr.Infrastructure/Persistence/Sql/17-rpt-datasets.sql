@@ -1094,7 +1094,9 @@ BEGIN
                                 N'TRY_CAST(' + CASE JSON_VALUE(m.ArgsJson, N'$.service')
                                                     WHEN N'year' THEN N's.[_PeriodKey] / 100'
                                                     WHEN N'month' THEN CASE WHEN @shape IN (1, 2) THEN N'CASE WHEN s.[_Month] BETWEEN 1 AND 12 THEN s.[_Month] ELSE 0 END'   -- рядок немісячних колонок (_Month = 0) — власне відро 0, а не місяць періоду: інакше він дублює місячний рядок
-                                                                                   ELSE N's.[_PeriodKey] % 100' END
+                                                                                   WHEN @shape = 3 THEN N's.[_PeriodKey] % 100'
+                                                                                   -- The month the period begins in: 2 is February, but also the second quarter.
+                                                                                   ELSE N'COALESCE((SELECT TOP (1) MONTH(mp.PeriodStart) FROM doc.Period AS mp WHERE mp.ProjectId = s.[_ProjectId] AND mp.PeriodKey = s.[_PeriodKey]), s.[_PeriodKey] % 100)' END
                                                     WHEN N'periodKey' THEN N's.[_PeriodKey]'
                                                     WHEN N'projectCode' THEN N's.[_ProjectCode]'
                                                     WHEN N'templateVersion' THEN N's.[_TemplateVersion]'
