@@ -371,9 +371,12 @@ public sealed class UpsertRegistryEntryHandler(
 
         var valuesThen = (await rows!.ReadRowsAsync([id], opened, ct).ConfigureAwait(false)).Values.ToDictionary(v => v.RegistryFieldDefId);
         var valuesNow = now.Values.ToDictionary(v => v.RegistryFieldDefId);
+        var typedValues = RegistryUserNumbers.Parse(definition, dto.Values, Localization.NumberCulture.ForLanguage(currentUser.Language));
         var fields = definition.Fields
-            .Where(f => dto.Values?.ContainsKey(f.Code) == true
-                && !Equals(Held(valuesThen.GetValueOrDefault(f.Id), f.DataType), Held(valuesNow.GetValueOrDefault(f.Id), f.DataType)))
+            .Where(f => typedValues.TryGetValue(f.Code, out var typed)
+                && Held(valuesNow.GetValueOrDefault(f.Id), f.DataType) is var stored
+                && !Equals(Held(valuesThen.GetValueOrDefault(f.Id), f.DataType), stored)
+                && !IsTyped(f, typed, stored))
             .ToList();
 
         if (labels.Count > 0 || fields.Count > 0)
@@ -399,6 +402,22 @@ public sealed class UpsertRegistryEntryHandler(
 
         return (object?)value.Numeric ?? value.Text ?? (object?)value.Date ?? (object?)value.Bool ?? (object?)value.RefEntryId
             ?? (type == CellDataType.Unit ? value.UnitId : null);
+    }
+
+    /// <summary>Whether the typed value is the one that is stored already, compared as it would be written.</summary>
+    private static bool IsTyped(RegistryFieldDef field, object? typed, object? stored)
+    {
+        var value = new RegistryValue(0L, field.Id);
+        try
+        {
+            value.Set(field.DataType, Documents.CellValueReader.Normalize(typed), field.UnitId);
+        }
+        catch (Domain.Abstractions.DomainException)
+        {
+            return false; // Not a value of this field: the refusal of the conflict comes first.
+        }
+
+        return Equals(RegistryEntryWriter.RawValue(value, field.DataType), stored);
     }
 
     /// <summary>
