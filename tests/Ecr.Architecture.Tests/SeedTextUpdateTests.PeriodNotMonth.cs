@@ -6,67 +6,111 @@ namespace Ecr.Architecture.Tests;
 
 public sealed partial class SeedTextUpdateTests
 {
-    /// <summary>The refusals a person gets at work with a document, and the words of the screen about a move of it.</summary>
-    private static readonly string[] SaidInProjectsOfAnyPeriods =
-    [
-        "err.ECR-SUB-4221.", "err.ECR-ACCS-0403.", "err.ECR-DOC-0409.", "err.ECR-DOC-4091.", "err.ECR-PRD-", "err.ECR-CALC-4221.", "err.ECR-ROW-0409.",
-        "err.ECR-CALC-0409.sheets", "err.ECR-JOB-0409.", "err.ECR-SCHM-0422.migrate", "err.ECR-CALC-0422.binding", "err.ECR-PRM-", "err.ECR-REG-0422.",
-        "documents.migrate", "deny.", "grid.formulasReady.", "document.head.wait",
-    ];
-
-    /// <summary>Texts where a month is meant, with the reason.</summary>
-    private static readonly Dictionary<string, string> MonthIsMeant = new(StringComparer.Ordinal)
+    /// <summary>Texts where a month is really a month, by reason. A star at the end: all keys that begin so.</summary>
+    private static readonly Dictionary<string, string[]> MonthIsMeant = new(StringComparer.Ordinal)
     {
-        ["err.ECR-REG-0422.valueAmbiguousDate"] = "the day and the month of a date",
-        ["err.ECR-REG-0422.gasCompositionMonthStart"] = "the first day of a calendar month",
-        ["err.ECR-SCHM-0422.migrateMonthLinkConflict"] = "columns for single months: only a project of months has them",
-        ["documents.migrateRefusalMonthLinkConflict"] = "the same",
-        ["documents.migrateKindMonthLinkConflict"] = "the same",
-        ["err.ECR-SCHM-0422.migrateNonMonthConflict"] = "the year layout: only a project of months has it",
-        ["err.ECR-SCHM-0422.migrateNonMonthConflictMore"] = "the same",
-        ["documents.migrateRefusalNonMonthConflict"] = "the same",
-        ["documents.migrateWarnMoreDifferences"] = "the same",
-        ["documents.migrateWarnEffectiveFromJanuary"] = "the same",
-        ["err.ECR-DOC-4091.otherMonthBusy"] = "a number shared by the year: only the year layout has it",
-        ["err.ECR-DOC-4091.otherMonthBusyHidden"] = "the same",
-        ["err.ECR-ROW-0409.sharedValueOfApprovedMonths"] = "the same",
-        ["err.ECR-ROW-0409.sharedValueOfApprovedMonthsHidden"] = "the same",
-        ["err.ECR-ROW-0409.sharedValueOfApprovedMonthsAndHidden"] = "the same",
-        ["documents.migrateRangeFromMonth"] = "the name of the choice \"From month\"",
-        ["documents.migrateFromMonthLabel"] = "its field",
-        ["documents.migrateFromMonthHint"] = "its field",
-        ["err.ECR-SCHM-0422.migrateFromMonthRequired"] = "names that choice",
-        ["err.ECR-SCHM-0422.migrateFromMonthDisabled"] = "names that choice",
-        ["err.ECR-SCHM-0422.migrateWholeProjectMultiVersion"] = "names that choice",
+        ["the year layout, which only a project of months has"] =
+        [
+            "document.calcIssues.yearNumber.title", "document.formulaErrors.yearNumber", "document.yearLink.unavailable",
+            "documents.migrateRefusalNonMonthConflict", "documents.migrateWarnEffectiveFromJanuary", "documents.migrateWarnMoreDifferences",
+            "err.ECR-DOC-4091.otherMonthBusy", "err.ECR-DOC-4091.otherMonthBusyHidden", "err.ECR-ROW-0409.sharedValueOfApprovedMonths",
+            "err.ECR-ROW-0409.sharedValueOfApprovedMonthsAndHidden", "err.ECR-ROW-0409.sharedValueOfApprovedMonthsHidden",
+            "err.ECR-SCHM-0422.migrateNonMonthConflict", "err.ECR-SCHM-0422.migrateNonMonthConflictMore", "grid.calcError.yearNumber",
+            "inspector.history.ownerPeriodNote", "inspector.issues.calc.yearHeld.*", "inspector.issues.calc.yearMissing.why",
+            "inspector.issues.calc.yearNumber.*", "inspector.issues.calc.yearOutdated.why", "sheet.inputClosedYearTotalHint",
+            "sourceImpact.wholeYear.*", "sourceImpact.why.annualAnchor",
+        ],
+        ["sources are read by calendar months"] =
+        [
+            "coverageEvents.event*", "err.ECR-INT-0409.bindingRoutedTable", "err.ECR-INT-0422.*", "err.ECR-REQ-0422.dryRunInvalid",
+            "err.ECR-REQ-0422.sourceColumnsStart", "piBinding.*", "piEvents.*", "piWizard.*", "sourceEvents.*", "sources.*",
+        ],
+        ["calculation streams are kept by calendar months"] =
+        [
+            "err.ECR-CALC-0409.calcSubject*", "err.ECR-CALC-0422.calcSubject*", "err.ECR-CALC-0422.simulatePeriodInvalid",
+            "err.ECR-REG-0422.gasCompositionMonthStart", "err.ECR-REQ-0422.calcSubjectReopenReasonRequired", "extcalc.*", "flaring.*",
+            "gasComposition.editor.*", "jobs.calcSubject*", "permission.Calculation.ReopenSubjectPeriod", "projects.purge.stream*",
+            "projects.streamRules.ownerlessInfo",
+        ],
+        ["report data has the calendar month"] =
+        [
+            "err.ECR-RDS-*", "rds.*", "reportDatasets.*",
+        ],
+        ["columns or rows for single months, which only a project of months has"] =
+        [
+            "audit.reason.versionPath", "audit.reason.versionPathCut", "calcResults.yearChipHint", "calcResults.yearNote", "cellSource.noWindow",
+            "cellSource.windowMonth", "columns.*", "consistency.finding.BINDING_YEAR_COLUMN", "consistency.finding.MONTHS_IN_ROWS_*",
+            "consistency.rule.MONTHS_IN_ROWS", "document.calcIssues.inputsByMonth.title",
+            "document.inputsByMonthRows.*", "documentMove.waiting.relocated", "documents.migrateKindMonthLinkConflict",
+            "documents.migrateRefusalMonthLinkConflict", "enum.columnKind.*", "err.ECR-REQ-0422.editAssignmentLevelSliceInvalid",
+            "err.ECR-SCHM-0422.migrateMonthLinkConflict", "err.ECR-TMPL-0422.*", "expr.*", "grid.monthMakeDecision", "grid.monthMakeReturn",
+            "import.preview.packageRejectedHint", "inspector.attention.lockedRowMany", "inspector.attention.lockedRowOne",
+            "inspector.issues.calc.inputsByMonth.*", "inspector.issues.rowMonths.*", "methodologies.bindKind.monthNotLinked",
+            "methodologies.bindNext.monthNotLinked", "methodologies.bindNext.outputMissing", "methodologies.bindNext.outputWithoutColumn",
+            "permits.editor.dialogs.addRule.namePlaceholder", "permits.editor.dialogs.addSeries.checkHint", "permits.editor.dialogs.addSeries.title",
+            "permits.editor.dialogs.addTable.addMonths", "permits.editor.table.addSeries", "projects.rule.kind.monthly", "projects.rule.labelMonthly",
+            "rows.month", "rows.monthHint", "rows.monthNone", "script.*", "tableDef.layoutMonthsInColumns", "tableDef.layoutMonthsInRows",
+            "tablePreview.monthsInColumns", "tablePreview.monthsInRows", "template.layout.*", "templatePackage.msg.formerReaderRules",
+            "templates.connections.yearColumn",
+        ],
+        ["a calendar month: a date, a schedule or a time limit"] =
+        [
+            "audit.archiveWindow", "audit.fromArchiveHint", "dates.*", "err.ECR-CELL-0422.ambiguousDate", "err.ECR-CELL-0422.importAmbiguousDate",
+            "err.ECR-HDR-0422.ambiguousDate", "err.ECR-HDR-4223.permitChangeMidMonth", "err.ECR-REG-0422.valueAmbiguousDate",
+            "err.ECR-REQ-0422.auditRetentionOutOfRange", "inspector.noHistoryHint", "jobStats.periodMonth", "permits.history.addedWhole",
+            "permits.page.paste.issueDate", "permits.page.row.notDate", "registries.list.statChanged", "schedule.*", "security.session.*",
+        ],
+        ["names the choice \"From month\", which only a project of months has"] =
+        [
+            "documents.migrateFromMonthHint", "documents.migrateFromMonthLabel", "documents.migrateRangeFromMonth",
+            "err.ECR-INT-0409.legacyMapVersionSplit", "err.ECR-SCHM-0422.migrateFromMonthDisabled", "err.ECR-SCHM-0422.migrateFromMonthRequired",
+            "err.ECR-SCHM-0422.migrateWholeProjectMultiVersion",
+        ],
+        ["the twelve months of a year"] =
+        [
+            "calcResults.allMonths", "calcResults.allMonthsHint", "calcResults.drawer.*", "calcResults.exportIntro", "calcResults.exportLongHint",
+            "calcResults.exportPivot", "calcResults.gridLabel", "calcResults.legend.picked", "calcResults.notAdditive", "calcResults.subtitle",
+            "calcResults.totalOf", "document.strip.label", "documents.months", "documents.strip.legend", "documents.yearOnlyNote",
+            "documents.yearStripLabel", "health.facts.hse400Source.approvedMonths",
+        ],
+        ["says a month or a quarter"] =
+        [
+            "nav.periods.description",
+        ],
     };
 
     /// <summary>
-    /// J17: one text serves a project of months and a project of quarters, so a refusal says "period"; which month or quarter it is, its
-    /// parameters say. In a project of quarters "return these months to work" names something that is not there.
+    /// J17: one text serves a project of months and a project of quarters, so it says "period"; which month or quarter it is, its parameters
+    /// say. In a project of quarters "return these months to work" names something that is not there. Every key is asked: a new text about a
+    /// month is either said of a period or is put into the list with the reason.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
     [Trait("Finding", "J17")]
-    public void No_refusal_of_a_project_of_quarters_speaks_of_months()
+    public void No_text_of_a_project_of_quarters_speaks_of_months()
     {
-        var catalog = CatalogRows(SeedSql.Text);
-        var said = catalog
-            .Where(r => SaidInProjectsOfAnyPeriods.Any(start => r.Key.Item1.StartsWith(start, StringComparison.Ordinal)))
+        var speaking = CatalogRows(SeedSql.Text)
+            .Where(r => MonthWord().IsMatch(ParameterOf().Replace(r.Value, string.Empty)))
             .ToList();
-        Assert.True(said.Count > 500, $"only {said.Count} texts were found");
+        var meant = MonthIsMeant.Values.SelectMany(keys => keys).ToList();
 
-        var months = said
-            .Where(r => !MonthIsMeant.ContainsKey(r.Key.Item1) && MonthWord().IsMatch(ParameterOf().Replace(r.Value, string.Empty)))
+        var months = speaking
+            .Where(r => !meant.Any(entry => Names(entry, r.Key.Item1)))
             .Select(r => $"  {r.Key.Item1} ({r.Key.Item2}): {r.Value}")
             .ToList();
         Assert.True(months.Count == 0, $"Texts that speak of months ({months.Count}):{Environment.NewLine}{string.Join(Environment.NewLine, months)}");
 
-        var needless = MonthIsMeant.Keys.Where(key => !said.Any(r => r.Key.Item1 == key && MonthWord().IsMatch(r.Value))).ToList();
+        var needless = meant.Where(entry => !speaking.Any(r => Names(entry, r.Key.Item1))).ToList();
         Assert.True(needless.Count == 0, "No month in them any more: " + string.Join(", ", needless));
+        Assert.Equal(meant.Count, meant.Distinct(StringComparer.Ordinal).Count());
     }
 
-    [GeneratedRegex(@"\bmonths?\b|месяц|\bай(?:лар\w*|ды|да|ы|ын|дың|ға)?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static bool Names(string entry, string key)
+        => entry.EndsWith('*') ? key.StartsWith(entry[..^1], StringComparison.Ordinal) : string.Equals(entry, key, StringComparison.Ordinal);
+
+    [GeneratedRegex(
+        @"\bmonths?\b|месяц|\bай(?:лар\w*|ды|да|ы|ын|дың|ға|ында|дағы|ына|дан|ыңыз\w*)?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex MonthWord();
 
     [GeneratedRegex(@"\{[^}]*\}")]
