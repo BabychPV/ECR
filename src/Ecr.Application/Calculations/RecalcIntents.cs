@@ -88,8 +88,10 @@ public static class RecalcIntents
     /// <param name="versionId">The published version.</param>
     /// <param name="at">Moment of the publication, before its months were listed; <c>null</c> - nobody marks months.</param>
     /// <param name="marked">The publication has marked months itself.</param>
-    public static RecalcIntent ForMethodologyPublish(int methodologyId, int versionId, DateTime? at = null, bool marked = false)
-        => Create(MethodologyPublished, Invariant($"version{versionId}"), new MethodologyPublishedPayload(methodologyId, versionId, at, marked));
+    /// <param name="stored">Now, right before the commit of the publication; <c>null</c> - not known.</param>
+    public static RecalcIntent ForMethodologyPublish(
+        int methodologyId, int versionId, DateTime? at = null, bool marked = false, DateTime? stored = null)
+        => Create(MethodologyPublished, Invariant($"version{versionId}"), new MethodologyPublishedPayload(methodologyId, versionId, at, marked, stored));
 
     /// <summary>One document and year of a published range.</summary>
     /// <remarks>The key names the periods, not the version: two publishes over the same periods are the same work.</remarks>
@@ -231,7 +233,8 @@ public static class RecalcIntents
     public sealed record OpenedPeriodPayload(int ProjectId, IReadOnlyList<int> PeriodKeys);
 
     /// <summary>A3 payload. One stored without a moment: its publication has looked for the calculations that ran during it by itself.</summary>
-    public sealed record MethodologyPublishedPayload(int MethodologyId, int VersionId, DateTime? At = null, bool Marked = false);
+    public sealed record MethodologyPublishedPayload(
+        int MethodologyId, int VersionId, DateTime? At = null, bool Marked = false, DateTime? Stored = null);
 
     /// <summary>A4 payload.</summary>
     public sealed record SourceApprovalPayload(
@@ -340,16 +343,22 @@ public sealed class MethodologyPublishedIntentHandler(
         var plan = await MethodologyPublishRecalculation.PlanAsync(bindings, methodology, version, ct).ConfigureAwait(false);
         if (p.At is { } at && bindingMonths is { } months && clock is { } utc)
         {
+            // Repeated much later: a calculation that began after the commit has read the new version. An older intent does not say when it was stored.
+            DateTime Until()
+                => p.Stored is { } stored && stored + Templates.TemplateOutputConnector.CommitTakes is var committed && committed < utc.UtcNow
+                    ? committed
+                    : utc.UtcNow;
+
             var tables = await bindings.ListReachedTablesAsync(methodology.Id, ct).ConfigureAwait(false);
             await OverlappingRunMark
                 .WriteAsync(
                     months, tables, at, p.Marked,
-                    token => OverlappingRunMark.ListInForceAsync(months, recalculation, tables, at, utc.UtcNow, methodology, version, token),
+                    token => OverlappingRunMark.ListInForceAsync(months, recalculation, tables, at, Until(), methodology, version, token),
                     published: true)
                 .ConfigureAwait(false);
 
             // Marked by the publication or just now, but without numbers: the plan has only the calculated months.
-            var going = await months.ListCalculatedDuringAsync(tables, at, utc.UtcNow, ct).ConfigureAwait(false);
+            var going = await months.ListCalculatedDuringAsync(tables, at, Until(), ct).ConfigureAwait(false);
             plan = MethodologyPublishRecalculation.WithGoing(
                 plan, going.Where(m => ReferenceEquals(methodology.VersionOn(m.PeriodEnd), version)), methodology.Id);
         }
