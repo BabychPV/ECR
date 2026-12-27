@@ -607,18 +607,9 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
         }
     }
 
-    /// <summary>
-    /// F161: the columns of a fixed row cost a straight line, and only the report that asks for them pays. The table has 300 rows on purpose:
-    /// read as a set they looked cheaper with 6 rows (21 pages instead of 3 456), but the server spooled the set and went through all of it for
-    /// each row of the view - 4.3 million rows for 14 400, slower than the lookups.
-    /// </summary>
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Requirement", "ФВ-10.2")]
-    public async Task The_columns_of_a_fixed_row_cost_a_straight_line_and_only_the_report_that_asks()
+    /// <summary>A generated table with that many fixed rows, twelve months of it.</summary>
+    private async Task<Shape> FixedRowShapeAsync(int fixedRows)
     {
-        const int fixedRows = 300;
         const int months = 12;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(202601, columnCount: 3, rowCount: fixedRows,
@@ -638,6 +629,21 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
         await UpdateStatisticsAsync();
         var s = new Shape(doc, await ViewNameAsync(doc), months, months * fixedRows);
         await GenerateAsync(s, routing: false);
+        return s;
+    }
+
+    /// <summary>
+    /// F161: the columns of a fixed row cost a straight line, and only the report that asks for them pays. The table has 300 rows on purpose:
+    /// read as a set they looked cheaper with 6 rows (21 pages instead of 3 456), but the server spooled the set and went through all of it for
+    /// each row of the view - 4.3 million rows for 14 400, slower than the lookups.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-10.2")]
+    public async Task The_columns_of_a_fixed_row_cost_a_straight_line_and_only_the_report_that_asks()
+    {
+        var s = await FixedRowShapeAsync(300);
 
         System.Xml.Linq.XNamespace sp = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
         var plan = await PlanAsync($"SELECT * FROM rpt.[{s.View}]");
@@ -656,6 +662,60 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
         Assert.Equal(s.Rows, own.Rows);
         Assert.Contains("TableRow", own.Scans.Keys);
         Assert.DoesNotContain("RowDef", own.Scans.Keys);
+    }
+
+    /// <summary>
+    /// F257: how many rows the server expects does not decide how it finds the fixed row. With statistics of the time before a load it expected few
+    /// rows of the view, or few fixed rows, and read all 300 fixed rows for each of the 3 600 rows of the view: 1 080 000 rows, now and then.
+    /// The statistics are set here, so that it does not depend on what ran before; they alone do not take a plan back, so the plans are cleared.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-10.2")]
+    public async Task A_fixed_row_is_found_by_its_key_whatever_the_statistics_expect()
+    {
+        var s = await FixedRowShapeAsync(300);
+        var views = new[] { s.View, s.View[..s.View.LastIndexOf("_v", StringComparison.Ordinal)] };   // of the version, and the one that stays
+        System.Xml.Linq.XNamespace sp = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        var wrong = new List<string>();
+        foreach (var (rows, fixedRows) in new[] { (s.Rows, 300), (1, 300), (s.Rows, 6), (1, 1) })
+        {
+            await using (var connection = new SqlConnection(sql.ConnectionString))
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = $"""
+                    UPDATE STATISTICS doc.TableRow WITH ROWCOUNT = {rows}, PAGECOUNT = {(rows / 60) + 1};
+                    UPDATE STATISTICS cfg.RowDef WITH ROWCOUNT = {fixedRows}, PAGECOUNT = {(fixedRows / 50) + 1};
+                    ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;
+                    """;
+                await command.ExecuteNonQueryAsync();
+            }
+
+            foreach (var view in views)
+            {
+                var query = $"SELECT * FROM rpt.[{view}]";
+                var run = await MeasureAsync(query);
+                var read = (await PlanAsync(query)).Descendants(sp + "RelOp")
+                    .Where(o => ((string?)o.Attribute("PhysicalOp") ?? "").Contains("Spool", StringComparison.Ordinal)
+                                || o.Elements().Elements(sp + "Object").Any(x => (string?)x.Attribute("Table") == "[RowDef]"))
+                    .Select(o => (Name: $"{o.Elements().Elements(sp + "Object").Select(x => (string?)x.Attribute("Alias")).FirstOrDefault()} {(string?)o.Attribute("PhysicalOp")}",
+                        Rows: o.Elements(sp + "RunTimeInformation").Elements(sp + "RunTimeCountersPerThread")
+                            .Sum(c => Math.Max((long)c.Attribute("ActualRows")!, (long?)c.Attribute("ActualRowsRead") ?? 0))))
+                    .Where(o => o.Rows > 0).ToList();
+                var report = $"{view}, expected rows {rows}, fixed rows {fixedRows}: pages {run.Reads}, cpu {run.CpuMs} ms, read [{string.Join(", ", read.Select(o => $"{o.Name} {o.Rows}"))}]";
+                output.WriteLine(report);
+                Assert.Equal(s.Rows, run.Rows);
+                Assert.Contains(read, o => o.Name.StartsWith("[rwd]", StringComparison.Ordinal));
+                if (read.Any(o => o.Rows > 2L * s.Rows))
+                {
+                    wrong.Add(report);
+                }
+            }
+        }
+
+        Assert.True(wrong.Count == 0, string.Join(Environment.NewLine, wrong));
     }
 
     /// <summary>
