@@ -171,7 +171,7 @@ public sealed record CompositionIssueDto(
 /// всі порожні потоки місяця; подання не блокує.
 /// </param>
 /// <param name="MonthNumber">Місяць (1–12) документа-споживача, який читає місяць джерела.</param>
-/// <param name="SourcePeriodKey">Місяць документа-джерела <c>yyyyMM</c>.</param>
+/// <param name="SourcePeriodKey">Period of the source document that has the month (J17): 202602 is February or the second quarter.</param>
 /// <param name="SourceDocumentId">Документ-джерело; <c>null</c> — читач не може відкрити документ-джерело.</param>
 /// <param name="SourceProjectCode">Код проєкту документа-джерела; <c>null</c> — читач не може відкрити документ-джерело.</param>
 /// <param name="SourceDocumentKey">Бізнес-ключ документа-джерела; <c>null</c> — читач не може відкрити документ-джерело.</param>
@@ -187,6 +187,7 @@ public sealed record CompositionIssueDto(
 /// <param name="Streams">✎ Лише <c>SourceMonthEmpty</c> і <c>SourceStreamAmbiguous</c>: потоки без складу; <c>null</c> — читач не може відкрити джерело.</param>
 /// <param name="Rows">✎ Лише <c>SourceMonthEmpty</c> і <c>SourceStreamAmbiguous</c>: зачеплені рядки видимих читачеві таблиць; інакше <c>null</c>.</param>
 /// <param name="ApprovedSheets">Names of the approved sheets that hold the older numbers (only <c>SourceChangedAfterApproval</c>); <c>null</c> — the row is about the month as a whole.</param>
+/// <param name="SourcePeriodKind">Name of the <c>PeriodKind</c> of the project of the source; <c>null</c> - not known, the key is a month.</param>
 public sealed record SourceIssueDto(
     string Kind,
     int MonthNumber,
@@ -199,7 +200,8 @@ public sealed record SourceIssueDto(
     DateTime? SourceChangedAt = null,
     IReadOnlyList<string>? Streams = null,
     IReadOnlyList<SourceIssueRowDto>? Rows = null,
-    IReadOnlyList<LocalizedText>? ApprovedSheets = null);
+    IReadOnlyList<LocalizedText>? ApprovedSheets = null,
+    string? SourcePeriodKind = null);
 
 /// <summary>✎ land-gas-silent-zero: рядок документа-споживача, порахований на місяці джерела без складу.</summary>
 /// <param name="TableCode">Код таблиці.</param>

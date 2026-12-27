@@ -18,8 +18,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'document.calcIssues.source.projectMissing.title', N'kz', N'Жобада бастапқы құжат жоқ — {months} үшін бастапқы деректер жоқ'),
     (N'inspector.issues.calc.sourceProjectMissing.problem', N'ru', N'В проекте нет документа-источника за {months}'),
     (N'inspector.issues.calc.sourceProjectMissing.problem', N'kz', N'Жобада {months} үшін бастапқы құжат жоқ'),
-    (N'inspector.issues.calc.sourceProjectMissing.why', N'ru', N'Формула читает только документ-источник своего проекта. Его нет, поэтому данных нет, а подача месяца заблокирована. Создайте документ-источник в этом проекте.'),
-    (N'inspector.issues.calc.sourceProjectMissing.why', N'kz', N'Формула тек өз жобасының бастапқы құжатын оқиды. Ол жоқ, сондықтан деректер жоқ, ал айды тапсыру бұғатталған. Осы жобада бастапқы құжатты жасаңыз.')
+    (N'inspector.issues.calc.sourceProjectMissing.why', N'ru', N'Формула читает только документ-источник своего проекта. Его нет, поэтому данных нет, а подача периода заблокирована. Создайте документ-источник в этом проекте.'),
+    (N'inspector.issues.calc.sourceProjectMissing.why', N'kz', N'Формула тек өз жобасының бастапқы құжатын оқиды. Ол жоқ, сондықтан деректер жоқ, ал кезеңді тапсыру бұғатталған. Осы жобада бастапқы құжатты жасаңыз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -37,7 +37,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-SUB-4221.sourceProjectMissing', N'en', N'The sheet cannot be submitted or approved: project {projectCode} has no {template} document for {year}. Create a {template} in this project.', 1),
     (N'document.calcIssues.source.projectMissing.title', N'en', N'No source document in this project — there is no source data for {months}', 1),
     (N'inspector.issues.calc.sourceProjectMissing.problem', N'en', N'No source document in this project for {months}', 1),
-    (N'inspector.issues.calc.sourceProjectMissing.why', N'en', N'The formula reads only the source document of its own project. There is none, so there is no data and submitting the month is blocked. Create the source document in this project.', 1)
+    (N'inspector.issues.calc.sourceProjectMissing.why', N'en', N'The formula reads only the source document of its own project. There is none, so there is no data and submitting the period is blocked. Create the source document in this project.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

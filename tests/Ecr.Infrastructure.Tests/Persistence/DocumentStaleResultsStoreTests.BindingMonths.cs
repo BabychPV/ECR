@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
@@ -64,6 +65,12 @@ public sealed partial class DocumentStaleResultsStoreTests
             var state = await ApprovedAsync(db, chain, Now.AddHours(1));
             var signed = Assert.Single(await store.ListApprovedWithNumbersAsync(Ask(OutputWithResults, false), CancellationToken.None));
             Assert.Equal(new ApprovedSheetNumbers(chain.DocumentId, YearMonth, chain.SheetDefId, null), signed);
+
+            // J17: the refusal and the warning name the period by the kind of the project of the document.
+            await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET PeriodKind = {(byte)PeriodKind.Quarterly} WHERE Id = {chain.ProjectId};");
+            var quarter = Assert.Single(await store.ListApprovedWithNumbersAsync(Ask(OutputWithResults, false), CancellationToken.None));
+            Assert.Equal((int)PeriodKind.Quarterly, JsonSerializer.SerializeToElement(quarter).GetProperty("PeriodKind").GetInt32());
+            await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET PeriodKind = {(byte)PeriodKind.Monthly} WHERE Id = {chain.ProjectId};");
 
             Assert.Empty(await store.ListApprovedWithNumbersAsync(Ask(OutputWithoutResults, false), CancellationToken.None));
 

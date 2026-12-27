@@ -24,7 +24,7 @@ describe('приймання 08.11 — тексти лінії f/g', () => {
     const text = value('periods.policyUpdated');
 
     expect(text.toLowerCase()).not.toContain('rebuild');
-    expect(text).toBe('Policy saved. Month states updated.');
+    expect(text).toBe('Policy saved. Period states updated.');
   });
 
   it('a1: тост перерахунку — «Queued N documents», прогрес «at the top of this page», не «above the list»', () => {

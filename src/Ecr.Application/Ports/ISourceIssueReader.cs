@@ -1,4 +1,6 @@
 // src/Ecr.Application/Ports/ISourceIssueReader.cs
+using Ecr.Domain.Enums;
+
 namespace Ecr.Application.Ports;
 
 /// <summary>
@@ -37,6 +39,12 @@ public sealed record SourceIssueRow(
     /// <see cref="SourceChangedAt"/> may be unknown. Such a row says nothing about the approval of the source and blocks nothing.
     /// </summary>
     public bool DataChanged { get; init; }
+
+    /// <summary>What the periods of the project of the source are; <c>null</c> - not known (the source is gone).</summary>
+    public PeriodKind? SourcePeriodKind { get; init; }
+
+    /// <summary>The period of the source that has the month: 202602 for April in a project of quarters.</summary>
+    public int SourceOwnerPeriodKey => SourcePeriods.OwnerOf(SourcePeriodKind, SourcePeriodKey);
 
     /// <summary>
     /// The approved sheets of the consumer that hold the older numbers, when the month as a whole is not approved or its sheets were
@@ -99,7 +107,32 @@ public sealed record SourceEmptyMonthRow(
     string SourceProjectCode,
     string SourceDocumentKey,
     IReadOnlyList<SourceEmptyMonthConsumerRow> Rows,
-    string Kind = ISourceIssueReader.SourceMonthEmpty);
+    string Kind = ISourceIssueReader.SourceMonthEmpty)
+{
+    /// <inheritdoc cref="SourceIssueRow.SourcePeriodKind" />
+    public PeriodKind? SourcePeriodKind { get; init; }
+
+    /// <inheritdoc cref="SourceIssueRow.SourceOwnerPeriodKey" />
+    public int SourceOwnerPeriodKey => SourcePeriods.OwnerOf(SourcePeriodKind, SourcePeriodKey);
+}
+
+/// <summary>The period of a project that has a month.</summary>
+public static class SourcePeriods
+{
+    /// <summary>The same rule as the way back, from a period to its months.</summary>
+    /// <param name="kind">Kind of the periods; <c>null</c> - not known: the month itself.</param>
+    /// <param name="monthKey">Month, <c>yyyyMM</c>.</param>
+    public static int OwnerOf(PeriodKind? kind, int monthKey)
+    {
+        var (year, month) = (monthKey / 100, monthKey % 100);
+        return (year * 100) + kind switch
+        {
+            PeriodKind.Yearly => 1,
+            PeriodKind.Quarterly => ((month - 1) / 3) + 1,
+            _ => month,
+        };
+    }
+}
 
 /// <summary>✎ land-gas-silent-zero: рядок споживача, порахований на порожньому складі.</summary>
 /// <param name="TableDefId">Таблиця (видимість).</param>

@@ -90,7 +90,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'gasComposition.deleteVersionGap', N'ru', N'По {to} включительно у кейса не будет состава.'),
     (N'gasComposition.deleteVersionExtendsOpen', N'ru', N'Снова станет действующей предыдущая версия (с {from}), без даты окончания.'),
     (N'gasComposition.deleteVersionLast', N'ru', N'Это единственная версия: у кейса не останется состава.'),
-    (N'gasComposition.recalcQueued', N'ru', N'Документы, которые читают этот состав, пересчитываются за {years}. Их листы можно будет подать и утвердить, когда пересчёт закончится; он закончится сам. Закрытые и утверждённые месяцы сохраняют свои числа.'),
+    (N'gasComposition.recalcQueued', N'ru', N'Документы, которые читают этот состав, пересчитываются за {years}. Их листы можно будет подать и утвердить, когда пересчёт закончится; он закончится сам. Закрытые и утверждённые периоды сохраняют свои числа.'),
     (N'gasComposition.recalcFailed', N'ru', N'Не удалось поставить пересчёт за {years} — пересчитайте вручную.'),
     (N'gasComposition.saved', N'ru', N'Сохранено.'),
     (N'gasComposition.deleted', N'ru', N'Удалено.'),
@@ -177,7 +177,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-REG-0409.gasCompositionDateTaken', N'ru', N'Версия с {validFrom} уже есть — измените её.'),
     (N'err.ECR-REG-0422.gasCompositionDateOutOfRange', N'ru', N'Новая дата начала должна лежать между соседними версиями.'),
     (N'err.ECR-REG-0409.gasCompositionLocked', N'ru', N'Состав газа в периодах {periods} использован закрытым или утверждённым расчётом и не меняется. Добавьте новую версию с {firstOpen}.'),
-    (N'err.ECR-DOC-4091.gasCompositionBeingApproved', N'ru', N'Прямо сейчас утверждается лист, рассчитанный по этим данным, или закрывается его месяц. Ничего не сохранено; повторите попытку через мгновение.'),
+    (N'err.ECR-DOC-4091.gasCompositionBeingApproved', N'ru', N'Прямо сейчас утверждается лист, рассчитанный по этим данным, или закрывается его период. Ничего не сохранено; повторите попытку через мгновение.'),
     (N'err.ECR-REG-0422.gasCompositionComponentRange', N'ru', N'мол. % компонента {component} должна быть от 0 до 100.'),
     (N'err.ECR-REG-0422.gasCompositionComponentDuplicate', N'ru', N'Компонент {component} указан дважды.'),
     (N'err.ECR-REG-0422.gasCompositionComponentUnknown', N'ru', N'Компонента {component} нет в справочнике компонентов.'),
@@ -279,7 +279,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'gasComposition.deleteVersionGap', N'kz', N'{to} қоса алғанда кейстің құрамы болмайды.'),
     (N'gasComposition.deleteVersionExtendsOpen', N'kz', N'Алдыңғы нұсқа ({from} бастап) қайта қолданысқа енеді, аяқталу күнінсіз.'),
     (N'gasComposition.deleteVersionLast', N'kz', N'Бұл жалғыз нұсқа: кейстің құрамы қалмайды.'),
-    (N'gasComposition.recalcQueued', N'kz', N'Осы құрамды оқитын құжаттар {years} бойынша қайта есептелуде. Олардың парақтарын қайта есептеу аяқталғаннан кейін ұсынуға және бекітуге болады; ол өзі аяқталады. Жабық және бекітілген айлар өз сандарын сақтайды.'),
+    (N'gasComposition.recalcQueued', N'kz', N'Осы құрамды оқитын құжаттар {years} бойынша қайта есептелуде. Олардың парақтарын қайта есептеу аяқталғаннан кейін ұсынуға және бекітуге болады; ол өзі аяқталады. Жабық және бекітілген кезеңдер өз сандарын сақтайды.'),
     (N'gasComposition.recalcFailed', N'kz', N'{years} бойынша қайта есептеуді кезекке қою мүмкін болмады — қолмен қайта есептеңіз.'),
     (N'gasComposition.saved', N'kz', N'Сақталды.'),
     (N'gasComposition.deleted', N'kz', N'Жойылды.'),
@@ -366,7 +366,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-REG-0409.gasCompositionDateTaken', N'kz', N'{validFrom} бастап нұсқа бар — соны өзгертіңіз.'),
     (N'err.ECR-REG-0422.gasCompositionDateOutOfRange', N'kz', N'Жаңа басталу күні көрші нұсқалардың арасында болуы керек.'),
     (N'err.ECR-REG-0409.gasCompositionLocked', N'kz', N'{periods} кезеңдердегі газ құрамын жабық немесе бекітілген есептеу қолданған, ол өзгермейді. {firstOpen} бастап жаңа нұсқа қосыңыз.'),
-    (N'err.ECR-DOC-4091.gasCompositionBeingApproved', N'kz', N'Дәл қазір осы деректер бойынша есептелген парақ бекітілуде немесе оның айы жабылуда. Ештеңе сақталмады; сәлден кейін қайталап көріңіз.'),
+    (N'err.ECR-DOC-4091.gasCompositionBeingApproved', N'kz', N'Дәл қазір осы деректер бойынша есептелген парақ бекітілуде немесе оның кезеңі жабылуда. Ештеңе сақталмады; сәлден кейін қайталап көріңіз.'),
     (N'err.ECR-REG-0422.gasCompositionComponentRange', N'kz', N'{component} компонентінің мол. % 0-ден 100-ге дейін болуы керек.'),
     (N'err.ECR-REG-0422.gasCompositionComponentDuplicate', N'kz', N'{component} компоненті екі рет көрсетілген.'),
     (N'err.ECR-REG-0422.gasCompositionComponentUnknown', N'kz', N'{component} компоненті компоненттер анықтамалығында жоқ.'),
@@ -477,7 +477,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'gasComposition.deleteVersionGap', N'en', N'Through {to} the case will have no composition.', 1),
     (N'gasComposition.deleteVersionExtendsOpen', N'en', N'The previous version (from {from}) becomes current again, with no end date.', 1),
     (N'gasComposition.deleteVersionLast', N'en', N'This is the only version: the case will have no composition left.', 1),
-    (N'gasComposition.recalcQueued', N'en', N'The documents that read this composition are being recalculated for {years}. Their sheets can be submitted and approved when the recalculation is done; it ends by itself. Closed and approved months keep their numbers.', 1),
+    (N'gasComposition.recalcQueued', N'en', N'The documents that read this composition are being recalculated for {years}. Their sheets can be submitted and approved when the recalculation is done; it ends by itself. Closed and approved periods keep their numbers.', 1),
     (N'gasComposition.recalcFailed', N'en', N'Recalculation could not be queued for {years} — recalculate them manually.', 1),
     (N'gasComposition.saved', N'en', N'Saved.', 1),
     (N'gasComposition.deleted', N'en', N'Deleted.', 1),
@@ -564,7 +564,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-REG-0409.gasCompositionDateTaken', N'en', N'A version from {validFrom} already exists — change that version instead.', 1),
     (N'err.ECR-REG-0422.gasCompositionDateOutOfRange', N'en', N'The new start date must lie between the neighbouring versions.', 1),
     (N'err.ECR-REG-0409.gasCompositionLocked', N'en', N'The gas composition in {periods} is used by a closed or approved calculation and cannot change. Add a new version from {firstOpen}.', 1),
-    (N'err.ECR-DOC-4091.gasCompositionBeingApproved', N'en', N'A sheet calculated from this data is being approved right now, or its month is being closed. Nothing was saved; try again in a moment.', 1),
+    (N'err.ECR-DOC-4091.gasCompositionBeingApproved', N'en', N'A sheet calculated from this data is being approved right now, or its period is being closed. Nothing was saved; try again in a moment.', 1),
     (N'err.ECR-REG-0422.gasCompositionComponentRange', N'en', N'mol % of {component} must be between 0 and 100.', 1),
     (N'err.ECR-REG-0422.gasCompositionComponentDuplicate', N'en', N'Component {component} is listed twice.', 1),
     (N'err.ECR-REG-0422.gasCompositionComponentUnknown', N'en', N'Component {component} is not in the component registry.', 1),
@@ -599,9 +599,9 @@ GO
 INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
 SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
   FROM (VALUES
-    (N'gasComposition.recalcQueued', N'en', N'Recalculation of dependent documents queued for {years}.', N'The documents that read this composition are being recalculated for {years}. Their sheets can be submitted and approved when the recalculation is done; it ends by itself. Closed and approved months keep their numbers.'),
-    (N'gasComposition.recalcQueued', N'ru', N'Пересчёт зависимых документов поставлен в очередь за {years}.', N'Документы, которые читают этот состав, пересчитываются за {years}. Их листы можно будет подать и утвердить, когда пересчёт закончится; он закончится сам. Закрытые и утверждённые месяцы сохраняют свои числа.'),
-    (N'gasComposition.recalcQueued', N'kz', N'Тәуелді құжаттарды қайта есептеу {years} бойынша кезекке қойылды.', N'Осы құрамды оқитын құжаттар {years} бойынша қайта есептелуде. Олардың парақтарын қайта есептеу аяқталғаннан кейін ұсынуға және бекітуге болады; ол өзі аяқталады. Жабық және бекітілген айлар өз сандарын сақтайды.')
+    (N'gasComposition.recalcQueued', N'en', N'Recalculation of dependent documents queued for {years}.', N'The documents that read this composition are being recalculated for {years}. Their sheets can be submitted and approved when the recalculation is done; it ends by itself. Closed and approved periods keep their numbers.'),
+    (N'gasComposition.recalcQueued', N'ru', N'Пересчёт зависимых документов поставлен в очередь за {years}.', N'Документы, которые читают этот состав, пересчитываются за {years}. Их листы можно будет подать и утвердить, когда пересчёт закончится; он закончится сам. Закрытые и утверждённые периоды сохраняют свои числа.'),
+    (N'gasComposition.recalcQueued', N'kz', N'Тәуелді құжаттарды қайта есептеу {years} бойынша кезекке қойылды.', N'Осы құрамды оқитын құжаттар {years} бойынша қайта есептелуде. Олардың парақтарын қайта есептеу аяқталғаннан кейін ұсынуға және бекітуге болады; ол өзі аяқталады. Жабық және бекітілген кезеңдер өз сандарын сақтайды.')
        ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO

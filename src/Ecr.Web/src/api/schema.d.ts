@@ -45813,6 +45813,8 @@ export interface components {
              * @description Звітний період.
              */
             periodKey: number;
+            /** @description Name of the `PeriodKind` of the project (J17), filled by the list; `null` - not known. */
+            periodKind?: null | string;
             /**
              * @description ✎ D-461: причина ручного значення замість формули (`aud.CellChange.Reason`, `Origin = FormulaOverride`);
              *     `null` — інші походження.
@@ -47149,6 +47151,8 @@ export interface components {
              * @description Як у SubmissionTargetDto.
              */
             anchorUnapprovedSourcePeriodKey: null | number;
+            /** @description As in SubmissionTargetDto. */
+            anchorUnapprovedSourcePeriodKind?: null | string;
             /** @description Як у SubmissionTargetDto. */
             monthColumnCodes: null | components["schemas"]["MonthColumnRefDto"][];
             /** @description Стан кожного місяця, що має місячні колонки, за зростанням періоду. */
@@ -48877,6 +48881,11 @@ export interface components {
              * @description Період запиту (місяць на екрані).
              */
             periodKey: number;
+            /**
+             * Format: date-time
+             * @description When the server began to read this state (UTC). Answers do not come in the order they were read; the page keeps the later one (F80).
+             */
+            readAt?: null | string;
             /**
              * @description Застаріло хоч в одному місяці, який МОЖНА перерахувати (Q3, рішення людини 26.11): застарілість закритих, ще не
              *     відкритих, затверджених місяців і архівованого проєкту — не попередження, а довідка (IReadOnlyList&lt;CalcStaleMonthDto&gt; DocumentCalcStatusDto.StaleMonths з
@@ -53970,6 +53979,8 @@ export interface components {
              * @description ✎ D-6: поданий місяць — місяць документа-джерела HSE400, ще не затверджений, через який сервер відхилить затвердження цього місяця (sourceMonthNotApproved); null — перешкоди немає.
              */
             unapprovedSourcePeriodKey?: null | number;
+            /** @description Name of the `PeriodKind` of the project of the source (J17); `null` - no obstacle, or not known. */
+            unapprovedSourcePeriodKind?: null | string;
         };
         /** @description Псевдонім місячного входу у відповіді. */
         MonthInputAliasDto: {
@@ -54046,6 +54057,8 @@ export interface components {
              * @description Як int? MonthColumnStatusDto.UnapprovedSourcePeriodKey.
              */
             unapprovedSourcePeriodKey: null | number;
+            /** @description As in MonthColumnStatusDto. */
+            unapprovedSourcePeriodKind?: null | string;
         };
         /** @description Move an entry (re-parent and/or re-level and/or re-order). */
         MoveRegistryEntryRequest: {
@@ -63680,9 +63693,11 @@ export interface components {
             sourceDocumentKey: null | string;
             /**
              * Format: int32
-             * @description Місяць документа-джерела `yyyyMM`.
+             * @description Period of the source document that has the month (J17): 202602 is February or the second quarter.
              */
             sourcePeriodKey: number;
+            /** @description Name of the `PeriodKind` of the project of the source; `null` - not known, the key is a month. */
+            sourcePeriodKind?: null | string;
             /** @description Код проєкту документа-джерела; `null` — читач не може відкрити документ-джерело. */
             sourceProjectCode: null | string;
             /** @description ✎ Лише `SourceMonthEmpty` і `SourceStreamAmbiguous`: потоки без складу; `null` — читач не може відкрити джерело. */
@@ -64005,6 +64020,8 @@ export interface components {
              * @description ✎ D-6: місяць документа-джерела HSE400, ще не затверджений, через який сервер відхилить подання (аркуш неподаний) чи затвердження (аркуш поданий) цього періоду (sourceMonthNotApproved); null — перешкоди немає.
              */
             unapprovedSourcePeriodKey?: null | number;
+            /** @description Name of the `PeriodKind` of the project of the source (J17); `null` - no obstacle, or not known. */
+            unapprovedSourcePeriodKind?: null | string;
         };
         /** @description Цільовий період подання аркуша і статуси місячних колонок (D-441). */
         SubmissionTargetDto: {
@@ -64013,6 +64030,8 @@ export interface components {
              * @description ✎ D-6: аркуш за період запиту поданий (у будь-якому стані періоду, зокрема закритому) — місяць документа-джерела HSE400, ще не затверджений, через який сервер відхилить його затвердження; null — перешкоди немає.
              */
             anchorUnapprovedSourcePeriodKey?: null | number;
+            /** @description Name of the `PeriodKind` of the project of that source (J17); `null` - no obstacle, or not known. */
+            anchorUnapprovedSourcePeriodKind?: null | string;
             /** @description ✎ W15z M4: місяць кожної місячної колонки аркуша (`IsMonthColumn`/`MonthNumber`) — факт шаблону, незалежно від календаря й розкладки таблиці (річний проєкт HSE400 статусів `MonthColumns` не має): куди вести посилання на місяць річного документа. Схованих таблиць немає; `null` — аркуша немає у версії. */
             monthColumnCodes?: null | components["schemas"]["MonthColumnRefDto"][];
             /** @description Місячні колонки таблиць `MonthsInColumns` аркуша зі станом свого періоду. */
@@ -64117,6 +64136,8 @@ export interface components {
              * @description Month.
              */
             periodKey: number;
+            /** @description Name of the `PeriodKind` of the project; `null` - a publication stored before it was written. */
+            periodKind?: null | string;
         };
         /** @description Версія, перемкнена групою. */
         SwitchedVersionDto: {
@@ -64305,6 +64326,8 @@ export interface components {
              * @description Період повідомлення.
              */
             periodKey: number;
+            /** @description Name of the `PeriodKind` of the project: 202602 is February or the second quarter; `null` - not known. */
+            periodKind?: null | string;
             /** @description ✎ Порція 6: аркуш таблиці — посилання веде саме на неї. */
             sheetCode?: null | string;
             /**
@@ -67410,6 +67433,8 @@ export interface components {
              * @description Звітний період.
              */
             periodKey: number;
+            /** @description Name of the `PeriodKind` of the project (J17), filled by the list; `null` - not known. */
+            periodKind?: null | string;
             /** @description Код аркуша; `null` — визначення вже немає. */
             sheetCode: null | string;
             /**

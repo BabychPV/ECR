@@ -366,9 +366,9 @@ public sealed class PeriodAccessRuleTests
     /// <remarks>Мутація: <c>DetailIn</c> повертає <c>Detail</c> — тест червоний (українське речення).</remarks>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage2)]
-    [InlineData("en", "Month 08.2026 is outside the validity period (2026-01-01 — 2026-06-30).")]
-    [InlineData("ru", "Месяц 08.2026 вне срока действия (2026-01-01 — 2026-06-30).")]
-    [InlineData("kz", "08.2026 айы жарамдылық мерзімінен тыс (2026-01-01 — 2026-06-30).")]
+    [InlineData("en", "08.2026 is outside the validity period (2026-01-01 — 2026-06-30).")]
+    [InlineData("ru", "08.2026: вне срока действия (2026-01-01 — 2026-06-30).")]
+    [InlineData("kz", "08.2026 кезеңі жарамдылық мерзімінен тыс (2026-01-01 — 2026-06-30).")]
     public void Пояснення_правила_мовою_читача(string language, string expected)
     {
         var rule = PeriodAccessRuleDef

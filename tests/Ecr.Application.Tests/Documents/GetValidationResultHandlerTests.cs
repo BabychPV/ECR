@@ -9,6 +9,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
 
@@ -115,7 +116,10 @@ public sealed class GetValidationResultHandlerTests
     [Trait("Requirement", "F03")]
     [InlineData(false, 202601, 13)]
     [InlineData(true, 202602, 23)]
-    public async Task A_number_shared_by_the_year_is_named_once_when_the_months_have_two_versions(bool januarySubmitted, int month, int table)
+    [InlineData(false, 202601, 13, "VolumeNew")]
+    [InlineData(true, 202602, 23, "VolumeNew")]
+    public async Task A_number_shared_by_the_year_is_named_once_when_the_months_have_two_versions(
+        bool januarySubmitted, int month, int table, string februaryColumn = ColumnCode)
     {
         int[] months = [202601, 202602];
         _user.Language.Returns("en");
@@ -131,7 +135,8 @@ public sealed class GetValidationResultHandlerTests
             SetId(sheet, sheetId);
             var def = new TableDef(sheetId, EcrCode.Create("T3"), Text("T3"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
             SetId(def, tableId);
-            var column = new ColumnDef(tableId, EcrCode.Create(ColumnCode), Text(ColumnCode), 1, CellDataType.Decimal);
+            var code = i == 0 ? ColumnCode : februaryColumn;
+            var column = new ColumnDef(tableId, EcrCode.Create(code), Text(code), 1, CellDataType.Decimal);
             SetId(column, tableId + 100);
             def.AddColumn(column);
             sheet.AddTable(def);
@@ -140,7 +145,7 @@ public sealed class GetValidationResultHandlerTests
             _documents.GetTemplateVersionIdForPeriodAsync(DocumentId, key, Arg.Any<CancellationToken>()).Returns(versionId);
             router.GetDocumentAsync(DocumentId, new PeriodKey(key), Arg.Any<CancellationToken>())
                 .Returns(new MonthRoutingDocument(DocumentId, AccessBuilder.ProjectId, versionId));
-            var found = new ValidationMessage(ValidationSeverity.Error, UnitLimitIssues.RuleCode, "140 is not possible.", tableId, "row-1", ColumnCode, false)
+            var found = new ValidationMessage(ValidationSeverity.Error, UnitLimitIssues.RuleCode, "140 is not possible.", tableId, "row-1", code, false)
             {
                 Params = new Dictionary<string, string>
                 {
@@ -163,12 +168,23 @@ public sealed class GetValidationResultHandlerTests
         workflow.GetSheetsForPeriodsAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<int, IReadOnlyList<Ecr.Domain.Entities.Workflow.ApprovalState>> { [months[0]] = [january] });
 
-        var year = await new GetValidationResultHandler(
-                _results, _documents, _metadata, _access, _user, _versions, _catalog, monthRouter: router, workflow: workflow)
+        // The move of February renamed the column: what says so are the pairs kept by the moves of the project.
+        var paths = Substitute.For<IColumnPathMapper>();
+        paths.LineageAsync(Arg.Any<IReadOnlyCollection<int>>(), DocumentId, Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyCollection<int>>().ToDictionary(id => id, _ => (IReadOnlyList<int>)[113, 123]));
+
+        await using var services = new ServiceCollection()
+            .AddSingleton(_results).AddSingleton(_documents).AddSingleton(_metadata).AddSingleton(_access).AddSingleton(_user).AddSingleton(_versions)
+            .AddSingleton(_catalog).AddSingleton(router).AddSingleton(workflow).AddSingleton(paths)
+            .BuildServiceProvider();
+        var year = await ActivatorUtilities.CreateInstance<GetValidationResultHandler>(services)
             .ReadYearAsync(DocumentId, new PeriodKey(months[0]), CancellationToken.None);
 
         var named = Assert.Single(year!.Messages);
-        Assert.Equal((month, table), (named.PeriodKey, named.Message.TableDefId));
+        Assert.Equal(
+            (month, table, januarySubmitted ? februaryColumn : ColumnCode), (named.PeriodKey, named.Message.TableDefId, named.Message.ColumnCode));
+        await paths.Received(februaryColumn == ColumnCode ? 0 : 1)
+            .LineageAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<long?>(), Arg.Any<CancellationToken>());
 
         static TemplateVersionSnapshot Snapshot(int versionId, params SheetDef[] of)
             => new(versionId, 0, of, new Dictionary<int, ColumnDef>(), new Dictionary<(int, string), RowDef>());

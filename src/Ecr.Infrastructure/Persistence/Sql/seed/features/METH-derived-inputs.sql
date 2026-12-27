@@ -10,7 +10,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'methodologies.derivedField', N'en', N'Field', 1),
     (N'methodologies.derivedRequirement', N'en', N'Requirement', 1),
     (N'methodologies.derivedRequired', N'en', N'Required to submit', 1),
-    (N'methodologies.derivedOtherMonths', N'en', N'Reads another month — not required yet', 1),
+    (N'methodologies.derivedOtherMonths', N'en', N'Reads another period — not required yet', 1),
     (N'methodologies.severityHint', N'en', N'Block — an empty column blocks saving the row; Warn — only a warning; Optional — the field may stay empty (this also relaxes the automatic requirement of a field the script reads).', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
@@ -35,8 +35,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'methodologies.derivedRequirement', N'kz', N'Талап'),
     (N'methodologies.derivedRequired', N'ru', N'Обязательно для подачи'),
     (N'methodologies.derivedRequired', N'kz', N'Тапсыру үшін міндетті'),
-    (N'methodologies.derivedOtherMonths', N'ru', N'Читает другой месяц — пока не обязательно'),
-    (N'methodologies.derivedOtherMonths', N'kz', N'Басқа айды оқиды — әзірге міндетті емес'),
+    (N'methodologies.derivedOtherMonths', N'ru', N'Читает другой период — пока не обязательно'),
+    (N'methodologies.derivedOtherMonths', N'kz', N'Басқа кезеңді оқиды — әзірге міндетті емес'),
     (N'methodologies.severityHint', N'ru', N'«Блокировать» — пустой столбец не даёт сохранить строку; «Предупреждать» — только предупреждение; «Необязательное» — поле может оставаться пустым (это ослабляет и автоматическое требование поля, которое читает скрипт).'),
     (N'methodologies.severityHint', N'kz', N'«Бұғаттау» — бос баған жолды сақтауға жол бермейді; «Ескерту» — тек ескерту; «Міндетті емес» — өріс бос қалуы мүмкін (бұл скрипт оқитын өрістің автоматты талабын да жұмсартады).')
        ) AS v ([Key], Lang, Val)

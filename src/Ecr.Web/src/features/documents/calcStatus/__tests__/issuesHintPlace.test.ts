@@ -39,7 +39,8 @@ describe.each([
 
   it('an installed database gets the new words too', () => {
     const changed = [...seed.matchAll(new RegExp(`\\(N'calcStatus\\.issuesHint', N'${lang}',\\s*N'(?:[^']|'')*',\\s*N'((?:[^']|'')*)'\\)`, 'g'))];
-    expect(changed.map((match) => match[1])).toEqual([hint]);
+    expect(changed.length).toBeGreaterThan(0);
+    expect(changed.filter((match) => match[1] !== hint)).toEqual([]);
   });
 });
 

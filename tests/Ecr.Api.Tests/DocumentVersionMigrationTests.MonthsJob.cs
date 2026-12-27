@@ -305,8 +305,8 @@ public sealed partial class DocumentVersionMigrationTests
     private static async Task<IReadOnlyList<ActiveRecalculationFact>> ActiveAsync(EcrApiFactory app, long documentId, int year)
     {
         await using var scope = app.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IDocumentCalcStatusStore>()
-            .ActiveAsync(documentId, year, CancellationToken.None).ConfigureAwait(false);
+        return (await scope.ServiceProvider.GetRequiredService<IDocumentCalcStatusStore>()
+            .ActiveAsync(documentId, year, CancellationToken.None).ConfigureAwait(false)).Jobs;
     }
 
     private async Task<IReadOnlyList<JobProgress>> MonthsJobsAsync(Scenario s, bool live)

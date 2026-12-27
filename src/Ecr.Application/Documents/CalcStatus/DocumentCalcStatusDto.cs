@@ -30,6 +30,9 @@ namespace Ecr.Application.Documents.CalcStatus;
 /// є новіший успішний прогін).
 /// </param>
 /// <param name="SourceRefresh">The newest values of the sources are on their way to the month on the screen, or did not come; <c>null</c> - neither.</param>
+/// <param name="ReadAt">
+/// When the server began to read this state (UTC). Answers do not come in the order they were read; the page keeps the later one (F80).
+/// </param>
 public sealed record DocumentCalcStatusDto(
     long DocumentId,
     int PeriodKey,
@@ -41,7 +44,8 @@ public sealed record DocumentCalcStatusDto(
     IReadOnlyList<CalcActiveJobDto> ActiveJobs,
     DateTime? CalculatedAt,
     CalcFailureDto? LastFailure,
-    SourceRefreshStateDto? SourceRefresh = null);
+    SourceRefreshStateDto? SourceRefresh = null,
+    DateTime? ReadAt = null);
 
 /// <summary>The newest values of the sources are on their way to the document, or did not come.</summary>
 /// <param name="State"><c>Waiting</c>, <c>Reading</c>, <c>Writing</c> or <c>Failed</c>.</param>

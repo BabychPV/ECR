@@ -1,0 +1,15 @@
+/* `AlignedFields`: every field takes the four rows label / hint / input / error of the common grid, so a longer label moves both inputs. */
+.ecr-aligned-fields {
+  display: grid;
+  grid-template-columns: repeat(var(--ecr-aligned-columns), minmax(0, 1fr));
+  column-gap: var(--mantine-spacing-xs);
+  margin-block-end: calc(-1 * var(--mantine-spacing-xs));
+}
+
+.ecr-aligned-fields > * {
+  display: grid;
+  grid-row: span 4;
+  grid-template-rows: subgrid;
+  align-content: start;
+  margin-block-end: var(--mantine-spacing-xs);
+}

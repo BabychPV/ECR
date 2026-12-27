@@ -927,8 +927,10 @@
 }
 
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name .ecr-header-required-count {
+  position: relative;
+  z-index: 1;
   box-sizing: border-box;
-  min-width: 20px;
+  min-width: 24px;
   height: 20px;
   margin-inline-start: 4px;
   padding: 0 5px;
@@ -938,6 +940,13 @@
   justify-content: center;
   line-height: 1;
   overflow: visible;
+}
+
+/* J11: the ring is as high as the lines allow, a click is taken by 24 px (WCAG 2.5.8): the free place is above it, a line of its own stands below. */
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name .ecr-header-required-count::after {
+  position: absolute;
+  inset: -6px 0 -1px;
+  content: '';
 }
 
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-unit {
@@ -991,10 +1000,11 @@
   max-height: 1.1em;
 }
 
-/* Four lines don't fit the head: with a month state the unit and "added later" share the last one, each cut by its own ellipsis. */
+/* Four lines don't fit the head: with a month state the unit and "added later" share the last one. The unit is
+ * whole as long as three letters of "added later" fit beside it: that text is whole in the hint, the unit is nowhere else. */
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late):has(> .ecr-header-name > .ecr-header-month-status):has(> .ecr-header-unit) {
   display: grid;
-  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  grid-template-columns: fit-content(calc(100% - 3em)) minmax(0, 1fr);
   column-gap: 0.5em;
   align-content: center;
 }
@@ -1004,7 +1014,6 @@
 }
 
 :root revo-grid[theme] revogr-header .rgHeaderCell.ecr-header-numeric .ecr-header-two-line:has(> .ecr-header-late):has(> .ecr-header-name > .ecr-header-month-status):has(> .ecr-header-unit) {
-  grid-template-columns: minmax(0, 1fr) fit-content(45%);
   justify-items: end;
 }
 
@@ -1012,6 +1021,29 @@
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) .ecr-header-required-count,
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status):not(:last-child) .ecr-header-required-count {
   height: 18px;
+}
+
+/* The first of three lines stands at the upper edge of the head: what is missing above to 24 px is taken below, where the state gives way (next rule). */
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line:has(> .ecr-header-late) .ecr-header-required-count::after,
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status):not(:last-child) .ecr-header-required-count::after {
+  inset-block-end: -7px;
+}
+
+/* So the counter stands at the edge of the column, and the line of the state ends before it: 41 px are three digits with their distance. */
+:root revo-grid[theme] revogr-header .rgHeaderCell:not(.ecr-header-numeric) > .header-content:has(.ecr-header-name:not(:last-child) > .ecr-header-month-status):has(.ecr-header-required-count) {
+  flex-grow: 1;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name:has(> .ecr-header-month-status):has(.ecr-header-required-count):not(:last-child) > .ecr-header-month-status {
+  max-width: calc(100% - 41px);
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell.ecr-header-numeric .ecr-header-name:has(> .ecr-header-month-status):has(.ecr-header-required-count):not(:last-child) > .ecr-header-month-status {
+  margin-inline-end: 41px;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell:not(.ecr-header-numeric) .ecr-header-name:has(> .ecr-header-month-status):not(:last-child) .ecr-header-required:has(+ .ecr-header-required-count) {
+  margin-inline-end: auto;
 }
 
 /*

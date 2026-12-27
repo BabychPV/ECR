@@ -6797,6 +6797,13 @@
             "format": "int32",
             "type": "integer"
           },
+          "periodKind": {
+            "description": "Name of the `PeriodKind` of the project (J17), filled by the list; `null` - not known.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "reason": {
             "description": "✎ D-461: причина ручного значення замість формули (`aud.CellChange.Reason`, `Origin = FormulaOverride`);\n`null` — інші походження.",
             "type": [
@@ -9794,6 +9801,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "anchorUnapprovedSourcePeriodKind": {
+            "description": "As in SubmissionTargetDto.",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "monthColumnCodes": {
@@ -13674,6 +13688,14 @@
             "description": "Період запиту (місяць на екрані).",
             "format": "int32",
             "type": "integer"
+          },
+          "readAt": {
+            "description": "When the server began to read this state (UTC). Answers do not come in the order they were read; the page keeps the later one (F80).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "resultsStale": {
             "description": "Застаріло хоч в одному місяці, який МОЖНА перерахувати (Q3, рішення людини 26.11): застарілість закритих, ще не\nвідкритих, затверджених місяців і архівованого проєкту — не попередження, а довідка (IReadOnlyList&lt;CalcStaleMonthDto&gt; DocumentCalcStatusDto.StaleMonths з\n`recalculable = false`). `null` — не визначено (ResultsStaleUndeterminedReason? DocumentCalcStatusDto.ResultsStaleUndetermined).",
@@ -23987,6 +24009,13 @@
               "null",
               "integer"
             ]
+          },
+          "unapprovedSourcePeriodKind": {
+            "description": "Name of the `PeriodKind` of the project of the source (J17); `null` - no obstacle, or not known.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -24130,6 +24159,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "unapprovedSourcePeriodKind": {
+            "description": "As in MonthColumnStatusDto.",
+            "type": [
+              "null",
+              "string"
             ]
           }
         },
@@ -44744,9 +44780,16 @@
             ]
           },
           "sourcePeriodKey": {
-            "description": "Місяць документа-джерела `yyyyMM`.",
+            "description": "Period of the source document that has the month (J17): 202602 is February or the second quarter.",
             "format": "int32",
             "type": "integer"
+          },
+          "sourcePeriodKind": {
+            "description": "Name of the `PeriodKind` of the project of the source; `null` - not known, the key is a month.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "sourceProjectCode": {
             "description": "Код проєкту документа-джерела; `null` — читач не може відкрити документ-джерело.",
@@ -45567,6 +45610,13 @@
               "null",
               "integer"
             ]
+          },
+          "unapprovedSourcePeriodKind": {
+            "description": "Name of the `PeriodKind` of the project of the source (J17); `null` - no obstacle, or not known.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -45586,6 +45636,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "anchorUnapprovedSourcePeriodKind": {
+            "description": "Name of the `PeriodKind` of the project of that source (J17); `null` - no obstacle, or not known.",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "monthColumnCodes": {
@@ -45857,6 +45914,13 @@
             "description": "Month.",
             "format": "int32",
             "type": "integer"
+          },
+          "periodKind": {
+            "description": "Name of the `PeriodKind` of the project; `null` - a publication stored before it was written.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -46234,6 +46298,13 @@
             "description": "Період повідомлення.",
             "format": "int32",
             "type": "integer"
+          },
+          "periodKind": {
+            "description": "Name of the `PeriodKind` of the project: 202602 is February or the second quarter; `null` - not known.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "sheetCode": {
             "description": "✎ Порція 6: аркуш таблиці — посилання веде саме на неї.",
@@ -53409,6 +53480,13 @@
             "description": "Звітний період.",
             "format": "int32",
             "type": "integer"
+          },
+          "periodKind": {
+            "description": "Name of the `PeriodKind` of the project (J17), filled by the list; `null` - not known.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "sheetCode": {
             "description": "Код аркуша; `null` — визначення вже немає.",

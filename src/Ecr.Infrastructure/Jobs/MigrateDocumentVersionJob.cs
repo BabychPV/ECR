@@ -84,23 +84,40 @@ public sealed class MigrateDocumentVersionJob(
             ["documents"] = report.DocumentCount.ToString(CultureInfo.InvariantCulture),
             ["values"] = report.TransferredValues.ToString(CultureInfo.InvariantCulture),
         };
+        var mappings = MappingsOf(report);
         if (report.TypedNotRecognised is { } typed)
         {
             // F183: the preview is closed by now, or nobody has looked at one: the result itself names the columns.
-            await progress.ReportAsync(100, TypedMessage(parameters, typed), ct).ConfigureAwait(false);
+            await progress.ReportAsync(100, TypedMessage(parameters, typed, mappings), ct).ConfigureAwait(false);
             return;
         }
 
         parameters["mappingsRemapped"] = report.MappingsRemapped.ToString(CultureInfo.InvariantCulture);
         parameters["mappingsUnmapped"] = report.MappingsUnmapped.ToString(CultureInfo.InvariantCulture);
-        await progress.ReportKeyAsync(100, "jobs.migrateDone", parameters, ct).ConfigureAwait(false);
+        await progress
+            .ReportAsync(100, WithMappings(new JobProgressMessageEnvelope("jobs.migrateDone", parameters), mappings), ct).ConfigureAwait(false);
     }
+
+    /// <summary>B09: what the move did with the mappings of the sources; <c>null</c> - nothing to say.</summary>
+    private static Dictionary<string, string>? MappingsOf(VersionMigrationRunResult report)
+        => report.MappingsRemapped == 0 && report.PausedMappingsLeft == 0
+            ? null
+            : new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["mappingsRemapped"] = report.MappingsRemapped.ToString(CultureInfo.InvariantCulture),
+                ["mappingsPaused"] = report.PausedMappingsLeft.ToString(CultureInfo.InvariantCulture),
+            };
+
+    /// <summary>The message, after the sentence about the mappings when there is one: an outer message, so no other text has to know of it.</summary>
+    private static string WithMappings(JobProgressMessageEnvelope done, IReadOnlyDictionary<string, string>? mappings)
+        => JobProgressMessageCodec.Encode(mappings is null ? done : new JobProgressMessageEnvelope("jobs.migrateMappings", mappings, done));
 
     /// <summary>
     /// The result that names the columns. When not all of them fit into the message, it names the first ones whole, says how many there are and where the
     /// full list is: a code cut in the middle would be another column.
     /// </summary>
-    internal static string TypedMessage(IReadOnlyDictionary<string, string> parameters, IReadOnlyList<string> columns)
+    internal static string TypedMessage(
+        IReadOnlyDictionary<string, string> parameters, IReadOnlyList<string> columns, IReadOnlyDictionary<string, string>? mappings = null)
     {
         var all = Message("jobs.migrateDoneTyped", string.Join(", ", columns));
         if (columns.Count > 0 && all.Length <= JobProgressMessageCodec.MaxEncodedLength)
@@ -123,13 +140,15 @@ public sealed class MigrateDocumentVersionJob(
         return best;
 
         string Message(string key, string named)
-            => JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
-                key,
-                new Dictionary<string, string>(parameters, StringComparer.Ordinal)
-                {
-                    ["count"] = columns.Count.ToString(CultureInfo.InvariantCulture),
-                    ["columns"] = named,
-                }));
+            => WithMappings(
+                new JobProgressMessageEnvelope(
+                    key,
+                    new Dictionary<string, string>(parameters, StringComparer.Ordinal)
+                    {
+                        ["count"] = columns.Count.ToString(CultureInfo.InvariantCulture),
+                        ["columns"] = named,
+                    }),
+                mappings);
     }
 
     /// <summary>Пише прогрес окремим скоупом і не частіше за інтервал, окрім зміни стадії.</summary>

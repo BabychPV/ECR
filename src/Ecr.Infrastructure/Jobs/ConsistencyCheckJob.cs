@@ -676,8 +676,10 @@ public sealed class ConsistencyCheckJob(
                 StaleApprovedDependentRule,
                 ("documentId", s.DocumentId),
                 ("periodKey", s.PeriodKey),
+                ("periodKind", s.PeriodKind?.ToString() ?? string.Empty),
                 ("sourceDocumentId", s.SourceDocumentId),
                 ("sourcePeriodKey", s.SourcePeriodKey),
+                ("sourcePeriodKind", s.SourcePeriodKind?.ToString() ?? string.Empty),
                 ("reason", s.Reason)),
             s.PeriodKey))];
     }

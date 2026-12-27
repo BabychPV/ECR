@@ -36,7 +36,8 @@ public interface IDocumentCalcStatusStore
     /// <param name="documentId">Документ.</param>
     /// <param name="year">Year on the screen: a job of formulas is listed only when it touches this year, as the gate holds it.</param>
     /// <param name="ct">Токен скасування.</param>
-    public Task<IReadOnlyList<ActiveRecalculationFact>> ActiveAsync(long documentId, int year, CancellationToken ct);
+    /// <returns>The jobs, and the moment before anything of them was read.</returns>
+    public Task<ActiveRecalculations> ActiveAsync(long documentId, int year, CancellationToken ct);
 
     /// <summary>Кінець останнього актуального прогону документа (власного чи проєктного) за періоди.</summary>
     /// <param name="documentId">Документ.</param>
@@ -97,6 +98,11 @@ public sealed record ApprovedReadsCause(bool DataChanged, IReadOnlyList<Approved
 /// <param name="PublishedAt">When it was published, UTC.</param>
 public sealed record ApprovedVersionChange(
     int MethodologyId, string Code, LocalizedText NameL10n, string? ApprovedVersion, string Version, DateTime PublishedAt);
+
+/// <summary>What <see cref="IDocumentCalcStatusStore.ActiveAsync"/> has read.</summary>
+/// <param name="ReadAt">When the reading began (UTC), by the clock of the database: the one clock that all web servers share.</param>
+/// <param name="Jobs">The jobs.</param>
+public sealed record ActiveRecalculations(DateTime ReadAt, IReadOnlyList<ActiveRecalculationFact> Jobs);
 
 /// <summary>Задача перерахунку документа в черзі чи в роботі.</summary>
 /// <param name="JobId">Задача.</param>

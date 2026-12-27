@@ -125,10 +125,10 @@ public sealed class PermitMonthCoverageTests
         }
 
         var one = ValidationMessageTemplates.Render(ValidationMessageTemplates.PermitCalculatedNotCoveringOne, "en", p);
-        Assert.Contains("valid in that month", one, StringComparison.Ordinal);
+        Assert.Contains("valid in that period", one, StringComparison.Ordinal);
         Assert.DoesNotContain("clear", one, StringComparison.OrdinalIgnoreCase);
         var many = ValidationMessageTemplates.Render(ValidationMessageTemplates.PermitCalculatedNotCovering, "en", p);
-        Assert.Contains("valid in those months", many, StringComparison.Ordinal);
+        Assert.Contains("valid in those periods", many, StringComparison.Ordinal);
         Assert.DoesNotContain("clear", many, StringComparison.OrdinalIgnoreCase);
     }
 }

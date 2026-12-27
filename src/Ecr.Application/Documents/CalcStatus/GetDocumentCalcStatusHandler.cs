@@ -99,7 +99,9 @@ public sealed class GetDocumentCalcStatusHandler(
         }
 
         var me = currentUser.UserId;
-        var jobs = (await store.ActiveAsync(documentId, key.Year, ct).ConfigureAwait(false))
+        // The first reading of the state: everything below is read after its moment.
+        var found = await store.ActiveAsync(documentId, key.Year, ct).ConfigureAwait(false);
+        var jobs = found.Jobs
             .OrderBy(j => j.State == "Running" ? 0 : 1)
             .ThenBy(j => j.QueuedAt)
             .ToList();
@@ -138,13 +140,21 @@ public sealed class GetDocumentCalcStatusHandler(
         // A job that is seen changes what is owed after it: what was asked about before this moment is not kept any more.
         if (afterJob || active.Count > 0)
         {
-            cache?.Set(OwedKey(documentId, key.Value), new OwedAnswer(Stopwatch.GetTimestamp(), null), QuestionLifetime);
+            cache?.Set(OwedKey(documentId, key.Value), new OwedAnswer(Stopwatch.GetTimestamp(), found.ReadAt, null), QuestionLifetime);
         }
 
-        if (active.Count == 0 && await IsOwedAsync(documentId, key.Value, ct).ConfigureAwait(false))
+        // What the gate has said may be known from a moment ago. The answer is as old as that then, or the page would keep it instead of one that
+        // was read in between (F80).
+        var readAt = found.ReadAt;
+        if (active.Count == 0)
         {
-            active.Add(new CalcActiveJobDto(
-                CalcJobKinds.Owed, "Queued", CalcJobKinds.Owed, 0, null, null, null, null, null, null, null, Own: false, StartedByDisplayName: null));
+            var (owed, knownSince) = await IsOwedAsync(documentId, key.Value, found.ReadAt, ct).ConfigureAwait(false);
+            readAt = knownSince < readAt ? knownSince : readAt;
+            if (owed)
+            {
+                active.Add(new CalcActiveJobDto(
+                    CalcJobKinds.Owed, "Queued", CalcJobKinds.Owed, 0, null, null, null, null, null, null, null, Own: false, StartedByDisplayName: null));
+            }
         }
 
         var refresh = refreshes is null ? null : await RefreshAsync(documentId, key.Value, year is not null, hidden, ct).ConfigureAwait(false);
@@ -164,25 +174,26 @@ public sealed class GetDocumentCalcStatusHandler(
                     failure.JobId, Utc(failure.FailedAt)!.Value, failure.ErrorCode, failure.CorrelationId,
                     CalcJobKinds.Of(failure.TargetKey ?? failure.JobId, failure.CreatedByUserId),
                     Own: me is not null && failure.CreatedByUserId == me),
-            refresh);
+            refresh,
+            Utc(readAt));
     }
 
     /// <summary>
     /// Whether the gate holds the month for a calculation. A refresh from the sources is told by <see cref="DocumentCalcStatusDto.SourceRefresh"/>;
     /// a stored recalculation that could not be read for too long holds nothing. One answer for all readers: it says nothing about whose
-    /// calculation it is, or of which month.
+    /// calculation it is, or of which month. With it goes the moment since when it is known, by the clock of the database.
     /// </summary>
-    private async Task<bool> IsOwedAsync(long documentId, int periodKey, CancellationToken ct)
+    private async Task<(bool Owed, DateTime KnownSince)> IsOwedAsync(long documentId, int periodKey, DateTime now, CancellationToken ct)
     {
         if (gate is null)
         {
-            return false;
+            return (false, now);
         }
 
         var cacheKey = OwedKey(documentId, periodKey);
         if (cache is not null && cache.TryGetValue(cacheKey, out OwedAnswer? known) && known?.Owed is { } answer)
         {
-            return answer;
+            return (answer, known.ReadAt);
         }
 
         var askedAt = Stopwatch.GetTimestamp();
@@ -192,14 +203,17 @@ public sealed class GetDocumentCalcStatusHandler(
         // Answers do not come in the order of the questions: one asked before a job has ended does not take the place of a newer one.
         if (cache is not null && !(cache.TryGetValue(cacheKey, out OwedAnswer? newer) && newer?.AskedAt > askedAt))
         {
-            cache.Set(cacheKey, new OwedAnswer(askedAt, owed), CacheLifetime);
+            cache.Set(cacheKey, new OwedAnswer(askedAt, now, owed), CacheLifetime);
         }
 
-        return owed;
+        return (owed, now);
     }
 
-    /// <summary>What the gate said and when it was asked; without <c>Owed</c> - a job was seen then, and nothing was asked since.</summary>
-    private sealed record OwedAnswer(long AskedAt, bool? Owed);
+    /// <summary>
+    /// What the gate said and when it was asked: <c>AskedAt</c> orders the questions of this server, <c>ReadAt</c> is of the clock of the
+    /// database. Without <c>Owed</c> - a job was seen then, and nothing was asked since.
+    /// </summary>
+    private sealed record OwedAnswer(long AskedAt, DateTime ReadAt, bool? Owed);
 
     private static string OwedKey(long documentId, int periodKey)
         => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"calc-owed:{documentId}:{periodKey}");

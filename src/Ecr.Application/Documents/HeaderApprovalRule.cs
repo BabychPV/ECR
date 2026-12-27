@@ -54,12 +54,13 @@ public static class HeaderApprovalRule
     /// <param name="documentId">Document.</param>
     /// <param name="states">All states of its sheets, read under the lock.</param>
     /// <param name="affects">Whether the change reaches the month.</param>
+    /// <param name="periods">What the periods of the project are; asked only by a refusal.</param>
     /// <param name="ct">Cancellation.</param>
     /// <exception cref="AccessDeniedException"><c>ECR-ACCS-0403</c>.</exception>
     public static Task EnsureNoApprovedMonthAsync(
         IAccessDecisionService access, IDocumentStore documents, IMetadataCache metadata, AccessProfile profile, long documentId,
-        IReadOnlyCollection<ApprovalState> states, Func<int, bool> affects, CancellationToken ct)
-        => EnsureAsync(access, documents, metadata, profile, documentId, states, affects, sheetCode: null, MessageKey, ct);
+        IReadOnlyCollection<ApprovalState> states, Func<int, bool> affects, IPeriodStore periods, CancellationToken ct)
+        => EnsureAsync(access, documents, metadata, profile, documentId, states, affects, sheetCode: null, MessageKey, periods, ct);
 
     /// <summary>
     /// The same for the permit history of a row: only the months of its own sheet, or of its own copy of the sheet; for months the
@@ -76,14 +77,16 @@ public static class HeaderApprovalRule
     /// <param name="sheetCode">Code of the row's sheet.</param>
     /// <param name="sheetCopyId">Its copy; <c>null</c> - the original.</param>
     /// <param name="undo">The last permit is taken back, not a new one added.</param>
+    /// <param name="periods">What the periods of the project are; asked only by a refusal.</param>
     /// <param name="ct">Cancellation.</param>
     /// <exception cref="AccessDeniedException"><c>ECR-ACCS-0403</c>.</exception>
     public static Task EnsureNoApprovedMonthOfRowAsync(
         IAccessDecisionService access, IDocumentStore documents, IMetadataCache metadata, AccessProfile profile, long documentId,
-        IReadOnlyCollection<ApprovalState> states, Func<int, bool> affects, string sheetCode, long? sheetCopyId, bool undo, CancellationToken ct)
+        IReadOnlyCollection<ApprovalState> states, Func<int, bool> affects, string sheetCode, long? sheetCopyId, bool undo, IPeriodStore periods,
+        CancellationToken ct)
         => EnsureAsync(
             access, documents, metadata, profile, documentId, [.. states.Where(s => s.SheetCopyId == sheetCopyId)], affects, sheetCode,
-            undo ? RowPermitUndoMessageKey : RowPermitMessageKey, ct);
+            undo ? RowPermitUndoMessageKey : RowPermitMessageKey, periods, ct);
 
     /// <summary>
     /// The states without those of months whose template version has no submission and approval: they stay from an earlier version,
@@ -106,7 +109,8 @@ public static class HeaderApprovalRule
 
     private static async Task EnsureAsync(
         IAccessDecisionService access, IDocumentStore documents, IMetadataCache metadata, AccessProfile profile, long documentId,
-        IReadOnlyCollection<ApprovalState> states, Func<int, bool> affects, string? sheetCode, string messageKey, CancellationToken ct)
+        IReadOnlyCollection<ApprovalState> states, Func<int, bool> affects, string? sheetCode, string messageKey, IPeriodStore periods,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(documents);
         ArgumentNullException.ThrowIfNull(metadata);
@@ -136,10 +140,11 @@ public static class HeaderApprovalRule
         var months = approved.Except(hidden)
             .Select(s => (codes.GetValueOrDefault(s.SheetDefId) ?? sheetCode ?? s.SheetDefId.ToString(CultureInfo.InvariantCulture), s.PeriodKey))
             .ToList();
+        var kind = months.Count == 0 ? null : await periods.FindPeriodKindAsync(documentId, ct).ConfigureAwait(false);
         if (sheetCode is null)
         {
             throw months.Count == 0 ? PatchDocumentHeaderHandler.Locked(EditDenyReason.DocumentSubmitted)
-                : Refusal(months, names, hidden.Count == 0 ? messageKey : AndHiddenMessageKey);
+                : Refusal(months, names, hidden.Count == 0 ? messageKey : AndHiddenMessageKey, kind: kind);
         }
 
         var undo = messageKey == RowPermitUndoMessageKey;
@@ -156,7 +161,7 @@ public static class HeaderApprovalRule
                 });
         }
 
-        throw Refusal(months, names, hidden.Count == 0 ? messageKey : undo ? RowPermitUndoAndHiddenMessageKey : RowPermitAndHiddenMessageKey);
+        throw Refusal(months, names, hidden.Count == 0 ? messageKey : undo ? RowPermitUndoAndHiddenMessageKey : RowPermitAndHiddenMessageKey, kind: kind);
     }
 
     /// <summary>Codes of the sheets of the states by id, and their names by code. A move «from a month» leaves the earlier months on another version, with other sheet ids.</summary>
@@ -188,11 +193,12 @@ public static class HeaderApprovalRule
     /// <param name="names">Names of the sheets by code.</param>
     /// <param name="messageKey">The text: <see cref="MessageKey"/> or <see cref="RowPermitMessageKey"/>.</param>
     /// <param name="anyHidden">There are others the person may not see: they are "…".</param>
+    /// <param name="kind">Kind of the periods of the project; <c>null</c> - months.</param>
     public static AccessDeniedException Refusal(
         IReadOnlyCollection<(string Sheet, int Period)> months, IReadOnlyDictionary<string, LocalizedText> names, string messageKey = MessageKey,
-        bool anyHidden = false)
+        bool anyHidden = false, PeriodKind? kind = null)
     {
-        var sheets = Documents.NamedMonths.WithHidden(DependentMonthsRule.Describe(months), anyHidden);
+        var sheets = Documents.NamedMonths.WithHidden(DependentMonthsRule.Describe(months, kind), anyHidden);
         return new AccessDeniedException(
             "ECR-ACCS-0403",
             $"Not changed while months are approved: {sheets}.",
@@ -201,7 +207,7 @@ public static class HeaderApprovalRule
                 ["messageKey"] = messageKey,
                 ["reason"] = nameof(EditDenyReason.DocumentApproved),
                 ["sheets"] = sheets,
-                ["sheetNames"] = Documents.NamedMonths.WithHidden(DependentMonthsRule.Describe(months, names), anyHidden),
+                ["sheetNames"] = Documents.NamedMonths.WithHidden(DependentMonthsRule.Describe(months, names, kind), anyHidden),
             });
     }
 }

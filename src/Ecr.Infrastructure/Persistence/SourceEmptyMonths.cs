@@ -596,7 +596,7 @@ public sealed class SourceEmptyMonths(
                 from d in db.Documents.AsNoTracking()
                 where ids.Contains(d.Id)
                 join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                select new { d.Id, p.Code, d.BusinessKey })
+                select new { d.Id, p.Code, d.BusinessKey, p.PeriodKind })
             .ToDictionaryAsync(d => d.Id, ct).ConfigureAwait(false);
 
         return
@@ -606,7 +606,10 @@ public sealed class SourceEmptyMonths(
                 .Where(f => f.Source is { } id && facts.ContainsKey(id))
                 .Select(f => (f.Month.DocumentId, new SourceEmptyMonthRow(
                     f.Month.PeriodKey, f.Month.Month, (f.Month.Year * 100) + f.Month.Month, f.Source!.Value,
-                    facts[f.Source.Value].Code, facts[f.Source.Value].BusinessKey, f.Rows, f.Kind))),
+                    facts[f.Source.Value].Code, facts[f.Source.Value].BusinessKey, f.Rows, f.Kind)
+                {
+                    SourcePeriodKind = facts[f.Source.Value].PeriodKind,
+                })),
         ];
     }
 

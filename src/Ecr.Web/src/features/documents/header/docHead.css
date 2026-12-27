@@ -287,6 +287,13 @@
   position: relative;
 }
 
+/* 22 px high, 2 px between the rows: a click is taken by 24 px (WCAG 2.5.8). The state in a column head relies on it (`cellEditors.css`). */
+.ecr-month-strip-btn::after {
+  position: absolute;
+  inset: -2px -1px;
+  content: '';
+}
+
 .ecr-month-strip-btn[data-waiting] {
   box-shadow: inset 0 0 0 1px var(--ecr-accent);
 }

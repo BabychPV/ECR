@@ -4,8 +4,8 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'grid.rowAttention.orphaned', N'ru', N'Значение справочника в этой строке недействительно в этом периоде (или удалено) — выберите действующее.'),
     (N'grid.rowAttention.orphaned', N'kz', N'Бұл жолдағы анықтамалық мәні осы кезеңде жарамсыз (немесе жойылған) — жарамдысын таңдаңыз.'),
-    (N'grid.rowAttention.locked', N'ru', N'Заблокировано: {months} — чтобы изменить, откройте месяц повторно.'),
-    (N'grid.rowAttention.locked', N'kz', N'Бұғатталған: {months} — өзгерту үшін айды қайта ашыңыз.'),
+    (N'grid.rowAttention.locked', N'ru', N'Заблокировано: {months} — чтобы изменить, откройте период повторно.'),
+    (N'grid.rowAttention.locked', N'kz', N'Бұғатталған: {months} — өзгерту үшін кезеңді қайта ашыңыз.'),
     (N'grid.rowAttention.open', N'ru', N'Показать строку «{row}» в замечаниях'),
     (N'grid.rowAttention.open', N'kz', N'«{row}» жолын ескертулерде көрсету'),
     (N'grid.rowAttention.count.one', N'ru', N'{count} строка требует внимания'),
@@ -18,8 +18,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'grid.rowAttention.count.other', N'kz', N'{count} жол назар аударуды қажет етеді'),
     (N'inspector.attention.title', N'ru', N'Строки, требующие внимания'),
     (N'inspector.attention.title', N'kz', N'Назар аударуды қажет ететін жолдар'),
-    (N'inspector.attention.lockedMonths', N'ru', N'{table}: заблокировано {months} — значения только для чтения. Чтобы изменить, откройте месяц повторно.'),
-    (N'inspector.attention.lockedMonths', N'kz', N'{table}: {months} бұғатталған — мәндер тек оқуға арналған. Өзгерту үшін айды қайта ашыңыз.'),
+    (N'inspector.attention.lockedMonths', N'ru', N'{table}: заблокировано {months} — значения только для чтения. Чтобы изменить, откройте период повторно.'),
+    (N'inspector.attention.lockedMonths', N'kz', N'{table}: {months} бұғатталған — мәндер тек оқуға арналған. Өзгерту үшін кезеңді қайта ашыңыз.'),
     (N'inspector.noIssuesChecked', N'ru', N'Проверено: правила всех доступных вам таблиц за {period}.'),
     (N'inspector.noIssuesChecked', N'kz', N'Тексерілді: сізге көрінетін барлық кестелердің {period} кезеңіне арналған ережелері.'),
     (N'inspector.checkedAt', N'ru', N'Время проверки: {time}.'),
@@ -37,14 +37,14 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'grid.rowAttention.orphaned', N'en', N'The registry value in this row is not valid for this period (or was removed) — choose a valid one.', 1),
-    (N'grid.rowAttention.locked', N'en', N'Locked: {months} — reopen the month to edit.', 1),
+    (N'grid.rowAttention.locked', N'en', N'Locked: {months} — reopen the period to edit.', 1),
     (N'grid.rowAttention.open', N'en', N'Show row “{row}” in Issues', 1),
     (N'grid.rowAttention.count.one', N'en', N'{count} row needs attention', 1),
     (N'grid.rowAttention.count.few', N'en', N'{count} rows need attention', 1),
     (N'grid.rowAttention.count.many', N'en', N'{count} rows need attention', 1),
     (N'grid.rowAttention.count.other', N'en', N'{count} rows need attention', 1),
     (N'inspector.attention.title', N'en', N'Rows that need attention', 1),
-    (N'inspector.attention.lockedMonths', N'en', N'{table}: {months} locked — values there are read-only. Reopen the month to edit.', 1),
+    (N'inspector.attention.lockedMonths', N'en', N'{table}: {months} locked — values there are read-only. Reopen the period to edit.', 1),
     (N'inspector.noIssuesChecked', N'en', N'Checked: the validation rules of every table you can see, for {period}.', 1),
     (N'inspector.checkedAt', N'en', N'Checked at {time}.', 1),
     (N'grid.rowAttention.permitNotCovering', N'en', N'Permit {permit} is valid {validity} and does not cover {period}. Pick a permit valid in {period}.', 1),
@@ -66,9 +66,9 @@ SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
     (N'permits.sheetBinding.preview.hatched', N'ru', N'Заштрихованные ячейки берутся из разрешения и не редактируются.', N'Ячейки с замком берутся из разрешения и не редактируются.'),
     (N'permits.sheetBinding.preview.hatched', N'kz', N'Штрихталған ұяшықтар рұқсаттан алынады және өңделмейді.', N'Құлып белгісі бар ұяшықтар рұқсаттан алынады және өңделмейді.'),
     -- F13-p209 P2-1: банер закритого місяця — «locked», період назвою (клієнт), дія замість «попросіть відповідального».
-    (N'document.lock.periodClosed', N'en', N'Period {period} is closed: its data can no longer be edited, imported, submitted or recalculated. Ask a period manager to reopen it.', N'{period} is locked: its data can no longer be edited, imported, submitted or recalculated. To edit it, reopen the month on Projects → Periods, or reopen it for this document if that action is offered to you.'),
-    (N'document.lock.periodClosed', N'ru', N'Период {period} закрыт: его данные больше нельзя редактировать, импортировать, подавать или пересчитывать. Попросите ответственного за периоды переоткрыть его.', N'Период {period} заблокирован: его данные больше нельзя редактировать, импортировать, подавать или пересчитывать. Чтобы изменить их, откройте месяц повторно в разделе «Проекты → Периоды» или откройте его повторно для этого документа, если вам доступно это действие.'),
-    (N'document.lock.periodClosed', N'kz', N'{period} кезеңі жабық: оның деректерін енді өңдеуге, импорттауға, тапсыруға немесе қайта есептеуге болмайды. Кезеңдерге жауапты адамнан оны қайта ашуды сұраңыз.', N'{period} кезеңі бұғатталған: оның деректерін енді өңдеуге, импорттауға, тапсыруға немесе қайта есептеуге болмайды. Өзгерту үшін айды «Жобалар → Кезеңдер» бөлімінде қайта ашыңыз немесе, егер бұл әрекет сізге қолжетімді болса, оны осы құжат үшін қайта ашыңыз.')
+    (N'document.lock.periodClosed', N'en', N'Period {period} is closed: its data can no longer be edited, imported, submitted or recalculated. Ask a period manager to reopen it.', N'{period} is locked: its data can no longer be edited, imported, submitted or recalculated. To edit it, reopen the period on Projects → Periods, or reopen it for this document if that action is offered to you.'),
+    (N'document.lock.periodClosed', N'ru', N'Период {period} закрыт: его данные больше нельзя редактировать, импортировать, подавать или пересчитывать. Попросите ответственного за периоды переоткрыть его.', N'Период {period} заблокирован: его данные больше нельзя редактировать, импортировать, подавать или пересчитывать. Чтобы изменить их, откройте период повторно в разделе «Проекты → Периоды» или откройте его повторно для этого документа, если вам доступно это действие.'),
+    (N'document.lock.periodClosed', N'kz', N'{period} кезеңі жабық: оның деректерін енді өңдеуге, импорттауға, тапсыруға немесе қайта есептеуге болмайды. Кезеңдерге жауапты адамнан оны қайта ашуды сұраңыз.', N'{period} кезеңі бұғатталған: оның деректерін енді өңдеуге, импорттауға, тапсыруға немесе қайта есептеуге болмайды. Өзгерту үшін кезеңді «Жобалар → Кезеңдер» бөлімінде қайта ашыңыз немесе, егер бұл әрекет сізге қолжетімді болса, оны осы құжат үшін қайта ашыңыз.')
        ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO

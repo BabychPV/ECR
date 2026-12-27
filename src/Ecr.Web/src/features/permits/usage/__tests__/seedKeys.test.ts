@@ -80,7 +80,9 @@ describe('каталог «Used in» дозволу', () => {
     }
     for (const key of en.keys()) {
       for (const lang of ['en', 'ru', 'kz']) {
-        expect(seed.split(`(N'${key}', N'${lang}'`).length - 1, `${key}/${lang}`).toBe(1);
+        // A row with two texts is a changed text (old, new), not a second row of the catalogue.
+        const inserted = new RegExp(`\\(N'${key.replace(/\./g, '\\.')}',\\s*N'${lang}',\\s*N'(?:[^']|'')*'\\s*(?:,\\s*\\d+\\s*)?\\)`, 'g');
+        expect([...seed.matchAll(inserted)].length, `${key}/${lang}`).toBe(1);
       }
     }
   });

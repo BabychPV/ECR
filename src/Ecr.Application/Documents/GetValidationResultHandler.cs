@@ -65,7 +65,10 @@ public sealed class GetValidationResultHandler(
 
     // States of the other months a sheet reads (`OldNumbersRead`); `null` - test factories.
     IPeriodStore? periods = null,
-    IWorkflowStore? workflow = null)
+    IWorkflowStore? workflow = null,
+
+    // Which columns of two versions are one renamed column (`SharedOnceAsync`); `null` - test factories: only by the codes.
+    IColumnPathMapper? columnPaths = null)
 {
     /// <summary>
     /// ✎ P-1204-ISSUES-ONE-SOURCE (AC-2; поглинає validation-after-recalc): збережена перевірка — КЕШ. «Результати методологій
@@ -253,7 +256,7 @@ public sealed class GetValidationResultHandler(
     /// <summary>
     /// F82: a number shared by the year is found by the check of each month, and it is one number: the newest finding stays, with the first month
     /// whose sheet is not submitted - the page shows no findings of a submitted one. The months may stand on two versions of the template, where the
-    /// table and its sheet have other ids: they are compared by their codes.
+    /// table and its sheet have other ids: they are compared by their codes, and a column that the move renamed by what the move has kept of it.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="messages">Findings of all months, the newest check first.</param>
@@ -262,9 +265,10 @@ public sealed class GetValidationResultHandler(
         long documentId, List<PeriodValidationMessage> messages, CancellationToken ct)
     {
         var candidates = messages.FindAll(m => UnitLimitIssues.SharedSheetOf(m.Message) is not null);
-        var (sheetCodes, tableCodes) = await CodesOfVersionsAsync(documentId, candidates, ct).ConfigureAwait(false);
+        var (sheetCodes, tableCodes, columnIds) = await CodesOfVersionsAsync(documentId, candidates, ct).ConfigureAwait(false);
+        var oneColumn = await RenamedAsync(documentId, candidates, columnIds, NameOf, ct).ConfigureAwait(false);
         var shared = candidates
-            .GroupBy(m => (Table: tableCodes.GetValueOrDefault(m.Message.TableDefId, IdOf(m.Message.TableDefId)), m.Message.RowKey, m.Message.ColumnCode))
+            .GroupBy(m => (Column: ColumnOf(m), m.Message.RowKey))
             .Where(g => g.Skip(1).Any())
             .Select(g => g.ToList())
             .ToList();
@@ -289,27 +293,74 @@ public sealed class GetValidationResultHandler(
         {
             var open = found.FindAll(m => !submitted.Contains((m.PeriodKey, SheetOf(UnitLimitIssues.SharedSheetOf(m.Message)!.Value))));
             var first = (open.Count == 0 ? found : open).MinBy(m => m.PeriodKey)!;
-            kept.Add(new PeriodValidationMessage(found[0].Message with { TableDefId = first.Message.TableDefId }, first.PeriodKey));
+            kept.Add(new PeriodValidationMessage(found[0].Message with { TableDefId = first.Message.TableDefId, ColumnCode = first.Message.ColumnCode }, first.PeriodKey));
             dropped.UnionWith(found);
         }
 
         return [.. messages.Where(m => !dropped.Contains(m)), .. kept];
 
+        (string Table, string? Column) ColumnOf(PeriodValidationMessage m)
+            => m.Message.ColumnCode is { } code && oneColumn.TryGetValue((m.Message.TableDefId, code), out var id) ? (IdOf(id), null) : NameOf(m);
+        (string Table, string? Column) NameOf(PeriodValidationMessage m)
+            => (tableCodes.GetValueOrDefault(m.Message.TableDefId, IdOf(m.Message.TableDefId)), m.Message.ColumnCode);
         string SheetOf(int id) => sheetCodes.GetValueOrDefault(id, IdOf(id));
         static string IdOf(int id) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"#{id}");
     }
 
     /// <summary>
-    /// Codes of the sheets, and of the tables with their sheet, in the versions of the months of the findings; empty while all name one table each
+    /// For each column of the findings the one id that stands for it in all versions, also under the name a move gave it; empty - the names say the same.
+    /// By the ids, not by the names: a move can give a column the name another one had. One question, and only when a row has findings under different
+    /// names in two versions.
+    /// </summary>
+    private async Task<Dictionary<(int TableDefId, string Code), int>> RenamedAsync(
+        long documentId, List<PeriodValidationMessage> findings, Dictionary<(int TableDefId, string Code), int> columnIds,
+        Func<PeriodValidationMessage, (string Table, string? Column)> nameOf, CancellationToken ct)
+    {
+        if (columnPaths is null || columnIds.Count == 0
+            || !findings.GroupBy(m => m.Message.RowKey).Any(g => g.Select(nameOf).Distinct().Skip(1).Any()
+                && g.Select(m => m.Message.TableDefId).Distinct().Skip(1).Any()))
+        {
+            return [];
+        }
+
+        var one = new Dictionary<int, int>();
+        foreach (var m in findings)
+        {
+            if (m.Message.ColumnCode is { } code && columnIds.TryGetValue((m.Message.TableDefId, code), out var id))
+            {
+                one[id] = id;
+            }
+        }
+
+        // The newer column knows the older one, not the other way round.
+        foreach (var (id, lineage) in await columnPaths.LineageAsync([.. one.Keys], documentId, ct).ConfigureAwait(false))
+        {
+            foreach (var other in lineage.Where(one.ContainsKey))
+            {
+                var (from, to) = (one[other], one[id]);
+                foreach (var same in one.Where(p => p.Value == from).Select(p => p.Key).ToList())
+                {
+                    one[same] = to;
+                }
+            }
+        }
+
+        return columnIds.Where(c => one.ContainsKey(c.Value)).ToDictionary(c => c.Key, c => one[c.Value]);
+    }
+
+    /// <summary>
+    /// Codes of the sheets, and of the tables with their sheet, and the ids of the columns by their code, in the versions of the months of the findings; empty while all name one table each
     /// month - the ids say the same then. No query: the versions of the months are known to the router and their structure to the cache.
     /// </summary>
-    private async Task<(Dictionary<int, string> Sheets, Dictionary<int, string> Tables)> CodesOfVersionsAsync(
-        long documentId, List<PeriodValidationMessage> findings, CancellationToken ct)
+    private async Task<(Dictionary<int, string> Sheets, Dictionary<int, string> Tables, Dictionary<(int TableDefId, string Code), int> Columns)>
+        CodesOfVersionsAsync(long documentId, List<PeriodValidationMessage> findings, CancellationToken ct)
     {
         var (sheets, tables) = (new Dictionary<int, string>(), new Dictionary<int, string>());
+        var columns = new Dictionary<(int TableDefId, string Code), int>();
+        var named = findings.Select(m => m.Message.TableDefId).ToHashSet();
         if (monthRouter is null || findings.Select(m => m.Message.TableDefId).Distinct().Take(2).Count() < 2)
         {
-            return (sheets, tables);
+            return (sheets, tables, columns);
         }
 
         var versions = new HashSet<int>();
@@ -327,11 +378,15 @@ public sealed class GetValidationResultHandler(
                 foreach (var table in sheet.Tables)
                 {
                     tables[table.Id] = $"{sheet.Code}/{table.Code}";
+                    foreach (var column in named.Contains(table.Id) ? table.Columns : [])
+                    {
+                        columns[(table.Id, column.Code)] = column.Id;
+                    }
                 }
             }
         }
 
-        return (sheets, tables);
+        return (sheets, tables, columns);
     }
 
     /// <summary>
