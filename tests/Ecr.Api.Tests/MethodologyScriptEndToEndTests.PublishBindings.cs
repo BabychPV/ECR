@@ -195,15 +195,7 @@ public sealed partial class MethodologyScriptEndToEndTests
     [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task Publish_does_not_bind_a_result_to_a_column_in_a_unit_of_another_dimension(int periodKey, string columnUnit, bool isBound)
     {
-        var s = await ArrangeAsync(periodKey, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
-        var column = s.Calculated.Single().Id;
-        await using (var db = s.Builder.CreateContext())
-        {
-            var unitId = await db.Units.Where(u => u.Code == columnUnit).Select(u => u.Id).SingleAsync().ConfigureAwait(true);
-            (await db.ColumnDefs.SingleAsync(c => c.Id == column).ConfigureAwait(true)).SetUnit(unitId);
-            await db.SaveChangesAsync().ConfigureAwait(true);
-        }
-
+        var s = await ArrangeAsync(periodKey, ["OUT_A"], [("gas", 10m)], columnUnit).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         var u = await SignInAllAsync(app, s).ConfigureAwait(true);
         var m = await CreateScriptVersionAsync(u.Author, isBound ? "K" : "W").ConfigureAwait(true);

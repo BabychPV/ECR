@@ -1,5 +1,5 @@
 import { EcrApiError } from '@/api/client';
-import { formatPeriodKey } from '@/shared/format';
+import { periodNameOf, type PeriodName } from './documentPeriod';
 
 /** The «whose data will disappear» row for the delete dialog. */
 export interface LostDataRow {
@@ -12,7 +12,7 @@ export interface LostDataRow {
 /**
  * ✎ P-1129-ACCESS (R1): the list from `409 ECR-DOC-0409 deleteHasAssigneeData`; `null` — another refusal (or none).
  */
-export function lostDataLines(error: unknown): readonly LostDataRow[] | null {
+export function lostDataLines(error: unknown, nameOf: PeriodName = periodNameOf): readonly LostDataRow[] | null {
   if (!(error instanceof EcrApiError)) return null;
   const details = error.problem.extensions2 ?? {};
   if (details['messageKey'] !== 'err.ECR-DOC-0409.deleteHasAssigneeData') return null;
@@ -21,7 +21,7 @@ export function lostDataLines(error: unknown): readonly LostDataRow[] | null {
 
   return rows.map((row) => ({
     name: text(row['displayName']) || '—',
-    place: [text(row['sheetCode']), text(row['tableCode']), typeof row['periodKey'] === 'number' ? formatPeriodKey(row['periodKey']) : '']
+    place: [text(row['sheetCode']), text(row['tableCode']), typeof row['periodKey'] === 'number' ? nameOf(row['periodKey']) : '']
       .filter((part) => part !== '')
       .join(' · '),
     edits: typeof row['edits'] === 'number' ? row['edits'] : 0,

@@ -1965,6 +1965,11 @@ public sealed class PublishMethodologyHandler(
                     diff = await WithSwitchedOffAsync(diff, switchedOff, token).ConfigureAwait(false);
                 }
 
+                if (checkedScript.LeftForUnit.Count > 0)
+                {
+                    diff = await WithLeftForUnitAsync(diff, checkedScript.LeftForUnit, token).ConfigureAwait(false);
+                }
+
                 // A library also takes turns with retirements (its importers read registries its own text doesn't name). Before any
                 // registry row: the order is at IPublicationOrder.
                 if (methodology.Kind == MethodologyKind.Library && order is not null)
@@ -2017,6 +2022,16 @@ public sealed class PublishMethodologyHandler(
         }
 
         return diff!;
+    }
+
+    /// <summary>The columns left without a result because of their unit, as text for the person.</summary>
+    private async Task<MethodologyPublicationDiff> WithLeftForUnitAsync(
+        MethodologyPublicationDiff diff, IReadOnlyList<UnconnectedColumn> left, CancellationToken ct)
+    {
+        var strings = uiCatalog is null
+            ? null
+            : await uiCatalog.GetAsync(currentUser.Language, ct).ConfigureAwait(false);
+        return diff with { Warnings = [.. diff.Warnings ?? [], .. left.Select(c => OutputColumnUnits.Warning(strings, c))] };
     }
 
     /// <summary>The switched off bindings in the answer and in the record of the publication: as data and as text for the person.</summary>

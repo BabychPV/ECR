@@ -35,6 +35,7 @@ import { clearCalcSavedCells, lastSavedSeq, useCalcSavedCells, useSavedCells } f
 import { approvedMonthIssues } from './approvedMonthIssues';
 import { gateOf } from './documentIssueGates';
 import { emptyYearCellsOf } from './emptyYearCells';
+import { usePeriodName } from '../documentPeriod';
 import { distinctWaiting, waitingMarksOf } from './waitingIssues';
 import { publishWaitingMarks } from '@/features/grid/waitingMarks';
 import { lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
@@ -81,6 +82,7 @@ export function useDocumentIssues({
   sheetStates,
 }: DocumentIssuesArgs): DocumentIssues {
   const queryClient = useQueryClient();
+  const periodName = usePeriodName();
   const waitsForRecalc = useMemo(() => (messages ?? []).some((finding) => gateOf(finding) === 'recalcPending'), [messages]);
   const calcStatus = useRefreshAfterRecalculation(queryClient, documentId, periodKey, waitsForRecalc ? revalidate : null);
   const needsInput = useNeedsInputTables();
@@ -149,7 +151,7 @@ export function useDocumentIssues({
   const retired = useMemo(() => retiredReadIssues(retiredReads, yearLayout), [retiredReads, yearLayout]);
 
   // Read by the header already: nothing is asked here.
-  const approvedMonths = useMemo(() => approvedMonthIssues(calcStatus), [calcStatus]);
+  const approvedMonths = useMemo(() => approvedMonthIssues(calcStatus, periodName), [calcStatus, periodName]);
 
   const issues = useMemo(
     () =>
@@ -170,6 +172,7 @@ export function useDocumentIssues({
         retired,
         compositions,
         approvedMonths,
+        periodName,
         // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness goes into the model — while a recalculation is running, "stale" with a manual
         // "Recalculate" is not shown.
         calcState,

@@ -63,6 +63,7 @@ public sealed class TemplateOutputConnector(
         var earlier = known.ToLookup(b => b.ColumnDefId);
 
         var decided = columns.Select(c => Decide(c, [.. fits[c.ColumnDefId]], shared, [.. earlier[c.ColumnDefId]])).ToList();
+        decided = await WithoutSecondUnitsAsync(templateVersionId, decided, ct).ConfigureAwait(false);
         var cycles = await OnNewCycleAsync(
             columns[0].TemplateId, [.. decided.Where(d => d.Reason is null).Select(d => d.Fits[0].Methodology.MethodologyId).Distinct()], ct)
             .ConfigureAwait(false);
@@ -344,6 +345,7 @@ public sealed class TemplateOutputConnector(
                             withTemplate && (!fits.TryGetValue(key, out var other) || other.WithTemplate))
                         {
                             IsOfOtherUnit = OutputColumnUnits.AreOfOtherDimension(outputUnitId, column.UnitId, catalog),
+                            ColumnUnitId = column.UnitId,
                         };
                     }
                 }
@@ -369,6 +371,41 @@ public sealed class TemplateOutputConnector(
                 .Select(t => t.TableCode)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// One number is stored for a row and a result, so columns of a table with different units cannot both take it. New columns that differ from each
+    /// other are all left out: which unit is meant is a decision of a person. One command more, only when a column with a unit would be connected.
+    /// </summary>
+    private async Task<List<ColumnConnection>> WithoutSecondUnitsAsync(
+        int templateVersionId, List<ColumnConnection> decided, CancellationToken ct)
+    {
+        if (!decided.Exists(d => d.Reason is null && d.Fits[0].ColumnUnitId is not null))
+        {
+            return decided;
+        }
+
+        var active = await bindings.ListActiveBindingsAsync(templateVersionId, ct).ConfigureAwait(false);
+        var units = active
+            .Where(b => b.ColumnUnitId is not null)
+            .Select(b => (Key: ResultKey(b.TableDefId, b.MethodologyCode, b.OutputCode), UnitId: b.ColumnUnitId!.Value))
+            .Concat(decided
+                .Where(d => d.Reason is null && d.Fits[0].ColumnUnitId is not null)
+                .Select(d => (Key: ResultKey(d), UnitId: d.Fits[0].ColumnUnitId!.Value)))
+            .ToLookup(p => p.Key, p => p.UnitId);
+        return
+        [
+            .. decided.Select(d => d.Reason is null
+                                   && units[ResultKey(d)].Any(unitId => OutputColumnUnits.AreTwoUnits(unitId, d.Fits[0].ColumnUnitId))
+                ? d with { Reason = UnconnectedReason.SeveralUnits }
+                : d),
+        ];
+    }
+
+    private static (int TableDefId, string Methodology, string Output) ResultKey(ColumnConnection column)
+        => ResultKey(column.Column.TableDefId, column.Fits[0].Methodology.Code, column.Fits[0].OutputCode);
+
+    private static (int TableDefId, string Methodology, string Output) ResultKey(int tableDefId, string methodologyCode, string outputCode)
+        => (tableDefId, methodologyCode.ToUpperInvariant(), outputCode.ToUpperInvariant());
 
     private static ColumnConnection Decide(
         UnconnectedColumn column, List<ColumnFit> fits, HashSet<string> shared, List<EarlierColumnBinding> earlier)

@@ -24,6 +24,7 @@ export const ConsistencyRuleCodes = [
   'CALC_ISSUE_WITHOUT_RUN',
   'OUTPUT_WITHOUT_BINDING',
   'BINDING_DEAD_COLUMN',
+  'RESULT_COLUMN_OTHER_UNIT',
   'CALC_DUPLICATE_CURRENT_RESULT',
   'CALC_CURRENT_RUN_NOT_SUCCEEDED',
   'CALC_UNMARKED_INPUT_CHANGE',
@@ -78,6 +79,8 @@ export function ruleLabel(code: string): string {
       return t('consistency.rule.OUTPUT_WITHOUT_BINDING');
     case 'BINDING_DEAD_COLUMN':
       return t('consistency.rule.BINDING_DEAD_COLUMN');
+    case 'RESULT_COLUMN_OTHER_UNIT':
+      return t('consistency.rule.RESULT_COLUMN_OTHER_UNIT');
     case 'CALC_DUPLICATE_CURRENT_RESULT': // hardcode-ok: server rule code
       return t('consistency.rule.CALC_DUPLICATE_CURRENT_RESULT');
     case 'CALC_CURRENT_RUN_NOT_SUCCEEDED': // hardcode-ok: server rule code

@@ -63,6 +63,9 @@ public static class ValidationMessageTemplates
     /// <summary>Feature (j) j3: a month shared by two permits of the row holds one value — must be split; blocks Submit.</summary>
     public const string PermitSplitNeeded = "validation.permit.splitNeeded";
 
+    /// <summary>F04: the month is divided, but a person has put another number in place of the formula's one; blocks Submit.</summary>
+    public const string PermitSplitDiffers = "validation.permit.splitDiffers";
+
     /// <summary>F200: the parts of a calculated number no longer give it; a Warning, the report counts the number whole.</summary>
     public const string PermitPartsOutOfDate = "validation.permit.partsOutOfDate";
 
@@ -249,6 +252,10 @@ public static class ValidationMessageTemplates
             "{month} ({column}): the month is shared by permits {permits}, but holds one value. Split the month — enter the part for each permit; Submit is blocked until then.",
             "{month} ({column}): месяц разделён между разрешениями {permits}, но введено одно значение. Разделите месяц — введите часть для каждого разрешения; до этого подача заблокирована.",
             "{month} ({column}): ай {permits} рұқсаттары арасында бөлінген, бірақ бір мән енгізілген. Айды бөліңіз — әр рұқсат үшін бөлікті енгізіңіз; оған дейін тапсыру бұғатталған."),
+        [PermitSplitDiffers] = (
+            "{month} ({column}): the month is shared by permits {permits}; the number is {number}, its parts give {entered}, the difference is {difference}. Open the cell and divide the number again, so that the parts give it exactly; Submit is blocked until then.",
+            "{month} ({column}): месяц разделён между разрешениями {permits}; число равно {number}, его части дают {entered}, разница {difference}. Откройте ячейку и разделите число заново, чтобы части давали его точно; до этого подача заблокирована.",
+            "{month} ({column}): ай {permits} рұқсаттары арасында бөлінген; сан {number} тең, оның бөліктері {entered} береді, айырма {difference}. Ұяшықты ашып, бөліктер санды дәл беретіндей етіп қайта бөліңіз; оған дейін тапсыру бұғатталған."),
         [PermitPartsOutOfDate] = (
             "{month} ({column}): the calculated number was divided between permits, and then it changed: the parts give {entered}, the number is {calculated}. The report counts it whole to {permit}, in force at the end of the month. Open the cell and divide the number again.",
             "{month} ({column}): вычисленное число разделили между разрешениями, а потом оно изменилось: части дают {entered}, число равно {calculated}. Отчёт целиком учитывает его для {permit}, действующего в конце месяца. Откройте ячейку и разделите число заново.",

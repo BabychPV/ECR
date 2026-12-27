@@ -2618,6 +2618,7 @@
           "NotConnected",
           "MonthNotLinked",
           "OtherUnit",
+          "SeveralUnits",
           "SwitchedOff",
           "Condition",
           "OtherTable",
@@ -50732,7 +50733,8 @@
           "SeveralTemplates",
           "YearColumn",
           "Cycle",
-          "OtherUnit"
+          "OtherUnit",
+          "SeveralUnits"
         ]
       },
       "UncoveredColumn": {
@@ -52116,6 +52118,14 @@
             "type": [
               "null",
               "array"
+            ]
+          },
+          "numbers": {
+            "description": "How many issues the finding stands for: the line about the numbers that are not listed; `null` - one.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
             ]
           },
           "periodKey": {

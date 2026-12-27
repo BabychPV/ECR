@@ -4,9 +4,9 @@ import { needsInputHint } from '@/features/grid/needsInput';
 import { unlistedLostRows, type TableAttention } from '@/features/grid/rowAttentionStore';
 import { atLineStart, rowKeyText } from '@/features/grid/rowKeyText';
 import { calcErrorCause } from '@/features/grid/calcError';
-import { formatPeriodKey } from '@/shared/format/periodKey';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
+import { periodNameOf, type PeriodName } from '../documentPeriod';
 import { ruleLabel } from '../ruleLabel';
 import { buildIssueCauses, formulaErrorsTruncated, namesOf, type IssueCause, type IssueCauseKind } from '../calculationIssuesPanelModel';
 import { namedJobs } from '../calcStatus/calcStatusModel';
@@ -199,6 +199,8 @@ export interface IssueSources {
   readonly attention: readonly TableAttention[];
   readonly edited: EditedCells;
   readonly names: IssueNames;
+  /** Names of the periods of the document; not set - they are months. */
+  readonly periodName?: PeriodName | undefined;
   /**
    * ✎ integ-issues-freshness AC-0: cells saved after the run the calculation lists come from (`calcSavedCellKey`).
    * "Missing input" of such a cell, if it is already NOT empty in the grid, is not shown until recalculation ends. Not set — nothing.
@@ -275,15 +277,6 @@ function tableName(table: DocumentTableDto): string {
   return localized(table.tableNameL10n) || table.tableCode;
 }
 
-function monthLabel(periodKey: number): string {
-  return formatPeriodKey(periodKey) || String(periodKey);
-}
-
-/** "June 2026", "June, July 2026" — months of the cause. */
-function monthsLabel(months: readonly number[]): string {
-  return namesOf([...new Set(months)].sort((a, b) => a - b).map(monthLabel), 4);
-}
-
 function joinWhere(parts: readonly (string | null | undefined)[]): string {
   return parts.filter((part): part is string => typeof part === 'string' && part.length > 0).join(' · ');
 }
@@ -294,6 +287,9 @@ function joinWhere(parts: readonly (string | null | undefined)[]): string {
  */
 export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   const { tables, names } = sources;
+  const monthLabel = sources.periodName ?? periodNameOf;
+  // "June 2026", "June, July 2026" — months of the cause.
+  const monthsLabel = (months: readonly number[]): string => namesOf([...new Set(months)].sort((a, b) => a - b).map((month) => monthLabel(month)), 4);
   const sheets = new Map<string, SheetInfo>();
   for (const group of groupBySheet([...tables])) sheets.set(group.key, { key: group.key, name: group.name, ordinal: group.ordinal * 1000 + group.copyOrdinal });
   const sheetOfTable = (table: DocumentTableDto): SheetInfo => {
@@ -490,7 +486,8 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
             : severity === 'error'
               ? t('inspector.issues.why.blocksSubmit')
               : t('inspector.issues.why.warning'),
-      count: counted.length,
+      // F12: the line about the numbers that are not listed stands for all of them, as in the document list.
+      count: counted.reduce((sum, entry) => sum + (entry.finding?.numbers ?? 1), 0),
       unit: table === null || first.rowKey === null ? 'issues' : required ? 'cells' : 'rows',
       atLeast: false,
       entries,
@@ -906,7 +903,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   }
 
   // ── Values of sources that wait for an approved month ────────────────────────────────────────────
-  const waiting = waitingShown(sources.waiting ?? [], tables);
+  const waiting = waitingShown(sources.waiting ?? [], tables, monthLabel);
   for (const item of waiting.items) {
     items.push({ ...item, order: order(item.sheetKey === null ? null : (sheets.get(item.sheetKey) ?? null), 'waiting', 'warning') });
   }

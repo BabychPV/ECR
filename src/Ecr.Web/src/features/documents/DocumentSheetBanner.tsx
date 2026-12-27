@@ -2,12 +2,12 @@ import { type JSX } from 'react';
 import { Badge, Button, VisuallyHidden } from '@mantine/core';
 import { requestChatFocus, requestChatOpen } from '@/features/tableChat/chatStore';
 import { badgeLook } from '@/shared/ui/StatusBadge';
-import { periodLabel } from '@/features/workflow/SheetActions';
 import { isEventOfSheet, useWorkflowHistory, type WorkflowEvent } from '@/features/workflow/api';
 import { formatDate } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
 import type { InputClosedMark } from './sheetCopies/sheetGroups';
 import { DocumentLockBanner } from './DocumentLockBanner';
+import { usePeriodName, type PeriodName } from './documentPeriod';
 import type { DocumentLock } from './documentLock';
 
 interface DocumentSheetBannerProps {
@@ -73,12 +73,13 @@ interface DocumentSheetBannerProps {
  * visible sheet, so a sheet hidden from the role does not get here.
  */
 export function DocumentSheetBanner(props: DocumentSheetBannerProps): JSX.Element | null {
+  const periodLabel = usePeriodName();
   const banner = <SheetBannerBody {...props} />;
   // The draft mark — in the "chips" part (status row), next to any banner or without one.
   const mark = props.inputClosedMark ?? null;
   if (mark === null || props.part === 'alerts') return banner;
 
-  const { tone, text, hint } = inputClosedWords(mark);
+  const { tone, text, hint } = inputClosedWords(mark, periodLabel);
   const warn = badgeLook(tone);
   return (
     <>
@@ -101,7 +102,7 @@ export function DocumentSheetBanner(props: DocumentSheetBannerProps): JSX.Elemen
 }
 
 /** A number of the closed month itself changed: check it. Only figures of the year kept in it changed: information, the cause is named when it is one other month. */
-function inputClosedWords(mark: InputClosedMark): { tone: 'warning' | 'info'; text: string; hint: string } {
+function inputClosedWords(mark: InputClosedMark, periodLabel: PeriodName): { tone: 'warning' | 'info'; text: string; hint: string } {
   const month = periodLabel(mark.periodKey);
   if (mark.kind === 'yearTotal') {
     return {
@@ -247,6 +248,7 @@ function SheetStateBanner({
   readonly yearOf?: number;
 }): JSX.Element {
   const history = useMonthHistory(documentId, periodKey, sheetCode, sheetCopyId, yearOf, state);
+  const periodLabel = usePeriodName();
   const period = periodLabel(periodKey);
   // ✎ D-6: "Submitted 17 Sep by D. Akhmetova · April 2026" — the month in the heading, so it does not read as about the anchor.
   const monthSuffix = month ? ` · ${period}` : '';

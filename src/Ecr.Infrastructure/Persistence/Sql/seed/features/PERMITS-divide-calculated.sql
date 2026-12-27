@@ -4,6 +4,8 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'validation.permit.partsOutOfDate', N'ru', N'{month} ({column}): вычисленное число разделили между разрешениями, а потом оно изменилось: части дают {entered}, число равно {calculated}. Отчёт целиком учитывает его для {permit}, действующего в конце месяца. Откройте ячейку и разделите число заново.'),
     (N'validation.permit.partsOutOfDate', N'kz', N'{month} ({column}): есептелген сан рұқсаттар арасында бөлінген, кейін ол өзгерді: бөліктер {entered} береді, сан {calculated} тең. Есеп оны ай соңында жарамды {permit} рұқсатына толығымен есептейді. Ұяшықты ашып, санды қайта бөліңіз.'),
+    (N'validation.permit.splitDiffers', N'ru', N'{month} ({column}): месяц разделён между разрешениями {permits}; число равно {number}, его части дают {entered}, разница {difference}. Откройте ячейку и разделите число заново, чтобы части давали его точно; до этого подача заблокирована.'),
+    (N'validation.permit.splitDiffers', N'kz', N'{month} ({column}): ай {permits} рұқсаттары арасында бөлінген; сан {number} тең, оның бөліктері {entered} береді, айырма {difference}. Ұяшықты ашып, бөліктер санды дәл беретіндей етіп қайта бөліңіз; оған дейін тапсыру бұғатталған.'),
     (N'err.ECR-REQ-0422.permitPartsSum', N'ru', N'Не сохранено: за {month} части дают {entered}, вычисленное число равно {calculated}, разница {difference}. Измените части так, чтобы вместе они давали вычисленное число.'),
     (N'err.ECR-REQ-0422.permitPartsSum', N'kz', N'Сақталмады: {month} үшін бөліктер {entered} береді, есептелген сан {calculated} тең, айырма {difference}. Бөліктерді бірге есептелген санды беретіндей өзгертіңіз.'),
     (N'err.ECR-REQ-0422.permitPartsIncomplete', N'ru', N'Не сохранено: вычисленное число делится только целиком, а {month} делят разрешения: {count}. Введите часть каждого разрешения или очистите все части, чтобы число осталось неразделённым.'),
@@ -39,6 +41,7 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'validation.permit.partsOutOfDate', N'en', N'{month} ({column}): the calculated number was divided between permits, and then it changed: the parts give {entered}, the number is {calculated}. The report counts it whole to {permit}, in force at the end of the month. Open the cell and divide the number again.', 1),
+    (N'validation.permit.splitDiffers', N'en', N'{month} ({column}): the month is shared by permits {permits}; the number is {number}, its parts give {entered}, the difference is {difference}. Open the cell and divide the number again, so that the parts give it exactly; Submit is blocked until then.', 1),
     (N'err.ECR-REQ-0422.permitPartsSum', N'en', N'Not saved: in {month} the parts give {entered}, the calculated number is {calculated}, so {difference} is left over. Change the parts so that together they give the calculated number.', 1),
     (N'err.ECR-REQ-0422.permitPartsIncomplete', N'en', N'Not saved: a calculated number is divided only as a whole, and {month} is shared by {count} permits. Enter the part of each permit, or empty all the parts to leave the number undivided.', 1),
     (N'permits.divide.open', N'en', N'Divide between permits', 1),

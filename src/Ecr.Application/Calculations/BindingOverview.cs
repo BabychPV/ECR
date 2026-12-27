@@ -112,6 +112,14 @@ public sealed class BindingOverview
             ? await units.GetAsync(ct).ConfigureAwait(false)
             : null;
 
+        // One number is stored for a row and a result: columns of a table in different units cannot all be right.
+        var severalUnits = facts
+            .Where(f => f is { IsActive: true, IsColumnDeleted: false, DataType: CellDataType.Calculated, ColumnUnitId: not null })
+            .GroupBy(f => (f.TableDefId, Output: f.OutputCode.ToUpperInvariant()))
+            .Where(g => g.Select(f => f.ColumnUnitId).Distinct().Count() > 1)
+            .SelectMany(g => g.Select(f => f.Id))
+            .ToHashSet();
+
         return new BindingOverview(script, monthCodes)
         {
             Current = current,
@@ -121,7 +129,7 @@ public sealed class BindingOverview
                 .. facts
                     .Where(f => tables.ContainsKey(f.TableDefId))
                     .Select(f => new ClassifiedBinding(f, tables[f.TableDefId], StateOf(
-                        f, tables[f.TableDefId], script, monthNames[f.TableDefId], catalog)))
+                        f, tables[f.TableDefId], script, monthNames[f.TableDefId], catalog, severalUnits.Contains(f.Id))))
                     .OrderByDescending(b => IsCurrent(b.Table.Version, current))
                     .ThenByDescending(b => b.Table.Version.PublishedAt)
                     .ThenByDescending(b => b.Table.Version.Id)
@@ -173,7 +181,7 @@ public sealed class BindingOverview
         => current.TryGetValue(version.TemplateId, out var latest) && latest.Id == version.Id;
 
     private static BindingState StateOf(
-        BindingFact fact, BoundTable table, ScriptRule? script, MonthColumnNames monthNames, UnitCatalogSnapshot? catalog)
+        BindingFact fact, BoundTable table, ScriptRule? script, MonthColumnNames monthNames, UnitCatalogSnapshot? catalog, bool hasSeveralUnits)
     {
         if (fact.IsColumnDeleted || table.IsDeleted)
         {
@@ -201,6 +209,11 @@ public sealed class BindingOverview
             && OutputColumnUnits.AreOfOtherDimension(unit.Id, fact.ColumnUnitId, catalog))
         {
             return BindingState.OtherUnit;
+        }
+
+        if (hasSeveralUnits)
+        {
+            return BindingState.SeveralUnits;
         }
 
         if (fact.MatchJson != ScriptOutputColumns.WholeTable

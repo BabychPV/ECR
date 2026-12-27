@@ -1280,6 +1280,7 @@ public sealed class ConsistencyCheckJob(
         CalculationConsistencyChecks.IssueWithoutRunRule,
         CalculationConsistencyChecks.OutputWithoutBindingRule,
         CalculationConsistencyChecks.BindingDeadColumnRule,
+        CalculationConsistencyChecks.ResultColumnOtherUnitRule,
         DataIntegrityInvariantChecks.DuplicateCurrentResultRule,
         DataIntegrityInvariantChecks.CurrentRunNotSucceededRule,
         DataIntegrityInvariantChecks.UnmarkedInputChangeRule,

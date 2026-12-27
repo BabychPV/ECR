@@ -138,6 +138,11 @@ public sealed class SimulationAwareAccessDecisionService(
         => inner.ReadScopeAsync(profile, documentId, ct);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<DocumentReadScope>> ReadScopeOfManyAsync(
+        IReadOnlyList<AccessProfile> profiles, long documentId, CancellationToken ct)
+        => inner.ReadScopeOfManyAsync(profiles, documentId, ct);
+
+    /// <inheritdoc />
     public Task<IReadOnlyDictionary<long, DocumentReadScope>> ReadScopesAsync(
         AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
         => inner.ReadScopesAsync(profile, documentIds, ct);

@@ -929,6 +929,7 @@ function DocumentPageBody(): JSX.Element {
   const periodReopen = useDocumentPeriodReopen({
     documentId,
     periodKey,
+    periodKind: longPeriodKind,
     periodState: anchorPending
       ? undefined
       : yearLayout
@@ -1223,7 +1224,7 @@ function DocumentPageBody(): JSX.Element {
         <ErrorAlert error={summary.error ?? tables.error} onRetry={refetchBoth} />
         <Group align="flex-end">
           <Button onClick={() => setPeriodKey(recoveryTarget)} data-testid="period-recovery-go">
-            {t('document.periodGoTo', { period: formatPeriodKey(recoveryTarget) })}
+            {t('document.periodGoTo', { period: formatPeriodKey(recoveryTarget, longPeriodKind ?? undefined) })}
           </Button>
           <Suspense fallback={periodPickerFallback}>
             <PeriodPicker size="xs" miw={110} value={periodKey} periods={pickablePeriods} onChange={(value) => setPeriodKey(value ?? periodKey)} />

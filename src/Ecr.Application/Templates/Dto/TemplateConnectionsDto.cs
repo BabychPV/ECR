@@ -29,6 +29,9 @@ public enum UnconnectedReason
 
     /// <summary>The result and the column are in units of different dimensions.</summary>
     OtherUnit,
+
+    /// <summary>Columns of the table take the same result in different units, and only one number is stored for a row.</summary>
+    SeveralUnits,
 }
 
 /// <summary>What the publication of a template version connects by itself, before the press and after it.</summary>

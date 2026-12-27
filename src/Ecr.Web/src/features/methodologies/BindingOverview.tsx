@@ -53,6 +53,8 @@ function kindText(state: BindingState, months: readonly number[] = []): KindText
       };
     case 'OtherUnit':
       return { title: t('methodologies.bindKind.otherUnit'), next: t('methodologies.bindNext.otherUnit') };
+    case 'SeveralUnits':
+      return { title: t('methodologies.bindKind.severalUnits'), next: t('methodologies.bindNext.severalUnits') };
     case 'SwitchedOff':
       return { title: t('methodologies.bindKind.switchedOff'), next: t('methodologies.bindNext.switchedOff') };
     case 'Condition':
@@ -76,6 +78,7 @@ const Problems: ReadonlySet<BindingState> = new Set<BindingState>([
   'NotConnected',
   'MonthNotLinked',
   'OtherUnit',
+  'SeveralUnits',
 ]);
 
 /** Kinds that are about a result without a binding: there are no rows to show. */

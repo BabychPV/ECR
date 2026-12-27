@@ -180,5 +180,7 @@ function reasonText(line: LeftColumnsDto): string {
       return t('templates.connections.cycle', { methodologies });
     case 'OtherUnit':
       return t('templates.connections.otherUnit', { methodologies });
+    case 'SeveralUnits':
+      return t('templates.connections.severalUnits', { methodologies });
   }
 }

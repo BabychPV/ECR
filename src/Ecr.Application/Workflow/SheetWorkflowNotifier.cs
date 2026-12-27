@@ -394,15 +394,9 @@ public sealed partial class SheetWorkflowNotifier(
             var profiles = await ProfilesAsync(portion, ct).ConfigureAwait(false);
             var decisions = await access
                 .CanApproveManyAsync(profiles, documentId, sheetDefId, periodKey, sheetCopyId: null, step, ct).ConfigureAwait(false);
-            for (var i = 0; i < profiles.Count; i++)
-            {
-                // The decision refuses who does not see the document; what is left is a sheet closed to a role (a command only for such a role).
-                if (decisions[i].IsAllowed
-                    && await SeesSheetOfVisibleAsync(profiles[i], documentId, sheetDefId, periodKey, ct).ConfigureAwait(false))
-                {
-                    found.Add(profiles[i].UserId);
-                }
-            }
+
+            // The decision refuses who does not see the document; what is left is a sheet closed to a role.
+            found.AddRange(await WhoSeesSheetAsync(profiles, decisions, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false));
         }
 
         return found;
@@ -417,14 +411,7 @@ public sealed partial class SheetWorkflowNotifier(
         {
             var profiles = await ProfilesAsync(portion, ct).ConfigureAwait(false);
             var decisions = await ReadDecisionsAsync(profiles, documentId, ct).ConfigureAwait(false);
-            for (var i = 0; i < decisions.Count; i++)
-            {
-                if (decisions[i].IsAllowed
-                    && await SeesSheetOfVisibleAsync(profiles[i], documentId, sheetDefId, periodKey, ct).ConfigureAwait(false))
-                {
-                    found.Add(profiles[i].UserId);
-                }
-            }
+            found.AddRange(await WhoSeesSheetAsync(profiles, decisions, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false));
         }
 
         return found;
@@ -457,23 +444,24 @@ public sealed partial class SheetWorkflowNotifier(
     }
 
     /// <summary>
-    /// Whether the person sees the sheet of a document that the person sees: the check of the sheet routes
-    /// (<see cref="Documents.DocumentVisibility"/>), where "not found" means "no mail" here.
+    /// Who of the people with a positive decision sees the sheet: the check of the sheet routes (<see cref="Documents.DocumentVisibility"/>).
+    /// A document that has just been deleted gives no mail.
     /// </summary>
-    private async Task<bool> SeesSheetOfVisibleAsync(
-        AccessProfile profile, long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct)
+    private async Task<IEnumerable<int>> WhoSeesSheetAsync(
+        List<AccessProfile> profiles, IReadOnlyList<EditDecision> decisions, long documentId, int sheetDefId, PeriodKey periodKey,
+        CancellationToken ct)
     {
+        var allowed = profiles.Take(decisions.Count).Where((_, i) => decisions[i].IsAllowed).ToList();
         try
         {
-            await Documents.DocumentVisibility
-                .RequireSheetVisibleAsync(documents, access, profile, documentId, sheetDefId, periodKey, ct)
-                .ConfigureAwait(false);
+            var seen = await Documents.DocumentVisibility
+                .WhoSeesSheetAsync(documents, access, allowed, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false);
 
-            return true;
+            return seen.Select(p => p.UserId);
         }
         catch (NotFoundException)
         {
-            return false;
+            return [];
         }
     }
 

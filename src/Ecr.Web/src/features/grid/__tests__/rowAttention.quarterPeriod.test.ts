@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TableSliceDto } from '@/api/types';
 import { defaultValidFrom } from '@/features/permits/history/AddRowPermitForm';
-import { lockedRowsOf, rowLookupProblemsOf } from '../rowAttention';
+import { lockedRowsOf, rowLookupProblemsOf, tableAttentionOf } from '../rowAttention';
 
 /** Quarter 2 of a project of quarters: its key ends with 02 like that of February, its days are April to June. */
 const Quarter2 = { periodKey: 202602, kind: 'Quarterly', start: '2026-04-01', end: '2026-06-30' };
@@ -32,6 +32,11 @@ describe('quarter 2 is April to June, not February', () => {
   it('a closed row names the months of the quarter', () => {
     expect(lockedRowsOf(Slice, undefined, undefined, Quarter2)[0]?.months).toEqual([4, 5, 6]);
     expect(lockedRowsOf(Slice, undefined, undefined, Quarter2)[0]?.periodKeys).toEqual([202602]);
+  });
+
+  it('the marks of the same rows and the same period are worked out once', () => {
+    const marks = () => tableAttentionOf(Slice, undefined, undefined, 300, undefined, undefined, Quarter2);
+    expect(marks()).toBe(marks());
   });
 
   it('a month stays a month', () => {

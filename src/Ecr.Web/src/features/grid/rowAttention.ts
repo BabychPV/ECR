@@ -432,7 +432,7 @@ export function tableAttentionOf(
     lockedMonths: describeColumns(slice, lockedColumnsOf(slice)),
     lockedRows: lockedRowsOf(slice, monthOf, lookupLabel, period),
   };
-  bySlice.set(slice, { problems, warnings, tableDefId, monthOf, lookupLabel, value });
+  bySlice.set(slice, { problems, warnings, tableDefId, monthOf, lookupLabel, period, value });
 
   return value;
 }

@@ -163,7 +163,10 @@ public sealed partial class DocumentPermitHistoryTests
 
         // F04: one finding for the cell - the error that asks for the division, not also the warning about the old parts.
         var found = (await FindingsAsync(client, s).ConfigureAwait(true)).Where(f => f.Column == s.DataColumnCode && f.Rule is PartsRule or "PERMIT-SPLIT");
-        Assert.Equal(["PERMIT-SPLIT"], found.Select(f => f.Rule));
+        // It names the number, what the parts give and the difference: "holds one value" would hide the parts 5 and 7.
+        var (rule, _, _, message) = Assert.Single(found);
+        Assert.Equal("PERMIT-SPLIT", rule);
+        Assert.Contains("the number is 20, its parts give 12, the difference is 8", message, StringComparison.Ordinal);
 
         using var again = await SplitAsync(client, s, 8m, 12m).ConfigureAwait(true);
         Assert.True(again.StatusCode == HttpStatusCode.OK, $"{await again.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");

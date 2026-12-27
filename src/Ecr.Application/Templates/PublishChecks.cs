@@ -1285,6 +1285,51 @@ public static class PublishChecks
     }
 
     /// <summary>
+    /// One result of a methodology in two columns of a table with different units: one number is stored for a row, so one of the columns would show a
+    /// wrong one. One finding per table and result.
+    /// </summary>
+    /// <param name="active">Active bindings of the columns of the version.</param>
+    public static IReadOnlyList<ExpressionDiagnostic> CheckOutputColumnUnits(IReadOnlyList<ActiveColumnBinding> active)
+    {
+        ArgumentNullException.ThrowIfNull(active);
+
+        var result = new List<ExpressionDiagnostic>();
+        foreach (var group in active
+                     .Where(b => b.ColumnUnitId is not null)
+                     .GroupBy(b => (b.TableDefId, Methodology: b.MethodologyCode.ToUpperInvariant(), Output: b.OutputCode.ToUpperInvariant())))
+        {
+            // One column of each unit names the conflict; twelve months in the same unit would only hide it.
+            var units = group.DistinctBy(b => b.ColumnUnitId).ToList();
+            if (units.Count < 2)
+            {
+                continue;
+            }
+
+            var first = units[0];
+            var columns = string.Join(", ", units.Take(UnitConflictSample).Select(b => $"{b.ColumnCode} ({b.ColumnUnitCode})"))
+                          + (units.Count > UnitConflictSample ? ", …" : string.Empty);
+            result.Add(new ExpressionDiagnostic(
+                "ECR-TMPL-0422",
+                $"Columns of table {first.TableCode} take output {first.MethodologyCode}.{first.OutputCode} in different units: {columns}. "
+                + "One number is stored for a row, so one of them would be wrong.",
+                0,
+                1,
+                "err.ECR-TMPL-0422.bindingUnitConflict",
+                new Dictionary<string, string>
+                {
+                    ["tableCode"] = first.TableCode,
+                    ["outputCode"] = $"{first.MethodologyCode}.{first.OutputCode}",
+                    ["columns"] = columns,
+                }));
+        }
+
+        return result;
+    }
+
+    /// <summary>How many columns a finding about units names.</summary>
+    private const int UnitConflictSample = 5;
+
+    /// <summary>
     /// Конфлікти прив'язок, які НЕ блокують публікацію, бо вибір методології для рядка робиться
     /// правилами (<c>MethodologyRule</c>/<c>MethodologyCategoryRule</c>) — для попередження в журнал.
     /// </summary>

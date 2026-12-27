@@ -15,6 +15,9 @@ public sealed record ColumnFit(int ColumnDefId, string TableCode, MethodologyVer
 {
     /// <summary>The result is in a unit of another dimension than the column.</summary>
     public bool IsOfOtherUnit { get; init; }
+
+    /// <summary>Unit of the column; <c>null</c> - it has none.</summary>
+    public int? ColumnUnitId { get; init; }
 }
 
 /// <summary>The decision about one column.</summary>

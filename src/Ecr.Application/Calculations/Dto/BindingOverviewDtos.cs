@@ -28,6 +28,9 @@ public enum BindingState
     /// <summary>The result and the column are in units of different dimensions: the number in the column is not in the unit of the column.</summary>
     OtherUnit,
 
+    /// <summary>Columns of one table take the result in different units: one number is stored, so it is not in the unit of every column.</summary>
+    SeveralUnits,
+
     /// <summary>Switched off by a person.</summary>
     SwitchedOff,
 

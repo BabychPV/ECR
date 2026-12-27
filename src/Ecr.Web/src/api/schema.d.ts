@@ -43805,7 +43805,7 @@ export interface components {
          * @description How a binding, or a result without one, compares with what the program connects by itself.
          * @enum {unknown}
          */
-        BindingState: "Automatic" | "ColumnDeleted" | "OutputMissing" | "OutputWithoutColumn" | "NotConnected" | "MonthNotLinked" | "OtherUnit" | "SwitchedOff" | "Condition" | "OtherTable" | "FormulaColumn" | "OtherName" | "NotCompared";
+        BindingState: "Automatic" | "ColumnDeleted" | "OutputMissing" | "OutputWithoutColumn" | "NotConnected" | "MonthNotLinked" | "OtherUnit" | "SeveralUnits" | "SwitchedOff" | "Condition" | "OtherTable" | "FormulaColumn" | "OtherName" | "NotCompared";
         /** @description Bindings of a methodology in short: what is automatic, and only what is not in detail. */
         BindingSummaryDto: {
             /** @description Script version the bindings are compared with; null when the methodology has none. */
@@ -66084,7 +66084,7 @@ export interface components {
          * @description Why a result column is not connected by the publication of a template version.
          * @enum {unknown}
          */
-        UnconnectedReason: "NoResult" | "SeveralResults" | "SwitchedOff" | "ChangedByPerson" | "SeveralTemplates" | "YearColumn" | "Cycle" | "OtherUnit";
+        UnconnectedReason: "NoResult" | "SeveralResults" | "SwitchedOff" | "ChangedByPerson" | "SeveralTemplates" | "YearColumn" | "Cycle" | "OtherUnit" | "SeveralUnits";
         /** @description Колонка документа, за якою не стоїть нічого. */
         UncoveredColumn: {
             /** @description Код колонки. */
@@ -66742,6 +66742,11 @@ export interface components {
             messageKey?: null | string;
             /** @description ✎ D-584: коди методологій, яким потрібна колонка (`ECR-CALC-0437`); `null` — для решти зауважень. */
             methodologies?: null | string[];
+            /**
+             * Format: int32
+             * @description How many issues the finding stands for: the line about the numbers that are not listed; `null` - one.
+             */
+            numbers?: null | number;
             /**
              * Format: int32
              * @description ✎ LAND-YEAR L6: лише `GET …/validation?year=true` — період прогону перевірки, що дав зауваження (місяць року);

@@ -1,4 +1,4 @@
-import { useId, useState, type JSX } from 'react';
+import { useContext, useId, useState, type JSX } from 'react';
 import { Badge, Button, Group, Popover, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { formatDateTime, formatTime } from '@/shared/format/datetime';
 import { formatMonthName } from '@/shared/format';
@@ -6,6 +6,7 @@ import { t } from '@/shared/i18n';
 import { badgeLook } from '@/shared/ui/StatusBadge';
 import { DisabledReason } from '@/features/common/DisabledReason';
 import { useDrawnTables } from '@/features/grid/drawnTables';
+import { DocumentPeriodContext, periodNameOf, type PeriodName } from '../documentPeriod';
 import { requestIssuesTab } from '../notices/useOpenStatus';
 import { approvedMonthNotes } from './approvedMonthNotes';
 import {
@@ -55,7 +56,12 @@ interface CalcStatusChipProps {
   readonly quiet?: boolean;
 }
 
-const short = (periodKey: number): string => formatMonthName(periodKey % 100).slice(0, 3);
+/** «Mar»; a period that is not a month has no short name: «Q2 2026». */
+function useShortName(): PeriodName {
+  const kind = useContext(DocumentPeriodContext)?.kind;
+
+  return (periodKey) => (kind === undefined ? formatMonthName(periodKey % 100).slice(0, 3) : periodNameOf(periodKey, kind));
+}
 
 /** Help about stale months that cannot be recalculated (Q3) — keys as literals. */
 function lockedNote(reason: Exclude<LockedReason, 'approved'>, months: string): string {
@@ -77,9 +83,9 @@ interface LockedNote {
   readonly hint: string | undefined;
 }
 
-function notesOf(view: CalcStatusView): LockedNote[] {
+function notesOf(view: CalcStatusView, short: PeriodName): LockedNote[] {
   const reasons: LockedReason[] = ['closed', 'notOpen', 'approved', 'archived'];
-  return reasons.flatMap((reason) => {
+  return reasons.flatMap((reason): LockedNote[] => {
     const locked = view.lockedMonths.filter((month) => month.reason === reason);
     if (reason === 'approved') return approvedMonthNotes(locked, short).map(({ text, hint }) => ({ id: 'locked' as const, text, hint }));
     const months = locked.map((month) => short(month.periodKey));
@@ -98,9 +104,9 @@ function originText(origin: JobOrigin | null): string | null {
 }
 
 /** Why the previous results are on the screen and what happens next; a year document also names the months. */
-function previousText(shown: PreviousShown, year: boolean, active: boolean): string[] {
+function previousText(shown: PreviousShown, year: boolean, active: boolean, short: PeriodName): string[] {
   return [
-    ...(year ? [t('calcStatus.previousMonths', { months: shown.months.map(short).join(', ') })] : []),
+    ...(year ? [t('calcStatus.previousMonths', { months: shown.months.map((month) => short(month)).join(', ') })] : []),
     ...(shown.ahead ? [t('calcStatus.previousStateShown')] : []),
     ...(shown.failed ? [t('calcStatus.previousAfterFailure')] : []),
     ...(shown.problem === 'held' ? [t('grid.recalculatedHeld')] : []),
@@ -147,6 +153,7 @@ export function CalcStatusChip({
   // The explanation is the chip description (`aria-describedby`), not part of the name: «Recalculate» remains the name of the action button only.
   const detailId = useId();
   const [hintOpen, setHintOpen] = useState(false);
+  const short = useShortName();
   const view = calcStatusOf(server, card, local);
   const { status } = view;
   const previousState = shown !== null;
@@ -154,7 +161,7 @@ export function CalcStatusChip({
   const notes: readonly LockedNote[] = [
     // F199: beside a failure or old results; alone it is the chip itself.
     ...(view.owed && status.kind !== 'owed' ? [{ id: 'owed' as const, text: t('calcStatus.owed'), hint: t('calcStatus.owedHint') }] : []),
-    ...notesOf(view),
+    ...notesOf(view, short),
     ...(recalculatedAfterInputClosed ? [{ id: 'locked' as const, text: t('calcStatus.recalculatedAfterInputClosed'), hint: undefined }] : []),
   ];
   // The hint is open only while there is one: when it goes (the chip too), it is shut, so a later hint never opens by itself and
@@ -232,7 +239,7 @@ export function CalcStatusChip({
         return null;
     }
   })();
-  const details = [hint, ...(shown === null ? [] : [...previousText(shown, server?.year != null, view.active), origin])].filter((part) => part !== null);
+  const details = [hint, ...(shown === null ? [] : [...previousText(shown, server?.year != null, view.active, short), origin])].filter((part) => part !== null);
   const detail = details.length === 0 ? null : details.join(' · ');
   if (detail === null) shut();
   const action = status.kind === 'stale' ? t('workflow.recalculate') : status.kind === 'failed' ? t('calcStatus.retry') : null;

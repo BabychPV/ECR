@@ -3,7 +3,7 @@ import { ActionIcon, Button, Loader, Text } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { DocumentTableDto } from '@/api/types';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { useSession } from '@/shared/session/useSession';
@@ -76,7 +76,7 @@ export function TableChatPanel({
   const chat = useChatWindow(documentId, ref, sheetCopyId, filter === 'period' && !yearLayout ? periodKey : null);
   const { state } = chat;
 
-  const periodText = formatPeriodKey(periodKey);
+  const periodText = usePeriodName()(periodKey);
   const tableName = localized(table.tableNameL10n);
 
   const heading = useRef<HTMLHeadingElement>(null);

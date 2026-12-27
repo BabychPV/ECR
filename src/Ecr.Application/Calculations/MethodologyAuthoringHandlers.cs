@@ -1238,6 +1238,11 @@ public sealed class SaveCalculationBindingHandler(
             await RequireDeclaredOutputAsync(methodologyId, code.Value, existing?.IsActive == true ? null : column, ct).ConfigureAwait(false);
         }
 
+        if (isActive && existing?.IsActive != true)
+        {
+            await RequireOneUnitAsync(methodologyId, columnDefId, code.Value, column, ct).ConfigureAwait(false);
+        }
+
         CalculationBinding binding;
 
         // Стан ДО правки — половина запису журналу; після `Update` його вже немає.
@@ -1558,7 +1563,8 @@ public sealed class SaveCalculationBindingHandler(
 
         if (otherUnitId is not null)
         {
-            throw OutputColumnUnits.Refusal(outputCode, otherUnitId, column!.Code, column.UnitId, catalog);
+            throw OutputColumnUnits.Refusal(
+                outputCode, otherUnitId, column!.Code, column.UnitId, await TableOfAsync(column, ct).ConfigureAwait(false), catalog);
         }
 
         throw new BusinessRuleException(
@@ -1571,6 +1577,35 @@ public sealed class SaveCalculationBindingHandler(
                 ["outputCode"] = outputCode,
             });
     }
+
+    /// <summary>
+    /// One number is stored for a row and a result, so two columns of a table with different units cannot both take it. One command more when a pair
+    /// is switched on for a column with a unit.
+    /// </summary>
+    private async Task RequireOneUnitAsync(int methodologyId, int columnDefId, string outputCode, BoundColumnRef column, CancellationToken ct)
+    {
+        if (units is null || column.UnitId is null || column.DataType != CellDataType.Calculated)
+        {
+            return;
+        }
+
+        var facts = await bindings.ListBindingFactsAsync(methodologyId, ct).ConfigureAwait(false);
+        var first = facts.FirstOrDefault(f => f is { IsActive: true, IsColumnDeleted: false, DataType: CellDataType.Calculated }
+                                              && f.TableDefId == column.TableDefId
+                                              && f.ColumnDefId != columnDefId
+                                              && string.Equals(f.OutputCode, outputCode, StringComparison.OrdinalIgnoreCase)
+                                              && OutputColumnUnits.AreTwoUnits(f.ColumnUnitId, column.UnitId));
+        if (first is not null)
+        {
+            throw OutputColumnUnits.SecondUnitRefusal(
+                outputCode, first.ColumnCode, first.ColumnUnitId, column.Code, column.UnitId,
+                await TableOfAsync(column, ct).ConfigureAwait(false), await units.GetAsync(ct).ConfigureAwait(false));
+        }
+    }
+
+    /// <summary>The table with its template version, for the text of a refusal.</summary>
+    private async Task<BoundTable?> TableOfAsync(BoundColumnRef column, CancellationToken ct)
+        => (await bindings.ListBoundTablesAsync([column.TableDefId], ct).ConfigureAwait(false) ?? []).FirstOrDefault(t => t.TableDefId == column.TableDefId);
 
     /// <summary>
     /// ⛔ fx-month-rows-two-numbers: a year table with its months in rows is kept and calculated in the first month of the year. A result of a

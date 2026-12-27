@@ -136,6 +136,65 @@ public sealed class CanReadDocumentsBatchTests(SqlServerFixture sql) : IDisposab
         }
     }
 
+    /// <summary>What many people see of one document: the same as asked one by one, and as many commands for eleven people as for two.</summary>
+    [Theory]
+    [InlineData(Way.ProjectGrant, true)]
+    [InlineData(Way.Assignment, true)]
+    [InlineData(Way.AssignmentOfPersonWithoutRights, false)]
+    [InlineData(Way.ExpiredAssignment, false)]
+    [InlineData(Way.AssignmentInDeniedProject, false)]
+    [InlineData(Way.DeputyOfItsSheet, true)]
+    [InlineData(Way.DeputyOfAnotherSheet, false)]
+    public async Task What_many_people_see_of_a_document_is_answered_as_one_by_one(Way way, bool seesSheet)
+    {
+        var (reader, documents) = await ArrangeAsync([way, Way.Assignment]);
+        try
+        {
+            await using var db = sql.CreateContext();
+            var service = Service(db);
+            var document = documents[0];
+            var known = await service.BuildProfileAsync(reader, CancellationToken.None);
+            var nobody = await service.BuildProfileAsync(await UserAsync(db), CancellationToken.None);
+            AccessProfile[] two = [nobody, known];
+            AccessProfile[] eleven = [nobody, .. Enumerable.Repeat(known, 10)];
+            _ = await service.ReadScopeOfManyAsync(two, document.DocumentId, CancellationToken.None);   // the caches of the profiles
+
+            using var counter = new SqlClientCommandCounter(new CommandTally(), _ => Measuring.Value);
+            var (few, ofTwo) = await AskAsync(two);
+            var (many, ofEleven) = await AskAsync(eleven);
+
+            Assert.True(ofTwo is > 0 and <= 8, $"two people: {ofTwo} commands");
+            Assert.True(ofEleven == ofTwo, $"two people: {ofTwo} commands, eleven: {ofEleven}");
+            Assert.Equal([false, .. Enumerable.Repeat(seesSheet, 10)], many.Select(Sees));
+            for (var i = 0; i < two.Length; i++)
+            {
+                var single = await service.ReadScopeAsync(two[i], document.DocumentId, CancellationToken.None);
+                Assert.Equal((Sees(single), single.HasParticipation), (Sees(few[i]), few[i].HasParticipation));
+            }
+
+            bool Sees(DocumentReadScope scope) => scope.InPeriod(document.PeriodKey).CanReadSheet(document.SheetDefId);
+
+            async Task<(IReadOnlyList<DocumentReadScope> Scopes, int Commands)> AskAsync(AccessProfile[] asked)
+            {
+                counter.Tally.Reset();
+                Measuring.Value = true;
+                try
+                {
+                    var scopes = await service.ReadScopeOfManyAsync(asked, document.DocumentId, CancellationToken.None);
+                    return (scopes, counter.Tally.Snapshot().Total);
+                }
+                finally
+                {
+                    Measuring.Value = false;
+                }
+            }
+        }
+        finally
+        {
+            await CleanAsync(documents);
+        }
+    }
+
     [Fact]
     public async Task A_person_without_roles_reads_none_and_an_empty_list_asks_nothing()
     {

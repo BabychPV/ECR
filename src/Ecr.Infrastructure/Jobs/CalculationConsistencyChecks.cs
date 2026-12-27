@@ -81,6 +81,9 @@ internal sealed class CalculationConsistencyChecks(
     /// <summary>R7: чинна прив'язка на живій версії шаблону веде у видалену колонку/таблицю/аркуш.</summary>
     public const string BindingDeadColumnRule = "BINDING_DEAD_COLUMN";
 
+    /// <summary>A result and its column are in different units, and the number is stored without a conversion.</summary>
+    public const string ResultColumnOtherUnitRule = "RESULT_COLUMN_OTHER_UNIT";
+
     /// <summary>R4: скільки рядків одного документа × періоду називати поіменно; решта — одним підсумком.</summary>
     public const int MaxRowFindingsPerDocumentPeriod = 50;
 
@@ -124,6 +127,7 @@ internal sealed class CalculationConsistencyChecks(
         IssueWithoutRunRule => [RunEntity],
         OutputWithoutBindingRule => [OutputEntity],
         BindingDeadColumnRule => [BindingEntity],
+        ResultColumnOtherUnitRule => [BindingEntity],
         _ => throw new ArgumentOutOfRangeException(nameof(ruleCode), ruleCode, "Unknown calculation rule."),
     };
 
@@ -148,6 +152,7 @@ internal sealed class CalculationConsistencyChecks(
         await Timed(IssueWithoutRunRule, () => IssueWithoutRunAsync(limit, ct)).ConfigureAwait(false);
         await Timed(OutputWithoutBindingRule, () => OutputWithoutBindingAsync(limit, ct)).ConfigureAwait(false);
         await Timed(BindingDeadColumnRule, () => BindingDeadColumnAsync(limit, ct)).ConfigureAwait(false);
+        await Timed(ResultColumnOtherUnitRule, () => ResultColumnOtherUnitAsync(limit, ct)).ConfigureAwait(false);
 
         return outcomes;
     }
@@ -483,6 +488,93 @@ internal sealed class CalculationConsistencyChecks(
             .ToList();
 
         return (findings, dead.Count <= limit);
+    }
+
+    /// <summary>
+    /// A result of the version in effect goes to a column of a template in use in another unit, and the calculation does not convert it: one of the two
+    /// is dimensionless, the units are of different kinds, or columns of the table differ in unit. The page shows the number under the unit of the column.
+    /// </summary>
+    /// <param name="limit">Ceiling of findings.</param>
+    /// <param name="ct">Cancellation.</param>
+    public async Task<(List<CalcFinding> Findings, bool Complete)> ResultColumnOtherUnitAsync(int limit, CancellationToken ct)
+    {
+        var context = await ContextAsync(ct).ConfigureAwait(false);
+        var today = DateOnly.FromDateTime(utcNow);
+
+        var bound = await (
+                from b in db.CalculationBindings.AsNoTracking()
+                join c in db.ColumnDefs.AsNoTracking() on b.ColumnDefId equals c.Id
+                join t in db.TableDefs.AsNoTracking() on c.TableDefId equals t.Id
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                where b.IsActive && c.UnitId != null && c.DataType == CellDataType.Calculated
+                      && !c.IsDeleted && !t.IsDeleted && !s.IsDeleted
+                      && ConsistencyCheckJob.LiveTemplateVersions(db).Contains(v.Id)
+                orderby b.Id
+                select new
+                {
+                    b.Id, b.MethodologyId, b.OutputCode, TableId = t.Id, Table = t.Code, Column = c.Code, UnitId = c.UnitId!.Value, v.Version,
+                })
+            .Take(MaxConfigRows)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (bound.Count == 0)
+        {
+            return ([], context.Complete);
+        }
+
+        var effective = bound.Select(b => b.MethodologyId).Distinct()
+            .Select(id => context.Effective(id, today))
+            .OfType<VersionRow>()
+            .ToDictionary(v => v.Id);
+        var versionIds = effective.Keys.ToList();
+        var outputs = await db.MethodologyOutputs.AsNoTracking()
+            .Where(o => versionIds.Contains(o.MethodologyVersionId))
+            .OrderBy(o => o.Id)
+            .Select(o => new { o.MethodologyVersionId, o.Code, o.UnitId })
+            .Take(MaxConfigRows)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var unitOf = outputs
+            .GroupBy(o => (effective[o.MethodologyVersionId].MethodologyId, Output: o.Code.ToUpperInvariant()))
+            .ToDictionary(g => g.Key, g => g.First().UnitId);
+        var severalUnits = bound
+            .GroupBy(b => (b.MethodologyId, Output: b.OutputCode.ToUpperInvariant(), b.TableId))
+            .Where(g => g.Select(b => b.UnitId).Distinct().Count() > 1)
+            .Select(g => g.Key)
+            .ToHashSet();
+
+        var catalog = await new UnitCatalog(db).GetAsync(ct).ConfigureAwait(false);
+        var codes = catalog.Units.Values.GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First().Code);
+
+        var found = bound
+            .Where(b => unitOf.TryGetValue((b.MethodologyId, b.OutputCode.ToUpperInvariant()), out var unitId)
+                        && unitId != b.UnitId
+                        && (!Application.Calculations.OutputColumnUnits.AreConverted(unitId, b.UnitId, catalog)
+                            || severalUnits.Contains((b.MethodologyId, b.OutputCode.ToUpperInvariant(), b.TableId))))
+            .Take(limit + 1)
+            .ToList();
+        var findings = found
+            .Take(limit)
+            .Select(b => new CalcFinding(
+                ResultColumnOtherUnitRule,
+                Severity: 2,
+                BindingEntity,
+                b.Id,
+                ConsistencyCheckJob.FindingText(
+                    ResultColumnOtherUnitRule,
+                    ("methodology", context.Code(b.MethodologyId)),
+                    ("methodologyId", b.MethodologyId),
+                    ("output", b.OutputCode),
+                    ("outputUnit", codes.GetValueOrDefault(unitOf[(b.MethodologyId, b.OutputCode.ToUpperInvariant())], string.Empty)),
+                    ("table", b.Table),
+                    ("column", b.Column),
+                    ("columnUnit", codes.GetValueOrDefault(b.UnitId, string.Empty)),
+                    ("version", b.Version),
+                    ("bindingId", b.Id))))
+            .ToList();
+
+        return (findings, found.Count <= limit && bound.Count < MaxConfigRows && outputs.Count < MaxConfigRows && context.Complete);
     }
 
     /// <summary>
