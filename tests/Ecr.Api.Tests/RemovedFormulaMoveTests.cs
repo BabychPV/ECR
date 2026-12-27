@@ -154,12 +154,13 @@ public sealed partial class RemovedFormulaMoveTests(SqlServerFixture sql)
 
     /// <summary>C2 is calculated in both versions and holds 42 in the first row; the old version has a formula for it, the new one only if it stays.</summary>
     private static async Task PublishAsync(
-        Ecr.Infrastructure.Persistence.EcrDbContext db, DocumentVersionMigrationTests.Scenario s, FormulaScope scope, bool stays, bool yearLayout)
+        Ecr.Infrastructure.Persistence.EcrDbContext db, DocumentVersionMigrationTests.Scenario s, FormulaScope scope, bool stays, bool yearLayout,
+        CellDataType? dataType = null)
     {
         var (from, to) = (s.Doc.ColumnDefIds[1], s.TargetColumns["C2"]);
         int? column = scope == FormulaScope.Row ? null : from;
         int? row = scope == FormulaScope.Column ? null : s.Doc.RowDefIds[0];
-        var type = scope == FormulaScope.Column ? CellDataType.Calculated : CellDataType.Formula;
+        var type = dataType ?? (scope == FormulaScope.Column ? CellDataType.Calculated : CellDataType.Formula);
         await db.Database.ExecuteSqlAsync(
             $"""
              UPDATE cfg.ColumnDef SET DataType = {(byte)type} WHERE Id IN ({from}, {to});

@@ -7,7 +7,7 @@ told|src/Ecr.Web/src/features/calcSubjects/StreamEditor.tsx|PreviewRows|1|the ca
 told|src/Ecr.Web/src/features/documents/UnmatchedRowsBanner.tsx|AllowedValuesShown|1|a button shows the others
 told|src/Ecr.Web/src/features/documents/UnmatchedRowsBanner.tsx|GroupsShown|1|a button shows the others
 told|src/Ecr.Web/src/features/documents/UnmatchedRowsBanner.tsx|RowLinksPerTable|1|the number of the others stands after the links
-told|src/Ecr.Web/src/features/documents/VersionMigrationDialog.tsx|ShownItems|4|the number of all stands above the items or of the others below
+told|src/Ecr.Web/src/features/documents/VersionMigrationDialog.tsx|ShownItems|5|the number of all stands above the items or of the others below
 bounded|src/Ecr.Web/src/features/documents/inspector/SheetLog.tsx|SheetLogReasonMax|1|a text, not a list; it ends with "..."
 told|src/Ecr.Web/src/features/documents/issues/WaitingIssueRow.tsx|FirstValues|1|a button shows the others
 told|src/Ecr.Web/src/features/documents/issues/WaitingIssueRow.tsx|ReopenButtons|1|the text names every month; the next buttons come after a reopening

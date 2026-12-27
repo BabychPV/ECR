@@ -28,24 +28,22 @@ public sealed partial class RemovedFormulaMoveTests
     }
 
     /// <summary>
-    /// The rollup and the methodology know no typed numbers, so the preview says that it is replaced and the mark goes with an entry in the journal. The
-    /// rollup writes over the number; a methodology writes into no cell, so there the number is taken away.
+    /// The number of a methodology is shown in place of the typed one, so the preview says that it is replaced, the mark goes with an entry in the journal,
+    /// and the number is taken out of the cell.
     /// </summary>
-    [Theory]
-    [InlineData(Filler.Rollup, 20)]
-    [InlineData(Filler.Methodology, null)]
+    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "P61")]
-    public async Task A_typed_number_is_named_as_replaced_when_something_else_fills_the_column(Filler filler, int? left)
+    public async Task A_typed_number_is_named_as_replaced_when_a_methodology_fills_the_column()
     {
         var s = await _moves.ArrangeAsync(DocumentVersionMigrationTests.Target.OnlyLabels, publishTarget: false).ConfigureAwait(true);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
-        await FillAsync(db, s, filler).ConfigureAwait(true);
+        await FillAsync(db, s, Filler.Methodology).ConfigureAwait(true);
         await PublishAsync(db, s, FormulaScope.Column, stays: false, yearLayout: false).ConfigureAwait(true);
         await TypeOverFormulaAsync(db, s).ConfigureAwait(true);
 
-        Assert.Equal((null, left, 0), await MoveAsync(s, replaced: 1).ConfigureAwait(true));
+        Assert.Equal((null, null, 0), await MoveAsync(s, replaced: 1).ConfigureAwait(true));
 
         var column = s.TargetColumns["C2"];
         Assert.False(await db.CellFormulaOverrides.AsNoTracking().AnyAsync(o => o.ColumnDefId == column).ConfigureAwait(true));
@@ -56,21 +54,64 @@ public sealed partial class RemovedFormulaMoveTests
              """).SingleAsync().ConfigureAwait(true));
     }
 
-    /// <summary>A calculated number stays for the rollup to write over it. A methodology leaves the cell alone, so the old number would come back with its binding taken off.</summary>
+    /// <summary>
+    /// A rollup never writes over a typed number (<c>RelationRollupRecalculationTests</c>), so the number and its mark stay, with the formula in the new
+    /// version or without it. A move that only changes labels is not refused for an approved month because of them.
+    /// </summary>
     [Theory]
-    [InlineData(Filler.Rollup, 42, 0)]
-    [InlineData(Filler.Methodology, null, 1)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "P61")]
-    public async Task A_calculated_number_makes_way_for_what_fills_the_column_now(Filler filler, int? left, int journal)
+    public async Task A_typed_number_stays_beside_a_rollup(bool formulaStays, bool approved)
+    {
+        var s = await _moves.ArrangeAsync(
+            DocumentVersionMigrationTests.Target.OnlyLabels, submitted: approved, publishTarget: false, approved: approved).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await FillAsync(db, s, Filler.Rollup).ConfigureAwait(true);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO cfg.TableRelationDef (Code, SourceTableDefId, TargetTableDefId, RelationKind, MatchJson, MapJson, OnSourceChange, IsActive)
+             SELECT {"P61B_" + s.Tag}, SourceTableDefId, {s.Doc.TableDefId}, RelationKind, MatchJson, MapJson, OnSourceChange, IsActive
+               FROM cfg.TableRelationDef WHERE Code = {"P61_" + s.Tag};
+             """).ConfigureAwait(true);
+        if (formulaStays)
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                 INSERT INTO cfg.FormulaDef (TableDefId, ColumnDefId, RowDefId, Scope, Dialect, Expression, AllowManualOverride)
+                 VALUES ({s.TargetTableDefId}, {s.TargetColumns["C2"]}, NULL, {(byte)FormulaScope.Column}, 0, N'6 * 7', 1)
+                 """).ConfigureAwait(true);
+        }
+
+        await PublishAsync(db, s, FormulaScope.Column, stays: false, yearLayout: false, CellDataType.Formula).ConfigureAwait(true);
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.FormulaDef SET AllowManualOverride = 1 WHERE TableDefId = {s.Doc.TableDefId}").ConfigureAwait(true);
+        await TypeOverFormulaAsync(db, s).ConfigureAwait(true);
+
+        Assert.Equal((null, 20m, 0), await MoveAsync(s).ConfigureAwait(true));
+
+        var column = s.TargetColumns["C2"];
+        Assert.Equal("measured", await db.CellFormulaOverrides.AsNoTracking()
+            .Where(o => o.TableRowId == s.Doc.RowIds[0] && o.ColumnDefId == column).Select(o => o.Reason).SingleOrDefaultAsync().ConfigureAwait(true));
+    }
+
+    /// <summary>A calculated number stays for the rollup to write over it. A methodology leaves the cell alone, so the old number would come back with its binding taken off.</summary>
+    [Theory]
+    [InlineData(Filler.Rollup, null, 42, 0)]
+    [InlineData(Filler.Methodology, "1 01.2026", null, 1)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "P61")]
+    public async Task A_calculated_number_makes_way_for_what_fills_the_column_now(Filler filler, string? named, int? left, int journal)
     {
         var s = await _moves.ArrangeAsync(DocumentVersionMigrationTests.Target.OnlyLabels, publishTarget: false).ConfigureAwait(true);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         await FillAsync(db, s, filler).ConfigureAwait(true);
         await PublishAsync(db, s, FormulaScope.Column, stays: false, yearLayout: false).ConfigureAwait(true);
 
-        Assert.Equal((null, left, journal), await MoveAsync(s).ConfigureAwait(true));
+        Assert.Equal((named, left, journal), await MoveAsync(s).ConfigureAwait(true));
     }
 
     /// <summary>

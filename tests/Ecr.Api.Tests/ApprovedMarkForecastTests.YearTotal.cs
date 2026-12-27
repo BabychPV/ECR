@@ -1,4 +1,5 @@
 // tests/Ecr.Api.Tests/ApprovedMarkForecastTests.YearTotal.cs
+using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -38,13 +39,14 @@ public sealed partial class ApprovedMarkForecastTests
                 Migrate = false,
                 FromPeriodKey = January,
                 OpenPeriods = YearMonths,
-                BeforeMigrateAsync = world =>
+                BeforeMigrateAsync = async world =>
                 {
                     built = world;
-                    return AddYearTotalAsync(world);
+                    await AddYearTotalAsync(world, approveMain: true).ConfigureAwait(false);
                 },
             }).ConfigureAwait(true);
             Assert.Empty(await MarkedAsync(w).ConfigureAwait(true));
+            Assert.True(w.App.Services.GetRequiredService<ITemplateLayoutRegistry>().IsYearVersion(w.TargetVersionId));
 
             var named = await NamedAsync(w).ConfigureAwait(true);
             await MigrateFromMonthAsync(w).ConfigureAwait(true);
@@ -76,7 +78,7 @@ public sealed partial class ApprovedMarkForecastTests
         }
     }
 
-    private async Task AddYearTotalAsync(FromMonthWorld w)
+    private async Task AddYearTotalAsync(FromMonthWorld w, bool approveMain)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var shared = w.S.Doc.ColumnDefIds[1];
@@ -102,9 +104,16 @@ public sealed partial class ApprovedMarkForecastTests
         document.IncludeSheet(source.Sheet);
         await db.SaveChangesAsync().ConfigureAwait(false);
         await PutSharedAsync(db, w.DocumentId, source, January, [new SharedCell(January, ReaderRow, null, Calculated: 3m)]).ConfigureAwait(false);
-        Approve(db, w, w.S.Doc.SheetDefId, January);
+        if (approveMain)
+        {
+            Approve(db, w, w.S.Doc.SheetDefId, January);
+        }
+
         Approve(db, w, source.Sheet, April);
         await db.SaveChangesAsync().ConfigureAwait(false);
+
+        // The layout was changed behind the back of the running application: without this it treats the year sheet as one of a month, and the total stays.
+        await w.App.Services.GetRequiredService<ITemplateLayoutRegistry>().RefreshAsync(CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>The version keeps one table for the year, with a column for March and one for April.</summary>
