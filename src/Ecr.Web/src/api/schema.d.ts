@@ -46878,6 +46878,8 @@ export interface components {
             isRequired: boolean;
             /** @default false */
             isRequiredByMethodology: boolean;
+            /** @description The page of a year whose first month is approved: the total leaves out the rows added after that (`RowDto.AddedAfterApproval`). */
+            leavesLateRowsOut?: boolean;
             lookupFilter?: null | string;
             /** Format: int32 */
             lookupRegistryDefId: null | number;
@@ -47003,6 +47005,8 @@ export interface components {
         };
         /** @description ✎ perf-doc93: рядок компактного зрізу. Поле, якого немає, — типове значення RowDto. */
         CompactRowDto: {
+            /** @description bool RowDto.AddedAfterApproval; absent - `false`. */
+            a?: null | boolean;
             /**
              * @description Пари «індекс у IReadOnlyList&lt;string&gt; CompactTableSliceDto.CellColumns, значення» поспіль: `[0, "1.5", 3, null]`.
              *     Присутня пара зі значенням `null` — явна порожнеча, відсутня — «не заповнювали» (R-B4), як і в IReadOnlyDictionary&lt;string, object?&gt; RowDto.Cells.
@@ -60374,6 +60378,11 @@ export interface components {
         };
         /** @description Рядок зі значеннями. Ключ у Cells — код колонки. */
         RowDto: {
+            /**
+             * @description The page of a year shows a row added after its first month was approved: not counted in the columns that say so
+             *     (`ColumnDto.LeavesLateRowsOut`) until that month is returned to work.
+             */
+            addedAfterApproval?: boolean;
             /**
              * @description Значення; ключ — код колонки. Присутній ключ зі значенням
              *                 `null` означає <b>явну порожнечу</b>, відсутній ключ — «не заповнювали» (R-B4).

@@ -242,7 +242,8 @@ export function applyPatchLocally(
   void queryClient.invalidateQueries({
     queryKey: frameKey,
     exact: true,
-    refetchType: racing ? 'all' : 'none',
+    // F13: a row an approved month does not take comes back marked, and the sums leave it out: only the server knows which cells.
+    refetchType: racing || response.leftOut != null ? 'all' : 'none',
   });
 
   // A manual value set or given back: the counter of a long table and an active «manual values only» follow (nobody looks - no request).
@@ -261,7 +262,7 @@ export function applyPatchLocally(
 
   // F13: rows added after a month was approved are not in it; the person is told. The text is behind `import()` for the same reason.
   const { leftOut } = response;
-  if (leftOut != null) void import('./rowsLeftOut').then((told) => told.tellRowsLeftOut(leftOut));
+  if (leftOut != null) void import('./rowsLeftOut').then((told) => told.tellRowsLeftOut(leftOut, request.tableInstanceId));
 }
 
 /**

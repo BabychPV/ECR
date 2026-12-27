@@ -1168,22 +1168,16 @@ public sealed partial class RecalculationService(
         }
 
         // F13: a row added after the approval of its sheet is not in the month, so no sum takes it, also in a pass that writes approved months;
-        // the return to work brings it in. The row itself still gets its own numbers. One command, only where a month is approved and something
-        // goes over the rows of a table.
-        var lateRows = evaluationState is { HasApprovedSheet: true } && copyScope is null
-                       && (relationsActive || tablesWithNonLocalTarget.Count > 0)
-            ? await rowStore
-                .GetLateRowIdsAsync(
-                    [.. instances.Where(i => i.SheetCopyId is null).Select(i => i.TableInstanceId)], periodKey, Security.LateRowsOf.Month, ct)
-                .ConfigureAwait(false)
+        // the return to work brings it in. The row itself still gets its own numbers. A copy reads the originals of the other sheets, so it asks as
+        // well. One command, only where a month is approved and something goes over the rows of a table.
+        var lateRows = evaluationState is { HasApprovedSheet: true } && (relationsActive || tablesWithNonLocalTarget.Count > 0)
+            ? await LateRowsOfAsync(allInstances, periodKey, copyPass, ct).ConfigureAwait(false)
             : NoLateRows;
         var countedRows = lateRows.Count == 0
             ? rowIdsByTable
             : rowIdsByTable.ToDictionary(
                 table => table.Key,
-                table => table.Value.Values.Any(lateRows.Contains)
-                    ? table.Value.Where(row => !lateRows.Contains(row.Value)).ToDictionary(row => row.Key, row => row.Value, StringComparer.Ordinal)
-                    : table.Value);
+                table => table.Value.Values.Any(lateRows.Contains) ? Security.LateRows.Without(table.Value, lateRows) : table.Value);
 
         // ⛔ `CAL-02`: читається ЗАМИКАННЯ, а не документ. Скоуп рахується після
         // вибору цілей — саме цілі й визначають, що потрібно прочитати.
@@ -1292,11 +1286,12 @@ public sealed partial class RecalculationService(
             : null;
 
         SliceEvaluationContext NewContext(
-            IReadOnlyDictionary<long, IReadOnlyDictionary<string, Ecr.Expressions.Evaluation.ExpressionValue>>? fields)
+            IReadOnlyDictionary<long, IReadOnlyDictionary<string, Ecr.Expressions.Evaluation.ExpressionValue>>? fields,
+            Dictionary<int, IReadOnlyDictionary<string, long>> rowsOfSums)
             => new(
                 snapshot, values, headerValues,
                 periodContext,
-                catalogue, countedRows, fields,
+                catalogue, rowsOfSums, fields,
                 formulaDependencies: dependencies,
                 logger: logger,
                 registries: templateRegistries,
@@ -1313,7 +1308,8 @@ public sealed partial class RecalculationService(
                 SourceDocuments = sourceValues,
             };
 
-        var context = NewContext(registryFields);
+        var context = NewContext(registryFields, countedRows);
+        SliceEvaluationContext? withLateRows = null;
 
         // Результати групуються за екземпляром: кожна таблиця пишеться
         // своїм набором змін, бо `CellChangeSet` адресує один екземпляр.
@@ -1336,6 +1332,9 @@ public sealed partial class RecalculationService(
                 // The other mark is there when the whole year was approved and the number was not kept for its own sake.
                 .Where(p => p.ErrorCode is Domain.Entities.Calculations.FormulaError.YearApprovedCode or Domain.Entities.Calculations.FormulaError.ApprovedCode)
                 .Select(p => p.Address).ToHashSet();
+        var keptBefore = sharedLocks is null || lateRows.Count == 0
+            ? []
+            : persisted.Where(p => p.ErrorCode == Domain.Entities.Calculations.FormulaError.YearApprovedCode).Select(p => p.Address).ToHashSet();
 
         // Whether this pass itself writes another value into a shared cell that a number of months reads.
         bool WrittenNow(SharedRead read)
@@ -1345,6 +1344,48 @@ public sealed partial class RecalculationService(
                    ? writtenCells.Keys.Any(a => a.ColumnDefId == read.ColumnDefId)
                    : rowIdsByTable[read.TableDefId].TryGetValue(readRow, out var readRowId)
                      && writtenCells.ContainsKey(new CellAddress(periodKey, readRowId, read.ColumnDefId)));
+
+        // F13: an approved total from the time when late rows still counted. It holds such a row, so it would change now with no month changed:
+        // "today another number" is said beside it, and only "approved too" or the return to work writes it. Told by the number itself: with the
+        // late rows the formula gives exactly what is stored. Marked once, it stays until then.
+        bool HoldsLateRow(CellAddress address, int tableDefId, string rowKey)
+            => lateRows.Count > 0 && sharedLocks is { HasAny: true }
+               && stored.GetValueOrDefault(new CellKey(0, tableDefId, rowKey, address.ColumnDefId)) is { IsCalculated: true, IsEmpty: false }
+               && sharedLocks.Shows(
+                   tables.GetValueOrDefault(tableDefId), address, rowKey, row => rowMonths?.PeriodOfRow.ContainsKey((tableDefId, row)) == true,
+                   row => snapshot.RowsByKey.ContainsKey((tableDefId, row)));
+
+        bool FormulaHoldsLateRow(
+            Domain.Entities.Configuration.TableDef table, Domain.Entities.Configuration.FormulaDef formula,
+            Ecr.Expressions.Parsing.ParsedExpression expression, string rowKey, CellAddress address, Ecr.Expressions.Evaluation.ExpressionValue counted)
+        {
+            var before = stored.GetValueOrDefault(new CellKey(0, table.Id, rowKey, address.ColumnDefId));
+            if (Same(counted) || !HoldsLateRow(address, table.Id, rowKey))
+            {
+                return false;
+            }
+
+            if (keptBefore.Contains(address))
+            {
+                return true;
+            }
+
+            if (rowLocal.Contains(formula.Id))
+            {
+                return false;
+            }
+
+            withLateRows ??= NewContext(registryFields, rowIdsByTable);
+            withLateRows.UseFormula(formula, expression.Root);
+            withLateRows.CurrentTableDefId = table.Id;
+            withLateRows.CurrentRowKey = rowKey;
+            withLateRows.CurrentColumnDefId = address.ColumnDefId;
+            withLateRows.BeginCell();
+            return Same(formulaEngine.Evaluate(expression, withLateRows).Value);
+
+            bool Same(Ecr.Expressions.Evaluation.ExpressionValue value)
+                => ToCellValue(AsStored(value)) is { } number && CellValueComparison.AreEqual(before, number);
+        }
 
         void EvaluateTargets(IEnumerable<int> ids, bool narrowRows)
         {
@@ -1407,7 +1448,8 @@ public sealed partial class RecalculationService(
                         markedOfYear, WrittenNow),
                     sharedLocks,
                     row => snapshot.RowsByKey.ContainsKey((owner.Table.Id, row)),
-                    approvedSheets);
+                    approvedSheets,
+                    lateRows.Count > 0 && sharedLocks is { HasAny: true } ? FormulaHoldsLateRow : null);
             }
         }
 
@@ -1457,17 +1499,28 @@ public sealed partial class RecalculationService(
                 .SelectMany(cells => cells.Values)
                 .ToLookup(record => approvedSheets?.Keeps(record.TableDefId, record.Address.ColumnDefId) == true);
 
-            var relationWrites = await relationRecalculator!
-                .ComputeForDocumentAsync(
-                    new Calculations.RelationRunInput(
-                        snapshot, instance.TemplateVersionId, periodKey, instances, rowIdsBatch, pending[false].ToDictionary(r => r.Address))
-                    {
-                        PendingApproved = pending[true].ToDictionary(r => r.Address),
-                        Keeps = approvedSheets is null ? null : approvedSheets.Keeps,
-                        LateRows = lateRows,
-                    },
-                    ct)
-                .ConfigureAwait(false);
+            var relationInput = new Calculations.RelationRunInput(
+                snapshot, instance.TemplateVersionId, periodKey, instances, rowIdsBatch, pending[false].ToDictionary(r => r.Address))
+            {
+                PendingApproved = pending[true].ToDictionary(r => r.Address),
+                Keeps = approvedSheets is null ? null : approvedSheets.Keeps,
+                LateRows = lateRows,
+            };
+            var relationWrites = await relationRecalculator!.ComputeForDocumentAsync(relationInput, ct).ConfigureAwait(false);
+
+            // F13: the approved totals of relations that hold a late row. Worked out a second time only when one of them would change.
+            string? RowOf(Calculations.RelationCellWrite write)
+                => rowKeyByRowIdByInstance.GetValueOrDefault(write.TargetInstanceId)?.GetValueOrDefault(write.Record.Address.TableRowId);
+            var changedTotals = relationWrites
+                .Where(w => !w.Unchanged && RowOf(w) is { } row && HoldsLateRow(w.Record.Address, w.Record.TableDefId, row))
+                .Select(w => w.Record.Address)
+                .ToHashSet();
+            var heldTotals = changedTotals.Where(keptBefore.Contains).ToHashSet();
+            if (changedTotals.Count > heldTotals.Count)
+            {
+                var withThem = await relationRecalculator.ComputeForDocumentAsync(relationInput with { LateRows = NoLateRows }, ct).ConfigureAwait(false);
+                heldTotals.UnionWith(withThem.Where(w => w.Unchanged && changedTotals.Contains(w.Record.Address)).Select(w => w.Record.Address));
+            }
 
             foreach (var relationWrite in relationWrites)
             {
@@ -1504,7 +1557,7 @@ public sealed partial class RecalculationService(
                 }
 
                 // A rollup into a number of the year goes by the same rule as a formula: made of months alone it follows them.
-                if (sharedLocks?.KeepsRelation(
+                if (heldTotals.Contains(relationWrite.Record.Address) || sharedLocks?.KeepsRelation(
                         relationWrite.Rollup, tables.GetValueOrDefault(relationWrite.Record.TableDefId), relationWrite.Record.Address,
                         rowKeyByRowIdByInstance.GetValueOrDefault(relationWrite.TargetInstanceId)?.GetValueOrDefault(relationWrite.Record.Address.TableRowId),
                         row => rowMonths?.PeriodOfRow.ContainsKey((relationWrite.Record.TableDefId, row)) == true,
@@ -1513,7 +1566,7 @@ public sealed partial class RecalculationService(
                     KeepShared(
                         relationWrite.Record.Address, relationWrite.Record.TableDefId,
                         rowKeyByRowIdByInstance[relationWrite.TargetInstanceId][relationWrite.Record.Address.TableRowId],
-                        byInstance.GetValueOrDefault(relationWrite.TargetInstanceId), values, stored, sharedLocks, approvedRows);
+                        byInstance.GetValueOrDefault(relationWrite.TargetInstanceId), values, stored, sharedLocks!, approvedRows);
                     KeepToday(relationWrite);
                     rollupSeeds.Add(relationWrite.Record.Address);
                     continue;
@@ -1631,7 +1684,9 @@ public sealed partial class RecalculationService(
                         var full = await LoadRegistryFieldsAsync(
                                 dependencies, [.. targets, .. cascadeTargets], tables, rowIdsByTable, values, catalogue, ct)
                             .ConfigureAwait(false);
-                        context = NewContext(full);
+                        context = NewContext(full, countedRows);
+                        registryFields = full;
+                        withLateRows = null;
                         registryFieldsNarrowed = false;
                     }
 
@@ -2238,6 +2293,12 @@ public sealed partial class RecalculationService(
         /// Посилання на вже прочитані словники, без копій; каскад Rollup доповнює той самий об'єкт.
         /// </summary>
         public Dictionary<(int PeriodOffset, int TableDefId), IReadOnlyDictionary<string, long>> OtherPeriodRows { get; } = [];
+
+        /// <summary>F13: all tables of the other periods that were read, by offset; only where a sheet may be approved.</summary>
+        public SortedDictionary<int, IReadOnlyList<TableInstanceRef>> ApprovedPeriods { get; } = [];
+
+        /// <summary>F13: the late rows of the first of them, so that the cascade does not ask again.</summary>
+        public (int Offset, IReadOnlySet<long> Rows)? LateRows { get; set; }
     }
 
     /// <summary>
@@ -2776,7 +2837,9 @@ public sealed partial class RecalculationService(
         SharedNumberGuard? sharedGuard = null,
         SharedNumberLocks? sharedLocks = null,
         Func<string, bool>? isTemplateRow = null,
-        ApprovedSheetsToday? approvedSheets = null)
+        ApprovedSheetsToday? approvedSheets = null,
+        Func<Domain.Entities.Configuration.TableDef, Domain.Entities.Configuration.FormulaDef, Ecr.Expressions.Parsing.ParsedExpression, string,
+            CellAddress, Ecr.Expressions.Evaluation.ExpressionValue, bool>? holdsLateRow = null)
     {
         var (writtenCells, passErrors) = (upserts, errors);
 
@@ -2903,6 +2966,21 @@ public sealed partial class RecalculationService(
 
             // ✎ C-1: формула порахувалася — стан помилки комірки (якщо був) знімається, хоч би що далі (Null, тип).
             errors.Ok(targetKey, targetAddress, table.Id, rowKey, formula.Id);
+
+            // F13: from here on as any other kept number of the year.
+            if (!isKept && holdsLateRow?.Invoke(table, formula, parsed, rowKey, targetAddress, result.Value) == true)
+            {
+                KeepShared(targetAddress, table.Id, rowKey, writtenCells, values, stored, sharedLocks!, approvedRows);
+                sharedLocks!.WithoutError.Add(targetAddress);
+                if (approvedRows is null)
+                {
+                    continue;
+                }
+
+                isKept = true;
+                (upserts, errors) = (approvedCells!, approvedRows.WorkedOut);
+                errors.Ok(targetKey, targetAddress, table.Id, rowKey, formula.Id);
+            }
 
             // ⛔ ПРИЙМАЛЬНА RC14 P2-D: `Null` (вхід стерто: `NULL * x = Null`) раніше
             // теж пропускався — і обчислене значення, що лежало в комірці,
@@ -3481,7 +3559,52 @@ public sealed partial class RecalculationService(
                 .ConfigureAwait(false);
         }
 
+        if (extras is not null)
+        {
+            await LeaveOutLateRowsAsync(instance, extras, copyPass, ct).ConfigureAwait(false);
+        }
+
         return (values, stored);
+    }
+
+    /// <summary>
+    /// F13: a formula that goes over the rows of another period does not count those added after the approval of their sheet there, as the sums of
+    /// that period itself. Only the first month of a year has such rows, so there is one question at most, however many periods are read.
+    /// </summary>
+    private async Task LeaveOutLateRowsAsync(TableInstanceRef instance, PeriodLoadExtras extras, CopyPass? copyPass, CancellationToken ct)
+    {
+        if (monthRouter is not { Enabled: true } || extras.ApprovedPeriods.Count == 0)
+        {
+            return;
+        }
+
+        var (offset, tables) = extras.ApprovedPeriods.First();
+        if (extras.LateRows is not { } known || known.Offset != offset)
+        {
+            var period = new PeriodKey(instance.PeriodKey + offset);
+            var mayHave = instance.ProjectId is not { } projectId
+                          || await monthRouter.AnchorOfAsync(projectId, period.Year, ct).ConfigureAwait(false) == period;
+            known = (offset, mayHave ? await LateRowsOfAsync(tables, period, copyPass, ct).ConfigureAwait(false) : NoLateRows);
+            extras.LateRows = known;
+        }
+
+        foreach (var key in extras.OtherPeriodRows.Keys.Where(k => k.PeriodOffset == offset && known.Rows.Count > 0).ToList())
+        {
+            extras.OtherPeriodRows[key] = Security.LateRows.Without(extras.OtherPeriodRows[key], known.Rows);
+        }
+    }
+
+    /// <summary>The late rows of a month (<see cref="Security.LateRowRule"/>): of all its tables, so that the copies of one pass ask once.</summary>
+    private async Task<IReadOnlySet<long>> LateRowsOfAsync(
+        IReadOnlyList<TableInstanceRef> ofMonth, PeriodKey periodKey, CopyPass? copyPass, CancellationToken ct)
+    {
+        List<long> originals = [.. ofMonth.Where(i => i.SheetCopyId is null && i.HasApprovedSheet != false).Select(i => i.TableInstanceId)];
+        return originals.Count == 0
+            ? NoLateRows
+            : await OnceAsync(
+                    copyPass, "lateRows:" + periodKey,
+                    () => rowStore.GetLateRowIdsAsync(originals, periodKey, Security.LateRowsOf.Month, ct))
+                .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -3577,6 +3700,11 @@ public sealed partial class RecalculationService(
         var ofAllCopies = copyPass is null
             ? all
             : await copyPass.Shared.InstancesAsync(documentId, periodKey, ct).ConfigureAwait(false);
+        if (offset != 0 && extras is not null && ofAllCopies.Any(i => i.SheetCopyId is null && i.HasApprovedSheet != false))
+        {
+            extras.ApprovedPeriods[offset] = ofAllCopies;
+        }
+
         all = CopyScope.Apply(all, copyScope);
 
         // ⛔ `CAL-02`. Фільтр стоїть ДО обох пакетних запитів, а не після них:

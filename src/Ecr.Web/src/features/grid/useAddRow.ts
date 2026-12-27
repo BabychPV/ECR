@@ -104,7 +104,7 @@ export function useAddRow(
           }
         },
         () => onAdded(response.rowKey),
-        () => tellRowsLeftOut(response.leftOut),
+        () => tellRowsLeftOut(response.leftOut, tableInstanceId),
       ]);
     },
     retry: shouldRetryAddRow,

@@ -9305,6 +9305,10 @@
             "default": false,
             "type": "boolean"
           },
+          "leavesLateRowsOut": {
+            "description": "The page of a year whose first month is approved: the total leaves out the rows added after that (`RowDto.AddedAfterApproval`).",
+            "type": "boolean"
+          },
           "lookupFilter": {
             "type": [
               "null",
@@ -9624,6 +9628,13 @@
       "CompactRowDto": {
         "description": "✎ perf-doc93: рядок компактного зрізу. Поле, якого немає, — типове значення RowDto.",
         "properties": {
+          "a": {
+            "description": "bool RowDto.AddedAfterApproval; absent - `false`.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "c": {
             "description": "Пари «індекс у IReadOnlyList&lt;string&gt; CompactTableSliceDto.CellColumns, значення» поспіль: `[0, \"1.5\", 3, null]`.\nПрисутня пара зі значенням `null` — явна порожнеча, відсутня — «не заповнювали» (R-B4), як і в IReadOnlyDictionary&lt;string, object?&gt; RowDto.Cells.",
             "type": "array"
@@ -37692,6 +37703,10 @@
       "RowDto": {
         "description": "Рядок зі значеннями. Ключ у Cells — код колонки.",
         "properties": {
+          "addedAfterApproval": {
+            "description": "The page of a year shows a row added after its first month was approved: not counted in the columns that say so\n(`ColumnDto.LeavesLateRowsOut`) until that month is returned to work.",
+            "type": "boolean"
+          },
           "cells": {
             "additionalProperties": {},
             "description": "Значення; ключ — код колонки. Присутній ключ зі значенням\n            `null` означає <b>явну порожнечу</b>, відсутній ключ — «не заповнювали» (R-B4).",

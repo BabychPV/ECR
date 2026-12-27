@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
-import { addendOf, isTotalableColumn, scaledOf, unscale, type ColumnTotal, type TotalsEdit } from '../gridTotals';
+import { addendOf, isCounted, isTotalableColumn, scaledOf, unscale, type ColumnTotal, type TotalsEdit } from '../gridTotals';
 import { storedOrDefault } from '../rowDefaults';
 import { columnIndexOf, rowIndexOf } from '../rowIndex';
 import { isDataRow } from '../tableQueryBasics';
@@ -124,7 +124,7 @@ export function createPagedTotals(client: QueryClient, at: SliceAddress, source:
     stop: cancel,
     view(slice, pending, overrides) {
       if (settled === undefined) return new Map();
-      const saved = ownEditsOf(client, at).filter((edit) => covers(edit.after)).flatMap((edit) => deltaOf(edit.column, shownValue(edit.before, edit.column), shownValue(edit.after, edit.column), edit.after.rowVersion));
+      const saved = ownEditsOf(client, at).filter((edit) => covers(edit.after) && isCounted(edit.after, edit.column)).flatMap((edit) => deltaOf(edit.column, shownValue(edit.before, edit.column), shownValue(edit.after, edit.column), edit.after.rowVersion));
       const shown = totalsWithDeltas(settled.columns, settled.watermark, [...saved, ...unsavedDeltas(slice, pending, overrides, covers, covered)]);
       for (const code of shown.keys()) if (!columnIndexOf(slice).has(code)) shown.delete(code);
 
@@ -155,7 +155,7 @@ function unsavedDeltas(slice: TableSliceDto, pending: ReadonlyMap<string, Totals
     if (row !== undefined) {
       covered.set(rowKey, covers(row));
 
-      return covered.get(rowKey) === true ? deltaOf(column, shownValue(row, column), value, NotSaved) : [];
+      return covered.get(rowKey) === true && isCounted(row, column) ? deltaOf(column, shownValue(row, column), value, NotSaved) : [];
     }
     // Its page has left the cache (scrolled away, a refused save): the value the person saw is in the edit itself.
     const { before } = (pending.get(key) ?? {}) as { readonly before?: unknown };
