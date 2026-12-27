@@ -1,4 +1,5 @@
 // tests/Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.ApprovedCopies.cs
+using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -216,8 +217,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await SetSourceAsync(world, source, 5m);
         await RunMonthAsync(world, 2, minutes: 1);
         Assert.Equal("M02|20", await ReaderValueAsync(world, 2, "M02"));
-        decimal?[] calculated = [15m, 15m, 15m];
-        Assert.Equal(calculated, await NumbersAsync());
+        await AssertNumbersAsync(world, [15m, 15m, 15m], await NumbersAsync());
         await ApproveSheetAsync(world, 2, pages[1]);
 
         await SetSourceAsync(world, source, 7m);
@@ -240,8 +240,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             await RunMonthAsync(world, 2, minutes: 10);
         }
 
-        decimal?[] today = [21m, 15m, 21m];
-        Assert.Equal(today, await NumbersAsync());
+        await AssertNumbersAsync(world, [21m, 15m, 21m], await NumbersAsync());
         await using var db = world.Builder.CreateContext();
         var marks = await db.FormulaErrors.AsNoTracking().Where(e => e.DocumentId == world.Doc.DocumentId).ToListAsync();
         var mark = Assert.Single(marks);
@@ -296,7 +295,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             await first.RunAsync(world, periodKey: null);
         }
 
-        Assert.Equal((15m, 30m), await NumbersAsync());
+        await AssertNumbersAsync(world, [15m, 30m], await NumbersAsync());
         await ApproveSheetAsync(world, 2, pages[1]);
         await SetSourceAsync(world, source, 7m);
         await JournalOtherAsync(world, source, 2, "5", "7", minutes: 5);
@@ -320,10 +319,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         }
 
         Assert.True(step.Fired, "The copy was not returned during the run.");
-        Assert.Equal((21m, 42m), await NumbersAsync());
+        await AssertNumbersAsync(world, [21m, 42m], await NumbersAsync());
 
-        async Task<(decimal? February, decimal? March)> NumbersAsync()
-            => (await NumberAsync(2, column), await NumberAsync(3, next));
+        async Task<decimal?[]> NumbersAsync()
+            => [await NumberAsync(2, column), await NumberAsync(3, next)]; // February and March.
 
         async Task<decimal?> NumberAsync(int month, int ofColumn)
         {
@@ -402,7 +401,33 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Equal(marked, await MarkedAsync(world));
     }
 
+    /// <summary>The numbers of formulas. When they are other ones, the message says what the runs ended with and which formulas failed, and with what.</summary>
+    private static async Task AssertNumbersAsync(World world, decimal?[] expected, IReadOnlyCollection<decimal?> actual)
+    {
+        if (actual.SequenceEqual(expected))
+        {
+            return;
+        }
+
+        await using var db = world.Builder.CreateContext();
+        var documentId = world.Doc.DocumentId;
+        var runs = await db.CalculationRuns.AsNoTracking().Where(r => r.DocumentId == documentId).OrderBy(r => r.Id).ToListAsync();
+        var errors = await db.FormulaErrors.AsNoTracking().Where(e => e.DocumentId == documentId).ToListAsync();
+        var columns = await db.ColumnDefs.AsNoTracking().Where(c => c.TableDefId == world.Doc.TableDefId).ToDictionaryAsync(c => c.Id, c => c.Code);
+        var said = new List<string> { $"Expected: {Listed(expected)}. Actual: {Listed(actual)}." };
+        said.AddRange(runs.Select(r => $"Run {r.Id} of {r.PeriodKey}: {r.Status} {r.ErrorMessage}"));
+        said.AddRange(errors.Select(e =>
+            $"Formula {columns.GetValueOrDefault(e.ColumnDefId)} in {e.PeriodKey}, row {e.TableRowId}, copy {e.SheetCopyId}: {e.Kind} {e.ErrorCode} {e.InputsJson}"));
+        Assert.Fail(string.Join(Environment.NewLine, said));
+
+        static string Listed(IEnumerable<decimal?> numbers) => string.Join(", ", numbers.Select(n => n?.ToString(CultureInfo.InvariantCulture) ?? "none"));
+    }
+
     /// <summary>A formula of the first sheet, for each of its rows: three times the cell of <paramref name="source"/> in the same month.</summary>
+    /// <remarks>
+    /// A formula may name a row of the template only (<c>ReferenceResolver</c>), and <see cref="AddSheetAsync"/> makes its row in the document alone: a
+    /// methodology asks for no more. Without the row in the template the formula is <c>#REF</c>, and nothing is written.
+    /// </remarks>
     private static async Task<int> AddFormulaOfOtherSheetAsync(World world, OtherSheet source)
     {
         await using var db = world.Builder.CreateContext();
@@ -410,6 +435,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         var sheet = await db.SheetDefs.Where(s => s.Id == source.SheetDefId).Select(s => s.Code).SingleAsync();
         var (period, row) = (Period(2), source.Rows[2]);
         var rowKey = await db.TableRows.Where(r => r.PeriodKeyValue == period && r.Id == row).Select(r => r.RowKeyValue).SingleAsync();
+        db.RowDefs.Add(new RowDef(table.Id, RowKey.Create(rowKey), 1, Name("row"), RowKind.Item));
+        await db.SaveChangesAsync();
         return await AddNumberAsync(
             world, "FOTHER", month: null, $"[{sheet}].[{table.Code}].[{rowKey}].[{source.ColumnCode}] * 3", [source.ColumnDefId], from: table.Id);
     }
