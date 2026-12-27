@@ -206,6 +206,9 @@ function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel
         <Group align="flex-start" grow>
           <TextInput
             label={t('extcalc.ed.code')}
+            // D04: the server never changes the code of a stream that exists.
+            readOnly={initial.id !== null}
+            description={initial.id !== null ? t('extcalc.ed.codeFixed') : undefined}
             value={draft.code}
             error={errorOf('code')}
             onChange={(e) => patch({ code: e.currentTarget.value })}
