@@ -614,7 +614,7 @@ GO
 -- area-f-owner-month-once: every value stands once, under the month that owns it (a value common to the year under the first month), so a sum over
 -- the year is the number of the year. What lies in another month is on no page and in no report.
 -- F13: _AddedAfterApproval - 1: the row of a year page was added after the approval of the first month, and the page leaves this number out of its sums until
--- the month is returned: a number of that month or of no month. In the columns of the other months the row counts, there it is 0. A table for each month leaves such a row out (rpt.fn_LateRow), here and in the table views; those of a year page have the same column.
+-- the month is returned: a number of that month or of no month. In the columns of the other months the row counts, there it is 0, never empty: the ISNULL says so to the server. A table for each month leaves such a row out (rpt.fn_LateRow), here and in the table views; those of a year page have the same column.
 CREATE OR ALTER VIEW rpt.v_DocumentCells
 AS
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
@@ -648,9 +648,9 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
        CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END AS ColumnMonth,
        ck.Kind AS ColumnKind,
-       CAST(CASE WHEN tv.Layout = 1 AND ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND (cd.IsMonthColumn = 0 OR cd.MonthNumber = cv.PeriodKey % 100)
+       ISNULL(CAST(CASE WHEN tv.Layout = 1 AND ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND (cd.IsMonthColumn = 0 OR cd.MonthNumber = cv.PeriodKey % 100)
                   AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(0, r.Id, a.ApprovedRowMark, 0, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late)
-                 THEN 1 ELSE 0 END AS bit) AS _AddedAfterApproval
+                 THEN 1 ELSE 0 END AS bit), 0) AS _AddedAfterApproval
 FROM doc.CellValue          AS cv
 JOIN doc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN doc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -716,9 +716,9 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
        CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END AS ColumnMonth,
        ck.Kind AS ColumnKind,
-       CAST(CASE WHEN tv.Layout = 1 AND ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND (cd.IsMonthColumn = 0 OR cd.MonthNumber = cv.PeriodKey % 100)
+       ISNULL(CAST(CASE WHEN tv.Layout = 1 AND ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND (cd.IsMonthColumn = 0 OR cd.MonthNumber = cv.PeriodKey % 100)
                   AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(1, r.Id, a.ApprovedRowMark, 0, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late)
-                 THEN 1 ELSE 0 END AS bit) AS _AddedAfterApproval
+                 THEN 1 ELSE 0 END AS bit), 0) AS _AddedAfterApproval
 FROM arc.CellValue          AS cv
 JOIN arc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
 JOIN arc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
@@ -781,10 +781,10 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        COALESCE(own.Names, sd.NameL10n) AS SheetNameL10n,
        CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END AS ColumnMonth,
        ck.Kind AS ColumnKind,
-       CAST(CASE WHEN EXISTS (SELECT 1 FROM wf.ApprovalState AS fa   -- the row lies in the first month, and its approval says if the row is late
+       ISNULL(CAST(CASE WHEN EXISTS (SELECT 1 FROM wf.ApprovalState AS fa   -- the row lies in the first month, and its approval says if the row is late
                               CROSS APPLY rpt.fn_LateRow(cv.IsArchived, cv.RowId, fa.ApprovedRowMark, 0, tv.WorkflowMode, NULL, p.Id, cv.PeriodKey, cv.TableInstanceId) AS late
                               WHERE fa.DocumentId = d.Id AND fa.SheetDefId = sd.Id AND fa.PeriodKey = cv.PeriodKey AND fa.SheetCopyId IS NULL)
-                 THEN 1 ELSE 0 END AS bit) AS _AddedAfterApproval
+                 THEN 1 ELSE 0 END AS bit), 0) AS _AddedAfterApproval
 FROM rpt.fn_LateYearCells() AS cv
 JOIN doc.Document           AS d  ON d.Id = cv.DocumentId
 JOIN doc.Project            AS p  ON p.Id = cv.ProjectId
@@ -5869,7 +5869,7 @@ GO
 -- result, and with cfg.ColumnDef itself the server read every column of every template each time (565 rows a result), as no index has all it needs.
 CREATE OR ALTER FUNCTION rpt.fn_PermitColumns ()
 RETURNS @permit TABLE (TableDefId int NOT NULL, Ordinal int NOT NULL, ColumnDefId int NOT NULL, Code nvarchar(64) NOT NULL, IsMonthColumn bit NOT NULL, MonthNumber tinyint NULL,
-                       PRIMARY KEY (TableDefId, Ordinal, ColumnDefId))
+                       INDEX IX_PermitColumns UNIQUE CLUSTERED (TableDefId, Ordinal, ColumnDefId))   -- its own name, see rpt.fn_HiddenRows
 AS
 BEGIN
     INSERT INTO @permit (TableDefId, Ordinal, ColumnDefId, Code, IsMonthColumn, MonthNumber)
@@ -5885,9 +5885,8 @@ GO
 -- F171: the permit a result of a row belongs to: the one in force on the last day of the period, by the rule of rpt.v_DocumentNumbersByPermit for a
 -- column without a month. The permit column of the row, else (a table without one) the permit field of the header; the latest change up to that day,
 -- else the permit written in the row, else the one the row has in another month of the year. One row at most. This function gives the changes, the
--- header and the row in doc.*; rpt.fn_PermitOfYear gives the other months in doc.*; the rows in arc.* are joined by the view as a set, because
--- arc.TableRow has no search by the key of a row: a search for each result read every row of the instance each time. PermitId empty with a
--- ColumnDefId says that the row is to be looked for there.
+-- header and the row in doc.*; rpt.fn_PermitOfYear gives the other months in doc.*; the rows in arc.* are looked for by the
+-- view, by the keys of 12-archive-tables.sql. PermitId empty with a ColumnDefId says that the row is to be looked for there.
 -- A report asks this for each result, so every step is a search by key: the changes of a row and those of the header apart (with an OR all changes
 -- of the document were read each time), and the copies compared by INTERSECT (NULL is the original). The row first, then its cell, each under its own
 -- TOP (1), here and in rpt.fn_PermitOfYear: as one join the server, with old statistics, read the cells of the whole table for each result.
@@ -5902,9 +5901,9 @@ RETURN
 SELECT TOP (1) CASE WHEN sg.RegistryEntryId IS NOT NULL THEN sg.RegistryEntryId WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryId ELSE bo.ValueRegistryEntryId END AS PermitId,
        CAST(CASE WHEN rp.ColumnDefId IS NOT NULL THEN N'row' ELSE N'header' END AS nvarchar(6)) AS PermitSource, rp.ColumnDefId, om.MonthKey AS OwnerMonth,
        rp.NowTableId, rp.NowColumnId, hp.HeaderFieldDefId   -- where the changes of the permit lie, for rpt.fn_PartsOfResult
-  FROM (SELECT COALESCE((SELECT ofr.PeriodEnd FROM rpt.fn_MonthOfRow(@YearLayoutKind, @PeriodKind, @SheetCopyId, @ProjectId, @TableDefId, @RowKey, @PeriodKey) AS ofr),
-                        (SELECT per.PeriodEnd FROM doc.Period AS per WHERE per.ProjectId = @ProjectId AND per.PeriodKey = @PeriodKey),
-                        CASE WHEN @PeriodKey % 100 BETWEEN 1 AND 12 THEN EOMONTH(DATEFROMPARTS(@PeriodKey / 100, @PeriodKey % 100, 1)) END) AS AsOf) AS dt
+  FROM (SELECT ISNULL((SELECT ofr.PeriodEnd FROM rpt.fn_MonthOfRow(@YearLayoutKind, @PeriodKind, @SheetCopyId, @ProjectId, @TableDefId, @RowKey, @PeriodKey) AS ofr),
+                      ISNULL((SELECT per.PeriodEnd FROM doc.Period AS per WHERE per.ProjectId = @ProjectId AND per.PeriodKey = @PeriodKey),   -- not COALESCE: it looks twice
+                             CASE WHEN @PeriodKey % 100 BETWEEN 1 AND 12 THEN EOMONTH(DATEFROMPARTS(@PeriodKey / 100, @PeriodKey % 100, 1)) END)) AS AsOf) AS dt
  OUTER APPLY (SELECT TOP (1) pc.ColumnDefId, nc.Id AS NowColumnId, nc.TableDefId AS NowTableId, pc.IsMonthColumn, pc.MonthNumber
                 FROM rpt.fn_PermitColumns() AS pc
                CROSS APPLY rpt.fn_PermitColumnNow(@ProjectId, @TableDefId, @NowTableDefId, pc.ColumnDefId, pc.Code) AS nc
