@@ -609,6 +609,7 @@ public static class DependencyInjection
         services.AddScoped<IRecalcIntentHandler, Application.Templates.TemplateConnectedIntentHandler>(); // new result columns of a template
         services.AddScoped<IRecalcIntentHandler, Jobs.SourceApprovalIntentHandler>(); // A4
         services.AddScoped<IRecalcIntentHandler, Jobs.SourceStateIntentHandler>(); // another state of a source
+        services.AddScoped<IRecalcIntentHandler, Jobs.MonthSwitchedIntentHandler>(); // a calculation that ended after its switch
         services.AddScoped<IRecalcIntentHandler, Jobs.DocumentPeriodsIntentHandler>(); // A1: rows changed without formulas; unlocked months
         services.AddScoped<IRecalcIntentHandler, Jobs.RegistryMonthMarkIntentHandler>(); // fx-registry-change-month-without-run
 

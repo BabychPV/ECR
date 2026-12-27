@@ -101,6 +101,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = "запис у екземпляр копії відхиляється",
         ["src/Ecr.Infrastructure/Jobs/RecalcIntentHandlers.cs"] =
             "integ-recalc-self-heal: the approval state of the source sheet itself (SheetCopyId == null); a copy is no source",
+        ["src/Ecr.Infrastructure/Jobs/MonthSwitchedIntentHandler.cs"] =
+            "G10: the submitted sheets a run has changed, the original and each copy with its own state and its own entry (SheetCopyId in the key)",
         ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.PermitRows.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.SharedValues.cs"] = "OriginalOnly",
