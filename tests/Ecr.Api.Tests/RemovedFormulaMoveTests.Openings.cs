@@ -32,6 +32,38 @@ public sealed partial class RemovedFormulaMoveTests
 
         /// <summary>The closed month is opened for the project.</summary>
         WholeMonth,
+
+        /// <summary>The approver rejects the submitted sheet.</summary>
+        Rejected,
+
+        /// <summary>The author recalls the submission.</summary>
+        Recalled,
+
+        /// <summary>The submitted sheet is returned to work before its approval.</summary>
+        ReturnedSubmitted,
+    }
+
+    /// <summary>The month was held by the submission of the sheet, not by the period.</summary>
+    private static bool BySheet(Opening opening) => opening is not (Opening.OneDocument or Opening.WholeMonth);
+
+    private static string? PermissionFor(Opening opening) => opening switch
+    {
+        Opening.Returned or Opening.ReturnedSubmitted => "Document.Reopen",
+        Opening.OneDocument or Opening.WholeMonth => ReopenPeriodHandler.Permission,
+        _ => null,
+    };
+
+    /// <summary>The scenario of an opening: a sheet submitted by the person who acts, approved where it is returned from the approval, or a sheet in work.</summary>
+    private async Task<DocumentVersionMigrationTests.Scenario> ArrangeForAsync(EcrDbContext db, Opening opening)
+    {
+        var s = await _moves.ArrangeAsync(
+            DocumentVersionMigrationTests.Target.OnlyLabels, submitted: BySheet(opening), publishTarget: false,
+            approved: opening == Opening.Returned, extraPermission: PermissionFor(opening)).ConfigureAwait(false);
+
+        // Only the author recalls a submission.
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE wf.ApprovalState SET SubmittedByUserId = {s.UserId} WHERE DocumentId = {s.Doc.DocumentId}").ConfigureAwait(false);
+        return s;
     }
 
     /// <summary>
@@ -47,23 +79,33 @@ public sealed partial class RemovedFormulaMoveTests
     [InlineData(Opening.OneDocument, false, CellDataType.Formula)]
     [InlineData(Opening.WholeMonth, true, CellDataType.Calculated)]
     [InlineData(Opening.WholeMonth, false, CellDataType.Formula)]
+    [InlineData(Opening.Rejected, true, CellDataType.Calculated)]
+    [InlineData(Opening.Rejected, false, CellDataType.Formula)]
+    [InlineData(Opening.Recalled, true, CellDataType.Formula)]
+    [InlineData(Opening.Recalled, false, CellDataType.Formula)]
+    [InlineData(Opening.ReturnedSubmitted, false, CellDataType.Formula)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "P61")]
     public async Task The_opening_queues_the_month_that_keeps_the_number(Opening opening, bool yearLayout, CellDataType dataType)
     {
-        var returned = opening == Opening.Returned;
-        var s = await _moves.ArrangeAsync(
-            DocumentVersionMigrationTests.Target.OnlyLabels, submitted: returned, publishTarget: false, approved: returned,
-            extraPermission: returned ? "Document.Reopen" : ReopenPeriodHandler.Permission).ConfigureAwait(true);
+        var bySheet = BySheet(opening);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var s = await ArrangeForAsync(db, opening).ConfigureAwait(true);
         var version = await DocumentVersionMigrationTests.ResultVersionAsync(db).ConfigureAwait(true);
         var held = s.Doc.PeriodKey.Value + (yearLayout ? 1 : 0);
         try
         {
-            await HoldAsync(db, s, returned ? Month.OtherApproved : yearLayout ? Month.OtherClosed : Month.Closed).ConfigureAwait(true);
+            await HoldAsync(
+                db, s, (bySheet, yearLayout) switch
+                {
+                    (true, true) => Month.OtherApproved,
+                    (true, false) => Month.Approved,
+                    (false, true) => Month.OtherClosed,
+                    _ => Month.Closed,
+                }).ConfigureAwait(true);
             await _moves.ProjectWindowAsync(s, open: true).ConfigureAwait(true);
-            await OpenMonthsAsync(s, except: returned ? null : held).ConfigureAwait(true);
+            await OpenMonthsAsync(s, except: bySheet ? null : held).ConfigureAwait(true);
             await PublishAsync(db, s, FormulaScope.Column, stays: false, yearLayout, dataType).ConfigureAwait(true);
             Assert.Equal(("1 01.2026", 42m, 0), await MoveAsync(s, kind: KeptKind).ConfigureAwait(true));
             await CalculateAsync(s).ConfigureAwait(true);
@@ -94,13 +136,19 @@ public sealed partial class RemovedFormulaMoveTests
     [InlineData(Opening.WholeMonth, true, false)]
     [InlineData(Opening.WholeMonth, false, false)]
     [InlineData(Opening.WholeMonth, false, true)]
+    [InlineData(Opening.Rejected, true, false)]
+    [InlineData(Opening.Rejected, false, false)]
+    [InlineData(Opening.Rejected, false, true)]
+    [InlineData(Opening.Recalled, true, false)]
+    [InlineData(Opening.Recalled, false, false)]
+    [InlineData(Opening.ReturnedSubmitted, true, false)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "P61")]
     public async Task An_opening_queues_nothing_when_no_such_number_is_held(Opening opening, bool hasFormula, bool typed)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
-        var (s, version) = await KeptInClosedMonthAsync(db, hasFormula, typed).ConfigureAwait(true);
+        var (s, version) = await KeptAsync(db, opening, hasFormula, typed).ConfigureAwait(true);
         try
         {
             if (!hasFormula && !typed)
@@ -126,13 +174,16 @@ public sealed partial class RemovedFormulaMoveTests
     [Theory]
     [InlineData(Opening.OneDocument)]
     [InlineData(Opening.WholeMonth)]
+    [InlineData(Opening.Rejected)]
+    [InlineData(Opening.Recalled)]
+    [InlineData(Opening.ReturnedSubmitted)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "P61")]
     public async Task A_month_opened_again_cannot_be_submitted_before_the_number_is_gone(Opening opening)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
-        var (s, version) = await KeptInClosedMonthAsync(db, hasFormula: false, typed: false).ConfigureAwait(true);
+        var (s, version) = await KeptAsync(db, opening, hasFormula: false, typed: false).ConfigureAwait(true);
         try
         {
             await db.Database.ExecuteSqlAsync(
@@ -142,34 +193,44 @@ public sealed partial class RemovedFormulaMoveTests
                   WHERE a.UserId = {s.UserId}
                  """).ConfigureAwait(true);
             await DocumentVersionMigrationTests.ResultRunAsync(db, s, version, DateTime.UtcNow.AddMinutes(1)).ConfigureAwait(true);
-            var before = await db.RecalcOutbox.AsNoTracking().MaxAsync(i => (long?)i.Id).ConfigureAwait(true) ?? 0;
-            Assert.Equal([s.Doc.PeriodKey.Value], await OpenAgainAsync(db, s, opening, s.Doc.PeriodKey.Value).ConfigureAwait(true));
 
-            // The queue of the opening only wrote the job down, so the work waits as it does when the queue is busy. No attempt has failed: that has a text of
-            // its own.
-            await db.Database.ExecuteSqlAsync(
-                $"UPDATE itg.RecalcOutbox SET DispatchedAt = NULL, ClaimedUntil = NULL, Attempts = 0, AvailableAt = {DateTime.UtcNow.AddHours(1)} WHERE Id > {before}")
-                .ConfigureAwait(true);
-            using var app = new EcrApiFactory(sql);
+            // The queue in the database without its worker: the job of the opening waits there until the test says that it has ended. Work that the hosts
+            // before this one left behind would hold the sheet too.
+            await EndWorkAsync(db, s).ConfigureAwait(true);
+            using var app = _moves.QueueHost(database: true);
             using var client = await DocumentVersionMigrationTests.SignedInAsync(app, s.UserName).ConfigureAwait(true);
+            await SendOpenAsync(db, client, s, opening, s.Doc.PeriodKey.Value, app).ConfigureAwait(true);
             var (status, body) = await SubmitAsync(client, s).ConfigureAwait(true);
-            await db.Database.ExecuteSqlAsync($"UPDATE itg.RecalcOutbox SET DispatchedAt = SYSUTCDATETIME() WHERE Id > {before} AND DispatchedAt IS NULL")
-                .ConfigureAwait(true);
 
             Assert.True(
-                status == HttpStatusCode.UnprocessableEntity && body.Contains("ownRecalculationPending", StringComparison.Ordinal), $"{status}: {body}");
+                status == HttpStatusCode.UnprocessableEntity && body.Contains("ownRecalculationPending", StringComparison.Ordinal), $"before: {status}: {body}");
             Assert.False(await db.ApprovalStates.AsNoTracking()
-                .AnyAsync(a => a.DocumentId == s.Doc.DocumentId && a.Status != DocumentStatus.Draft).ConfigureAwait(true));
+                .AnyAsync(a => a.DocumentId == s.Doc.DocumentId && a.Status != DocumentStatus.Draft && a.Status != DocumentStatus.Rejected).ConfigureAwait(true));
 
+            // What the job does: the numbers, the record of the run, its own end.
             await CalculateAsync(s).ConfigureAwait(true);
+            await DocumentVersionMigrationTests.ResultRunAsync(db, s, version, DateTime.UtcNow.AddMinutes(1)).ConfigureAwait(true);
+            await EndWorkAsync(db, s).ConfigureAwait(true);
             Assert.Equal((null, "No formula"), await NumberAsync(db, s).ConfigureAwait(true));
             (status, body) = await SubmitAsync(client, s).ConfigureAwait(true);
-            Assert.True(status == HttpStatusCode.NoContent, $"{status}: {body}");
+            Assert.True(status == HttpStatusCode.NoContent, $"after: {status}: {body}");
         }
         finally
         {
             await DocumentVersionMigrationTests.SupersedeRunsAsync(db, s).ConfigureAwait(true);
         }
+    }
+
+    /// <summary>No job of the scenario waits or runs, and no stored one waits to be queued: a host with the queue in memory stores what it leaves when it ends.</summary>
+    private static Task<int> EndWorkAsync(EcrDbContext db, DocumentVersionMigrationTests.Scenario s)
+    {
+        var ofProject = FormattableString.Invariant($"%project{s.Doc.ProjectId}-%");
+        return db.Database.ExecuteSqlAsync(
+            $"""
+             UPDATE itg.JobProgress SET [State] = N'Succeeded', UpdatedAt = SYSUTCDATETIME()
+              WHERE [State] IN (N'Queued', N'Running') AND (DocumentId = {s.Doc.DocumentId} OR TargetKey LIKE {ofProject} OR JobId LIKE {ofProject});
+             DELETE FROM itg.RecalcOutbox;
+             """);
     }
 
     private static async Task<(HttpStatusCode Status, string Body)> SubmitAsync(HttpClient client, DocumentVersionMigrationTests.Scenario s)
@@ -180,15 +241,15 @@ public sealed partial class RemovedFormulaMoveTests
         return (response.StatusCode, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
     }
 
-    /// <summary>The project has moved while the month with the number was closed, the only closed month of the open project window.</summary>
-    private async Task<(DocumentVersionMigrationTests.Scenario Scenario, int MethodologyVersion)> KeptInClosedMonthAsync(EcrDbContext db, bool hasFormula, bool typed)
+    /// <summary>The project has moved while the month with the number was closed, the only closed month of the open project window, or its sheet was submitted.</summary>
+    private async Task<(DocumentVersionMigrationTests.Scenario Scenario, int MethodologyVersion)> KeptAsync(
+        EcrDbContext db, Opening opening, bool hasFormula, bool typed)
     {
-        var s = await _moves.ArrangeAsync(
-            DocumentVersionMigrationTests.Target.OnlyLabels, publishTarget: false, extraPermission: ReopenPeriodHandler.Permission).ConfigureAwait(false);
+        var s = await ArrangeForAsync(db, opening).ConfigureAwait(false);
         var version = await DocumentVersionMigrationTests.ResultVersionAsync(db).ConfigureAwait(false);
-        await HoldAsync(db, s, Month.Closed).ConfigureAwait(false);
+        await HoldAsync(db, s, BySheet(opening) ? Month.Approved : Month.Closed).ConfigureAwait(false);
         await _moves.ProjectWindowAsync(s, open: true).ConfigureAwait(false);
-        await OpenMonthsAsync(s, except: s.Doc.PeriodKey.Value).ConfigureAwait(false);
+        await OpenMonthsAsync(s, except: BySheet(opening) ? null : s.Doc.PeriodKey.Value).ConfigureAwait(false);
         if (hasFormula)
         {
             await db.Database.ExecuteSqlAsync(
@@ -285,21 +346,7 @@ public sealed partial class RemovedFormulaMoveTests
         using (var app = new EcrApiFactory(sql) { ExtraServices = services => RecordedQueue.Install(services, jobs) })
         using (var client = await DocumentVersionMigrationTests.SignedInAsync(app, s.UserName).ConfigureAwait(false))
         {
-            var periodId = await db.Periods.AsNoTracking()
-                .Where(p => p.ProjectId == s.Doc.ProjectId && p.PeriodKeyValue == period).Select(p => p.Id).SingleAsync().ConfigureAwait(false);
-            var until = DateTime.UtcNow.AddHours(5);
-            (string Path, object Body) request = opening switch
-            {
-                Opening.Returned => (FormattableString.Invariant($"/api/v1/documents/{s.Doc.DocumentId}/reopen"),
-                    new { sheetDefId = s.TargetSheetDefId, periodKey = period, reason = "correction" }),
-                Opening.OneDocument => (FormattableString.Invariant($"/api/v1/documents/{s.Doc.DocumentId}/period-reopen"),
-                    new { periodKey = period, reason = "correction", openUntil = until }),
-                _ => (FormattableString.Invariant($"/api/v1/periods/{periodId}/reopen"), new { reason = "correction", until }),
-            };
-            using var response = await client.PostAsJsonAsync(new Uri(request.Path, UriKind.Relative), request.Body).ConfigureAwait(false);
-            Assert.True(
-                response.StatusCode is HttpStatusCode.OK or HttpStatusCode.NoContent,
-                $"{response.StatusCode}: {await response.Content.ReadAsStringAsync().ConfigureAwait(false)} {app.ErrorsText}");
+            await SendOpenAsync(db, client, s, opening, period, app).ConfigureAwait(false);
         }
 
         var stored = await db.RecalcOutbox.AsNoTracking()
@@ -309,5 +356,30 @@ public sealed partial class RemovedFormulaMoveTests
             .. stored.Select(p => JsonSerializer.Deserialize<RecalcIntents.DocumentPeriodsPayload>(p, JsonSerializerOptions.Web)!)
                 .SelectMany(p => p.Documents).Where(d => d.DocumentId == s.Doc.DocumentId).SelectMany(d => d.PeriodKeys).Distinct().Order(),
         ];
+    }
+
+    /// <summary>The request a person opens the month with.</summary>
+    private static async Task SendOpenAsync(
+        EcrDbContext db, HttpClient client, DocumentVersionMigrationTests.Scenario s, Opening opening, int period, EcrApiFactory app)
+    {
+        var periodId = await db.Periods.AsNoTracking()
+            .Where(p => p.ProjectId == s.Doc.ProjectId && p.PeriodKeyValue == period).Select(p => p.Id).SingleAsync().ConfigureAwait(false);
+        var until = DateTime.UtcNow.AddHours(5);
+        (string Path, object Body) request = opening switch
+        {
+            Opening.Returned or Opening.ReturnedSubmitted => (FormattableString.Invariant($"/api/v1/documents/{s.Doc.DocumentId}/reopen"),
+                new { sheetDefId = s.TargetSheetDefId, periodKey = period, reason = "correction" }),
+            Opening.Rejected => (FormattableString.Invariant($"/api/v1/documents/{s.Doc.DocumentId}/approve"),
+                new { sheetDefId = s.TargetSheetDefId, periodKey = period, approved = false, reason = "correction" }),
+            Opening.Recalled => (FormattableString.Invariant($"/api/v1/documents/{s.Doc.DocumentId}/recall"),
+                new { sheetDefId = s.TargetSheetDefId, periodKey = period, reason = "correction" }),
+            Opening.OneDocument => (FormattableString.Invariant($"/api/v1/documents/{s.Doc.DocumentId}/period-reopen"),
+                new { periodKey = period, reason = "correction", openUntil = until }),
+            _ => (FormattableString.Invariant($"/api/v1/periods/{periodId}/reopen"), new { reason = "correction", until }),
+        };
+        using var response = await client.PostAsJsonAsync(new Uri(request.Path, UriKind.Relative), request.Body).ConfigureAwait(false);
+        Assert.True(
+            response.StatusCode is HttpStatusCode.OK or HttpStatusCode.NoContent,
+            $"{response.StatusCode}: {await response.Content.ReadAsStringAsync().ConfigureAwait(false)} {app.ErrorsText}");
     }
 }

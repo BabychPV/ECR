@@ -36,7 +36,7 @@ public sealed partial class UnlockedMonthRecalculation(
         ArgumentNullException.ThrowIfNull(scope);
         if (scope.InsideOpenWindow)
         {
-            // A closed month was calculated all the time, so nothing else in it is out of date.
+            // A closed month and a submitted sheet were calculated all the time, so nothing else in it is out of date.
             return await QueueAsync(scope, await MarkNumbersWithoutFormulaAsync(scope, ct).ConfigureAwait(false), sourceMonths: null, ct).ConfigureAwait(false);
         }
 
