@@ -33,9 +33,12 @@ public sealed partial class MethodologyScriptApiTests
         using var app = new EcrApiFactory(sql);
         var (administrator, _) = await SignInAsync(app, RegistryAdministrator).ConfigureAwait(true);
         var (publisher, _) = await SignInAsync(app, ["Calculation.View", "Calculation.Publish"]).ConfigureAwait(true);
-        var seeded = await SeedImporterAsync().ConfigureAwait(true);
-        await SeedLaterImporterVersionAsync(seeded).ConfigureAwait(true);
-        var document = await ApprovedMonthAsync(209904).ConfigureAwait(true);
+
+        // A year of its own for each case: a month of any project that is not approved counts, other tests leave such months in 2099 and each case leaves one.
+        var year = own ? 2096 : 2094;
+        var seeded = await SeedImporterAsync(year).ConfigureAwait(true);
+        await SeedLaterImporterVersionAsync(seeded, year).ConfigureAwait(true);
+        var document = await ApprovedMonthAsync((year * 100) + 4).ConfigureAwait(true);
         var second = seeded with { Target = "IB" + seeded.Target[2..] };
         try
         {
@@ -52,7 +55,7 @@ public sealed partial class MethodologyScriptApiTests
             var library = own ? seeded : await SeedOtherLibraryAsync().ConfigureAwait(true);
             var draft = await SeedEditionAsync(library, own ? "2.0" : "1.0", "P1", effectiveFrom: null).ConfigureAwait(true);
 
-            using var response = await PublishEditionAsync(publisher, library, draft).ConfigureAwait(true);
+            using var response = await PublishEditionAsync(publisher, library, draft, year).ConfigureAwait(true);
             using var answer = await JsonAsync(response, HttpStatusCode.OK).ConfigureAwait(true);
 
             Assert.Equal(own, WarningsOf(answer).Contains(ImporterOf(seeded), StringComparison.Ordinal));
@@ -87,8 +90,8 @@ public sealed partial class MethodologyScriptApiTests
     private static string WarningsOf(JsonDocument answer)
         => answer.RootElement.TryGetProperty("warnings", out var warnings) ? warnings.GetRawText() : string.Empty;
 
-    /// <summary>From June 2099 on the importer has a version that reads nothing: the first one counts only for months before.</summary>
-    private async Task SeedLaterImporterVersionAsync(Importer seeded)
+    /// <summary>From June on the importer has a version that reads nothing: the first one counts only for months before.</summary>
+    private async Task SeedLaterImporterVersionAsync(Importer seeded, int year)
     {
         const string text = "rows from T1;\noutput O : kg = 1;";
         var importer = ImporterOf(seeded);
@@ -99,7 +102,7 @@ public sealed partial class MethodologyScriptApiTests
         version.SetScript(text, ScriptCompiler.Hash(text));
         db.MethodologyVersions.Add(version);
         await db.SaveChangesAsync().ConfigureAwait(false);
-        version.Publish(2, "test", new DateOnly(2099, 6, 1), testsPassed: true, Seeded);
+        version.Publish(2, "test", new DateOnly(year, 6, 1), testsPassed: true, Seeded);
         await db.SaveChangesAsync().ConfigureAwait(false);
     }
 

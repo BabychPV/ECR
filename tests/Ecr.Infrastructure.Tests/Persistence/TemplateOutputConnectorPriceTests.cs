@@ -234,7 +234,8 @@ public sealed partial class TemplateOutputConnectorPriceTests(SqlServerFixture s
             version.SetScript(text.ToString(), ScriptCompiler.Hash(text.ToString()));
             methodology.AddVersion(version);
             await db.SaveChangesAsync();
-            methodology.PublishVersion(version, 1, "test", new DateOnly(2026, 1, 1), testsPassed: true, Now);
+            // Before the calculations of the stand: a methodology published after them would mark the months by itself.
+            methodology.PublishVersion(version, 1, "test", new DateOnly(2026, 1, 1), testsPassed: true, Now.AddDays(-1));
             await db.SaveChangesAsync();
         }
 

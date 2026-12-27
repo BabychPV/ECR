@@ -148,6 +148,24 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
         Assert.True(await MarkedAsync(builder, db, doc, column, numberIn: 1, rows, former, typedIn));
     }
 
+    /// <summary>
+    /// The calendar of the project has no February: a number in the column of February stands in a month that is there, and is kept when that month returns.
+    /// </summary>
+    /// <remarks>Mutation: leave out the columns of all other months, also of those the calendar does not have.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "H14")]
+    public async Task A_number_in_the_column_of_a_month_the_calendar_does_not_have_is_kept()
+    {
+        var (builder, doc, rows) = await YearTableAsync();
+        await using var db = builder.CreateContext();
+        Assert.False(await db.Periods.AnyAsync(p => p.ProjectId == doc.ProjectId && p.PeriodKeyValue == 202602));
+        var february = doc.MonthColumnDefIds[1];
+
+        Assert.True(await MarkedAsync(builder, db, doc, february, numberIn: 1, rows, february, typedIn: 1));
+    }
+
     /// <summary>A table with a column for each of the first five months and one for the year, with a copy in January, March and May.</summary>
     private async Task<(TestDocumentBuilder Builder, TestDocument Doc, Dictionary<int, long> Rows)> YearTableAsync()
     {
