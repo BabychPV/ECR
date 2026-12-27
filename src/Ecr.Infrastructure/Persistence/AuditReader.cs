@@ -2,6 +2,7 @@ using System.Data;
 using System.Globalization;
 using System.Text;
 using Ecr.Application.Common;
+using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -910,7 +911,7 @@ public sealed partial class AuditReader(
             SELECT s.Id, s.ChangedAt, s.EntityType, s.EntityId, s.Operation,
                    s.OldJson, s.NewJson, s.ChangeReason, s.ChangedByUserId, u.DisplayName
               FROM (
-                    {AuditPaging.TopPage("Id, ChangedAt, EntityType, EntityId, Operation, OldJson, NewJson, ChangeReason, ChangedByUserId", "aud.StructureChange", where.ToString(), order)}
+                    {AuditPaging.TopPage(JournalColumns, "aud.StructureChange", where.ToString(), order)}
                    ) AS s
               LEFT JOIN sec.[User] AS u ON u.Id = s.ChangedByUserId
              ORDER BY {outerOrder}{AuditPaging.Hint(outerOrder)};
@@ -950,6 +951,13 @@ public sealed partial class AuditReader(
             TotalCount: null);
     }
 
+    /// <summary>
+    /// The columns of a page of the journal. The path of a project (<see cref="VersionPathRecord"/>) stays out: up to 700 KB of ids for the system; its reason
+    /// says in one line what a person may want to know.
+    /// </summary>
+    private const string JournalColumns =
+        $"Id, ChangedAt, EntityType, EntityId, Operation, OldJson, CASE WHEN EntityType = N'{VersionPathRecord.EntityType}' THEN NULL ELSE NewJson END AS NewJson, ChangeReason, ChangedByUserId";
+
     /// <summary>Tables whose code/key is shown instead of a number in the "Entity" column (a type without a schema prefix → table, column).</summary>
     private static readonly Dictionary<string, (string Table, string Label)> EntityLabelSources =
         new(StringComparer.OrdinalIgnoreCase)
@@ -959,6 +967,7 @@ public sealed partial class AuditReader(
             ["SheetDef"] = ("cfg.SheetDef", "Code"),
             ["RowDef"] = ("cfg.RowDef", "RowKey"),
             ["RegistryDef"] = ("cfg.RegistryDef", "Code"),
+            ["VersionPath"] = ("doc.Project", "Code"), // F187: Project.VersionPath
 
             // Acceptance 08.11 (i5): "Document period reopen · 1" said nothing — the caption is "document number · 2026-01".
             // The number is a subquery by the row key (not a join, to keep the query shape shared); CONCAT does not produce NULL.

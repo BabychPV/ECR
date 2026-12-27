@@ -60,7 +60,7 @@ public sealed partial class MonthMirrorRowsApiTests
 
     /// <summary>
     /// A21: November is approved and calculated. A value of the year typed into a row added after that is no part of November, so nothing writes that November
-    /// reads another number now. The same value in a row that November was approved with does.
+    /// reads another number now. A value of October, which November reads too, in a row that November was approved with does.
     /// </summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -89,7 +89,7 @@ public sealed partial class MonthMirrorRowsApiTests
                 else
                 {
                     var approved = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(true);
-                    await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, approved, ("PLAIN", "4"))).ConfigureAwait(true);
+                    await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, approved, ("M10", "4"))).ConfigureAwait(true);
                 }
 
                 await using var read = s.Builder.CreateContext();
@@ -107,12 +107,13 @@ public sealed partial class MonthMirrorRowsApiTests
     /// One save: the value that November reads in a row added after its approval, and another column, that no script reads, in a row November was approved
     /// with. November has nothing of what it reads from this save.
     /// </summary>
+    /// <remarks>A value of an open month: a value of the year in an approved row is refused before anything is written.</remarks>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "A21")]
-    [InlineData("STR", false)]
-    [InlineData("PLAIN", true)]
+    [InlineData("M9", false)]
+    [InlineData("M10", true)]
     public Task A_column_nobody_reads_in_an_approved_row_does_not_mark_the_month_for_a_row_added_later(string inApprovedRow, bool marked)
         => OnYearlyPageAsync(
             [11],

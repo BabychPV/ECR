@@ -9305,6 +9305,10 @@
             "default": false,
             "type": "boolean"
           },
+          "leavesLateRowsOut": {
+            "description": "The page of a year whose first month is approved: the total leaves out the rows added after that (`RowDto.AddedAfterApproval`).",
+            "type": "boolean"
+          },
           "lookupFilter": {
             "type": [
               "null",
@@ -9357,6 +9361,13 @@
               {
                 "$ref": "#/components/schemas/CellStyleDto"
               }
+            ]
+          },
+          "unitColumnCode": {
+            "description": "E06: the column beside it with the unit of each row for these numbers; null - none, or not visible to the reader.",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "unitId": {
@@ -9536,6 +9547,16 @@
             "description": "Sum of the addends.",
             "format": "decimal",
             "type": "string"
+          },
+          "units": {
+            "description": "E06: the same by the units of the rows, in the order the units first appear; nothing is converted. Absent - no row of the column has a\nunit of its own. With several units `Sum` goes over all of them and is not shown as a total.",
+            "items": {
+              "$ref": "#/components/schemas/UnitTotalDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           }
         },
         "required": [
@@ -9624,6 +9645,13 @@
       "CompactRowDto": {
         "description": "✎ perf-doc93: рядок компактного зрізу. Поле, якого немає, — типове значення RowDto.",
         "properties": {
+          "a": {
+            "description": "bool RowDto.AddedAfterApproval; absent - `false`.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "c": {
             "description": "Пари «індекс у IReadOnlyList&lt;string&gt; CompactTableSliceDto.CellColumns, значення» поспіль: `[0, \"1.5\", 3, null]`.\nПрисутня пара зі значенням `null` — явна порожнеча, відсутня — «не заповнювали» (R-B4), як і в IReadOnlyDictionary&lt;string, object?&gt; RowDto.Cells.",
             "type": "array"
@@ -9678,6 +9706,14 @@
           "t": {
             "description": "string RowDto.RowKind.",
             "type": "string"
+          },
+          "u": {
+            "description": "int? RowDto.UnitId; absent - `null`.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "v": {
             "description": "Версія рядка (string RowDto.RowVersion).",
@@ -15573,7 +15609,7 @@
             "type": "string"
           },
           "fromPeriodKey": {
-            "description": "The first month that moved; `null` - the whole project.",
+            "description": "The first month that moved, when it is one of the months the reader sees; `null` - it is not, or the whole project moved\n(`WholeProject`).",
             "format": "int32",
             "type": [
               "null",
@@ -15598,6 +15634,10 @@
           "typedColumnsOmitted": {
             "description": "There were others: the record has a limit, or it cannot be told whether the reader may see them.",
             "type": "boolean"
+          },
+          "wholeProject": {
+            "description": "The whole project moved, not from some month on.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -15607,7 +15647,8 @@
           "toVersion",
           "fromPeriodKey",
           "typedColumns",
-          "typedColumnsOmitted"
+          "typedColumnsOmitted",
+          "wholeProject"
         ],
         "type": "object"
       },
@@ -20618,6 +20659,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "canRepeat": {
+            "description": "Whether the reader of the list may repeat this job: only a failed one, of a kind and with the rights that the repeat asks for. `null` - nobody asked.",
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "correlationId": {
@@ -26144,6 +26192,17 @@
             "type": [
               "null",
               "array"
+            ]
+          },
+          "leftOut": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RowsLeftOutDto",
+                "description": "F13: new rows that approved months do not take; `null` - every month takes them."
+              }
             ]
           },
           "outOfWindow": {
@@ -37681,6 +37740,10 @@
       "RowDto": {
         "description": "Рядок зі значеннями. Ключ у Cells — код колонки.",
         "properties": {
+          "addedAfterApproval": {
+            "description": "The page of a year shows a row added after its first month was approved: not counted in the columns that say so\n(`ColumnDto.LeavesLateRowsOut`) until that month is returned to work.",
+            "type": "boolean"
+          },
           "cells": {
             "additionalProperties": {},
             "description": "Значення; ключ — код колонки. Присутній ключ зі значенням\n            `null` означає <b>явну порожнечу</b>, відсутній ключ — «не заповнювали» (R-B4).",
@@ -37742,6 +37805,14 @@
                 "description": "Стиль рядка шаблону (`RowDef.StyleId` → `StyleDef`); `null` — стилю рядка немає (для\nдинамічного рядка, якого немає в шаблоні, — завжди `null`). Порядок шарів у сітці: стиль колонки, стиль\nрядка, користувацьке оформлення, умовний формат."
               }
             ]
+          },
+          "unitId": {
+            "description": "Unit of the numbers in this row, for the columns that have none of their own; `null` - not set.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -37757,6 +37828,17 @@
       "RowKeyResponse": {
         "description": "Створений рядок динамічної таблиці.",
         "properties": {
+          "leftOut": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RowsLeftOutDto",
+                "description": "F13: the approved months that do not take the row; `null` - every month takes it."
+              }
+            ]
+          },
           "recalculationJobId": {
             "description": "Задача формул нового рядка (колонки `SHEETNAME()`); `null` — задачі немає. Клієнт стежить за нею, як за\n`recalculationJobId` PATCH.",
             "type": [
@@ -38151,6 +38233,41 @@
         },
         "required": [
           "rowKeys"
+        ],
+        "type": "object"
+      },
+      "RowsLeftOutDto": {
+        "description": "F13: new rows that approved months do not take. They count there only after the month is returned to work.",
+        "properties": {
+          "hiddenMonths": {
+            "description": "There are others, which he may not see.",
+            "type": "boolean"
+          },
+          "months": {
+            "description": "The approved months the reader may see, named by the kind of the periods of the project; `null` - he sees none of them.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rowNames": {
+            "description": "The first of the rows, as the table shows them: the number of the row, never a technical key.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "description": "How many rows there are.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "months",
+          "hiddenMonths",
+          "rowNames",
+          "rows"
         ],
         "type": "object"
       },
@@ -50671,6 +50788,13 @@
       "UnarchiveProjectResult": {
         "description": "Чим закінчився запит повернення.",
         "properties": {
+          "jobId": {
+            "description": "The job that opens the project; only with string UnarchiveProjectHandler.ReturningState.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "projectId": {
             "description": "Проєкт.",
             "format": "int32",
@@ -50685,7 +50809,7 @@
             ]
           },
           "state": {
-            "description": "string UnarchiveProjectHandler.ActiveState або string UnarchiveProjectHandler.PendingRestoreState.",
+            "description": "string UnarchiveProjectHandler.ActiveState, string UnarchiveProjectHandler.PendingRestoreState or string UnarchiveProjectHandler.ReturningState.",
             "type": "string"
           },
           "window": {
@@ -50707,6 +50831,57 @@
         ],
         "type": "object"
       },
+      "UnarchiveReturnView": {
+        "description": "H14: the return of a project that runs as a job, for everybody who manages the project.",
+        "properties": {
+          "error": {
+            "description": "Why it failed, in the language of the reader; only for `Failed`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "jobId": {
+            "description": "Job.",
+            "type": "string"
+          },
+          "mayStop": {
+            "description": "Whether the reader may stop it: it runs, and he started it or may stop the jobs of others.",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "What it does now, in the language of the reader.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "percent": {
+            "description": "Progress, 0-100.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "state": {
+            "description": "`Queued`, `Running`, `Failed` or `Cancelled`.",
+            "type": "string"
+          },
+          "updatedAtUtc": {
+            "description": "When it said so last (UTC).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "jobId",
+          "state",
+          "percent",
+          "message",
+          "error",
+          "updatedAtUtc",
+          "mayStop"
+        ],
+        "type": "object"
+      },
       "UnarchiveStateView": {
         "description": "✎ P8b: стан повернення проєкту з архіву для вкладки Lifecycle.",
         "properties": {
@@ -50725,6 +50900,17 @@
             "description": "Проєкт.",
             "format": "int32",
             "type": "integer"
+          },
+          "return": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UnarchiveReturnView",
+                "description": "The job that opens the project now, or the last one that did not open it; `null` - neither."
+              }
+            ]
           }
         },
         "required": [
@@ -51009,6 +51195,35 @@
           "id",
           "code",
           "dimensionId"
+        ],
+        "type": "object"
+      },
+      "UnitTotalDto": {
+        "description": "Total of the rows of one unit.",
+        "properties": {
+          "count": {
+            "description": "How many cells took part.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sum": {
+            "description": "Sum of the addends.",
+            "format": "decimal",
+            "type": "string"
+          },
+          "unitId": {
+            "description": "Unit; `null` - the rows whose unit is not known.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "unitId",
+          "sum",
+          "count"
         ],
         "type": "object"
       },
@@ -91331,7 +91546,7 @@
         ]
       },
       "post": {
-        "description": "⚠ Обидва результати — `200`: `202` у цьому API означає задачу з `jobId`, а запит черги — не задача.\n`409 ECR-PRD-0409`: `unarchivePending` (уже поставлено), `unarchiveNotArchived`,\n`unarchiveInProgress`, `templateWindowWider`; `422`: `unarchiveReasonRequired`,\n`unarchiveWindowTooShort`, зміщення поза межами; `403` — без права, гранта чи видимості всіх документів.",
+        "description": "⚠ Обидва результати — `200`: `202` у цьому API означає задачу з `jobId`, а запит черги — не задача.\n`202` (`state = Returning`, `jobId`): the typed numbers of the returned year have still to be marked, a job does it and opens\nthe project; a second press gets the same job. Its progress is in `GET` (`return`).\n`409 ECR-PRD-0409`: `unarchivePending` (уже поставлено), `unarchiveNotArchived`,\n`unarchiveInProgress`, `templateWindowWider`; `422`: `unarchiveReasonRequired`,\n`unarchiveWindowTooShort`, зміщення поза межами; `403` — без права, гранта чи видимості всіх документів.",
         "parameters": [
           {
             "description": "Проєкт.",
@@ -91386,6 +91601,26 @@
               }
             },
             "description": "OK"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnarchiveProjectResult"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnarchiveProjectResult"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnarchiveProjectResult"
+                }
+              }
+            },
+            "description": "Accepted"
           },
           "403": {
             "content": {

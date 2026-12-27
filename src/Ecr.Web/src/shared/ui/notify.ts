@@ -99,13 +99,17 @@ export function showErrorText(message: string): void {
  * Shows a warning (action not performed for a known reason, not a request error).
  *
  * @param stays The warning is about work that is lost: it stays until the person closes it (in a few seconds nobody may be looking at the page), and
- *   with this name there is one of it, however many times it happens.
+ *   with this name there is one of it, however many times it happens: one that is open gets the new text.
+ * @param onClose The person has closed a warning that stays.
  */
-export function showWarning(message: string, stays?: string): void {
+export function showWarning(message: string, stays?: string, onClose?: () => void): void {
+  // `show` ignores a name that is on the screen, `update` one that is not: exactly one of the two does something.
+  if (stays !== undefined) notifications.update({ id: stays, message });
   notifications.show({
     color: 'statusWarning',
     message,
     ...(stays === undefined ? {} : { id: stays, autoClose: false }),
+    ...(onClose === undefined ? {} : { onClose }),
     closeButtonProps: notificationCloseButtonProps,
   });
 }

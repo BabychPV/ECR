@@ -1108,6 +1108,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
 
             var services = new ServiceCollection();
             services.AddLogging();
+            services.AddSingleton<IConfiguration>(configuration); // As a host does it.
             services.AddEcrInfrastructure(configuration);
             services.AddEcrCalculations();
             services.AddEcrApplication();

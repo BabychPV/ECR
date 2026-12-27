@@ -751,7 +751,7 @@ public sealed class SetMethodologyRowActivityFilterHandler(
         {
             if (await ChangedSettingsIntentHandler.DispatchNowAsync(outbox, stored).ConfigureAwait(false))
             {
-                await kept.DoneAsync().ConfigureAwait(false);
+                await kept.DoneAsync(failed: null, CancellationToken.None).ConfigureAwait(false);
             }
             else
             {
@@ -1105,7 +1105,7 @@ public sealed class SaveCalculationBindingHandler(
         {
             if (await ChangedSettingsIntentHandler.DispatchNowAsync(outbox, stored).ConfigureAwait(false))
             {
-                await kept.DoneAsync().ConfigureAwait(false);
+                await kept.DoneAsync(failed: null, CancellationToken.None).ConfigureAwait(false);
                 return saved.Binding;
             }
         }
@@ -1669,8 +1669,9 @@ public sealed class SaveCalculationBindingHandler(
             {
                 ["messageKey"] = "err.ECR-TMPL-0422.yearLayoutNonMonthBinding",
                 ["tableCode"] = table.Code,
+                ["tableName"] = table.NameL10n.Labelled(table.Code),
                 ["count"] = "1",
-                ["columns"] = column.Code,
+                ["columns"] = (column.Header ?? new()).Labelled(column.Code),
             });
     }
 

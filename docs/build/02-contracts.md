@@ -2737,6 +2737,16 @@ public sealed record DocumentMonths(long Document, IReadOnlyList<int> Months);
 public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyList<DocumentMonths> Documents, int Attempt = 0);
 ```
 
+#### `IUnarchiveProjectJob`
+
+H14: marker of the job that opens an archived project whose year is hot, but whose return has not marked the numbers people typed (`IArchiveRestoreQueue.IsReturnUnfinishedAsync`). `POST …/unarchive` checks everything as before and answers `202` with `state = Returning` and `jobId`; a second press gets the job that is running (one gate in the process, the target `project{id}-unarchive` between processes in the queue in the database). The job works in the name of the person, asks the rights and the window again and does the whole return in one transaction (`UnarchiveProjectHandler.RunQueuedAsync`), so a failure or a stop leaves the project in the archive without a mark. The marks are set month by month: twelve calls for any number of documents. The progress is written outside of the transaction. `GET …/unarchive` gives it to everybody who manages the project: `return` (`UnarchiveReturnView`: `jobId`, `state` `Queued`/`Running`/`Failed`/`Cancelled`, `percent`, `message`, `error`, `updatedAtUtc`, `mayStop`), also the last failed or stopped return since the project was archived, until the next press; a return that runs is shown before one that ended later. `mayStop`: the reader started it or has `System.RunJob`, so the page offers `POST /jobs/{jobId}/cancel`. A refusal of the rights in the job speaks of the person who started the return (`err.ECR-AUTH-0403.unarchiveStarterLostRight`). Two servers can queue a return each in one instant: under the lock of the project the later one looks at the ten newest returns, does nothing when an earlier one was stopped or failed after it was queued (`err.ECR-JOB-0409.unarchiveStoppedBefore`, not repeated) and waits for the next try while an earlier one has not ended (`err.ECR-PRD-0409.unarchiveRunning`). All other returns are as before: at once, or at night.
+
+```csharp
+public interface IUnarchiveProjectJob : IBackgroundJob;
+
+public sealed record UnarchiveProjectTask(int ProjectId, string Reason, int? WindowOffsetDays, JobActor? Actor);
+```
+
 #### `IRecalcOutbox`
 
 integ-recalc-self-heal (E1): транзакційний outbox намірів перерахунку (`itg.RecalcOutbox`). Місця, що раніше ставили перерахунок лише ПІСЛЯ коміту (A1 міграція версії, A2 відкритий період, A3 публікація методології, A4 затвердження/повернення джерела), пишуть намір `AddAsync` У СВОЇЙ транзакції (поза транзакцією — `InvalidOperationException`) і одразу після коміту викликають `DispatchNowAsync`. Збій постановки лишає намір у черзі: цикл диспетчера (`RecalcOutboxService`, кожні 5 с) повторює його з відступом. Кожен намір — у власному scope; черга в базі — заявка, постановка й позначка в одній транзакції на намір; Quartz — постановка, потім позначка (coalesced-постановка робить повтор безпечним). `IRecalcIntentHandler` — по одному на вид наміру, резолвиться колекцією. The recalculation of given documents × months (`RecalcOutboxSteps.AddDocumentsAsync`, kind `DocumentPeriods`, one intent per project, one command) is written in the transaction of a change of the gas composition (`IGasCompositionStore.ListDependentDocumentsAsync`: readers by a methodology or by a template formula, open and grace months) and of the deletion of a source document of state `Any`; these queue nothing for the documents after the commit. A write by the integration (`ICellPatcher`) and the rows and limits of a permit (`IPermitBindingService.MaterializeAsync`) still queue their recalculation right after the commit, as fast as ever; their intent (`AddForCallerAsync`) only holds submit and approval until then and is closed by `DoneByCallerAsync`. The dispatcher takes it after one minute, when the enqueue failed or the process ended. Той самий вид і ключ — та сама робота: намір, що не вдався, коли на його ключ уже чекає новіший, закривається як заміщений. Ціль видалено чи в архіві — намір закривається з причиною (`ClosedReason` → `LastError`), без перерахунку й повторів.
@@ -4897,9 +4907,22 @@ public interface ISourceEventMapStore
 
 `KeepHumanCellsOfReturnedMonthsAsync(projectId?, fromPeriodKey, toPeriodKey, at)`: the same marks for months that came back from the archive, where a
 connection made meanwhile found no numbers. Submitted and approved months get them too; the mark names the one who made the connection. Called by
-`ArchiveRestoreExecutor` for the whole year (`projectId` is `null`) and by `UnarchiveProjectHandler` for the project it opens. The command may run
+`ArchiveRestoreExecutor` for the whole year (`projectId` is `null`) and by `UnarchiveProjectHandler` for the project it opens (in the job
+`IUnarchiveProjectJob` once for each month: for a column of a month the journal is read only for that month, for a column of the whole year for the year). The command may run
 for an hour, or as long as the caller allows when that is more; `UnarchiveProjectHandler` locks the project first (`IProjectTemplateStore.LockProjectAsync`).
-The marks are inserted in portions of 4,000 with row locks, so that other projects do not wait for the whole table.
+The marks are inserted in portions of 4,000 with row locks, so that other projects do not wait for the whole table; those of `KeepHumanCellsOfProjectAsync`
+(the move of a project) too.
+
+#### `IProjectVersionPath` - the kept path of a project through the versions of a template (F187)
+
+Each finished move writes one record `Project.VersionPath` into `aud.StructureChange` in its own transaction (`VersionPathRecord`: ids of versions, tables and
+columns, no codes and no numbers; more than 20,000 pairs - the record says `isCut` and keeps none). The page and the file of the journal leave that text out: a
+person reads one line in the reason (`audit.reason.versionPath*`). A load reads the beginning of each record, and the pairs only of the moves that ended after
+the oldest entry it has; each write of a load looks for new moves. `ReadStartAsync(projectId, versionId)`, right before the
+move: since when the path is known and whether all of it is. `CountRenamesAsync(projectId, templateId)`: how many renames the project has kept; another number
+later means a move without a record. Readers of the journal (`EntriesUnderCodesOfToday`: the load of a source, the marks on typed numbers, "where this value
+comes from") tell by it which column of today an entry belongs to when a project has come back to a version. Records join only without a gap; what lies before a
+gap is judged by the kept renames alone, as before.
 
 `KeepHumanCellsOfFoldAsync(cells, projectId, fromPeriodKey, toPeriodKey, at)`: the same for the months a fold is about to write
 (`MaterializeCollectedDataJob`), only in the documents of its project. A mark that another fold sets at the same moment is waited for, not set twice.
@@ -5992,7 +6015,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/projects/{id}/sheet-waivers` | `Project.Manage` + грант Manage (✎ етап 7: «не подається»; 201; поданий/погоджений — 409) | 8 |
 | `DELETE` | `/api/v1/projects/{id}/sheet-waivers/{waiverId}` | `Project.Manage` + грант Manage (✎ етап 7: повернути в очікування; 204) | 8 |
 | `GET` | `/api/v1/projects/{id}/unarchive` | `Project.Manage` + грант Manage (✎ етап 7, порція 2, P8b: поставлене нічне повернення з архіву; нічого не змінює) | 8 |
-| `POST` | `/api/v1/projects/{id}/unarchive` | `Project.Unarchive` (глобальне, нікому автоматично) + `Project.Manage` з грантом Manage і видимістю всіх документів (✎ P8b: повернення з архіву; 200 `Active` або `PendingRestore`; повтор — 409) | 8 |
+| `POST` | `/api/v1/projects/{id}/unarchive` | `Project.Unarchive` (глобальне, нікому автоматично) + `Project.Manage` з грантом Manage і видимістю всіх документів (✎ P8b: повернення з архіву; 200 `Active` або `PendingRestore`; H14: 202 `Returning` з `jobId`, повтор — та сама задача; решта повторів — 409) | 8 |
 | `DELETE` | `/api/v1/projects/{id}/unarchive` | `Project.Unarchive` (глобальне) + `Project.Manage` з грантом Manage і видимістю всіх документів (✎ archive-tails: скасувати поставлене нічне повернення; 204; нічого не поставлено чи ніч уже почалась — 409) | 8 |
 | `GET` | `/api/v1/projects/{id}/periods` | `Document.View` (✎ policy-calendar 12.12: адитивне `projectYearGraceOffsetDays` — річне зміщення, яке сервер застосовує до проєкту, знімок на мить створення; `policy.yearGraceOffsetDays` — поточне значення політики, може відрізнятися; ✎ F-2, рішення власника 17.12: `endsAt`/`graceEndsAt` місяця = `min(політика, кінець вікна проєкту)`, так само стан, строк подання і блокер архівації `OpenPeriods`) | 3 |
 | `GET` | `/api/v1/projects/{id}/template-versions` | `Document.View` | 3 |
@@ -6017,7 +6040,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}` | `Document.View` | 1 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/compact` | `Document.View` (perf-doc93: той самий зріз, ті самі права й відмови, компактною формою `CompactTableSliceDto`; ✎ `?rows=N` (0..2000; doc-server-paging: 0 = frame without rows, every `rows` answer adds `rowsetToken`, `hasRowLabels` (any live row of the table has a label) and `paging { cellBudget, minRows, maxRows, pageRows }`) — лише перші N рядків у порядку сітки й `totalRows` — скільки рядків у зрізі всього (перший екран великої таблиці) — коди колонок один раз, комірка — пара «індекс, значення», десяткові без хвостових нулів; читає сітка документа) | 1 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/rows` | `Document.View` (doc-server-paging PR 1: `from` (0..) + `count` (1..`Documents:Paging:MaxRows`, else 422) rows in grid order, `rowset` = the client's token; → `CompactRowsPageDto { from, totalRows, rowsetToken, rowsetChanged, page }` - `page` is the compact slice of these rows (same rights, masking and maps, columns in the frame `compact?rows=0`); hidden - the same 404 as the slice) | 1 |
-| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/totals` | `Document.View` (doc-server-paging §4: totals row of the whole table with the read rights and masking of the slice; → `TableTotalsDto { columns: { code: { sum, count } }, watermark, totalRows, rowsetToken }`; summed types Decimal/Int/Formula/Calculated, value = cell → row default → column default, empty or non-numeric is not an addend; `watermark`: every edit with a row version at or below it is in the sums, none above it is; `null` - NOT settled (the table kept changing or another transaction was open during the read): do not add own deltas, do not replace settled totals, ask again; hidden - the same 404 as the slice) | 1 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/totals` | `Document.View` (doc-server-paging §4: totals row of the whole table with the read rights and masking of the slice; → `TableTotalsDto { columns: { code: { sum, count, units? } }, watermark, totalRows, rowsetToken }`; summed types Decimal/Int/Formula/Calculated, value = cell → row default → column default, empty or non-numeric is not an addend; `watermark`: every edit with a row version at or below it is in the sums, none above it is; `null` - NOT settled (the table kept changing or another transaction was open during the read): do not add own deltas, do not replace settled totals, ask again; hidden - the same 404 as the slice) | 1 |
 | `POST` | `/api/v1/documents/{id}/tables/{tableInstanceId}/rows/by-keys` | `Document.View` (doc-server-paging PR 1: `{ rowKeys (1..MaxRows), rowset }` → the same `CompactRowsPageDto` for those rows in grid order, unknown keys skipped, `from` - only for ONE key: the place of its row in grid order, for a jump to a row that is not loaded) | 1 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/rows/lost-references` | `Document.View` (doc-server-paging: rows of the whole table whose reference is lost → `{ total, positions, page }`: `total` counts all, `page` has the first MaxRows of them in grid order as `CompactRowsPageDto`, `positions` their places) | 1 |
 | `POST` | `/api/v1/documents/{id}/tables/{tableInstanceId}/query` | `Document.View` (doc-server-paging PR 4: one «Apply» on a table larger than one page - `{ filters: [{ col, op, v, v2, vs }], sort: [{ col, dir }], manualOnly? }` with the #1415 semantics (C# port `TableQueryEngine`, golden fixture `tests/fixtures/table-query-matrix.json` gated in vitest and xUnit) → `TableQueryResultDto { viewToken, matched, total, rowKeys, groups[{ rowKey, shown, total }], totals{ code: { sum, count } }, watermark, manualToken }`; `manualOnly` - only rows with a manual value the reader sees, `total` counts those rows, `manualToken` - the set they were taken from (as in `GET …/manual-cells`), + 1 command; `totals` - over the matching data rows only, `watermark` - as in `GET …/totals`, for the rows and the sums alike (`null` - not settled); 13 commands whatever the size (15 for a year layout); same rights and per-cell mask as the page (Q-17 owner-masked cells are absent); a column outside the reader's view, existing or not - one 422 `err.ECR-REQ-0422.tableQueryColumn`; an empty item, an operator the column's kind does not have or an unknown `dir` - 422 `…tableQueryInvalid`; more than `Documents:Paging:MaxFilters` / `MaxSortLevels` / `MaxFilterValues` (at least `DistinctCap`) - 422 `…tableQueryTooLarge`; hidden table - the slice's 404) | 1 |
@@ -7598,6 +7621,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
 рядок батька несе `projectId`, `projectCode`, `fanOut {total, queued, running, succeeded, failed, skippedSheets}` і
 `effectiveState` (`FannedOut` поки документи рахуються). Нові звуження `GET /jobs`: `projectId`, `parentJobId`,
 `hideChildren`, `kind` (`projectRecalculation` | `documentRecalculation`; інше — `422 err.ECR-REQ-0422.jobKind`);
+`JobSummary.canRepeat` - whether the reader may repeat this failed job (`RestartJobHandler.Offers`: the rule of `POST /jobs/{jobId}/restart` without a command for each row); "My tasks" shows Retry only then.
 `JobSummary.fanOutParentJobId` — батько дочірньої задачі. Дзеркала Quartz дочірніх задач теж несуть батька.
 Дочірня задача, злита з уже поставленою на той самий документ, лишається за старим батьком (відома межа).
 
@@ -9074,7 +9098,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   — рядками `#UiChanged`).
 - `IArchiveRestoreQueue.IsReturnUnfinishedAsync(year)`: the last return of the year is to be repeated, was given up, or was cancelled after an attempt,
   and none was done after it. `POST …/unarchive` asks it when the year is hot already: then the typed numbers get their marks in the transaction that
-  opens the project (`IFieldMapConversionStore.KeepHumanCellsOfReturnedMonthsAsync`).
+  opens the project (`IFieldMapConversionStore.KeepHumanCellsOfReturnedMonthsAsync`), and a job does it (`IUnarchiveProjectJob`).
 
 ## ✎ 2026-12-16 «Мої завдання» — проєкт-джерело без наступника (project-window, DESIGN-PROJECT-WINDOW-2026-12-12 §7.7, §9 п.5)
 
@@ -9239,6 +9263,25 @@ reopened, or a person leaves the approved one.
   build refuses a package that has it.
 - The way back of CT01 prints the columns whose total was switched off, then drops the setting: the older build shows every total again.
 
+## One total for each unit (batch 23, E06)
+
+- A column without a unit of its own whose rows have different units shows one total for each unit, in the order the units first appear, and no sum
+  over them. Nothing is converted; units are compared by id. Rows without a unit have a total of their own, without a unit. A column with one unit in
+  all its rows, or with none known, has one total as before.
+- The unit of a number: the cell in the unit column that follows its group of number columns ("amount, amount, unit": both amounts; a text column
+  between ends the group; a number column with a unit of its own keeps it; a hidden or denied unit column is not used), else `RowDef.UnitId`.
+  `RowUnits` is the only place that knows it. The page gets it as `ColumnDto.unitColumnCode` and `RowDto.unitId` (compact row: `u`).
+- `ColumnTotalDto.units: [{ unitId, sum, count }]` in `GET …/totals` and in the totals of `POST …/query`; absent when no row of the column has a unit
+  of its own. `sum` and `count` stay over all rows and are not shown.
+- The database groups by column and unit: one statement for each unit column (one if only template rows have units), one more if an unfilled cell has
+  a number by default, one question about the archive for each; nothing for a table without such columns. One line for each column and unit comes
+  back, whatever the number of rows. Measured with 14,400 rows, warm: 1.3 s for one column, 2.3-4.3 s for 60 (the plain sum of 60 columns: 1.3 s), on a busy PC.
+  Read cell by cell as before: methodology numbers, month columns of another period, columns with row defaults, cells with text, the archive.
+- With rows added after the approval of the first month (F13) the late rows are taken off the total of their unit; a unit that had only them is gone.
+- The sum and the average of cells or whole columns that a person selects follow the same rule: one for each unit, also when the columns have
+  different units of their own; the count is over all. One unit, or none known: one sum, without a name, as before.
+- Exports and reports have no totals of columns.
+
 ## A project of quarters is not made with month columns (batch 23, F250)
 
 - `MonthColumnFit` (domain): columns for single months fit a project of months or of years; not one of quarters or of periods of its own. Asked by
@@ -9275,3 +9318,10 @@ reopened, or a person leaves the approved one.
 
 - `GET .../calculation-issues`: `items[].kind = InputsByMonth` - instead of `MissingInputs` when the run lacked an input that the table keeps by month
   and the period has several months (a quarter, a year). `columns` are the month columns of the period, filled or not. Not stored; no command more.
+
+## ✎ 2026-12-27 Two ports of batch 23
+
+- `IApprovalOrder`: which comes first, an approval or what a calculation writes. The approval says that it is being given and asks whether a calculation
+  of the document has written something that is not committed yet; it waits for nobody.
+- `IThingNameStore`: names of the things a message knows by number (project, documents, source entity, data source). It only reads, one command a call;
+  `ReadableNames` decides before the call whether the reader may see the name.

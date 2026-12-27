@@ -474,6 +474,13 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
         if (filter.JobCode is { Length: > 0 } code)
         {
             query = query.Where(p => p.JobCode == code);
+
+            // The page of an archived project asks again and again: an identifier begins with the type of its job, so the few returns are found by the
+            // key of the table and not by a scan of all jobs.
+            if (string.Equals(code, typeof(IUnarchiveProjectJob).FullName, StringComparison.Ordinal))
+            {
+                query = query.Where(p => p.JobId.StartsWith(nameof(IUnarchiveProjectJob)));
+            }
         }
 
         if (filter.JobCodeSuffix is { Length: > 0 } suffix)
@@ -499,11 +506,14 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
             // її в `TargetKey`, Quartz — на початок `JobId`).
             var prefix = JobListKinds.ProjectTargetPrefix(projectId);
             var months = ProjectMonthsJobs.TargetPrefixOf(projectId);
+            var returning = UnarchiveProjectTarget.KeyPrefixOf(projectId);
 
             query = query.Where(p =>
                 (p.DocumentId != null && db.Documents.Any(d => d.Id == p.DocumentId && d.ProjectId == projectId))
                 || (p.DocumentId == null
-                    && (p.JobId.StartsWith(prefix) || (p.TargetKey != null && (p.TargetKey.StartsWith(prefix) || p.TargetKey.StartsWith(months))))));
+                    && (p.JobId.StartsWith(prefix) || p.JobId.StartsWith(returning)
+                        || (p.TargetKey != null
+                            && (p.TargetKey.StartsWith(prefix) || p.TargetKey.StartsWith(months) || p.TargetKey.StartsWith(returning))))));
         }
 
         if (filter.ParentJobId is { Length: > 0 } parent)

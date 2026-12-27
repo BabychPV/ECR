@@ -348,7 +348,7 @@ public sealed class CellsController(
 
         return Created(
             $"/api/v1/documents/{documentId}/tables/{request.TableInstanceId}",
-            new Contracts.RowKeyResponse(created.RowKey.Value, created.RecalculationJobId));
+            new Contracts.RowKeyResponse(created.RowKey.Value, created.RecalculationJobId, created.LeftOut));
     }
 
     /// <summary>М'яко видаляє динамічний рядок таблиці (D3).</summary>

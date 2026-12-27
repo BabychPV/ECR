@@ -89,6 +89,32 @@ public sealed class CrossPeriodPredicateTests
         Assert.Equal(1000m, Total());
     }
 
+    /// <summary>
+    /// F13: a row of the first month added after its approval is in no sum of a later month either, until the month is returned to work. The months
+    /// that are read are asked once for all of them.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Requirement", "F13")]
+    public async Task A_formula_leaves_out_the_late_rows_of_the_approved_month_it_reads()
+    {
+        Arrange("SUM([Period:-2].[Main].[WHERE [Kind] = 'A'].[Qty]) + SUM([Period:-1].[Main].[WHERE [Kind] = 'A'].[Qty])", -2, -1);
+        _main[1] = [("j1", 101, "A", 3m), ("j2", 102, "A", 4m)];
+        _main[2] = [("g1", 201, "A", 100m)];
+        IReadOnlySet<long> late = new HashSet<long> { 102 };
+        _rows.GetLateRowIdsAsync(
+                Arg.Any<IReadOnlyCollection<long>>(), Key(1), Arg.Any<Ecr.Application.Security.LateRowsOf>(), Arg.Any<CancellationToken>())
+            .Returns(late);
+        var router = Substitute.For<IMonthColumnRouter>();
+        router.Enabled.Returns(true);
+        router.AnchorOfAsync(Arg.Any<int>(), Year, Arg.Any<CancellationToken>()).Returns(Key(1));
+
+        await Service(router).RecalculateAllAsync(DocumentId, Key(3), CancellationToken.None);
+
+        Assert.Equal(103m, Total());
+        Assert.Single(_rows.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(IRowStore.GetLateRowIdsAsync));
+    }
+
     private decimal? Total()
     {
         var call = _cells.ReceivedCalls()
@@ -98,7 +124,7 @@ public sealed class CrossPeriodPredicateTests
         return Assert.Single(upserts, c => c.Address.ColumnDefId == _total.Id).Value.ValueNumeric;
     }
 
-    private RecalculationService Service()
+    private RecalculationService Service(IMonthColumnRouter? router = null)
     {
         _units.GetAsync(Arg.Any<CancellationToken>()).Returns(UnitCatalogSnapshot.Empty);
 
@@ -117,14 +143,14 @@ public sealed class CrossPeriodPredicateTests
             _cells, _rows, periods, _metadata, _versions, new RealFormulaEngine(), _units,
             Substitute.For<IRegistryStore>(), headers, Substitute.For<IAuditWriter>(),
             new TestClock(new DateTime(Year, 3, 1, 0, 0, 0, DateTimeKind.Utc)),
-            _uow, Substitute.For<ISheetEditGate>());
+            _uow, Substitute.For<ISheetEditGate>(), monthRouter: router);
     }
 
     private long MainInstance(int sequence) => 1000 + sequence;
 
     private long SumInstance(int sequence) => 2000 + sequence;
 
-    private void Arrange(string expression, int offset)
+    private void Arrange(string expression, params int[] offsets)
     {
         var builder = new TemplateBuilder { TemplateVersionId = Version };
         var sheet = builder.Sheet("S");
@@ -188,9 +214,9 @@ public sealed class CrossPeriodPredicateTests
         _versions.ListFormulaDependenciesAsync(Version, Arg.Any<CancellationToken>())
             .Returns(
             [
-                FormulaDependency.ForFormula(
+                .. offsets.Select(offset => FormulaDependency.ForFormula(
                     formula.Id, offset == 0 ? (byte)0 : (byte)3, _mainTable.Id, null, _qty.Id,
-                    "{\"where\":\"[Kind] = 'A'\"}", (short)offset, 0),
+                    "{\"where\":\"[Kind] = 'A'\"}", (short)offset, 0)),
             ]);
     }
 }

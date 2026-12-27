@@ -15,11 +15,11 @@ import { DocumentLogDialog } from '../DocumentLogDialog';
  */
 const Named = {
   at: '2099-10-03T10:00:00Z', byDisplayName: 'Olena Koval', fromVersion: '2.0.0', toVersion: '3.0.0', fromPeriodKey: 209909,
-  typedColumns: ['S1.T1.C8', 'S1.T1.C9 → S1.T1.C10'], typedColumnsOmitted: false,
+  typedColumns: ['S1.T1.C8', 'S1.T1.C9 → S1.T1.C10'], typedColumnsOmitted: false, wholeProject: false,
 };
 const Plain = {
   at: '2099-10-01T10:00:00Z', byDisplayName: 'Olena Koval', fromVersion: '1.0.0', toVersion: '2.0.0', fromPeriodKey: null,
-  typedColumns: [], typedColumnsOmitted: false,
+  typedColumns: [], typedColumnsOmitted: false, wholeProject: true,
 };
 
 const urls: string[] = [];
@@ -79,6 +79,15 @@ describe('DocumentLogDialog: moves to another version of the template', () => {
       await loadCatalog(lang, 'private');
       setLanguage(before);
     }
+  });
+
+  it('a move without a named first month says the versions, and neither a month nor the whole project', async () => {
+    respond({ moves: [{ ...Plain, wholeProject: false }, Plain], olderOmitted: false });
+    show();
+    const [plain, whole] = await screen.findAllByTestId('document-version-move');
+    expect(plain?.textContent).toContain('workflow.versionMove');
+    expect(plain?.textContent).not.toMatch(/versionMoveFrom|versionMoveWhole/);
+    expect(whole?.textContent).toContain('workflow.versionMoveWhole');
   });
 
   it('names that did not fit are told, also when none of them is shown', async () => {

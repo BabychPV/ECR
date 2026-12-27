@@ -43,6 +43,14 @@ describe('sliceFetch', () => {
     expect('parentRowKey' in back.rows[0]!).toBe(false);
   });
 
+  it('F13: round-trips the mark of a row added after the approval under the short name a', () => {
+    const marked = { ...slice, rows: [slice.rows[0]!, { ...slice.rows[1]!, addedAfterApproval: true }] } as unknown as TableSliceDto;
+    const compact = compactSlice(marked);
+    expect((compact.rows[1] as { a?: boolean }).a).toBe(true);
+    expect('a' in compact.rows[0]!).toBe(false);
+    expect(expandCompactSlice(compact)).toEqual(marked);
+  });
+
   it('expands a server body with absent optional fields to defaults', () => {
     const back = expandCompactSlice({
       slice: { ...slice, rows: [] },

@@ -73,33 +73,42 @@ internal sealed record TableReadShape(
             return;
         }
 
-        var pending = new Stack<AstNode>();
-        pending.Push(root);
-        while (pending.TryPop(out var node))
+        var pending = new Stack<(AstNode Node, List<(string Column, AstNode? Month)> Into)>();
+        pending.Push((root, found));
+        while (pending.TryPop(out var next))
         {
-            switch (node)
+            var into = next.Into;
+            switch (next.Node)
             {
                 case BinaryNode binary:
-                    pending.Push(binary.Right);
-                    pending.Push(binary.Left);
+                    pending.Push((binary.Right, into));
+                    pending.Push((binary.Left, into));
                     break;
 
                 case UnaryNode unary:
-                    pending.Push(unary.Operand);
+                    pending.Push((unary.Operand, into));
                     break;
 
                 case ConditionalNode conditional:
-                    pending.Push(conditional.WhenFalse);
-                    pending.Push(conditional.WhenTrue);
-                    pending.Push(conditional.Condition);
+                    pending.Push((conditional.WhenFalse, into));
+                    pending.Push((conditional.WhenTrue, into));
+                    pending.Push((conditional.Condition, into));
                     break;
 
                 // An aggregate names only aggregates written before it was finished, never itself: the walk ends.
                 case FunctionNode { Name: "$agg", Arguments: [LiteralNode { Value: decimal index }] }
                     when index >= 0 && index < script.Aggregates.Count:
                     var nested = script.Aggregates[(int)index];
-                    Collect(script, alias, nested.Value, inner, inner);
-                    Collect(script, alias, nested.Where, inner, inner);
+                    if (nested.Where is { } where)
+                    {
+                        pending.Push((where, inner));
+                    }
+
+                    if (nested.Value is { } value)
+                    {
+                        pending.Push((value, inner));
+                    }
+
                     break;
 
                 case FunctionNode function:
@@ -107,12 +116,12 @@ internal sealed record TableReadShape(
                         && function.Arguments[0] is LiteralNode { Value: string table } && table == alias
                         && function.Arguments[1] is LiteralNode { Value: string column })
                     {
-                        found.Add((column, function.Name == "$cellMonth" && function.Arguments.Count > 2 ? function.Arguments[2] : null));
+                        into.Add((column, function.Name == "$cellMonth" && function.Arguments.Count > 2 ? function.Arguments[2] : null));
                     }
 
                     for (var i = function.Arguments.Count - 1; i >= 0; i--)
                     {
-                        pending.Push(function.Arguments[i]);
+                        pending.Push((function.Arguments[i], into));
                     }
 
                     break;

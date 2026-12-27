@@ -115,7 +115,8 @@ internal static class EmptiedWindowCells
         -- the entries where they are and takes the record along, so the record does not say where they stand. The moves are told by their events, as in
         -- EntriesUnderCodesOfToday; a day more, for the clocks of two servers differ.
         -- F234: from a template of one version nobody can have moved, and the log holds every sign-in: it is read only where there is another version.
-        CREATE TABLE #moves (Id bigint NOT NULL, ProjectId int NOT NULL, FromVersionId int NOT NULL, ToVersionId int NOT NULL, LeftAt datetime2(3) NOT NULL);
+        SELECT TOP (0) CAST(0 AS bigint) AS Id, 0 AS ProjectId, 0 AS FromVersionId, 0 AS ToVersionId, CAST('99991231' AS datetime2(3)) AS LeftAt
+          INTO #moves;
         DECLARE @since datetime2(3) = (
             SELECT DATEADD(day, -1, MIN(w.Since))
               FROM #empty AS w

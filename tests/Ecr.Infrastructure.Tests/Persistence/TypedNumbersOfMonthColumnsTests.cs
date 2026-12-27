@@ -1,0 +1,193 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/TypedNumbersOfMonthColumnsTests.cs
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// H14: the job that returns a project marks its typed numbers month by month. In a table with a column for each month the journal is read only for the
+/// month of the column: read for the whole year, it is read twelve times. The entries of a former version of the template still count.
+/// </summary>
+[Collection("SqlServer")]
+public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
+{
+    private static readonly DateTime At = new(2026, 11, 3, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>Twelve calls for one month each read about as much as one call for the year, and mark the same numbers.</summary>
+    /// <remarks>Mutation: read the journal of the whole year for a month column.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "H14")]
+    public async Task Twelve_months_one_by_one_do_not_read_the_journal_of_the_year_twelve_times()
+    {
+        const int rows = 200;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(202601, columnCount: 1, rowCount: rows, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
+        for (var month = 2; month <= 12; month++)
+        {
+            _ = await builder.AddPeriodInstanceAsync(doc, new PeriodKey(202600 + month));
+        }
+
+        await using var db = builder.CreateContext();
+        await db.Database.OpenConnectionAsync();
+        db.Database.SetCommandTimeout(300);
+        var user = await CellSourceBindingTestKit.AnyUserIdAsync(db);
+        var bound = await CellSourceBindingTestKit.BindAsync(db, doc, doc.MonthColumnDefIds[0], await CellSourceBindingTestKit.RowKeyAsync(db, doc, 0));
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO ext.CellSourceBinding
+                (EntityFieldMapId, TableDefId, ColumnDefId, RowKey, Aggregation, IsStep, WindowKind, StartMonthOffset, StartDay, StartHour,
+                 EndMonthOffset, EndDay, EndHour, AllowManualOverride, IsActive, CreatedByUserId, CreatedAt, ModifiedAt)
+            SELECT b.EntityFieldMapId, b.TableDefId, c.Id, r.RowKey, b.Aggregation, b.IsStep, b.WindowKind, b.StartMonthOffset, b.StartDay, b.StartHour,
+                   b.EndMonthOffset, b.EndDay, b.EndHour, b.AllowManualOverride, b.IsActive, b.CreatedByUserId, b.CreatedAt, b.ModifiedAt
+              FROM ext.CellSourceBinding AS b
+              JOIN cfg.ColumnDef AS c ON c.TableDefId = b.TableDefId AND c.IsMonthColumn = 1
+              JOIN doc.TableRow AS r ON r.PeriodKey = {doc.PeriodKey.Value} AND r.TableInstanceId = {doc.TableInstanceId}
+             WHERE b.Id = {bound.Id} AND (c.Id <> b.ColumnDefId OR r.RowKey <> b.RowKey);
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+            SELECT r.PeriodKey, r.Id, c.Id, c.TableDefId, 5, 0, 0
+              FROM doc.TableInstance AS i
+              JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+              JOIN cfg.ColumnDef AS c ON c.TableDefId = i.TableDefId AND c.IsMonthColumn = 1 AND c.MonthNumber = i.PeriodKey % 100
+             WHERE i.DocumentId = {doc.DocumentId};
+            INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
+                                        ChangedByUserId, Origin, IsLateEdit, IsOutOfWindow)
+            SELECT DATEADD(hour, e.N, '2026-11-01'), r.PeriodKey, i.DocumentId, r.Id, r.RowKey, c.Id, NULL, N'5', {user}, N'UserEdit', 0, 0
+              FROM doc.TableInstance AS i
+              JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+              JOIN cfg.ColumnDef AS c ON c.TableDefId = i.TableDefId AND c.IsMonthColumn = 1 AND c.MonthNumber = i.PeriodKey % 100
+             CROSS JOIN (VALUES (1), (2), (3)) AS e (N)
+             WHERE i.DocumentId = {doc.DocumentId};
+            """);
+
+        var year = await PriceAsync([(202601, 202612)]);
+        var months = await PriceAsync([.. Enumerable.Range(202601, 12).Select(m => (m, m))]);
+
+        Assert.Equal((12 * rows, 12 * rows), (year.Marks, months.Marks));
+        Assert.True(months.Pages < 2 * year.Pages, $"the year at once: {year.Pages} pages, month by month: {months.Pages}");
+
+        async Task<(int Marks, long Pages)> PriceAsync((int From, int To)[] ranges)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var before = await PagesAsync();
+            foreach (var (from, to) in ranges)
+            {
+                await new FieldMapConversionStore(db, Router()).KeepHumanCellsOfReturnedMonthsAsync(doc.ProjectId, from, to, At, CancellationToken.None);
+            }
+
+            var pages = await PagesAsync() - before;
+            var marks = await db.CellFormulaOverrides.CountAsync(o => db.TableInstances.Any(i => i.Id == o.TableInstanceId && i.DocumentId == doc.DocumentId));
+            await transaction.RollbackAsync();
+            return (marks, pages);
+        }
+
+        Task<long> PagesAsync()
+            => db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+    }
+
+    /// <summary>
+    /// A number was typed when the template had one column for all months, and that month has a column of its own now: the entry stands under the former
+    /// column in the same month. Typed in another month, it is the number of another column.
+    /// </summary>
+    /// <remarks>Mutation: leave out the entries of the former column.</remarks>
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(5, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "H14")]
+    public async Task A_number_typed_before_the_months_became_columns_is_kept_in_its_month(int typedIn, bool kept)
+    {
+        var (builder, doc, rows) = await YearTableAsync();
+        await using var db = builder.CreateContext();
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Layout = 1 WHERE Id = {doc.TemplateVersionId}");
+        var former = (await EntriesUnderCodesOfTodayTests.VersionAsync(db, doc, "0", layout: 0, [("ONE_FOR_ALL", null)])).Columns[0];
+        var formerVersion = await (
+            from c in db.ColumnDefs
+            join t in db.TableDefs on c.TableDefId equals t.Id
+            join s in db.SheetDefs on t.SheetDefId equals s.Id
+            where c.Id == former
+            select s.TemplateVersionId).SingleAsync();
+        var map = $$"""
+            {"projectId":{{doc.ProjectId}},"fromVersionId":{{formerVersion}},"toVersionId":{{doc.TemplateVersionId}},"monthColumns":[{"o":{{former}},"m":3,"n":{{doc.MonthColumnDefIds[2]}}},{"o":{{former}},"m":5,"n":{{doc.MonthColumnDefIds[4]}}}]}
+            """;
+        var user = await CellSourceBindingTestKit.AnyUserIdAsync(db);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO aud.SecurityEvent (ChangedAt, EventType, DetailsJson, ChangedByUserId) VALUES (SYSUTCDATETIME(), N'DocumentVersionMigrated', {map}, {user})
+            """);
+
+        Assert.Equal(kept, await MarkedAsync(builder, db, doc, doc.MonthColumnDefIds[2], numberIn: 3, rows, former, typedIn));
+    }
+
+    /// <summary>
+    /// The other way round: the number was typed when the column was that of March, and today one column is for the whole year. Its number stands in
+    /// the first month, its entry in March, so here the journal of the whole year is read.
+    /// </summary>
+    /// <remarks>Mutation: read only the month of the cell for every column.</remarks>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "H14")]
+    public async Task A_number_typed_into_a_month_column_is_kept_where_one_column_is_for_the_year_now(int typedIn)
+    {
+        var (builder, doc, rows) = await YearTableAsync();
+        await using var db = builder.CreateContext();
+        var column = doc.ColumnDefIds[1];
+        var code = await db.ColumnDefs.AsNoTracking().Where(c => c.Id == column).Select(c => c.Code).SingleAsync();
+        var former = (await EntriesUnderCodesOfTodayTests.VersionAsync(db, doc, "0", layout: 1, [(code, 3)])).Columns[0];
+
+        Assert.True(await MarkedAsync(builder, db, doc, column, numberIn: 1, rows, former, typedIn));
+    }
+
+    /// <summary>A table with a column for each of the first five months and one for the year, with a copy in January, March and May.</summary>
+    private async Task<(TestDocumentBuilder Builder, TestDocument Doc, Dictionary<int, long> Rows)> YearTableAsync()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(202601, columnCount: 2, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 5);
+        var rows = new Dictionary<int, long> { [1] = doc.RowIds[0] };
+        foreach (var month in new[] { 3, 5 })
+        {
+            rows[month] = (await builder.AddPeriodInstanceAsync(doc, new PeriodKey(202600 + month))).RowIds[0];
+        }
+
+        return (builder, doc, rows);
+    }
+
+    /// <summary>Connects the cell, whose number has an entry under the former column, and returns its month from the archive.</summary>
+    private static async Task<bool> MarkedAsync(
+        TestDocumentBuilder builder, EcrDbContext db, TestDocument doc, int column, int numberIn, Dictionary<int, long> rows, int former, int typedIn)
+    {
+        var user = await CellSourceBindingTestKit.AnyUserIdAsync(db);
+        var rowKey = await CellSourceBindingTestKit.RowKeyAsync(db, doc, 0);
+        _ = await CellSourceBindingTestKit.BindAsync(db, doc, column, rowKey);
+        var month = 202600 + numberIn;
+        db.CellValues.Add(new CellValue(new CellAddress(new PeriodKey(month), rows[numberIn], column), doc.TableDefId, new CellValueData { ValueNumeric = 9m }));
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
+                                        ChangedByUserId, Origin, IsLateEdit, IsOutOfWindow)
+            VALUES ({new DateTime(2026, 11, 2, 1, 0, 0, DateTimeKind.Utc)}, {202600 + typedIn}, {doc.DocumentId}, {rows[typedIn]}, {rowKey}, {former},
+                    NULL, N'9', {user}, N'UserEdit', 0, 0)
+            """);
+
+        await using var own = builder.CreateContext();
+        await new FieldMapConversionStore(own, Router()).KeepHumanCellsOfReturnedMonthsAsync(doc.ProjectId, month, month, At, CancellationToken.None);
+        return await own.CellFormulaOverrides.AnyAsync(o => o.TableRowId == rows[numberIn] && o.ColumnDefId == column);
+    }
+
+    private static IMonthColumnRouter Router()
+    {
+        var router = Substitute.For<IMonthColumnRouter>();
+        router.AllVersions.Returns(true);
+        return router;
+    }
+}

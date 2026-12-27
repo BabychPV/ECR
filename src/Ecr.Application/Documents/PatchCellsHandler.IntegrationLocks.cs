@@ -141,7 +141,7 @@ public sealed partial class PatchCellsHandler
         var tables = routed.Select(i => i.Context.Table.Id).Distinct().ToList();
         if (tables.Count == 0
             || !await permitBindings.AnyActiveRowsAsync(tables, ct).ConfigureAwait(false)
-            || await monthRouter.GetDocumentAsync(documentId, ct).ConfigureAwait(false) is not { } document)
+            || await monthRouter.GetDocumentAsync(documentId, routed[0].Context.PeriodKey, ct).ConfigureAwait(false) is not { } document)
         {
             return [];
         }
