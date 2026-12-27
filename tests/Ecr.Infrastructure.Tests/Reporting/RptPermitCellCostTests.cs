@@ -163,6 +163,22 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
         }
     }
 
+    /// <summary>
+    /// F171: the permits of the archived year are worked out for a month of the archive only. A server that joins in batches read the rows of the whole
+    /// archive for one result of a live month: 663 pages instead of 343 with thirty thousand archived rows.
+    /// </summary>
+    /// <remarks>Mutation: <c>05-rpt-views.sql | CROSS APPLY (SELECT TOP (9223372036854775807) i.DocumentId | CROSS APPLY (SELECT i.DocumentId</c>.</remarks>
+    [Theory]
+    [Trait("Requirement", "F171")]
+    [InlineData("ONE")]
+    [InlineData("THOUSAND")]
+    public async Task A_report_of_a_live_month_reads_no_rows_of_the_archive(string document)
+    {
+        await world.ExpectAsync(fewCells: false);
+        Assert.Equal(0, await world.ArchivedRowsAsync(Results(document)));
+        Assert.True(await world.ArchivedRowsAsync(ArchivedResults("JUNE250")) > 0, "The steps that read the archive were not found in the plan.");
+    }
+
     private const string PartsDepth =
         "SELECT MAX(index_depth) FROM sys.dm_db_index_physical_stats(DB_ID(), OBJECT_ID(N'doc.CellPermitPart'), NULL, NULL, 'LIMITED')";
 
@@ -229,10 +245,11 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
     internal Task KeepOnceAYearAsync(bool once)
         => ExecuteAsync($"""
             DECLARE @v int = (SELECT TemplateVersionId FROM doc.Project WHERE Code = N'PERMITCOST');
-            UPDATE cfg.TemplateVersion SET Layout = {(once ? 1 : 0)} WHERE Id = @v;
+            UPDATE cfg.TemplateVersion SET Layout = {(once ? 1 : 0)}, Status = 0 WHERE Id = @v;  -- the rows of a published version are frozen
             UPDATE t SET LayoutKind = {(once ? 3 : 0)} FROM cfg.TableDef AS t JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId WHERE s.TemplateVersionId = @v;
             UPDATE r SET MonthNumber = {(once ? "2" : "NULL")} FROM cfg.RowDef AS r JOIN cfg.TableDef AS t ON t.Id = r.TableDefId
               JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId WHERE s.TemplateVersionId = @v;
+            UPDATE cfg.TemplateVersion SET Status = 1 WHERE Id = @v;
             """);
 
     /// <summary>So many cells of January of the asked year divided in two, all in a document of the other project; those of the call before are taken away.</summary>
@@ -338,6 +355,37 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
         while (await reader.NextResultAsync());
 
         return pages;
+    }
+
+    /// <summary>The rows the steps of the plan take out of arc.TableRow and arc.CellValue.</summary>
+    internal async Task<long> ArchivedRowsAsync(string query)
+    {
+        await using var connection = new SqlConnection(_database!.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = $"SET STATISTICS XML ON; {query} OPTION (RECOMPILE);";
+        long rows = 0;
+        await using var reader = await command.ExecuteReaderAsync();
+        do
+        {
+            while (await reader.ReadAsync())
+            {
+                if (reader.FieldCount > 1 || reader.GetValue(0) is not string text || !text.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                rows += XDocument.Parse(text).Descendants().Where(e => e.Name.LocalName == "RelOp")
+                    .Where(step => step.Elements().SelectMany(e => e.Elements()).FirstOrDefault(e => e.Name.LocalName == "Object") is { } source
+                        && (string?)source.Attribute("Schema") == "[arc]" && (string?)source.Attribute("Table") is "[TableRow]" or "[CellValue]")
+                    .SelectMany(step => step.Elements().Where(e => e.Name.LocalName == "RunTimeInformation").Elements())
+                    .Sum(t => (long?)t.Attribute("ActualRows") ?? 0);
+            }
+        }
+        while (await reader.NextResultAsync());
+
+        return rows;
     }
 
     private async Task ExecuteAsync(string text)
