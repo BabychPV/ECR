@@ -458,7 +458,8 @@ public sealed partial class ReaderMonthMarks(
     /// </para>
     /// <para>
     /// After a move "from month" the tables are those of two versions, and a month stands on one of them: it is not asked for the sheets of a version it has
-    /// no table of. A mark there would name a sheet the month doesn't have, beside the right one or where nothing reads the change.
+    /// no table of. A mark there would name a sheet the month doesn't have, beside the right one or where nothing reads the change. The versions are looked up
+    /// once for a month and only if the asked tables are those of two. With tables left behind by a move a version too many may be asked, never one too few.
     /// </para>
     /// </remarks>
     private async Task<List<ReaderSheet>> ReaderSheetsAsync(
@@ -487,19 +488,22 @@ public sealed partial class ReaderMonthMarks(
                                                         OR TRY_CAST(CASE WHEN ISJSON(w.Payload) = 1 THEN JSON_VALUE(w.Payload, '$.projectId') END AS int)
                                                            = own.ProjectId))))) AS jobs
                  CROSS JOIN Months AS m
+                 CROSS APPLY (SELECT MIN(os.TemplateVersionId) AS Oldest, MAX(os.TemplateVersionId) AS Newest
+                                FROM doc.TableInstance AS oi WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                JOIN cfg.TableDef AS ot ON ot.Id = oi.TableDefId
+                                JOIN cfg.SheetDef AS os ON os.Id = ot.SheetDefId
+                               WHERE oi.PeriodKey = m.PeriodKey AND oi.DocumentId = {2}
+                                 AND EXISTS (SELECT 1
+                                               FROM OPENJSON({4}) AS j
+                                               JOIN cfg.TableDef AS t ON t.Id = CAST(j.[value] AS int)
+                                               JOIN cfg.SheetDef AS sd ON sd.Id = t.SheetDefId
+                                             HAVING MIN(sd.TemplateVersionId) < MAX(sd.TemplateVersionId))) AS stands
                  CROSS APPLY (SELECT k.SheetDefId, MAX(k.Marked) AS Marked
                                 FROM (SELECT t.SheetDefId, 1 AS Asked, 0 AS Marked
                                         FROM OPENJSON({4}) AS j
                                         JOIN cfg.TableDef AS t ON t.Id = CAST(j.[value] AS int)
                                         JOIN cfg.SheetDef AS sd ON sd.Id = t.SheetDefId
-                                       WHERE EXISTS (SELECT 1
-                                                       FROM doc.TableInstance AS oi WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
-                                                       JOIN cfg.TableDef AS ot ON ot.Id = oi.TableDefId
-                                                       JOIN cfg.SheetDef AS os ON os.Id = ot.SheetDefId
-                                                      WHERE oi.PeriodKey = m.PeriodKey AND oi.DocumentId = {2}
-                                                        AND os.TemplateVersionId = sd.TemplateVersionId)
-                                          OR NOT EXISTS (SELECT 1 FROM doc.TableInstance AS oi WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
-                                                          WHERE oi.PeriodKey = m.PeriodKey AND oi.DocumentId = {2})
+                                       WHERE stands.Oldest IS NULL OR sd.TemplateVersionId BETWEEN stands.Oldest AND stands.Newest
                                       UNION ALL
                                       SELECT t.SheetDefId, 0, 1
                                         FROM aud.RowChange AS rc
