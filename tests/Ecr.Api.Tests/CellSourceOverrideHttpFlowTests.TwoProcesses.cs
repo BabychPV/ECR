@@ -33,7 +33,7 @@ public sealed partial class CellSourceOverrideHttpFlowTests
     {
         var (s, map, bound, writer) = await BoundCellsAsync();
         using var first = new EcrApiFactory(sql);
-        using var second = new EcrApiFactory(sql, revisionWindow: TimeSpan.FromMinutes(5));
+        using var second = new EcrApiFactory(sql) { CachesStay = true };
         using var client = await SignInAsync(second, writer);
         await SliceAsync(second, client, s);
 
@@ -64,7 +64,7 @@ public sealed partial class CellSourceOverrideHttpFlowTests
     {
         var (s, map, bound, writer) = await BoundCellsAsync();
         using var first = new EcrApiFactory(sql);
-        using var second = new EcrApiFactory(sql, revisionWindow: TimeSpan.FromMinutes(5));
+        using var second = new EcrApiFactory(sql) { CachesStay = true };
         using var late = await SignInAsync(second, writer);
         await SliceAsync(second, late, s);
         await BindAsync(s, bound);

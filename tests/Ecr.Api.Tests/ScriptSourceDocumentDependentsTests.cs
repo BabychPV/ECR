@@ -103,6 +103,9 @@ public sealed class ScriptSourceDocumentDependentsTests(SqlServerFixture sql)
         using var app = new EcrApiFactory(sql);
         using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
         await PatchAsync(app, client, s, 0.81m).ConfigureAwait(true);
+
+        // The calculations of the edit are over: the number that comes later comes from the switch alone.
+        await DocumentJobs.EndAsync(s.Builder, Deadline, s.Source.DocumentId, s.First.DocumentId).ConfigureAwait(true);
         await using (var db = s.Builder.CreateContext())
         {
             var before = await new CalculationResultStore(db, new TestClock(DateTime.UtcNow))
