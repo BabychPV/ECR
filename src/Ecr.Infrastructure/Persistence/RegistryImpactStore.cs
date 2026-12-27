@@ -3,6 +3,7 @@ using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,6 +22,12 @@ public sealed class RegistryImpactStore(
     /// </summary>
     private const string TableInstancesOfADocument =
         "SELECT * FROM doc.TableInstance WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))";
+
+    /// <summary>
+    /// The seek by the id is forced: a document comes from the table that reads the registry. Left to itself the server could make the months of every
+    /// document first and keep them aside to look one up (49,000 pages for one document beside 2,000 others, or 138,000 when it took them for few).
+    /// </summary>
+    private const string DocumentsById = "SELECT * FROM doc.Document WITH (FORCESEEK (PK_Document (Id)))";
 
     /// <inheritdoc />
     /// <remarks>
@@ -57,7 +64,7 @@ public sealed class RegistryImpactStore(
         }
 
         var inWindow = await InWindowAsync(ct).ConfigureAwait(false) ?? [];
-        var offered = await OfferedAsync(registryDefId, Visible(projectIds), inWindow, ct).ConfigureAwait(false);
+        var offered = await OfferedAsync(registryDefId, documents => Visible(documents, projectIds), inWindow, ct).ConfigureAwait(false);
         return [.. limit is { } top ? offered.Take(top) : offered];
     }
 
@@ -72,7 +79,7 @@ public sealed class RegistryImpactStore(
         foreach (var ids in documentIds.Distinct().Order().Chunk(IdPortions.Size))
         {
             rows.AddRange(await OfferedAsync(
-                    registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), inWindow, ct, named: true)
+                    registryDefId, documents => documents.Where(d => ids.Contains(d.Id)), inWindow, ct, named: true)
                 .ConfigureAwait(false));
         }
 
@@ -81,10 +88,10 @@ public sealed class RegistryImpactStore(
 
     /// <summary>The affected months that a recalculation would cover, of the given documents.</summary>
     private async Task<IEnumerable<RegistryImpactRow>> OfferedAsync(
-        int registryDefId, IQueryable<Ecr.Domain.Entities.Documents.Document> documents, IReadOnlyList<int> inWindow, CancellationToken ct,
+        int registryDefId, Func<IQueryable<Document>, IQueryable<Document>> among, IReadOnlyList<int> inWindow, CancellationToken ct,
         bool named = false)
     {
-        var rows = await QueryAsync(registryDefId, documents, ct, inWindow: inWindow, named: named).ConfigureAwait(false);
+        var rows = await QueryAsync(registryDefId, among, ct, inWindow: inWindow, named: named).ConfigureAwait(false);
 
         // The months with every sheet approved go BEFORE the limit: nobody recalculates them, and closed months are mostly approved, so
         // they would fill the list. The rows are read without a limit for that; sorting them costs the same with and without it.
@@ -115,7 +122,7 @@ public sealed class RegistryImpactStore(
         foreach (var ids in documentIds.Distinct().Order().Chunk(IdPortions.Size))
         {
             rows.AddRange(await QueryAsync(
-                    registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), ct, anyState: true, named: true)
+                    registryDefId, documents => documents.Where(d => ids.Contains(d.Id)), ct, anyState: true, named: true)
                 .ConfigureAwait(false));
         }
 
@@ -129,7 +136,7 @@ public sealed class RegistryImpactStore(
     /// (<c>GasCompositionRules.RequireUnlocked</c>), so no closed month can be out of date because of it.
     /// </remarks>
     public Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForYearAsync(int registryDefId, int year, CancellationToken ct)
-        => QueryAsync(registryDefId, db.Documents.AsNoTracking(), ct, (year * 100, (year * 100) + 99));
+        => QueryAsync(registryDefId, documents => documents, ct, (year * 100, (year * 100) + 99));
 
     /// <inheritdoc />
     public Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForYearAsync(
@@ -138,7 +145,7 @@ public sealed class RegistryImpactStore(
         ArgumentNullException.ThrowIfNull(documentIds);
         var ids = documentIds.Distinct().ToList();
         return QueryAsync(
-            registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), ct, (year * 100, (year * 100) + 99), named: true);
+            registryDefId, documents => documents.Where(d => ids.Contains(d.Id)), ct, (year * 100, (year * 100) + 99), named: true);
     }
 
     /// <inheritdoc />
@@ -340,9 +347,9 @@ public sealed class RegistryImpactStore(
     private async Task<IReadOnlyList<int>?> InWindowAsync(CancellationToken ct)
         => periods is null ? null : await periods.ListProjectsInRecalculationWindowAsync(ct).ConfigureAwait(false);
 
-    /// <summary>Спільне тіло вибірок: документи — з <paramref name="documents"/>.</summary>
+    /// <summary>Спільне тіло вибірок: документи — з <paramref name="among"/>.</summary>
     /// <param name="registryDefId">Довідник.</param>
-    /// <param name="documents">Документи, серед яких шукати.</param>
+    /// <param name="among">Документи, серед яких шукати.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="sourcePeriods">
     /// Зміна документа-джерела (HSE400 3b): межі ключів періодів результатів (включно), без умови
@@ -353,7 +360,7 @@ public sealed class RegistryImpactStore(
     /// <param name="named">The documents are given by their ids: the server looks up their tables by itself, nothing is asked first.</param>
     private async Task<IReadOnlyList<RegistryImpactRow>> QueryAsync(
         int registryDefId,
-        IQueryable<Ecr.Domain.Entities.Documents.Document> documents,
+        Func<IQueryable<Document>, IQueryable<Document>> among,
         CancellationToken ct,
         (int From, int To)? sourcePeriods = null,
         bool anyState = false,
@@ -380,8 +387,8 @@ public sealed class RegistryImpactStore(
         var knowsNow = clock is not null;
         var now = clock?.UtcNow ?? default;
 
-        var months =
-            from document in documents
+        var monthsOf = (IQueryable<Document> source) =>
+            from document in among(source)
             join period in db.Periods.AsNoTracking() on document.ProjectId equals period.ProjectId
             where period.PeriodKeyValue >= firstPeriod && period.PeriodKeyValue <= lastPeriod
                   && (anyState || period.State == PeriodState.Open || period.State == PeriodState.Grace
@@ -398,7 +405,7 @@ public sealed class RegistryImpactStore(
             join run in db.CalculationRuns.AsNoTracking() on result.CalculationRunId equals run.Id
             where run.Status == CalculationRun.CurrentStatus
                   && (anyRun || (run.InputsAsOfUtc ?? run.StartedAt) < changedAt)
-            join month in months on new { Id = result.DocumentId, result.PeriodKey } equals new { Id = (long?)month.Id, month.PeriodKey }
+            join month in monthsOf(db.Documents.AsNoTracking()) on new { Id = result.DocumentId, result.PeriodKey } equals new { Id = (long?)month.Id, month.PeriodKey }
             join version in db.MethodologyVersions.AsNoTracking() on use.SourceId equals version.Id
             join methodology in db.Methodologies.AsNoTracking() on version.MethodologyId equals methodology.Id
             select new { month.Id, month.BusinessKey, month.ProjectId, month.PeriodKey, month.State, MethodologyCode = methodology.Code };
@@ -418,9 +425,10 @@ public sealed class RegistryImpactStore(
         var ofFormulas = named
             ? FormulaReaders(db, [registryDefId], byDocument: null)
             : await FormulaReadersAsync(db, [registryDefId], ct).ConfigureAwait(false);
+        var concerned = monthsOf((named ? db.Documents : db.Documents.FromSqlRaw(DocumentsById)).AsNoTracking());
         var readers = await (
                 from read in ofFormulas
-                join month in months on new { Id = read.DocumentId, read.PeriodKey } equals new { month.Id, month.PeriodKey }
+                join month in concerned on new { Id = read.DocumentId, read.PeriodKey } equals new { month.Id, month.PeriodKey }
                 join table in db.TableDefs.AsNoTracking() on read.TableDefId equals table.Id
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
                 join own in runs
@@ -503,7 +511,7 @@ public sealed class RegistryImpactStore(
     /// <param name="byDocument">The tables with such a formula, to look up the documents concerned; <c>null</c> - read the index of all instances.</param>
     internal static IQueryable<FormulaReader> FormulaReaders(EcrDbContext db, List<int> ids, IReadOnlyCollection<int>? byDocument)
     {
-        IQueryable<Ecr.Domain.Entities.Documents.TableInstance> instances = byDocument is null
+        IQueryable<TableInstance> instances = byDocument is null
             ? db.TableInstances
             : db.TableInstances.FromSqlRaw(BindingMonthStore.InstancesOfTables, JsonSerializer.Serialize(byDocument));
         var tables = (
@@ -537,9 +545,8 @@ public sealed class RegistryImpactStore(
     }
 
     /// <summary>Документи дозволених проєктів — фільтр іде в SQL, до <c>TOP</c> (S18).</summary>
-    private IQueryable<Ecr.Domain.Entities.Documents.Document> Visible(IReadOnlyCollection<int>? projectIds)
+    private static IQueryable<Document> Visible(IQueryable<Document> documents, IReadOnlyCollection<int>? projectIds)
     {
-        var documents = db.Documents.AsNoTracking();
         if (projectIds is null)
         {
             return documents;
