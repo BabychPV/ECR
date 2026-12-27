@@ -172,7 +172,7 @@ public sealed partial class FieldMapConversionStore
         db.Database.SetCommandTimeout(DocumentVersionMigrationStore.ApplyCommandTimeoutSeconds);
         try
         {
-            return (await db.Database
+            return (await AgainAfterACollisionAsync(() => db.Database
                     .SqlQueryRaw<int>(
                         KeepHumanCellsOfProjectSql,
                         CellsParameter(cells),
@@ -182,8 +182,7 @@ public sealed partial class FieldMapConversionStore
                         new SqlParameter("@reason", SqlDbType.NVarChar, 1000) { Value = reason },
                         new SqlParameter("@user", SqlDbType.Int) { Value = userId },
                         new SqlParameter("@at", SqlDbType.DateTime2) { Value = at })
-                    .ToListAsync(ct)
-                    .ConfigureAwait(false))
+                    .ToListAsync(ct)).ConfigureAwait(false))
                 .Single();
         }
         finally

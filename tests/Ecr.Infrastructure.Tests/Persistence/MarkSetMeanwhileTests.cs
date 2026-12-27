@@ -93,6 +93,34 @@ public sealed class MarkSetMeanwhileTests(SqlServerFixture sql)
         Assert.Equal("other", Assert.Single(reasons));
     }
 
+    /// <summary>The same when a person moves a project to another version, which binds the cell: the move goes on with the mark that is there.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_mark_set_in_the_instant_before_the_insert_does_not_end_the_move_of_a_project()
+    {
+        var (_, doc, bound, rowKey, user) = await TypedCellAsync();
+        var meanwhile = new MarkMeanwhile(sql.ConnectionString, doc, bound, user);
+        await using var own = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
+            .UseSqlServer(sql.ConnectionString)
+            .AddInterceptors(meanwhile)
+            .Options);
+
+        await using var transaction = await own.Database.BeginTransactionAsync();
+        var set = await new FieldMapConversionStore(own).KeepHumanCellsOfProjectAsync(
+            doc.ProjectId, [new ConvertedCellTarget(bound.Id, doc.TableDefId, bound.ColumnDefId, rowKey)], null, "own", user,
+            new DateTime(2026, 6, 3, 0, 0, 0, DateTimeKind.Utc), CancellationToken.None);
+        await transaction.CommitAsync();
+
+        Assert.True(meanwhile.Met, "The two did not meet: the test shows nothing.");
+        Assert.Equal(0, set);
+        var reasons = await own.CellFormulaOverrides.AsNoTracking()
+            .Where(o => o.PeriodKeyValue == doc.PeriodKey.Value && o.TableRowId == doc.RowIds[0] && o.ColumnDefId == bound.ColumnDefId)
+            .Select(o => o.Reason)
+            .ToListAsync();
+        Assert.Equal("other", Assert.Single(reasons));
+    }
+
     /// <summary>A bound cell with a number that a person typed, without a mark.</summary>
     private async Task<(TestDocumentBuilder Builder, TestDocument Document, CellSourceBinding Binding, string RowKey, int UserId)> TypedCellAsync()
     {

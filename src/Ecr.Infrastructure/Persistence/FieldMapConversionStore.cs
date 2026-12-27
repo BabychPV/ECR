@@ -173,7 +173,7 @@ public sealed partial class FieldMapConversionStore(
     /// A mark that another command has set meanwhile stays: the key is looked at under a lock that waits for its commit. Outside a transaction (two folds
     /// of one table) the place of a missing key is held too, until the end of the statement. Inside one it is not: it would keep others from
     /// setting marks beside it until the commit, and a mark set in the instant between the look and the insert can still meet
-    /// the key: then the command runs once more in the same transaction (<see cref="KeepAsync"/>).
+    /// the key: then the command runs once more in the same transaction (<see cref="AgainAfterACollisionAsync{T}"/>).
     /// ⛔ The first error ends the loop: a wait for a lock that is too long ends only its own statement, and every portion would wait as long again.
     /// </remarks>
     internal const string KeepHumanCellsSql = $"""
@@ -381,15 +381,24 @@ public sealed partial class FieldMapConversionStore(
         IReadOnlyCollection<ConvertedCellTarget> cells, string reason, int? userId, DateTime at, (int From, int To, int? ProjectId)? range, CancellationToken ct)
     {
         var renamed = await RenamedParameterAsync(cells, ct, range?.ProjectId).ConfigureAwait(false);
+        return await AgainAfterACollisionAsync(
+            () => MarkAsync(cells, reason, userId, at, range, (SqlParameter)((ICloneable)renamed).Clone(), ct)).ConfigureAwait(false);
+    }
+
+    /// <summary>Runs a command that sets marks, and once more if somebody has set one of them in the instant between its look and its insert.</summary>
+    /// <remarks>
+    /// The error ends only its statement: the marks set so far stay, and the second look finds the other one. A person who binds a cell or moves a
+    /// project would otherwise read a general error.
+    /// </remarks>
+    private static async Task<T> AgainAfterACollisionAsync<T>(Func<Task<T>> mark)
+    {
         try
         {
-            return await MarkAsync(cells, reason, userId, at, range, renamed, ct).ConfigureAwait(false);
+            return await mark().ConfigureAwait(false);
         }
         catch (SqlException ex) when (ex.Number == SqlConflict.DuplicateKeyNumber)
         {
-            // Somebody has set one of the marks in that instant. The error ends only its statement: the marks set so far stay, and the second
-            // look finds the other one. A person who binds a cell would otherwise read a general error.
-            return await MarkAsync(cells, reason, userId, at, range, (SqlParameter)((ICloneable)renamed).Clone(), ct).ConfigureAwait(false);
+            return await mark().ConfigureAwait(false);
         }
     }
 
