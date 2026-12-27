@@ -22,6 +22,9 @@ public static class HeaderApprovalRule
     /// <summary>Key of the text for the header.</summary>
     public const string MessageKey = "err.ECR-ACCS-0403.headerApprovedMonths";
 
+    /// <summary>The header, and there are more approved months the person can't see.</summary>
+    public const string AndHiddenMessageKey = "err.ECR-ACCS-0403.headerApprovedMonthsAndHidden";
+
     /// <summary>Key of the text for the permit history of a row.</summary>
     public const string RowPermitMessageKey = "err.ECR-ACCS-0403.rowPermitApprovedMonths";
 
@@ -135,7 +138,8 @@ public static class HeaderApprovalRule
             .ToList();
         if (sheetCode is null)
         {
-            throw months.Count == 0 ? PatchDocumentHeaderHandler.Locked(EditDenyReason.DocumentSubmitted) : Refusal(months, names, messageKey);
+            throw months.Count == 0 ? PatchDocumentHeaderHandler.Locked(EditDenyReason.DocumentSubmitted)
+                : Refusal(months, names, hidden.Count == 0 ? messageKey : AndHiddenMessageKey);
         }
 
         var undo = messageKey == RowPermitUndoMessageKey;
@@ -183,10 +187,12 @@ public static class HeaderApprovalRule
     /// <param name="months">Code of the sheet and month. ⛔ Only of sheets and months the person may see.</param>
     /// <param name="names">Names of the sheets by code.</param>
     /// <param name="messageKey">The text: <see cref="MessageKey"/> or <see cref="RowPermitMessageKey"/>.</param>
+    /// <param name="anyHidden">There are others the person may not see: they are "…".</param>
     public static AccessDeniedException Refusal(
-        IReadOnlyCollection<(string Sheet, int Period)> months, IReadOnlyDictionary<string, LocalizedText> names, string messageKey = MessageKey)
+        IReadOnlyCollection<(string Sheet, int Period)> months, IReadOnlyDictionary<string, LocalizedText> names, string messageKey = MessageKey,
+        bool anyHidden = false)
     {
-        var sheets = DependentMonthsRule.Describe(months);
+        var sheets = Documents.NamedMonths.WithHidden(DependentMonthsRule.Describe(months), anyHidden);
         return new AccessDeniedException(
             "ECR-ACCS-0403",
             $"Not changed while months are approved: {sheets}.",
@@ -195,7 +201,7 @@ public static class HeaderApprovalRule
                 ["messageKey"] = messageKey,
                 ["reason"] = nameof(EditDenyReason.DocumentApproved),
                 ["sheets"] = sheets,
-                ["sheetNames"] = DependentMonthsRule.Describe(months, names),
+                ["sheetNames"] = Documents.NamedMonths.WithHidden(DependentMonthsRule.Describe(months, names), anyHidden),
             });
     }
 }

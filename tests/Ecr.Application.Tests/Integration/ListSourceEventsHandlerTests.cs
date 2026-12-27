@@ -220,6 +220,37 @@ public sealed class ListSourceEventsHandlerTests
         Assert.Equal("err.ECR-REQ-0422.pageSizeOutOfRange", refused.Details!["messageKey"]);
     }
 
+    /// <summary>The rows are those of the months in which the role sees the table, as the table itself shows them.</summary>
+    /// <remarks>"closed" - one role reads the project, another one closes the table in January; "given" - the only role is for February.</remarks>
+    [Theory]
+    [InlineData("open", "202601, 202602")]
+    [InlineData("closed", "202602")]
+    [InlineData("given", "202602")]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "pc2-role-months")]
+    public async Task Rows_are_those_of_the_months_of_the_role(string role, string expected)
+    {
+        var template = new TemplateBuilder { NextId = 10 };
+        var table = template.Table(template.Sheet("SH"), "FLARE_EVENTS");
+        _store.ListMapsAsync(EntityId, Arg.Any<CancellationToken>()).Returns([Map(10, VisibleDocument, table.Id)]);
+        var open = new AccessBuilder { UserId = Actor }.Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Build();
+        var profile = role switch
+        {
+            "closed" => Documents.NarrowedReader.ClosedIn(open, 202601, $"{ResourceKind.Table}:{table.Id}"),
+            "given" => Documents.NarrowedReader.Of(202602, 202602),
+            _ => open,
+        };
+        _access.BuildProfileAsync(Actor, Arg.Any<CancellationToken>()).Returns(profile);
+        _access.ReadScopeAsync(Arg.Any<AccessProfile>(), VisibleDocument, Arg.Any<CancellationToken>())
+            .Returns(DocumentReadScope.For(profile, AccessBuilder.ProjectId, template.Build()));
+        _store.ReadLinksAsync(Arg.Any<SourceEventLinkFilter>(), Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new SourceEventLinkPage([Row(Link("E1", 1, null)), Row(Link("E2", 2, null, 202602))], 2));
+
+        var page = await Handler().HandleAsync(new SourceEventsFilter(EntityId, null, null, null, null, null, null), new CursorRequest(), default);
+
+        Assert.Equal(expected, string.Join(", ", page.Items.Select(i => i.PeriodKey)));
+    }
+
     private ListSourceEventsHandler Handler() => new(_store, _sources, _access, _user);
 
     private void Profile(params string[] permissions)
@@ -235,12 +266,12 @@ public sealed class ListSourceEventsHandlerTests
 
     private static SourceEventLinkRow Row(SourceEventLink link) => new(link, VisibleDocument, "DOC-42", 10, "Asia/Atyrau");
 
-    private static SourceEventLink Link(string eventId, long id, string? unmapped)
+    private static SourceEventLink Link(string eventId, long id, string? unmapped, int period = 202601)
     {
         var link = SourceEventLink.FirstSeenWritten(
             10,
             new SourceEventObservation(eventId, null, Start, Start.AddMinutes(1), null),
-            new SourceEventRowRef(202601, 1, $"EF-{eventId}"),
+            new SourceEventRowRef(period, 1, $"EF-{eventId}"),
             null,
             unmapped,
             Start);
@@ -251,15 +282,15 @@ public sealed class ListSourceEventsHandlerTests
     private static void Set(SourceEventLink link, long id)
         => typeof(Entity<long>).GetProperty(nameof(Entity<long>.Id))!.SetValue(link, id);
 
-    private static SourceEventMap Map(int id, long documentId)
+    private static SourceEventMap Map(int id, long documentId, int tableId = 10)
     {
         var table = new TableDef(
             sheetDefId: 1, EcrCode.Create("FLARE_EVENTS"), Text("Flare events"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Dynamic);
-        typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(table, 10);
+        typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(table, tableId);
 
         ColumnDef Column(string code, int columnId)
         {
-            var column = new ColumnDef(10, EcrCode.Create(code), Text(code), columnId, CellDataType.Date);
+            var column = new ColumnDef(tableId, EcrCode.Create(code), Text(code), columnId, CellDataType.Date);
             typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(column, columnId);
             return column;
         }

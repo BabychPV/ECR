@@ -39,6 +39,8 @@ public sealed class ValidationFindingMessageKeyTests
     [InlineData(SourceCascadePendingCheck.PublishFailingNoRightMessageKey)]
     [InlineData(SourceCascadePendingCheck.PublishSourceFailingMessageKey)]
     [InlineData(SourceCascadePendingCheck.PublishSourceFailingHiddenMessageKey)]
+    [InlineData(SourceCascadePendingCheck.PublishFailingHiddenMessageKey)]
+    [InlineData(SourceCascadePendingCheck.PublishSourceFailingMonthsHiddenMessageKey)]
     [InlineData(SourceCascadePendingCheck.PublishNotPreparedMessageKey)]
     [InlineData(SubmitBlockChecks.OrphanedRowsMessageKey)]
     public void Ворота_документа_віддають_свій_ключ(string key)

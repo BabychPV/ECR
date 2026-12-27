@@ -410,7 +410,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
                 : [.. tableIds.SelectMany(t => ofMonth.MethodologiesOf(periodKey, null, t)).Distinct().Order()];
             var stale = await Workflow.SubmitBlockChecks.FindStaleMethodologyResultsAsync(
                 deps.Methodologies, deps.Versions, deps.ScriptRuntime, deps.Access, deps.Profile, snapshot, templateVersionId,
-                tableIds, bound, documentId, periodKey, ct, oldNumbers, year).ConfigureAwait(false);
+                tableIds, bound, documentId, periodKey, ct, oldNumbers, year, deps.Documents).ConfigureAwait(false);
             if (stale is null)
             {
                 continue;
@@ -495,7 +495,9 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         Workflow.SourceCascadePendingCheck.PublishWaitingMessageKey,
         Workflow.SourceCascadePendingCheck.PublishFailingMessageKey,
         Workflow.SourceCascadePendingCheck.PublishFailingNoRightMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishFailingHiddenMessageKey,
         Workflow.SourceCascadePendingCheck.PublishSourceFailingMessageKey,
+        Workflow.SourceCascadePendingCheck.PublishSourceFailingMonthsHiddenMessageKey,
         Workflow.SourceCascadePendingCheck.PublishSourceFailingHiddenMessageKey,
         Workflow.SourceCascadePendingCheck.PublishNotPreparedMessageKey,
         Workflow.SourceCascadePendingCheck.QueueFailingMessageKey,
@@ -549,11 +551,11 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="ct">Токен скасування.</param>
     /// <param name="mayRecalculate">Whether the reader may recalculate the whole document (the text of a publish that keeps failing).</param>
     /// <param name="maySeeSource">Whether the reader may open a source document (its id), for both checks; <c>null</c> - no, it is not named.</param>
-    /// <param name="seesMonth">Whether the reader sees a month of the document; <c>null</c> - no, opened months are not named.</param>
+    /// <param name="seesMonth">Whether the reader sees a month of a document (<see cref="NamedMonths.For"/>); <c>null</c> - no, no month is named.</param>
     public static async Task<IReadOnlyList<ValidationMessage>?> LiveGatesAsync(
         ISourceMonthApprovalGate? sourceMonthGate, ISourceCascadePendingGate? cascadeGate, long documentId, int periodKey,
         CancellationToken ct, Func<CancellationToken, Task<bool>>? mayRecalculate = null,
-        Func<long, CancellationToken, Task<bool>>? maySeeSource = null, Func<int, CancellationToken, Task<bool>>? seesMonth = null)
+        Func<long, CancellationToken, Task<bool>>? maySeeSource = null, Func<long, int, CancellationToken, Task<bool>>? seesMonth = null)
     {
         if (sourceMonthGate is null && cascadeGate is null)
         {
@@ -609,6 +611,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
 /// <param name="Periods">States of the other months a sheet reads; <c>null</c> - test factories.</param>
 /// <param name="MonthRouter">Whether the version has a year layout; <c>null</c> - it has not (test factories).</param>
 /// <param name="Workflow">When the sheets were submitted; <c>null</c> - test factories.</param>
+/// <param name="Documents">Where the sheets of the document are read; <c>null</c> - test factories.</param>
 public sealed record StaleCheckDependencies(
     IMethodologyStore Methodologies,
     ITemplateVersionStore Versions,
@@ -617,4 +620,5 @@ public sealed record StaleCheckDependencies(
     Security.AccessProfile Profile,
     IPeriodStore? Periods = null,
     IMonthColumnRouter? MonthRouter = null,
-    IWorkflowStore? Workflow = null);
+    IWorkflowStore? Workflow = null,
+    IDocumentStore? Documents = null);

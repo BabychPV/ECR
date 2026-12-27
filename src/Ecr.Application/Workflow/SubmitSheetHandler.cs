@@ -265,7 +265,7 @@ public sealed class SubmitSheetHandler(
             ? clock.UtcNow
             : await registrySaves.FreeAtAsync(ct).ConfigureAwait(false) ?? SubmissionReadAt.BeforeAnyChange;
         Recalculation.OldYearNumbers? oldNumbers = null;
-        await uow.ExecuteInTransactionAsync(
+        await OtherMonthBusy.ByRightAsync(documentId, Documents.NamedMonths.For(access, profile, documents), () => uow.ExecuteInTransactionAsync(
             async innerCt =>
             {
                 // ⛔ L6-02: структура документа — спільно й першою. Подання не йде
@@ -303,7 +303,7 @@ public sealed class SubmitSheetHandler(
                     await oldNumbers.EnqueueAsync(jobs, documentId, innerCt).ConfigureAwait(false);
                 }
             },
-            ct).ConfigureAwait(false);
+            ct), ct).ConfigureAwait(false);
 
         if (oldNumbers is not null && jobs is { EnlistsInCallerTransaction: false })
         {
@@ -373,7 +373,7 @@ public sealed class SubmitSheetHandler(
         if (await SourceCascadePendingCheck.FindForSubmissionAsync(
                 cascadeGate, documentId, periodKey, outdated, "Подання", ct,
                 token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
-                Documents.SourceDocumentNames.For(access, profile), Documents.DocumentSheetVisibility.SeesMonthOf(access, profile, documentId))
+                Documents.SourceDocumentNames.For(access, profile), Documents.NamedMonths.For(access, profile, documents))
                 .ConfigureAwait(false)
             is { } sourceRefusal)
         {
@@ -465,7 +465,7 @@ public sealed class SubmitSheetHandler(
                 new OldNumbersRead(
                     methodologies, versions, snapshot, templateVersionId, documentId, periodKey, periods,
                     yearLayout: monthRouter?.RoutesComputedVersion(templateVersionId) == true, workflow: workflow,
-                    readerCopy: sheetCopyId is { } copyId ? (sheetDefId, copyId) : null)).ConfigureAwait(false);
+                    readerCopy: sheetCopyId is { } copyId ? (sheetDefId, copyId) : null), documents: documents).ConfigureAwait(false);
             if (staleRefusal is not null)
             {
                 throw staleRefusal;

@@ -286,6 +286,66 @@ public sealed class DocumentReadScope
 
     private readonly Dictionary<int, DocumentReadScope> _inPeriod = [];
 
+    /// <summary>
+    /// The spans of months in which the limits are the same, each with its limits; together they are all months. For an answer that is not
+    /// about one month: limits without a period don't know a role layer that is limited to months. One span - no layer is.
+    /// </summary>
+    /// <remarks>No query: the edges are those of the layers and of the participations. A span never crosses the year of an edge, because
+    /// the month of a column is a month of the year of its period.</remarks>
+    public IReadOnlyList<(int From, int To, DocumentReadScope Scope)> MonthSpans()
+    {
+        var starts = new SortedSet<int>();
+        void Edge(int key)
+        {
+            var year = key / 100;
+            starts.Add((year * 100) + 1);
+            starts.Add(key);
+            starts.Add(((year + 1) * 100) + 1);
+        }
+
+        if (_profile.Scoped.TryGetValue(_projectId, out var scoped))
+        {
+            foreach (var layer in scoped.Narrowed)
+            {
+                if (layer.PeriodFrom is { } from)
+                {
+                    Edge(from.Value);
+                }
+
+                if (layer.PeriodTo is { } to)
+                {
+                    Edge(to.Value + 1);
+                }
+            }
+        }
+
+        foreach (var grant in _grants)
+        {
+            if (grant.Period is { } period)
+            {
+                Edge(period.Value);
+                Edge(period.Value + 1);
+            }
+        }
+
+        if (starts.Count == 0)
+        {
+            return [(0, int.MaxValue, this)];
+        }
+
+        int[] keys = [.. starts];
+        var spans = new List<(int From, int To, DocumentReadScope Scope)>(keys.Length + 1)
+        {
+            (0, keys[0] - 1, InPeriod(new PeriodKey(keys[0] - 100))),
+        };
+        for (var i = 0; i < keys.Length; i++)
+        {
+            spans.Add((keys[i], i + 1 < keys.Length ? keys[i + 1] - 1 : int.MaxValue, InPeriod(new PeriodKey(keys[i]))));
+        }
+
+        return spans;
+    }
+
     /// <summary>The same limits with some columns closed as well (Q-17: columns whose owner month the reader may not see).</summary>
     /// <param name="columnDefIds">Columns to close.</param>
     /// <returns>These limits when there is nothing to close; otherwise new ones, for this period only: <see cref="InPeriod"/> of the result

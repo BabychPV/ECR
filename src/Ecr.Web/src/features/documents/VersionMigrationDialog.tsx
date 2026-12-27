@@ -544,6 +544,9 @@ function OverwriteOffer({ report, busy, onYes, onNo }: OverwriteOfferProps): JSX
 function MigrationReport({ report }: { readonly report: VersionMigrationReport }): JSX.Element {
   const shown = report.items.slice(0, ShownItems);
   const hidden = report.items.length - shown.length;
+  const lockedShown = (report.lockedSheetItems ?? []).filter((item) => item.affected).slice(0, ShownItems);
+  const lockedHidden = (report.lockedSheetsAffected ?? 0) - lockedShown.length;
+  const overridesHidden = (report.lockedOverrideItems ?? []).length - ShownItems;
 
   return (
     <Stack gap="xs" data-migrate-report="">
@@ -585,6 +588,20 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
         // F183: after the move a load of a source may replace numbers a person typed - the list names the columns by their kind.
         <Alert color="statusWarning" data-migrate-warn-typed="">
           {t('documents.migrateWarnTypedNotRecognised')}
+        </Alert>
+      )}
+
+      {(report.warnings ?? []).some((w) => w.code === 'moreDifferences') && (
+        // The list of the differing months has only the cells this person sees: say that there are more and who can look.
+        <Alert color="statusWarning" data-migrate-warn-more-differences="">
+          {t('documents.migrateWarnMoreDifferences')}
+        </Alert>
+      )}
+
+      {(report.warnings ?? []).some((w) => w.code === 'moreLockedSheets') && (
+        // The lists of submitted and approved sheets have only the months this person sees: say that there are more and who can look.
+        <Alert color="statusWarning" data-migrate-warn-more-locked="">
+          {t('documents.migrateWarnMoreLockedSheets')}
         </Alert>
       )}
 
@@ -631,10 +648,7 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
                     {t('documents.migrateBindingsDifferHint')}
                   </Text>
                 )}
-                {(report.lockedSheetItems ?? [])
-                  .filter((item) => item.affected)
-                  .slice(0, ShownItems)
-                  .map((item) => (
+                {lockedShown.map((item) => (
                     // A new tab: the report of the check stays open.
                     <Anchor
                       size="xs"
@@ -650,6 +664,11 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
                       })}
                     </Anchor>
                   ))}
+                {lockedHidden > 0 && (
+                  <Text size="xs" data-migrate-more-locked="">
+                    {t('documents.migrateMoreLockedSheets', { count: lockedHidden })}
+                  </Text>
+                )}
               </Stack>
             )}
             {(report.lockedOverridesLost ?? 0) > 0 && (
@@ -664,6 +683,11 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
                     })}
                   </Text>
                 ))}
+                {overridesHidden > 0 && (
+                  <Text size="xs" data-migrate-more-overrides="">
+                    {t('documents.migrateMoreLockedSheets', { count: overridesHidden })}
+                  </Text>
+                )}
               </Stack>
             )}
             {report.blockedGrantCount !== null && report.blockedGrantCount !== undefined && report.blockedGrantCount > 0 && (

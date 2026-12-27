@@ -65,7 +65,10 @@ public sealed class ValidateDocumentHandler(
     IUnitCatalog? units = null,
 
     // F82: the cells a source fills in, for the text of a finding. `null` - tests.
-    ICellSourceCatalog? cellSources = null)
+    ICellSourceCatalog? cellSources = null,
+
+    // The sheets of the document, for the months a finding names; `null` - tests.
+    IDocumentStore? documents = null)
 {
     /// <summary>✎ Огляд H4: стеля знахідок порожніх входів методологій у результаті «Перевірити» (як перелік при відкритті).</summary>
     public const int MaxRequiredInputMessages = 5000;
@@ -454,7 +457,7 @@ public sealed class ValidateDocumentHandler(
             .LiveGatesAsync(
                 sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct,
                 token => RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, periodKey, token),
-                SourceDocumentNames.For(access, profile), DocumentSheetVisibility.SeesMonthOf(access, profile, documentId))
+                SourceDocumentNames.For(access, profile), NamedMonths.For(access, profile, documents))
             .ConfigureAwait(false) ?? []);
 
         var orphans = await Workflow.SubmitBlockChecks
@@ -476,7 +479,7 @@ public sealed class ValidateDocumentHandler(
         // Збережений підсумок — не для читача: зауваження на першій таблиці аркуша; читачеві його перекріплює читання.
         var snapshot = await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false);
         messages.AddRange(await Issues.SheetMonthState.LiveStaleMessagesAsync(
-                new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow),
+                new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow, documents),
                 snapshot, instances[0].TemplateVersionId, instances.Select(i => i.TableDefId).ToHashSet(),
                 documentId, periodKey.Value, ct)
             .ConfigureAwait(false));

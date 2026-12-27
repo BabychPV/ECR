@@ -13,6 +13,7 @@ import { testTheme } from '@/test/render';
  */
 let flag = true;
 let shifted = false;
+let more = false;
 const posts: Record<string, unknown>[] = [];
 
 function report(): Record<string, unknown> {
@@ -22,7 +23,7 @@ function report(): Record<string, unknown> {
     lockedSheets: 0, lockedSheetItemsTruncated: false, items: [], itemsTruncated: false,
     otherProjectsOnSourceVersion: 0, otherDocumentsOnSourceVersion: 0,
     range: 'FromMonth', fromPeriodKey: 202607, effectiveFromPeriodKey: shifted ? 202601 : 202607,
-    warnings: shifted ? [{ code: 'effectiveFromShiftedToJanuary', messageKey: 'documents.migrateWarnEffectiveFromJanuary', periodKey: 202601 }] : null,
+    warnings: shifted ? [{ code: 'effectiveFromShiftedToJanuary', messageKey: 'documents.migrateWarnEffectiveFromJanuary', periodKey: 202601 }] : more ? [{ code: 'moreDifferences', messageKey: 'documents.migrateWarnMoreDifferences' }] : null,
   };
 }
 
@@ -72,6 +73,7 @@ afterEach(() => {
   posts.length = 0;
   flag = true;
   shifted = false;
+  more = false;
 });
 
 describe('VersionMigrationDialog: обсяг переносу (RPT-STABLE Part B)', () => {
@@ -119,5 +121,17 @@ describe('VersionMigrationDialog: обсяг переносу (RPT-STABLE Part B
     await screen.findByText('⟦documents.migrateCanApply⟧');
     expect(document.querySelector('[data-migrate-warn-january]')).not.toBeNull();
     expect(document.querySelector('[data-migrate-effective="202601"]')).not.toBeNull();
+  });
+
+  it.each([true, false])('the report says when its list of differences is not complete: %s', async (told) => {
+    flag = false;
+    more = told;
+    await open();
+    fireEvent.click(screen.getByTestId('migrate-dry-run'));
+
+    await screen.findByText('⟦documents.migrateCanApply⟧');
+    expect(document.querySelector('[data-migrate-warn-more-differences]')?.textContent).toBe(
+      told ? '⟦documents.migrateWarnMoreDifferences⟧' : undefined,
+    );
   });
 });

@@ -115,6 +115,10 @@ public sealed class JobRetryPolicyTests
                      "err.ECR-DOC-0409.migrateLockedOverrides", // V-7
                      "err.ECR-DOC-0409.migrateLockedMonths",
                      "err.ECR-DOC-0409.migrateLockedNewCalculated",
+                     "err.ECR-DOC-0409.migrateSheetsLockedMore",
+                     "err.ECR-DOC-0409.migrateLockedOverridesMore",
+                     "err.ECR-DOC-0409.migrateLockedMonthsMore",
+                     "err.ECR-DOC-0409.migrateLockedNewCalculatedMore",
                  })
         {
             var refusal = new ConcurrencyConflictException(

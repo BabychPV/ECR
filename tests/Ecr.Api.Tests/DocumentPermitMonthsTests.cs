@@ -61,6 +61,36 @@ public sealed class DocumentPermitMonthsTests(SqlServerFixture sql)
         Assert.Null(await StoredPermitAsync(s).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// A person who cannot open a table of the document is refused as well: the permit has to cover the data whoever saves it, as it
+    /// is for a permit in a row. The answer names the months the person sees.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-hidden-months")]
+    [InlineData(false)]
+    [InlineData(true)] // closed in January only, by a second role
+    public async Task Header_permit_covers_the_months_of_every_table_of_the_document(bool onlyInJanuary)
+    {
+        var s = await ArrangeAsync(closedTable: !onlyInJanuary, closedInJanuary: onlyInJanuary).ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        var response = await PatchPermitAsync(client, app, s, s.MarchPermitId).ConfigureAwait(true);
+
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
+        var problem = JsonDocument.Parse(body).RootElement;
+        Assert.Equal("ECR-HDR-4223", problem.GetProperty("errorCode").GetString());
+        Assert.DoesNotContain("Jan 2026", body, StringComparison.Ordinal);
+        var detail = problem.GetProperty("detail").GetString() ?? string.Empty;
+        Assert.Contains("does not cover …, where", detail, StringComparison.Ordinal);
+        Assert.Contains("ask the document owner or an administrator", detail, StringComparison.Ordinal);
+        Assert.Null(await StoredPermitAsync(s).ConfigureAwait(true));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -377,7 +407,7 @@ public sealed class DocumentPermitMonthsTests(SqlServerFixture sql)
     /// </summary>
     private async Task<Scenario> ArrangeAsync(
         bool headerPermit = false, bool rowPermit = false, bool submittable = false, bool calculatedData = false,
-        string rowEntry = "march", bool enteredToo = false)
+        string rowEntry = "march", bool enteredToo = false, bool closedTable = false, bool closedInJanuary = false)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync(columnCount: enteredToo ? 3 : 2, rowCount: 1).ConfigureAwait(false);
@@ -465,6 +495,24 @@ public sealed class DocumentPermitMonthsTests(SqlServerFixture sql)
 
         db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
         db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, document.ProjectId, GrantLevel.Write));
+        if (closedTable)
+        {
+            db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Table, document.TableDefId, GrantLevel.None, isDeny: true));
+        }
+
+        if (closedInJanuary)
+        {
+            var closing = new Role(EcrCode.Create($"PRMC_{Guid.NewGuid():N}"), Text("Closed in January"));
+            db.Roles.Add(closing);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            db.RolePermissions.Add(new RolePermission(closing.Id, "Document.View"));
+            db.ResourceGrants.Add(new ResourceGrant(closing.Id, ResourceKind.Table, document.TableDefId, GrantLevel.None, isDeny: true));
+            var assignment = new RoleAssignment(closing.Id, user.Id, null);
+            assignment.SetScope(RoleAssignmentScope.Create(
+                [document.ProjectId], periodFrom: new PeriodKey(202601), periodTo: new PeriodKey(202601)));
+            db.RoleAssignments.Add(assignment);
+        }
+
         await db.SaveChangesAsync().ConfigureAwait(false);
 
         var rowKey = await db.TableRows.AsNoTracking()

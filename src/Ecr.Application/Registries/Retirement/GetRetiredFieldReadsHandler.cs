@@ -33,7 +33,10 @@ public sealed class GetRetiredFieldReadsHandler(
     IRegistryFieldReaderStore store,
     RegistryFieldReaders readers,
     IAccessDecisionService access,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+
+    // The sheets of the document, for the months of a year; `null` - factories of tests.
+    IDocumentStore? documents = null)
 {
     /// <summary>Right to see a document.</summary>
     public const string Permission = "Document.View";
@@ -69,7 +72,7 @@ public sealed class GetRetiredFieldReadsHandler(
         if (year)
         {
             var visible = await Documents.DocumentVisibility
-                .VisiblePeriodsAsync(access, profile, documentId, [.. months.Select(m => m.PeriodKey)], ct)
+                .VisiblePeriodsAsync(access, profile, documents, documentId, [.. months.Select(m => m.PeriodKey)], ct)
                 .ConfigureAwait(false);
             months = [.. months.Where(m => visible.Contains(m.PeriodKey))];
         }

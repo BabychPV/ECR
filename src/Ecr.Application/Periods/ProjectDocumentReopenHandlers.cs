@@ -57,6 +57,13 @@ public sealed class ListProjectDocumentReopensHandler(
             }
         }
 
+        if (visible.Count > 0 && DocumentSheetVisibility.HasRestrictions(profile))
+        {
+            // Which month is opened, until when and why: only of months the reader sees something of. One read for all documents.
+            var scopes = await access.ReadScopesAsync(profile, [.. visible.Select(r => r.DocumentId).Distinct()], ct).ConfigureAwait(false);
+            visible = [.. visible.Where(r => scopes.TryGetValue(r.DocumentId, out var scope) && DocumentSheetVisibility.SeesMonth(scope, r.PeriodKey, sheetCodes: null))];
+        }
+
         return new ProjectDocumentReopens(
             PermissionCheck.IsGrantedIn(profile, OpenDocumentPeriodReopenHandler.Permission, projectId), visible);
     }
@@ -92,7 +99,7 @@ public sealed class CloseDocumentPeriodReopenHandler(
         var profile = await OpenDocumentPeriodReopenHandler.ProfileAsync(access, currentUser, ct).ConfigureAwait(false);
         var userId = profile.UserId;
 
-        await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, ct).ConfigureAwait(false);
+        await DocumentVisibility.RequireVisibleInPeriodAsync(access, profile, documentId, periodKey, ct).ConfigureAwait(false);
 
         var now = clock.UtcNow;
         var facts = await store.GetFactsAsync(documentId, periodKey, now, ct).ConfigureAwait(false)

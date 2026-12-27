@@ -100,7 +100,7 @@ public sealed class GetValidationResultHandler(
                 var versionId = instances[0].TemplateVersionId;
                 var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
                 live = await Issues.SheetMonthState.LiveStaleMessagesAsync(
-                        new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow),
+                        new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow, documents),
                         snapshot, versionId, instances.Select(i => i.TableDefId).ToHashSet(), documentId, periodKey.Value, ct,
                         year?.Bindings, year?.Freshness ?? new Dictionary<int, CalculationFreshness> { [periodKey.Value] = freshness }, year: year?.Sheets)
                     .ConfigureAwait(false);
@@ -115,7 +115,7 @@ public sealed class GetValidationResultHandler(
             ? await Issues.SheetMonthState.LiveGatesAsync(
                 sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct,
                 token => RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, periodKey, token),
-                SourceDocumentNames.For(access, profile), DocumentSheetVisibility.SeesMonthOf(access, profile, documentId)).ConfigureAwait(false)
+                SourceDocumentNames.For(access, profile), NamedMonths.For(access, profile, documents)).ConfigureAwait(false)
             : null;
         return Issues.SheetMonthState.Reconcile(
             stored, live, Issues.SheetMonthState.ValidationCache(validatedAt, freshness), revealChangedAt: !narrowed, gates);
@@ -202,7 +202,7 @@ public sealed class GetValidationResultHandler(
             .RequireInAnyProjectAsync(access, currentUser, Permission, ct)
             .ConfigureAwait(false);
         await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
-        months = await DocumentVisibility.VisiblePeriodsAsync(access, profile, documentId, months, ct).ConfigureAwait(false);
+        months = await DocumentVisibility.VisiblePeriodsAsync(access, profile, documents, documentId, months, ct).ConfigureAwait(false);
 
         // The limits of each month ask for the version of that month: one query for all of them.
         if (monthRouter is not null)

@@ -3,7 +3,7 @@ import { EcrApiError } from '@/api/client';
 import { deleteDocument } from '@/features/documents/documentActionsApi';
 import type { MeDto } from '@/shared/session/useSession';
 import { limitRefusalDocuments } from '@/features/documents/CreateDocumentModal';
-import { lostDataLines } from '@/features/documents/lostData';
+import { lostDataHidden, lostDataLines } from '@/features/documents/lostData';
 import { hasDocumentGrant, roleGrantsApply } from '@/features/documents/projectGrant';
 import { accessModeBusyItems } from '@/features/projects/documentAccessMode';
 
@@ -60,6 +60,13 @@ describe('режим власника на клієнті', () => {
     expect(rows?.[1]?.place).not.toContain('·');
     expect(lostDataLines(refusal('ECR-DOC-0409', { messageKey: 'err.ECR-DOC-0409.deleteClosedPeriod' }))).toBeNull();
     expect(lostDataLines(new Error('x'))).toBeNull();
+  });
+
+  it('the edits the list does not show are counted; another refusal has none', () => {
+    const key = 'err.ECR-DOC-0409.deleteHasAssigneeData';
+    expect(lostDataHidden(refusal('ECR-DOC-0409', { messageKey: key, lostData: [], hiddenEdits: 7 }))).toBe(7);
+    expect(lostDataHidden(refusal('ECR-DOC-0409', { messageKey: key, lostData: [] }))).toBe(0);
+    expect(lostDataHidden(refusal('ECR-DOC-0409', { messageKey: 'other', hiddenEdits: 7 }))).toBe(0);
   });
 
   it('R1: підтвердження втрати даних іде в запиті лише коли людина його дала', async () => {

@@ -34,6 +34,29 @@ public static class SourceEventPeriods
     }
 
     /// <summary>
+    /// The UTC bounds <c>[start, end)</c> of a run of months in the time zone of the project. The keys are those of
+    /// <c>DocumentReadScope.MonthSpans</c>: they may stand before the first or after the last month of a year, or be open at an end.
+    /// </summary>
+    /// <param name="from">First month.</param>
+    /// <param name="to">Last month, included.</param>
+    /// <param name="siteTimeZone">Time zone of the project.</param>
+    public static Period.UtcRange MonthsUtc(int from, int to, TimeZoneInfo siteTimeZone)
+        => new(StartUtc(from, siteTimeZone), to == int.MaxValue ? DateTime.MaxValue : StartUtc(to + 1, siteTimeZone));
+
+    private static DateTime StartUtc(int periodKey, TimeZoneInfo siteTimeZone)
+    {
+        var months = (periodKey / 100 * 12) + Math.Clamp(periodKey % 100, 1, 13) - 1;
+        var (year, month) = (months / 12, (months % 12) + 1);
+        if (year is < 1 or > 9998)
+        {
+            return year < 1 ? DateTime.MinValue : DateTime.MaxValue;
+        }
+
+        var first = new DateOnly(year, month, 1);
+        return Period.UtcBounds(first, first, siteTimeZone).StartUtc;
+    }
+
+    /// <summary>
     /// Час події в поясі проєкту, до секунди, без ознаки зони — так його бачить людина в комірці
     /// (§4.7.3: «до секунди, у поясі проєкту»).
     /// </summary>

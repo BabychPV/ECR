@@ -1,7 +1,11 @@
 // tests/Ecr.Api.Tests/JobListMineTests.cs
+using System.Data.Common;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
@@ -138,6 +142,115 @@ public sealed class JobListMineTests(SqlServerFixture sql)
             .ConfigureAwait(true);
 
         Assert.True(granted.IsSuccessStatusCode, $"{granted.StatusCode}: {app.ErrorsText}");
+    }
+
+    /// <summary>
+    /// The months a job names are cut by the limits of its document. The limits of all documents of the page are read together: a page of
+    /// fifty documents costs the same commands as a page of one.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "pc2-role-months")]
+    public async Task The_limits_of_fifty_documents_are_read_with_the_commands_of_one()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var first = await builder.BuildAsync(periodKey: 202604).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        var author = await SignedInAsync(app, "Document.View").ConfigureAwait(true);
+        using var client = author.Client;
+
+        List<long> documents = [first.DocumentId];
+        await using (var db = Context())
+        {
+            var role = await db.RoleAssignments.Where(a => a.UserId == author.UserId).Select(a => a.RoleId).SingleAsync().ConfigureAwait(true);
+            db.ResourceGrants.Add(new ResourceGrant(role, ResourceKind.Project, first.ProjectId, GrantLevel.Read));
+            var closing = new Role(
+                EcrCode.Create($"R{Guid.NewGuid():N}"[..12]), new LocalizedText(new Dictionary<string, string> { ["en"] = "One month closed" }));
+            db.Roles.Add(closing);
+            var more = Enumerable.Range(1, 49).Select(i => new Document(first.ProjectId, $"{_tag}{i}", author.UserId, DateTime.UtcNow)).ToList();
+            db.Documents.AddRange(more);
+            db.Periods.Add(new Period(first.ProjectId, new PeriodKey(202605), 5, new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 31)));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+
+            var limited = new RoleAssignment(closing.Id, author.UserId, principalSid: null);
+            limited.SetScope(RoleAssignmentScope.Create(
+                [first.ProjectId], periodFrom: new PeriodKey(202605), periodTo: new PeriodKey(202605)));
+            db.RoleAssignments.Add(limited);
+            db.ResourceGrants.Add(new ResourceGrant(closing.Id, ResourceKind.Sheet, first.SheetDefId, GrantLevel.None, isDeny: true));
+            documents.AddRange(more.Select(d => d.Id));
+            db.DocumentSheets.AddRange(documents.Select(id => new DocumentSheet(id, first.SheetDefId)));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        await QueueForAsync(author.UserId, documents.Take(1)).ConfigureAwait(true);
+        await CommandsOfAsync(client).ConfigureAwait(true); // the first request fills the caches
+        var (oneShown, one) = await CommandsOfAsync(client).ConfigureAwait(true);
+
+        await QueueForAsync(author.UserId, documents.Skip(1)).ConfigureAwait(true);
+        var (allShown, all) = await CommandsOfAsync(client).ConfigureAwait(true);
+
+        // The limits are really asked: April is named, May is not, for each document.
+        Assert.Single(oneShown);
+        Assert.Equal(50, allShown.Count);
+        Assert.All(allShown, text =>
+        {
+            Assert.Contains("2026-04", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("2026-05", text, StringComparison.Ordinal);
+        });
+        Assert.True(one.Count == all.Count, $"1 document: {one.Count} commands, 50 documents: {all.Count}.\n{string.Join('\n', all.Except(one))}");
+    }
+
+    private async Task QueueForAsync(int userId, IEnumerable<long> documents)
+    {
+        var message = JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
+            "jobs.recalcMonthsClosed", new Dictionary<string, string> { ["document"] = "D", ["months"] = "2026-04, 2026-05" }));
+        await using var db = Context();
+        foreach (var document in documents)
+        {
+            var now = DateTime.UtcNow;
+            var entry = new JobProgress($"{_tag}#{Guid.NewGuid():N}"[..40], _tag, now, userId);
+            entry.Queue(now, documentId: document);
+            entry.Report(10, message, now);
+            entry.Finish("Succeeded", null, now);
+            db.JobProgresses.Add(entry);
+        }
+
+        await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>The messages of the own jobs and the commands sent under the trace of this one request.</summary>
+    private static async Task<(List<string> Shown, List<string> Commands)> CommandsOfAsync(HttpClient client)
+    {
+        var trace = ActivityTraceId.CreateRandom();
+        var commands = new List<string>();
+        bool Mine(DbCommand command)
+        {
+            if (Activity.Current?.TraceId != trace)
+            {
+                return false;
+            }
+
+            lock (commands)
+            {
+                commands.Add(command.CommandText);
+            }
+
+            return true;
+        }
+
+        using var counter = new SqlClientCommandCounter(new CommandTally(), Mine);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/jobs?mine=true&hideRoutine=false");
+        request.Headers.Add("traceparent", $"00-{trace}-{ActivitySpanId.CreateRandom()}-01");
+        using var response = await client.SendAsync(request).ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        Assert.True(response.IsSuccessStatusCode, body);
+        Assert.Equal(0, counter.UnreadablePayloads);
+        var root = JsonDocument.Parse(body).RootElement;
+        var items = root.ValueKind == JsonValueKind.Array ? root : root.GetProperty("items");
+        lock (commands)
+        {
+            return ([.. items.EnumerateArray().Select(i => i.GetProperty("message").GetString()!)], [.. commands]);
+        }
     }
 
     [Fact]

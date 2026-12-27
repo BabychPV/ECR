@@ -76,6 +76,17 @@ public sealed record DocumentLostData(long TotalEdits, IReadOnlyList<DocumentLos
 
     /// <summary>No one else's data.</summary>
     public static readonly DocumentLostData None = new(0, [], false);
+
+    /// <summary>What one reader is told: the first <see cref="MaxRows"/> rows he sees, and the edits of all the others he does not.</summary>
+    /// <param name="sees">Whether the reader sees the table of the row in its month.</param>
+    /// <returns>The total stays that of the document: all of it is lost.</returns>
+    public (DocumentLostData Seen, long HiddenEdits) For(Func<DocumentLostDataRow, bool> sees)
+    {
+        var seen = Rows.Where(sees).ToList();
+        return (
+            this with { Rows = [.. seen.Take(MaxRows)], Truncated = Truncated || seen.Count > MaxRows },
+            Rows.Sum(r => r.Edits) - seen.Sum(r => r.Edits));
+    }
 }
 
 /// <summary>Правки однієї людини в таблиці за період.</summary>

@@ -166,7 +166,7 @@ told|src/Ecr.Infrastructure/Persistence/CollectionRunReader.cs|Take(MaxCoverage)
 told|src/Ecr.Infrastructure/Persistence/ColumnDefSearchStore.cs|Take(string.IsNullOrEmpty(trimmed) ? take + 1 : MaxScanned + 1)|1|the part field of the answer says so
 told|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(MaxPublications)|1|the part field of the answer says of how many
 told|src/Ecr.Infrastructure/Persistence/DocumentAccessModeStore.cs|Take(MaxItemsPerKind)|2|the refusal has the full counts
-told|src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs|Take(DocumentLostData.MaxRows)|1|changes lost with a document; the answer says that the list is cut
+told|src/Ecr.Application/Ports/IDocumentDeletionStore.cs|Take(MaxRows)|1|changes lost with a document; the answer says that the list is cut
 told|src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs|Take(IFieldMapConversionStore.MaxCandidates + 1)|1|the handler refuses above the limit
 told|src/Ecr.Infrastructure/Persistence/Q222UniquePrecheck.cs|TOP(SampleSize)|1|examples in a message
 told|src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs|TOP(CountCap.ToString)|2|the number is shown as "at least"; formulas: the refusal names the first ten and stands for any number
@@ -254,6 +254,7 @@ batch|src/Ecr.Application/Calculations/Scripting/ScriptDerivedRulesBackfill.cs|G
 batch|src/Ecr.Application/Calculations/Subjects/CalcSubjectSync/SyncProbe.cs|Take(map.Count - (MaxEntries * 3 / 4))|1|eviction from a cache
 batch|src/Ecr.Application/Documents/EditAssignments/EditAssignmentHandlers.cs|SearchCandidatesAsync(PageSize)|1|a page of a search; the next page follows
 batch|src/Ecr.Application/Documents/EditAssignments/EditAssignmentIssuerHandlers.cs|ListAsync(ListOrphanedEditAssignmentsHandler.MaxItems)|1|a portion per press; the counter shows how many are left
+told|src/Ecr.Application/Integration/JobMonthsByRight.cs|loop<MaxRange|1|a longer range is not split into months and is shown as "…"
 batch|src/Ecr.Application/Integration/GapFinder.cs|break at MaxGaps|1|gaps collected in one go; the next look finds the rest
 batch|src/Ecr.Application/Integration/RawData/PiEventDataHandler.cs|PageAsync(ExportPageSize)|1|the next page follows until the list ends
 batch|src/Ecr.Application/Integration/RawData/RawDataQuery.cs|Take(ExportPageSize)|1|page of a streamed export; the loop goes on
