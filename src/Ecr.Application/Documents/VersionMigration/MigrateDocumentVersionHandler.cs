@@ -227,6 +227,9 @@ public sealed record DocumentVersionMigrationDto(
     /// come first in it; the result of the job and the journal need all of them. Not a part of the answer of the API.
     /// </summary>
     internal IReadOnlyList<string>? TypedColumns { get; init; }
+
+    /// <summary>B09: paused mappings of the sources whose column the new version does not have: they refuse nothing. For the result of the job.</summary>
+    internal int PausedMappingsLeft { get; init; }
 }
 
 /// <summary>
@@ -913,6 +916,7 @@ public sealed class MigrateDocumentVersionHandler(
                 MappingsRemapped: dto.MappingsRemapped, MappingsUnmapped: dto.MappingsUnmapped)
             {
                 TypedNotRecognised = dto.TypedColumns,
+                PausedMappingsLeft = dto.PausedMappingsLeft,
             };
     }
 
@@ -2328,6 +2332,7 @@ public sealed class MigrateDocumentVersionHandler(
             NonMonthSkippedArchived: yearTransition ? anchorFill.SkippedArchived : null)
         {
             LockedOverrideSheets = lockedOverrides.Sheets == 0 ? null : lockedOverrides.Sheets,
+            PausedMappingsLeft = collectionPlan.Unmapped.Count(u => !u.Active) + extendedPlan.Unmapped.Count(u => !u.IsActive),
             TypedColumns = typed.Count == 0 ? null : [.. typed.Select(i => i.NewValue is null ? i.Path : $"{i.Path} {i.NewValue}")],
         };
 
