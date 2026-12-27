@@ -92,10 +92,13 @@ public sealed class SaveCellSplitsHandler(
         // 1. Resolve and check every item before anything is written.
         // ✎ B2 (L5): переклад сегментів у версію періоду — один на версію знімка, а не на комірку (до 500 у пакеті).
         var translations = new Dictionary<int, SegmentTranslation>();
+
+        // The days of the period and the months of the year: one answer for all cells of a period and version.
+        var ofPeriods = new Dictionary<(int PeriodKey, int TemplateVersionId), (PeriodBounds? Bounds, YearNumbers YearNumbers)>();
         var plans = new List<Plan>(items.Count);
         foreach (var item in items)
         {
-            plans.Add(await PlanAsync(documentId, profile, item, segments, translations, isPermitTarget, ct).ConfigureAwait(false));
+            plans.Add(await PlanAsync(documentId, profile, item, segments, translations, ofPeriods, isPermitTarget, ct).ConfigureAwait(false));
         }
 
         // 2 + 3. ONE transaction (coordinator 09.11, no debt): the totals — the ordinary cell write, whose own
@@ -257,7 +260,9 @@ public sealed class SaveCellSplitsHandler(
 
     private async Task<Plan> PlanAsync(
         long documentId, AccessProfile profile, CellSplitItem item, IReadOnlyList<PermitSegment> segments,
-        Dictionary<int, SegmentTranslation> translations, Func<int, bool> isPermitTarget, CancellationToken ct)
+        Dictionary<int, SegmentTranslation> translations,
+        Dictionary<(int PeriodKey, int TemplateVersionId), (PeriodBounds? Bounds, YearNumbers YearNumbers)> ofPeriods,
+        Func<int, bool> isPermitTarget, CancellationToken ct)
     {
         var instance = await DocumentVisibility.ResolveInDocumentAsync(rows, documentId, item.TableInstanceId, ct).ConfigureAwait(false);
         await DocumentVisibility.RequireTableVisibleAsync(
@@ -346,16 +351,29 @@ public sealed class SaveCellSplitsHandler(
         }
 
         // ✎ C-10 (рішення PO 11.11): місячна колонка — свій місяць; колонка без місяця — період комірки (квартал/рік).
-        var bounds = column.MonthNumber is null && periods is not null
-            ? await periods.FindPeriodBoundsAsync(documentId, instance.PeriodKey, ct).ConfigureAwait(false)
-            : null;
+        PeriodBounds? bounds = null;
+        YearNumbers? yearNumbers = null;
+        if (column.MonthNumber is null && periods is not null)
+        {
+            if (!ofPeriods.TryGetValue((instance.PeriodKey, snapshot.TemplateVersionId), out var known))
+            {
+                known.Bounds = await periods.FindPeriodBoundsAsync(documentId, instance.PeriodKey, ct).ConfigureAwait(false);
+                known.YearNumbers = await YearNumbers.ReadAsync(periods, snapshot, documentId, period, known.Bounds, ct).ConfigureAwait(false);
+                ofPeriods[(instance.PeriodKey, snapshot.TemplateVersionId)] = known;
+            }
+
+            (bounds, yearNumbers) = known;
+        }
+
         var unit = column.MonthNumber is { } m
             ? PermitSplitUnit.Month(new DateOnly(period.Year, m, 1))
             : bounds is not null
                 ? PermitSplitUnit.OfPeriod(period, bounds)
                 : PermitSplitUnit.Month(new DateOnly(period.Year, period.Sequence, 1));
         var inMonth = PermitTimeline.InUnit(spans, unit);
-        if (inMonth.Count < 2)
+
+        // F05: a number is divided in the month of its row, not in another one that shows or keeps it.
+        if (inMonth.Count < 2 || yearNumbers?.AreOfAnotherMonth(table, instance.SheetCopyId, item.RowKey) == true)
         {
             throw PartsInvalid("Цей місяць не ділиться між дозволами.");
         }

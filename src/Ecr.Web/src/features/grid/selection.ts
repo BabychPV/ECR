@@ -370,3 +370,6 @@ export function clampSelection(
     toColumn: Math.min(range.toColumn, columnCount - 1),
   };
 }
+
+/** Sent by the grid when the code chose its cells (a jump, a key of the table): the library tells only of what the person chose. */
+export const CellsChosenEvent = 'ecrcellschosen';

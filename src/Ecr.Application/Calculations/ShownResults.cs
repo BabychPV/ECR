@@ -70,7 +70,8 @@ public sealed class ShownResults(
 
     /// <summary>
     /// F200: the numbers of the named columns alone, each with the result it is: what may be divided between the permits of its month. A number of
-    /// the whole year is given only in the month it belongs to: in another one a part of it would stand under a month without a result.
+    /// the whole year is given only in the month it belongs to: in another one a part of it would stand under a month without a result. In a table kept
+    /// once a year the row says which month that is (<c>YearNumbers</c>), so the caller asks for such a number only in the month of its row.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="periodKey">Viewed month.</param>
@@ -96,7 +97,10 @@ public sealed class ShownResults(
 
             var owners = await CalculatedOwnerRouting
                 .OwnerPeriodsAsync(router, documentId, t.Instance, t.Table, columns.Select(c => c.Id).ToHashSet(), ct).ConfigureAwait(false);
-            var own = columns.Where(c => c.MonthNumber is not null || owners?.ContainsKey(c.Id) != true).Select(c => c.Id).ToHashSet();
+
+            // F05: a table a year sheet keeps once gives the number of a row to the month of that row: which rows are of this month, the caller has asked.
+            var keptOnce = t.Table.LayoutKind == TableLayoutKind.PerPeriodInstance;
+            var own = columns.Where(c => keptOnce || c.MonthNumber is not null || owners?.ContainsKey(c.Id) != true).Select(c => c.Id).ToHashSet();
             if (own.Count > 0)
             {
                 wanted.Add(new OverlayTable(

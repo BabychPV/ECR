@@ -7,6 +7,7 @@ using Ecr.Domain.Entities.Security;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -230,10 +231,13 @@ public sealed partial class MonthMirrorRowsApiTests
             CultureInfo.InvariantCulture,
             $"total: {Text(total)}; total * factor: {Text(factor)}; cfg.TemplateVersion: versions={versions} pages={versionPages}");
         output.WriteLine("SHARED-PRICE " + seen);
+        output.WriteLine($"none:\n{factor[0].Table}\none:\n{factor[1].Table}\neleven:\n{factor[2].Table}");
 
-        // What the one command more may cost: SharedReadChangesReaderTests allows the same for a question with no records. Its six table variables
-        // alone take 1,360 pages of the catalogue of tempdb, whatever the document holds.
-        const int OneQuestion = 1_800;
+        // Pages are those of the commands that name the approvals or are asked because of them (CommandPages).
+        // What the two commands more may read: 100 to 140 pages were measured, 70 to 105 of them in the statements of the question. A statement that
+        // reads the journal, the calculations or the versions whole takes thousands. What the server reads to set up the six table variables of the
+        // question is not in it (CommandPages): 1,220 pages on one server and 1,510 on another, and up to 2,600 more when it makes the plan anew.
+        const int OneQuestion = 300;
 
         // An approved month is one state more in the commands that read the states of the document, with the version of that month: 4 pages in a
         // total alone in its database, 9 beside the data of 300 tests. Another kind of formula reads the whole states once more: 14 pages.
@@ -248,17 +252,25 @@ public sealed partial class MonthMirrorRowsApiTests
         Assert.True(factor.All(p => p.Commands <= factor[0].Commands + Questions), $"Approved months ask more than two commands. {seen}");
         Assert.True(factor[2].Commands <= factor[1].Commands, $"Eleven months ask more than one month does. {seen}");
         Assert.True(total.All(p => p.Pages <= total[0].Pages + (11 * eachMonth)), $"A total reads more with approved months. {seen}");
-        Assert.True(factor[1].Pages <= factor[0].Pages + OneQuestion, $"The questions of an approved month read more than their limit. {seen}");
+        Assert.True(factor[1].Pages <= factor[0].Pages + OneQuestion, $"The questions of an approved month read more than their limit. {seen}\n--- none:\n{factor[0].Table}\n--- one:\n{factor[1].Table}");
 
         // What the ten months cost a total is not a price of the questions.
         var ownMonths = total[2].Pages - total[1].Pages;
         Assert.True(factor[2].Pages <= factor[1].Pages + ownMonths + (10 * eachMonth), $"The question is asked for each month again. {seen}");
 
-        static string Text(List<(int Commands, long Pages)> price)
+        // The commands that are the same without approvals may read more because of them too. The limit is wide: the plan the server has kept for the
+        // cells of a table alone made 300 pages of 6, with and without approvals, and a cache filled again reads the formulas once more (800).
+        foreach (var price in new[] { total, factor })
+        {
+            Assert.True(price.All(p => p.Others <= (2 * price[0].Others) + 500), $"The other commands read more with approved months. {seen}\n--- none:\n{price[0].Table}\n--- eleven:\n{price[2].Table}");
+        }
+
+        static string Text(List<(int Commands, long Pages, long Others, string Table)> price)
             => string.Create(
                 CultureInfo.InvariantCulture,
                 $"none/1/11 approved: commands={price[0].Commands}/{price[1].Commands}/{price[2].Commands} "
-                + $"pages={price[0].Pages}/{price[1].Pages}/{price[2].Pages}");
+                + $"pages={price[0].Pages}/{price[1].Pages}/{price[2].Pages} "
+                + $"others={price[0].Others}/{price[1].Others}/{price[2].Others}");
     }
 
     /// <summary>The check before a move, with a formula of months as the only difference: one ceiling, however many months are approved.</summary>
@@ -283,10 +295,14 @@ public sealed partial class MonthMirrorRowsApiTests
         Assert.True(none.Pages > 0 && one.Pages > 0 && twelve.Pages <= one.Pages + 500, seen);
     }
 
-    /// <summary>The cheapest of three calculations with no, one and eleven approved months; October changes each time, so the number is written.</summary>
-    private async Task<List<(int Commands, long Pages)>> PriceOfCalculationAsync(bool factor)
+    /// <summary>
+    /// The cheapest of three calculations with no, one and eleven approved months; October changes each time, so the number is written. A calculation
+    /// that also filled a cache again has more commands and is not the cheapest.
+    /// </summary>
+    private async Task<List<(int Commands, long Pages, long Others, string Table)>> PriceOfCalculationAsync(bool factor)
     {
-        var prices = new List<(int Commands, long Pages)>();
+        var prices = new List<(int Commands, long Pages, long Others, string Table)>();
+        HashSet<string> withoutApprovals = [];
         await OnYearlyPageAsync(
             [],
             async (s, app, client, page) =>
@@ -304,16 +320,18 @@ public sealed partial class MonthMirrorRowsApiTests
                         await ApproveNowAsync(s, month).ConfigureAwait(false);
                     }
 
-                    var seen = new List<(int Commands, long Pages)>();
+                    var seen = new List<(int Commands, long? Pages, long Others, string Table)>();
                     for (var i = 0; i < 3; i++)
                     {
                         seen.Add(await RunAsync().ConfigureAwait(false));
                     }
 
-                    prices.Add((seen.Min(p => p.Commands), seen.Min(p => p.Pages)));
+                    var known = seen.Where(p => p.Pages is not null).OrderBy(p => p.Commands).ThenBy(p => p.Pages).ToList();
+                    Assert.True(known.Count > 0, $"The server kept no plan of the judged commands in three calculations.\n{seen[0].Table}");
+                    prices.Add((seen.Min(p => p.Commands), known[0].Pages!.Value, known[0].Others, known[0].Table));
                 }
 
-                async Task<(int, long)> RunAsync()
+                async Task<(int, long?, long, string)> RunAsync()
                 {
                     october++;
                     var column = s.ColumnIds["M10"];
@@ -323,12 +341,18 @@ public sealed partial class MonthMirrorRowsApiTests
                     Assert.Equal(1, await db.Database.ExecuteSqlAsync(
                         $"UPDATE doc.CellValue SET ValueNumeric = {october} WHERE PeriodKey = {Oct} AND ColumnDefId = {column}").ConfigureAwait(false));
 
-                    var before = await SessionPagesAsync(db).ConfigureAwait(false);
+                    using var table = new CommandPages(sql.ConnectionString, ((SqlConnection)db.Database.GetDbConnection()).ServerProcessId);
                     var commands = await MeasureAsync(() => scope.ServiceProvider.GetRequiredService<RecalculationService>()
                         .RecalculateAllAsync(s.Doc.DocumentId, new PeriodKey(Jan), CancellationToken.None)).ConfigureAwait(false);
-                    var pages = await SessionPagesAsync(db).ConfigureAwait(false) - before;
+                    var after = await SessionPagesAsync(db).ConfigureAwait(false);
+                    if (prices.Count == 0)
+                    {
+                        withoutApprovals.UnionWith(table.Kinds);
+                    }
+
+                    var (pages, others, found) = table.Read(after, withoutApprovals);
                     Assert.Equal((5m + october) * (factor ? 2 : 1), await SharedAsync(client, page).ConfigureAwait(false));
-                    return (commands.Total, pages);
+                    return (commands.Total, pages, others, found);
                 }
             },
             beforeStart: async s =>

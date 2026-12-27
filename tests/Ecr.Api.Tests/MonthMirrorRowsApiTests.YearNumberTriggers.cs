@@ -141,14 +141,26 @@ public sealed partial class MonthMirrorRowsApiTests
 
     private const string TotalRow = "TOTAL";
 
+    /// <summary>No job of the document waits or runs, and no job is still to be ordered for it or its project.</summary>
     private static async Task<bool> NothingRunsAsync(Scenario s)
     {
         var id = s.Doc.DocumentId;
+        const string end = "[,}]%"; // The number ends there: 12 is not 123.
         await using var db = s.Builder.CreateContext();
         return (await db.Database.SqlQuery<int>($"""
-            SELECT COUNT(*) AS [Value] FROM itg.JobProgress
-             WHERE (DocumentId = {id} OR TargetKey LIKE CONCAT('%doc', {id}, '-%')) AND State IN ('Queued', 'Running')
+            SELECT (SELECT COUNT(*) FROM itg.JobProgress
+                     WHERE (DocumentId = {id} OR TargetKey LIKE CONCAT('%doc', {id}, '-%')) AND State IN ('Queued', 'Running'))
+                 + (SELECT COUNT(*) FROM itg.RecalcOutbox
+                     WHERE DispatchedAt IS NULL AND (PayloadJson LIKE CONCAT('%"DocumentId":', {id}, {end})
+                                                     OR PayloadJson LIKE CONCAT('%"ProjectId":', {s.Doc.ProjectId}, {end}))) AS [Value]
             """).ToListAsync().ConfigureAwait(false)).Single() == 0;
+    }
+
+    /// <summary>Waits until <see cref="NothingRunsAsync"/>. ⛔ Fails if that never comes: "the number is still the old one" would prove nothing.</summary>
+    private static async Task QuietAsync(Scenario s)
+    {
+        await UntilAsync(() => NothingRunsAsync(s), tries: 300).ConfigureAwait(false);
+        Assert.True(await NothingRunsAsync(s).ConfigureAwait(false), await StateAsync(s).ConfigureAwait(false));
     }
 
     /// <summary>October's input is 5 and the number of the year still that of 4. January holds 12, with a month formula as its result for 4.</summary>

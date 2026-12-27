@@ -107,6 +107,16 @@ describe('collectionRunErrorText', () => {
     );
   });
 
+  // G01-E9. Red before the fix: the sentence had the number of the unit in the catalogue.
+  it('the declared unit is named by its code', () => {
+    const run = JSON.stringify({
+      k: 'jobs.collectionRuleFailedKeyed',
+      p: { code: 'ECR-INT-0422' },
+      i: { k: 'err.ECR-INT-0422.sourceUnitMismatch', p: { sourcePath: 'tagA', declaredUnitId: '6', declaredUnitCode: 'kg' } },
+    });
+    expect(collectionRunErrorText(run)).toContain('declaredUnitId=kg');
+  });
+
   it('подія `SourceDataRefused` — два рівні вкладення, кожен через каталог', () => {
     const raw = JSON.stringify({
       k: 'coverageEvents.sourceDataRefused',

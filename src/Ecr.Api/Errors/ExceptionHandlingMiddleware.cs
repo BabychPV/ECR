@@ -153,7 +153,7 @@ public sealed partial class ExceptionHandlingMiddleware(
             return;
         }
 
-        details = await WithProjectNameAsync(context, status, details).ConfigureAwait(false);
+        details = await WithReadableNamesAsync(context, status, details).ConfigureAwait(false);
 
         // ⛔ X5-02: the catalog is read ONCE per response (previously twice: title and detail,
         // each a new connection and `SELECT Revision`). And for a temporary DB failure — not at all:
@@ -240,19 +240,35 @@ public sealed partial class ExceptionHandlingMiddleware(
             context.RequestAborted).ConfigureAwait(false);
     }
 
+    private const string ProjectIdDetail = "projectId";
+
+    private const string DocumentIdDetail = "documentId";
+
+    /// <summary>The numbers a refusal can have a name for, with the detail that holds it.</summary>
+    private static readonly Dictionary<string, string> Named = new(StringComparer.Ordinal)
+    {
+        [ProjectIdDetail] = MessageNames.ProjectName,
+        [DocumentIdDetail] = MessageNames.DocumentKey,
+        [UiStringResolver.PeriodKeyParameter] = UiStringResolver.PeriodKindDetail,
+    };
+
     /// <summary>
-    /// A refusal that names a project by its number gets the name beside it, when the person may see the project: one read by the key, only
-    /// here. For anybody else the number stays, so the answer about a hidden project and about a missing one is the same.
+    /// A refusal that names a project or a document by its number gets the name beside it, and a period what it is in that project, when the
+    /// person may see the thing: a read by the key for each, only here. For anybody else the number stays, so the answer about a hidden thing
+    /// and about a missing one is the same.
     /// </summary>
-    private static async Task<IReadOnlyDictionary<string, object?>?> WithProjectNameAsync(
+    private static async Task<IReadOnlyDictionary<string, object?>?> WithReadableNamesAsync(
         HttpContext context, int status, IReadOnlyDictionary<string, object?>? details)
     {
-        const string ProjectId = "projectId";
-        if (status >= StatusCodes.Status500InternalServerError
-            || details is null
-            || !details.ContainsKey(MessageKeyDetailName)
-            || details.ContainsKey(MessageNames.ProjectName)
-            || !UiStringResolver.Parameters(details).TryGetValue(ProjectId, out var projectId))
+        if (status >= StatusCodes.Status500InternalServerError || details is null || !details.ContainsKey(MessageKeyDetailName))
+        {
+            return details;
+        }
+
+        var numbers = UiStringResolver.Parameters(details)
+            .Where(p => Named.TryGetValue(p.Key, out var name) && !details.ContainsKey(name))
+            .ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+        if (!numbers.ContainsKey(ProjectIdDetail) && !numbers.ContainsKey(DocumentIdDetail))
         {
             return details;
         }
@@ -266,15 +282,19 @@ public sealed partial class ExceptionHandlingMiddleware(
                 return details;
             }
 
-            var found = await names.OfAsync(
-                userId,
-                new Dictionary<string, string>(StringComparer.Ordinal) { [ProjectId] = projectId },
-                user.Language,
-                context.RequestAborted).ConfigureAwait(false);
+            var found = await names.OfAsync(userId, numbers, user.Language, context.RequestAborted).ConfigureAwait(false);
+            if (found.Count == 0)
+            {
+                return details;
+            }
 
-            return found.TryGetValue(MessageNames.ProjectName, out var name)
-                ? new Dictionary<string, object?>(details, StringComparer.Ordinal) { [MessageNames.ProjectName] = name }
-                : details;
+            var result = new Dictionary<string, object?>(details, StringComparer.Ordinal);
+            foreach (var (name, text) in found)
+            {
+                result[name] = text;
+            }
+
+            return result;
         }
 #pragma warning disable CA1031 // The reason is the same as in LocalizedTitleAsync: the error handler does not fail a second time.
         catch (Exception)

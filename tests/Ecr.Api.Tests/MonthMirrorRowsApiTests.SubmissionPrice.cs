@@ -81,7 +81,7 @@ public sealed partial class MonthMirrorRowsApiTests
 
             await MayReopenAsync(s).ConfigureAwait(false);
             await ApproveAsync(s, 1, markIsKnown: true).ConfigureAwait(false);
-            var (app, client) = await BootAsync(s, flag: false, measured: true, databaseQueue: true).ConfigureAwait(false);
+            var (app, client) = await BootAsync(s, flag: false, measured: true, databaseQueue: true, cachesStay: true).ConfigureAwait(false);
             using var _ = app;
             using var __ = client;
             if (!yearLayout)

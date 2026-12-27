@@ -231,6 +231,31 @@ public sealed class AuditSortAndExportTests(SqlServerFixture sql)
             items.Select(i => i.GetProperty("entityLabel").GetString()).ToList());
     }
 
+    /// <summary>F248: a row label that is no JSON costs the name of that row, not the page of the change log.</summary>
+    /// <remarks>Mutation: take <c>ISJSON</c> out of the query of the row names in <c>AuditReader.PermitLabels.cs</c> - the page answers with an error.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F248")]
+    public async Task A_row_label_that_is_no_json_does_not_stop_the_change_log()
+    {
+        using var app = new EcrApiFactory(sql);
+        var client = await LoginAsync(app, ["Security.ViewAudit"]);
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(ct: CancellationToken.None);
+        var author = await CreateUserAsync("Broken label");
+        var businessKey = await ScalarStringAsync($"SELECT BusinessKey FROM doc.Document WHERE Id = {doc.DocumentId}");
+        var tableCode = await ScalarStringAsync($"SELECT Code FROM cfg.TableDef WHERE Id = {doc.TableDefId}");
+        var rowKey = await ScalarStringAsync($"SELECT RowKey FROM doc.TableRow WHERE Id = {doc.RowIds[0]}");
+        Assert.Equal("1", await ScalarStringAsync(
+            $"UPDATE cfg.RowDef SET LabelL10n = N'no json' WHERE TableDefId = {doc.TableDefId} AND RowKey = N'{rowKey}'; SELECT CAST(@@ROWCOUNT AS nvarchar(10));"));
+        var segment = $$"""{"documentId":{{doc.DocumentId}},"table":"{{tableCode}}","rowKey":"{{rowKey}}","sheetCopyId":null,"column":"PERMIT","headerField":null,"validFrom":"2026-03-15","permit":"B-2","permitId":12,"previousPermit":"A-1","previousPermitId":11}""";
+        await WriteStructureAsync("PermitSegment", 2_000_000_023, Base, author, "Add", newJson: segment);
+
+        var items = await ItemsAsync(client, $"/api/v1/audit/structure?{Window()}&changedByUserId={author}&sort=ChangedAtAsc");
+
+        Assert.Equal($"{businessKey} · row 1 · A-1 · A-1 → B-2 · 2026-03-15", Assert.Single(items).GetProperty("entityLabel").GetString());
+    }
+
     // ---------- експорт ----------
 
     [Fact]

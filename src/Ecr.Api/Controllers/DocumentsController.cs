@@ -50,7 +50,8 @@ public sealed class DocumentsController(
     GetDocumentHeaderHandler getHeader,
     PatchDocumentHeaderHandler patchHeader,
     Application.Documents.VersionMigration.MigrateDocumentVersionHandler migrateVersion,
-    DocumentSheetCopyHandler sheetCopies) : ControllerBase
+    DocumentSheetCopyHandler sheetCopies,
+    Application.Documents.Opening.GetDocumentOpeningHandler opening) : ControllerBase
 {
     /// <summary>
     /// Ceiling for the import-preview request body - exactly the standard Kestrel limit
@@ -228,6 +229,16 @@ public sealed class DocumentsController(
                 })
             : Ok(document);
     }
+
+    /// <summary>
+    /// Opens a document whose link names no month: the month it opens on, the calendar of its project, the card and the tables of that month.
+    /// The right is <c>Document.View</c>.
+    /// </summary>
+    [HttpGet("{id:long}/opening")]
+    [ProducesResponseType<Application.Documents.Opening.DocumentOpeningDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Opening(long id, CancellationToken ct)
+        => Ok(await opening.HandleAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>Видаляє документ-чернетку. Право <c>Document.Delete</c>.</summary>
     /// <remarks>

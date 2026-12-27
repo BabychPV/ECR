@@ -99,7 +99,7 @@ public sealed partial class ReaderMonthMarks(
         }
 
         var readersOf = await ReadersAsync([.. pages.Select(p => (p.Key.DocumentId, p.Key.PeriodKey / 100)).Distinct()], ct).ConfigureAwait(false);
-        foreach (var page in pages)
+        foreach (var page in pages.Where(p => readersOf[(p.Key.DocumentId, p.Key.PeriodKey / 100)].ByMonths))
         {
             var year = page.Key.PeriodKey / 100;
             var changes = page.GroupBy(c => c.Column.Id, (_, cells) =>
@@ -318,7 +318,7 @@ public sealed partial class ReaderMonthMarks(
                     continue;
                 }
 
-                var ofYearVersion = layouts?.IsYearVersion(versionId) == true;
+                var ofYearVersion = readers.ByMonths && layouts?.IsYearVersion(versionId) == true;
                 var one = new ChangedNames { UnknownReadsMonths = pass.Run is not null };
                 var shared = SharedMonthColumns.IsShared(router, ofYearVersion, routed, snapshot, column);
                 if (shared && !column.IsMonthColumn)

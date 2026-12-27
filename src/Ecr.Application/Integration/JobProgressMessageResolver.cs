@@ -119,7 +119,10 @@ public static class JobProgressMessageResolver
         var parameters = envelope.Params is null
             ? new Dictionary<string, string>(StringComparer.Ordinal)
             : new Dictionary<string, string>(
-                MessageNames.ForSentence(MessageNames.FromStorage(envelope.Params, strings.LanguageCode)), StringComparer.Ordinal);
+                // A period whose kind is known first: the first quarter is not January.
+                UiStringResolver.WithLocalizedPeriods(
+                    strings, MessageNames.ForSentence(MessageNames.FromStorage(envelope.Params, strings.LanguageCode))),
+                StringComparer.Ordinal);
 
         // A month is named, not shown as its key: «202612» says nothing to a reader. A year («2026») is not a month and stays.
         foreach (var name in MonthParameters)

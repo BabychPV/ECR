@@ -182,9 +182,10 @@ public sealed class CalculationRowStatusStore(EcrDbContext db) : ICalculationRow
         }
 
         // Same «what is current» as results: the document's own current run wins over the project run.
+        // The project first, for both: the index of current runs begins with it, and a run of a document has the project of its document.
         var runs = await db.CalculationRuns.AsNoTracking()
             .Where(r => r.Status == CalculationRun.CurrentStatus && r.PeriodKey == periodKey
-                        && (r.DocumentId == documentId || (r.DocumentId == null && r.ProjectId == projectId)))
+                        && r.ProjectId == projectId && (r.DocumentId == documentId || r.DocumentId == null))
             .Select(r => new { r.Id, r.DocumentId })
             .ToListAsync(ct).ConfigureAwait(false);
         var own = runs.Where(r => r.DocumentId == documentId).Select(r => r.Id).ToList();
@@ -236,7 +237,7 @@ public sealed class CalculationRowStatusStore(EcrDbContext db) : ICalculationRow
         int from = (year * 100) + 1, to = (year * 100) + 12;
         var runs = await db.CalculationRuns.AsNoTracking()
             .Where(r => r.Status == CalculationRun.CurrentStatus && r.PeriodKey >= from && r.PeriodKey <= to
-                        && (r.DocumentId == documentId || (r.DocumentId == null && r.ProjectId == projectId)))
+                        && r.ProjectId == projectId && (r.DocumentId == documentId || r.DocumentId == null))
             .Select(r => new { r.Id, r.DocumentId, r.PeriodKey })
             .ToListAsync(ct).ConfigureAwait(false);
 

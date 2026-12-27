@@ -1,5 +1,6 @@
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.Extensions.Caching.Memory;
@@ -32,17 +33,30 @@ internal static class PinnedCaches
     {
         ExtraServices = services =>
         {
-            // The defaults of the project window (60 s) and the idle timeout (30 s) are kept by the host's clock; the entries of
-            // the memory cache by its own. Neither window can be configured.
-            var now = DateTime.UtcNow;
-            services.AddSingleton<IClock>(new StoppedClock(now));
-            services.Configure<MemoryCacheOptions>(o => o.Clock = new StoppedCacheClock(now));
-            services.AddSingleton<IIdleTimeoutPolicy>(sp => new IdleTimeoutPolicy(
-                sp.GetRequiredService<IServiceScopeFactory>(),
-                sp.GetRequiredService<IConfiguration>(),
-                new StoppedClock(now)));
+            services.AddSingleton<IClock>(new StoppedClock(DateTime.UtcNow));
+            Keep(services);
         },
     };
+
+    /// <summary>
+    /// What the process keeps for some time does not run out, and the clock of the host goes on: for a test that writes, runs jobs or reads times.
+    /// </summary>
+    /// <param name="services">Services of the host.</param>
+    /// <remarks>
+    /// The entries of the memory cache (30 s for the versions of the methodologies) are kept by its own clock, the defaults of the project
+    /// window (60 s) and the idle timeout (30 s) by the host's. None of these windows can be configured.
+    /// </remarks>
+    public static void Keep(IServiceCollection services)
+    {
+        var now = DateTime.UtcNow;
+        services.Configure<MemoryCacheOptions>(o => o.Clock = new StoppedCacheClock(now));
+        services.AddSingleton<IProjectWindowDefaults>(sp => new ProjectWindowDefaults(
+            sp.GetRequiredService<IServiceScopeFactory>(), new StoppedClock(now)));
+        services.AddSingleton<IIdleTimeoutPolicy>(sp => new IdleTimeoutPolicy(
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            sp.GetRequiredService<IConfiguration>(),
+            new StoppedClock(now)));
+    }
 
     /// <summary>Drops every in-process cache: the next request is the first one after a restart.</summary>
     /// <param name="app">Application.</param>

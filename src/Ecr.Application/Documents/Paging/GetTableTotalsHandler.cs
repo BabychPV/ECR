@@ -39,8 +39,8 @@ namespace Ecr.Application.Documents.Paging;
 /// <b>Cost.</b> A small constant number of commands, never the slice pipeline. Columns whose shown value IS the stored cell are
 /// summed by the database in one statement. Only the others are read, by one projected read
 /// (<see cref="LogicalColumnReader"/>): methodology numbers, month columns owned by another period or holding calculation
-/// rows, columns with row defaults. Rows with units of their own (E06) are grouped by unit in the database too: one statement for each unit
-/// column, and one more if an unfilled cell has a number by default.
+/// rows, columns with row defaults. Rows with units of their own (E06) are grouped by unit in the database too: one statement for all
+/// unit columns (F11), and one more if an unfilled cell has a number by default.
 /// </para>
 /// </remarks>
 /// <param name="slices">The slice pipeline.</param>
@@ -344,21 +344,36 @@ public sealed class GetTableTotalsHandler(
         IReadOnlyCollection<long>? only, IReadOnlyCollection<long> except, CancellationToken ct)
     {
         var done = new HashSet<int>();
-        foreach (var place in columns.GroupBy(c => unitColumnOf(c)?.Id))
+        var asked = columns
+            .Select(c => (Column: c, Unit: unitColumnOf(c)))
+            .Select(c => (c.Column, Of: new UnitOfColumn(
+                c.Column.Id, c.Unit?.Id, UnitOf(c.Unit?.DefaultValue), WithRows: AddendOf(c.Column.DefaultValue) is not null)))
+            .ToList();
+        if (asked.Count == 0)
         {
-            var groups = await reader
-                .UnitGroupsAsync(
-                    open.Instance.TableInstanceId, new PeriodKey(open.Instance.PeriodKey), [.. place.Select(c => c.Id)],
-                    new RowUnitSource(open.Table.Id, place.Key, UnitOf(unitColumnOf(place.First())?.DefaultValue)),
-                    withRows: place.Any(c => AddendOf(c.DefaultValue) is not null), only, except, ct)
-                .ConfigureAwait(false);
-            if (groups is null || !groups.Any(g => g.ColumnDefId is not null))
+            return done;
+        }
+
+        // F11: all of them in one question, whatever the number of unit columns.
+        var groups = await reader
+            .UnitGroupsAsync(
+                open.Instance.TableInstanceId, new PeriodKey(open.Instance.PeriodKey), open.Table.Id, [.. asked.Select(c => c.Of)], only, except, ct)
+            .ConfigureAwait(false);
+        if (groups is null)
+        {
+            return done; // the archive, as for the other columns
+        }
+
+        var byColumn = groups.Where(g => g.ColumnDefId is not null).ToLookup(g => g.ColumnDefId);
+        var rowsByUnitColumn = groups.Where(g => g.ColumnDefId is null).ToLookup(g => g.UnitColumnDefId);
+        foreach (var place in asked.GroupBy(c => c.Of.UnitColumnDefId, c => c.Column))
+        {
+            if (!place.Any(c => byColumn.Contains(c.Id)))
             {
-                continue; // the archive (or nothing filled), as for the other columns
+                continue; // nothing filled, as for the other columns
             }
 
-            var rowsOfUnits = groups.Where(g => g.ColumnDefId is null).ToList();
-            var byColumn = groups.ToLookup(g => g.ColumnDefId);
+            var rowsOfUnits = rowsByUnitColumn[place.Key].ToList();
             foreach (var column in place.Where(c => byColumn[c.Id].All(g => g.Cells == g.Numbers + g.Empty)))
             {
                 done.Add(column.Id);

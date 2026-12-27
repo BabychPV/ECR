@@ -1185,7 +1185,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
             Substitute.For<ICurrentUser>(),
             clock);
 
-    private static RecalculationService FormulaService()
+    private RecalculationService FormulaService()
     {
         var rows = Substitute.For<IRowStore>();
         rows.GetTableInstancesAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
@@ -1199,7 +1199,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
             .Returns(new Dictionary<string, ExpressionValue>());
 
         return new(
-            Substitute.For<ICellStore>(),
+            _cells ?? Substitute.For<ICellStore>(),
             rows,
             Substitute.For<IPeriodStore>(),
             Substitute.For<IMetadataCache>(),

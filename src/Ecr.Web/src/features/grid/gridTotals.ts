@@ -147,8 +147,8 @@ export function addendOf(value: unknown): string | null {
 }
 
 /**
- * E06: the unit of a number, where the column has none of its own: that of the unit cell beside it (`unitColumnCode`), else that of the template
- * row. `null` - not known, or the column has one unit for all its rows.
+ * E06: the unit of a number, where the column has none of its own: the cell in the unit column after its group of number columns (`unitColumnCode`),
+ * else that of the template row. `null` - not known, or the column has one unit for all its rows.
  */
 export function unitOf(row: RowDto, column: ColumnDto, valueOf: (columnCode: string) => unknown): number | null {
   if (column.unitId != null) return null;

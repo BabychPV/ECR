@@ -225,6 +225,9 @@ public sealed partial class RecalculationService(
     public IDisposable? BeginMultiPeriodOwnerSession()
         => (cellStore as IOwnerReadSession)?.BeginOwnerReadSession(prefetchYear: true);
 
+    /// <summary>C05: what the open session has read of the owners is read again; see <see cref="IOwnerReadSession.ForgetOwnerReads"/>.</summary>
+    public void ForgetOwnerReads() => (cellStore as IOwnerReadSession)?.ForgetOwnerReads();
+
     /// <summary>
     /// Перераховує залежне піддерево і записує результати.
     /// </summary>
@@ -1343,42 +1346,60 @@ public sealed partial class RecalculationService(
         // F13: an approved total from the time when late rows still counted has such a row in it, so it would change now with no month changed.
         // "Today another number" is said beside it, and only "approved too" or the return to work writes it. Its number doesn't tell: the rows or a
         // month may have been edited since. Its last record does: a calculation that leaves the late rows out says so there.
-        var tablesWithLateRows = lateRows.Count == 0
-            ? new HashSet<int>()
-            : rowIdsByTable.Where(t => t.Value.Values.Any(lateRows.Contains)).Select(t => t.Key).ToHashSet();
-        var readsLateRows = tablesWithLateRows.Count == 0
-            ? new HashSet<int>()
-            : dependencies
-                .Where(d => d.RowKey is null && d.PeriodOffset is null or 0 && d.TableDefId is { } read && tablesWithLateRows.Contains(read))
-                .Select(d => d.FormulaDefId).OfType<int>().Concat(unknownReads).ToHashSet();
+        // Asked is since the first late row of the tables a total reads: one of another table says nothing about it.
+        var firstLateRows = lateRows.Count == 0
+            ? new Dictionary<int, long>()
+            : rowIdsByTable.Where(t => t.Value.Values.Any(lateRows.Contains)).ToDictionary(t => t.Key, t => t.Value.Values.Where(lateRows.Contains).Min());
+        var readsLateRows = new Dictionary<int, int>(); // By formula: the table it reads whose first late row is the oldest.
+        if (firstLateRows.Count > 0)
+        {
+            foreach (var dependency in dependencies.Where(d => d.RowKey is null && d.PeriodOffset is null or 0))
+            {
+                if (dependency is { FormulaDefId: { } reader, TableDefId: { } read } && firstLateRows.TryGetValue(read, out var rowOfRead)
+                    && (!readsLateRows.TryGetValue(reader, out var before) || rowOfRead < firstLateRows[before]))
+                {
+                    readsLateRows[reader] = read;
+                }
+            }
+
+            MayReadAnyLateRow(unknownReads);
+        }
+
         var leavesLateRowsOut = new HashSet<CellAddress>();
         var heldTotals = new HashSet<CellAddress>();
 
-        bool IsApprovedNumber(CellAddress address, int tableDefId, string rowKey)
+        void MayReadAnyLateRow(List<int> formulaIds)
+        {
+            if (firstLateRows.Count > 0)
+            {
+                var oldest = firstLateRows.MinBy(t => t.Value).Key;
+                formulaIds.ForEach(id => readsLateRows[id] = oldest);
+            }
+        }
+
+        bool IsShownByApproved(CellAddress address, int tableDefId, string rowKey)
             => sharedLocks is { HasAny: true }
-               && stored.GetValueOrDefault(new CellKey(0, tableDefId, rowKey, address.ColumnDefId)) is { IsCalculated: true, IsEmpty: false }
                && sharedLocks.Shows(
                    tables.GetValueOrDefault(tableDefId), address, rowKey, row => rowMonths?.PeriodOfRow.ContainsKey((tableDefId, row)) == true,
                    row => snapshot.RowsByKey.ContainsKey((tableDefId, row)));
 
         // Without the journal nobody can tell, and the number stays.
-        async Task HoldTotalsAsync(HashSet<CellAddress> totals)
+        async Task HoldTotalsAsync(List<TotalOverLateRows> totals)
         {
             if (totals.Count > 0)
             {
                 heldTotals.UnionWith(sharedReadChanges is null
-                    ? totals
-                    : await sharedReadChanges
-                        .CountedWithLateRowsAsync(instance.DocumentId, periodKey, lateRows.Min(), totals, ct).ConfigureAwait(false));
+                    ? totals.Select(t => t.Total)
+                    : await sharedReadChanges.CountedWithLateRowsAsync(instance.DocumentId, periodKey, totals, ct).ConfigureAwait(false));
             }
         }
 
         async Task HoldTotalsOfAsync(IEnumerable<int> ids)
         {
-            var totals = new HashSet<CellAddress>();
-            foreach (var formulaId in ids.Where(id => readsLateRows.Contains(id) && !rowLocal.Contains(id)))
+            var totals = new List<TotalOverLateRows>();
+            foreach (var formulaId in ids.Where(id => !rowLocal.Contains(id)))
             {
-                if (!formulas.TryGetValue(formulaId, out var owner) || !rowIdsByTable.TryGetValue(owner.Table.Id, out var rows))
+                if (!readsLateRows.TryGetValue(formulaId, out var read) || !formulas.TryGetValue(formulaId, out var owner) || !rowIdsByTable.TryGetValue(owner.Table.Id, out var rows))
                 {
                     continue;
                 }
@@ -1392,9 +1413,10 @@ public sealed partial class RecalculationService(
 
                     var address = new CellAddress(periodKey, rowId, columnDefId);
                     leavesLateRowsOut.Add(address);
-                    if (IsApprovedNumber(address, owner.Table.Id, rowKey))
+                    if (stored.GetValueOrDefault(new CellKey(0, owner.Table.Id, rowKey, columnDefId)) is { IsCalculated: true, IsEmpty: false }
+                        && IsShownByApproved(address, owner.Table.Id, rowKey))
                     {
-                        totals.Add(address);
+                        totals.Add(new TotalOverLateRows(address, read, firstLateRows[read]));
                     }
                 }
             }
@@ -1524,19 +1546,26 @@ public sealed partial class RecalculationService(
             };
             var relationWrites = await relationRecalculator!.ComputeForDocumentAsync(relationInput, ct).ConfigureAwait(false);
 
-            // F13: the same for the totals of relations.
-            if (tablesWithLateRows.Count > 0)
+            // F13: the same for the totals of relations. Whether such a total has a number says the write: without a formula that reads the cell it
+            // is not among the stored ones here.
+            if (firstLateRows.Count > 0)
             {
-                var totals = new HashSet<CellAddress>();
-                foreach (var write in relationWrites.Where(w => w.Rollup is null || tablesWithLateRows.Contains(w.Rollup.SourceTableDefId)))
+                var totals = new List<TotalOverLateRows>();
+                foreach (var write in relationWrites)
                 {
+                    var read = write.Rollup?.SourceTableDefId ?? firstLateRows.MinBy(t => t.Value).Key;
+                    if (!firstLateRows.TryGetValue(read, out var firstLateRow))
+                    {
+                        continue;
+                    }
+
                     var address = write.Record.Address;
                     leavesLateRowsOut.Add(address);
-                    if (!write.Unchanged
+                    if (write is { Unchanged: false, HadNumber: true }
                         && rowKeyByRowIdByInstance.GetValueOrDefault(write.TargetInstanceId)?.GetValueOrDefault(address.TableRowId) is { } row
-                        && IsApprovedNumber(address, write.Record.TableDefId, row))
+                        && IsShownByApproved(address, write.Record.TableDefId, row))
                     {
-                        totals.Add(address);
+                        totals.Add(new TotalOverLateRows(address, read, firstLateRow));
                     }
                 }
 
@@ -1709,11 +1738,7 @@ public sealed partial class RecalculationService(
                         registryFieldsNarrowed = false;
                     }
 
-                    if (tablesWithLateRows.Count > 0)
-                    {
-                        readsLateRows.UnionWith(cascadeUnknown);
-                    }
-
+                    MayReadAnyLateRow(cascadeUnknown);
                     await HoldTotalsOfAsync(cascadeTargets).ConfigureAwait(false);
 
                     // Рядкове звуження вимкнено: брудні рядки першого проходу не описують рядки цілі Rollup.

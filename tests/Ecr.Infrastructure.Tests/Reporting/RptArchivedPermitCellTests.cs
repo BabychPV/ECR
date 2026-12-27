@@ -15,6 +15,7 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 /// </summary>
 /// <remarks>
 /// Mutation: <c>05-rpt-views.sql | MAX(bi.PeriodKey * | MIN(bi.PeriodKey *</c> (both places) gives the permit of the first month.
+/// Mutation: <c>05-rpt-views.sql | (SELECT TOP (9223372036854775807) bi.DocumentId | (SELECT bi.DocumentId</c> turns the test of F249 red.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -69,6 +70,29 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
         output.WriteLine($"{document}: {taken} rows of the archive for {shown} shown, the limit is {limit}");
         Assert.Equal(rows, shown);
         Assert.True(taken > 0 && taken <= limit, $"{document}: {taken} rows of the archive for {shown} shown; the limit is {limit}");
+    }
+
+    /// <summary>
+    /// F249: the permits of the year are worked out once for the whole report, whatever joins the server prefers. A server of 2025 worked them out anew
+    /// for each shown row and read all rows of the archive each time: a million pages and more than a minute for a thousand rows.
+    /// </summary>
+    /// <remarks>
+    /// The hint takes the hash join away, so that every version of the server shows it. Measured on 2019 with a similar archive: 750,000 rows
+    /// for 250 shown and 12 million for 1,000; worked out once 90,012 for both.
+    /// </remarks>
+    [Fact]
+    [Trait("Requirement", "F249")]
+    public async Task The_permits_of_an_archived_year_are_worked_out_once_and_not_for_each_shown_row()
+    {
+        await world.ExpectAsync(fewRows: false);
+
+        var (few, takenForFew) = await world.RowsTakenAsync("HUNDRED", "LOOP JOIN", "[br]");
+        var (many, takenForMany) = await world.RowsTakenAsync("THOUSAND", "LOOP JOIN", "[br]");
+
+        output.WriteLine($"{takenForFew} rows of the archive for {few} shown, {takenForMany} for {many}");
+        Assert.Equal((100, 1000), (few, many));
+        Assert.True(takenForFew > 0, "The step that reads the rows of the year was not found in the plan.");
+        Assert.Equal(takenForFew, takenForMany);
     }
 }
 
@@ -145,13 +169,17 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
     }
 
     /// <summary>One report of January: the shown rows, and the rows that the steps of its plan read of the three tables.</summary>
-    internal async Task<(int Shown, long Taken)> RowsTakenAsync(string document)
+    /// <param name="document">Document.</param>
+    /// <param name="hint">A further hint for the query.</param>
+    /// <param name="alias">Only the steps that read a table under this name.</param>
+    internal async Task<(int Shown, long Taken)> RowsTakenAsync(string document, string? hint = null, string? alias = null)
     {
         await using var connection = await OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandTimeout = 300;
         command.CommandText =
-            "SET STATISTICS XML ON; SELECT * FROM rpt.v_DocumentCellsByPermit WHERE DocumentKey = @document AND PeriodKey = 202601 OPTION (RECOMPILE);";
+            "SET STATISTICS XML ON; SELECT * FROM rpt.v_DocumentCellsByPermit WHERE DocumentKey = @document AND PeriodKey = 202601 "
+            + (hint is null ? "OPTION (RECOMPILE);" : $"OPTION (RECOMPILE, {hint});");
         command.Parameters.AddWithValue("@document", document);
         var (shown, taken) = (0, 0L);
         await using var reader = await command.ExecuteReaderAsync();
@@ -165,7 +193,7 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
                 }
                 else if (reader.GetValue(0) is string text && text.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
                 {
-                    taken += XDocument.Parse(text).Descendants().Where(e => e.Name.LocalName == "RelOp").Sum(e => RowsOfStep(e));
+                    taken += XDocument.Parse(text).Descendants().Where(e => e.Name.LocalName == "RelOp").Sum(e => RowsOfStep(e, alias));
                 }
             }
         }
@@ -174,10 +202,11 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
         return (shown, taken);
     }
 
-    private static long RowsOfStep(XElement step)
+    private static long RowsOfStep(XElement step, string? alias)
     {
         var source = step.Elements().SelectMany(e => e.Elements()).FirstOrDefault(e => e.Name.LocalName == "Object");
         return (string?)source?.Attribute("Schema") == "[arc]" && (string?)source!.Attribute("Table") is ("[TableInstance]" or "[TableRow]" or "[CellValue]")
+            && (alias is null || (string?)source.Attribute("Alias") == alias)
             ? step.Elements().Where(e => e.Name.LocalName == "RunTimeInformation").Elements()
                 .Sum(t => Math.Max((long?)t.Attribute("ActualRowsRead") ?? 0, (long?)t.Attribute("ActualRows") ?? 0))
             : 0;

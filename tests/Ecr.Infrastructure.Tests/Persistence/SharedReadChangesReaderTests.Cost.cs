@@ -2,6 +2,9 @@
 using System.Globalization;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -89,6 +92,154 @@ public sealed partial class SharedReadChangesReaderTests
     }
 
     /// <summary>
+    /// The plan is kept for a long time, and it may be made while the server takes the tables for almost empty: in a new installation, or before the
+    /// statistics are refreshed. The calculation and the approvals of the one month are found by their document then too.
+    /// </summary>
+    /// <remarks>Mutation: drop a <c>FORCESEEK</c> from the moments of the sheets - the calculations and the approvals of all documents are read, the
+    /// approvals through a work table, two pages each.</remarks>
+    [Fact]
+    public async Task The_calculations_and_approvals_of_others_are_not_read_by_a_plan_for_small_tables()
+    {
+        var doc = await _builder.BuildAsync(Period);
+        var other = await _builder.BuildAsync(Period);
+        await RunAsync(doc, Approved.AddMinutes(-30), "doc");
+        var question = Question(doc.DocumentId, doc.ColumnDefIds, [], [], [new SharedReadSheet(doc.SheetDefId, null)], far: false);
+        await using var db = _builder.CreateContext();
+        db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+        await db.Database.ExecuteSqlAsync($"""
+            DECLARE @n TABLE (N int NOT NULL PRIMARY KEY);
+            INSERT INTO @n (N) SELECT TOP ({OtherDocuments * 2}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b;
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt, ModulesProfileJson)
+            SELECT d.ProjectId, {Period}, d.Id + 70000000 + n.N, N'Current', {Approved}, {Approved}, REPLICATE(N' ', 500)
+              FROM doc.Document AS d CROSS JOIN @n AS n WHERE d.Id = {other.DocumentId};
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt)
+            SELECT {other.DocumentId}, {other.SheetDefId}, 300000 + n.N, {(byte)DocumentStatus.Approved}, {Approved} FROM @n AS n;
+            INSERT INTO wf.ApprovalEvent (DocumentId, SheetDefId, PeriodKey, FromStatus, ToStatus, Action, At)
+            SELECT {other.DocumentId}, {other.SheetDefId}, 300000 + n.N, 1, {(byte)DocumentStatus.Approved}, 1, {Approved} FROM @n AS n;
+            """);
+        try
+        {
+            var known = await PagesAsync(question, Nothing);
+            await db.Database.ExecuteSqlRawAsync("""
+                UPDATE STATISTICS calc.CalculationRun WITH ROWCOUNT = 2, PAGECOUNT = 1;
+                UPDATE STATISTICS wf.ApprovalState WITH ROWCOUNT = 2, PAGECOUNT = 1;
+                UPDATE STATISTICS wf.ApprovalEvent WITH ROWCOUNT = 2, PAGECOUNT = 1;
+                EXEC sys.sp_recompile N'calc.CalculationRun'; EXEC sys.sp_recompile N'wf.ApprovalState'; EXEC sys.sp_recompile N'wf.ApprovalEvent';
+                """);
+            var small = await PagesAsync(question, Nothing);
+
+            output.WriteLine($"pages with a plan for {OtherDocuments * 2} calculations and approvals of others / for small tables = {known}/{small}");
+            Assert.True(small <= known + 200, $"{known}/{small}");
+        }
+        finally
+        {
+            // The other tests of the database: no such months, and the real count of rows.
+            await db.Database.ExecuteSqlAsync($"""
+                DELETE FROM wf.ApprovalEvent WHERE DocumentId = {other.DocumentId} AND PeriodKey > 300000;
+                DELETE FROM wf.ApprovalState WHERE DocumentId = {other.DocumentId} AND PeriodKey > 300000;
+                DELETE FROM calc.CalculationRun WHERE DocumentId > {other.DocumentId + 70_000_000L} AND DocumentId <= {other.DocumentId + 70_000_000L + (OtherDocuments * 2)};
+                """);
+            await db.Database.ExecuteSqlRawAsync("""
+                DBCC UPDATEUSAGE (0, 'calc.CalculationRun') WITH COUNT_ROWS, NO_INFOMSGS;
+                DBCC UPDATEUSAGE (0, 'wf.ApprovalState') WITH COUNT_ROWS, NO_INFOMSGS;
+                DBCC UPDATEUSAGE (0, 'wf.ApprovalEvent') WITH COUNT_ROWS, NO_INFOMSGS;
+                EXEC sys.sp_recompile N'calc.CalculationRun'; EXEC sys.sp_recompile N'wf.ApprovalState'; EXEC sys.sp_recompile N'wf.ApprovalEvent';
+                """);
+        }
+
+        static void Nothing(SharedReadChanges answer) => Assert.Equal((false, 0, 0), (answer.Unknown, answer.Cells.Count, answer.Formulas.Count));
+    }
+
+    /// <summary>
+    /// The records are those of an earlier version, so what became of their columns and tables is looked up by the codes. That is found by the keys, however many
+    /// other versions of templates there are, with a plan made for small tables too.
+    /// </summary>
+    /// <remarks>Mutation: drop the hints of the column, the table or the sheet - the columns of all versions are read for each record.</remarks>
+    [Fact]
+    public async Task The_pages_do_not_grow_with_the_versions_of_other_templates()
+    {
+        const int Few = 2;
+        const int Many = 300;
+        const int ColumnsOfEach = 20;
+        var doc = await _builder.BuildAsync(Period);
+        var other = await _builder.BuildAsync(Period);
+        var next = await SameStructureAsync(doc);
+        await ManyCellsAsync([doc.DocumentId], doc.RowIds[0], doc.ColumnDefIds[1], 20);
+        await ManyCellsAsync([doc.DocumentId], doc.RowIds[0], doc.ColumnDefIds[2], 20, CellChangeOrigins.Recalculation, atOnce: 10);
+        await RowAsync(doc, 0, RowChangeAction.Deleted, minutes: 1);
+        await using var db = _builder.CreateContext();
+        db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+        await db.Database.ExecuteSqlAsync($"UPDATE doc.Document SET CreatedAt = {Approved.AddDays(-30)} WHERE Id = {doc.DocumentId}");
+        var question = Question(doc.DocumentId, [next[1]], [next[2]], [], [new SharedReadSheet(doc.SheetDefId, Approved.AddMinutes(-1))], far: false);
+        var answers = new List<int>();
+        var versions = new List<int>();
+        try
+        {
+            await AddAsync(Few);
+            var few = await PagesOfSmallTablesAsync();
+            await AddAsync(Many - Few);
+            var many = await PagesOfSmallTablesAsync();
+
+            output.WriteLine($"pages with a plan for small tables, {Few}/{Many} versions of another template: {few}/{many}; cells {answers[0]}");
+            Assert.All(answers, a => Assert.Equal(answers[0], a));
+            Assert.True(many <= few + 200, $"{few}/{many}");
+        }
+        finally
+        {
+            await db.ColumnDefs.Where(c => db.TableDefs.Any(t => t.Id == c.TableDefId
+                && db.SheetDefs.Any(s => s.Id == t.SheetDefId && versions.Contains(s.TemplateVersionId)))).ExecuteDeleteAsync();
+            await db.TableDefs.Where(t => db.SheetDefs.Any(s => s.Id == t.SheetDefId && versions.Contains(s.TemplateVersionId))).ExecuteDeleteAsync();
+            await db.SheetDefs.Where(s => versions.Contains(s.TemplateVersionId)).ExecuteDeleteAsync();
+            await db.TemplateVersions.Where(v => versions.Contains(v.Id)).ExecuteDeleteAsync();
+            await db.Database.ExecuteSqlRawAsync("""
+                DBCC UPDATEUSAGE (0, 'cfg.SheetDef') WITH COUNT_ROWS, NO_INFOMSGS;
+                DBCC UPDATEUSAGE (0, 'cfg.TableDef') WITH COUNT_ROWS, NO_INFOMSGS;
+                DBCC UPDATEUSAGE (0, 'cfg.ColumnDef') WITH COUNT_ROWS, NO_INFOMSGS;
+                EXEC sys.sp_recompile N'cfg.SheetDef'; EXEC sys.sp_recompile N'cfg.TableDef'; EXEC sys.sp_recompile N'cfg.ColumnDef';
+                """);
+        }
+
+        async Task AddAsync(int count)
+        {
+            await using var adding = _builder.CreateContext();
+            adding.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+            var name = new LocalizedText(new Dictionary<string, string> { ["en"] = "Another version" });
+            List<TemplateVersion> added = [.. Enumerable.Range(versions.Count + 1, count)
+                .Select(n => new TemplateVersion(other.TemplateId, string.Create(CultureInfo.InvariantCulture, $"9.{n}.0"), 1, Approved))];
+            adding.TemplateVersions.AddRange(added);
+            await adding.SaveChangesAsync();
+            versions.AddRange(added.Select(v => v.Id));
+            List<SheetDef> sheets = [.. added.Select(v => new SheetDef(v.Id, EcrCode.Create("S1"), name, 1))];
+            adding.SheetDefs.AddRange(sheets);
+            await adding.SaveChangesAsync();
+            List<TableDef> tables = [.. sheets.Select(s => new TableDef(s.Id, EcrCode.Create("T1"), name, 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed))];
+            adding.TableDefs.AddRange(tables);
+            await adding.SaveChangesAsync();
+            adding.ColumnDefs.AddRange(tables.SelectMany(t => Enumerable.Range(1, ColumnsOfEach)
+                .Select(n => new ColumnDef(t.Id, EcrCode.Create($"C{n}"), name, n, CellDataType.Decimal))));
+            await adding.SaveChangesAsync();
+        }
+
+        async Task<long> PagesOfSmallTablesAsync()
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                UPDATE STATISTICS cfg.SheetDef WITH FULLSCAN; UPDATE STATISTICS cfg.TableDef WITH FULLSCAN; UPDATE STATISTICS cfg.ColumnDef WITH FULLSCAN;
+                UPDATE STATISTICS cfg.SheetDef WITH ROWCOUNT = 2, PAGECOUNT = 1;
+                UPDATE STATISTICS cfg.TableDef WITH ROWCOUNT = 2, PAGECOUNT = 1;
+                UPDATE STATISTICS cfg.ColumnDef WITH ROWCOUNT = 2, PAGECOUNT = 1;
+                EXEC sys.sp_recompile N'cfg.SheetDef'; EXEC sys.sp_recompile N'cfg.TableDef'; EXEC sys.sp_recompile N'cfg.ColumnDef';
+                """);
+            return await PagesAsync(question, answer =>
+            {
+                Assert.False(answer.Unknown);
+                Assert.Contains(answer.Cells, c => c.ColumnDefId == next[1]);
+                Assert.Contains(answer.Cells, c => c.ColumnDefId == next[2]);
+                answers.Add(answer.Cells.Count);
+            });
+        }
+    }
+
+    /// <summary>
     /// The number reads a calculated number, so the column of every record of the calculation is looked up; here all are of another column. Those of
     /// one calculation stand side by side in the journal. Measured by statement for 9,000 records of 90 calculations: 1,460 for the empty question,
     /// 290 for the index of the journal, which is read three times (about 90 records a page), and 490 for the calculations, five or six each (three
@@ -112,6 +263,65 @@ public sealed partial class SharedReadChangesReaderTests
 
         output.WriteLine($"{records} records of other calculated columns, {atOnce} at once: {pages} pages");
         Assert.True(pages <= 1_800 + (records / 30) + (unknown ? 0 : records / atOnce * 6L), $"{pages}");
+    }
+
+    /// <summary>
+    /// 50 totals in one row that are asked after a move: all their records, 40 for each, stand under the columns of the old version, and the entry of
+    /// the late row stands behind all others of the first month.
+    /// </summary>
+    /// <remarks>
+    /// The limit is worked out from the indexes and not measured yet; the test writes what it reads. Three table variables in the catalogue of tempdb:
+    /// about 700 (see <see cref="MostPages"/>). A total: two searches in the journal of cells in two or three months of it, three pages each, and one
+    /// record - about 25, so 1,250. The names of 50 columns and the index entries of the row: about 200. An entry of the first month: the index knows
+    /// neither its row nor what was done, so it is looked up, three pages.
+    /// Mutation: look the older records up for each total - 50 times 2,000 records, three pages each.
+    /// </remarks>
+    /// <param name="entries">Entries of the first month before that of the late row.</param>
+    [Theory]
+    [InlineData(100)]
+    [InlineData(10_000)]
+    public async Task The_pages_of_fifty_totals_after_a_move_follow_the_entries_of_the_first_month(int entries)
+    {
+        const int totals = 50;
+        var doc = await _builder.BuildAsync(Period, columnCount: totals, rowCount: 2);
+        var present = await SameStructureAsync(doc);
+        var (row, late) = (doc.RowIds[0], doc.RowIds[1]);
+        await using var db = _builder.CreateContext();
+        db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+        var firstColumn = present[0];
+        var table = await db.ColumnDefs.Where(c => c.Id == firstColumn).Select(c => c.TableDefId).SingleAsync();
+        await db.Database.ExecuteSqlAsync($"""
+            DECLARE @n TABLE (N int NOT NULL PRIMARY KEY);
+            INSERT INTO @n (N) SELECT TOP ({entries}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b;
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt, ApprovedRowMark)
+            VALUES ({doc.DocumentId}, {doc.SheetDefId}, {Period}, {(byte)DocumentStatus.Approved}, {Approved}, {row});
+            INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+            SELECT DATEADD(SECOND, n.N, {Approved}), {doc.DocumentId}, {Period}, {doc.TableInstanceId}, {doc.TableDefId}, {late} + 50000000 + n.N, N'M', 1, 1, {CellChangeOrigins.UserEdit}
+              FROM @n AS n;
+            INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+            VALUES (DATEADD(SECOND, {entries} + 1, {Approved}), {doc.DocumentId}, {Period}, {doc.TableInstanceId}, {doc.TableDefId}, {late}, N'L', 1, 1, {CellChangeOrigins.UserEdit});
+            INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+            SELECT DATEADD(SECOND, {entries} + 1 + n.N, {Approved}), {Period}, {doc.DocumentId}, {row}, N'T', c.Id, CONCAT(n.N, N'.5'), CONCAT(n.N + 1, N'.5'), 1, {CellChangeOrigins.Recalculation}
+              FROM cfg.ColumnDef AS c CROSS JOIN @n AS n
+             WHERE c.TableDefId = {doc.TableDefId} AND n.N <= 40;
+            """);
+        var asked = present.Select(c => new TotalOverLateRows(new CellAddress(new PeriodKey(Period), row, c), table, late)).ToList();
+
+        await db.Database.OpenConnectionAsync();
+        var connection = (SqlConnection)db.Database.GetDbConnection();
+        var reader = new SharedReadChangesReader(db);
+        var pages = long.MaxValue;
+        for (var i = 0; i < 4; i++)
+        {
+            var before = await ReadsAsync(connection);
+            var held = await reader.CountedWithLateRowsAsync(doc.DocumentId, new PeriodKey(Period), asked, CancellationToken.None);
+            var read = await ReadsAsync(connection) - before;
+            Assert.Equal(totals, held.Count);
+            pages = i == 0 ? pages : Math.Min(pages, read);
+        }
+
+        output.WriteLine($"{totals} totals after a move, {entries} entries of the first month: {pages} pages");
+        Assert.True(pages <= 3_500 + (entries * 4L), $"{pages}");
     }
 
     /// <summary>

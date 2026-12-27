@@ -119,8 +119,8 @@ public static class PermitCoverageIssues
         if (history is not null)
         {
             messages.AddRange(await HeaderSplitFindingsAsync(
-                    history, registries, cells, rows, headers, periods, tables, permitColumnsOf, documentId, instances, periodKey, language, shownResults,
-                    ct)
+                    history, registries, cells, rows, headers, periods, snapshot, tables, permitColumnsOf, documentId, instances, periodKey,
+                    language, shownResults, ct)
                 .ConfigureAwait(false));
         }
 
@@ -225,6 +225,9 @@ public static class PermitCoverageIssues
         var bounds = await periods.FindPeriodBoundsAsync(documentId, periodKey.Value, ct).ConfigureAwait(false);
         var results = await ResultsOfPartsAsync(
             shownResults, documentId, periodKey, parts, permitInstances, tables, rowIdsByInstance, slices, ct).ConfigureAwait(false);
+        var yearNumbers = segmentsOf.Count == 0
+            ? null
+            : await Permits.History.YearNumbers.ReadAsync(periods, snapshot, documentId, periodKey, bounds, ct).ConfigureAwait(false);
         var messages = new List<ValidationMessage>();
         var withParts = RowsWithParts(parts);
         var keyOf = rowIdsByInstance.ToDictionary(i => i.Key, i => i.Value.ToDictionary(p => p.Value, p => p.Key));
@@ -260,7 +263,8 @@ public static class PermitCoverageIssues
                 {
                     messages.AddRange(HistoryFindings(
                         table, instance, rowKey, column, entryId, segments, entries, parts, rowCells, months, calculatedOnly,
-                        periodKey, bounds, language, c => results?.Find(instance.TableInstanceId, rowId, c), results is not null));
+                        periodKey, bounds, yearNumbers?.AreOfAnotherMonth(table, instance.SheetCopyId, rowKey) == true, language,
+                        c => results?.Find(instance.TableInstanceId, rowId, c), results is not null));
                     continue;
                 }
 
@@ -316,6 +320,7 @@ public static class PermitCoverageIssues
         IReadOnlyList<DateOnly> calculatedOnly,
         PeriodKey periodKey,
         PeriodBounds? bounds,
+        bool ofAnotherMonth,
         string language,
         Func<int, (CellValueData Value, Calculations.ResultOrigin Origin)?> resultOf,
         bool resultsRead)
@@ -342,7 +347,7 @@ public static class PermitCoverageIssues
             }
         }
 
-        foreach (var unit in Permits.History.PermitHistoryReader.SplitUnits(table, periodKey, bounds, spans))
+        foreach (var unit in ofAnotherMonth ? [] : Permits.History.PermitHistoryReader.SplitUnits(table, periodKey, bounds, spans))
         {
             var inMonth = Permits.History.PermitTimeline.InUnit(spans, unit);
             var monthKey = unit.PartKey;
@@ -386,6 +391,7 @@ public static class PermitCoverageIssues
         IRowStore rows,
         IDocumentHeaderStore headers,
         IPeriodStore periods,
+        TemplateVersionSnapshot snapshot,
         Dictionary<int, TableDef> tables,
         Dictionary<int, List<ColumnDef>> permitColumnsOf,
         long documentId,
@@ -442,6 +448,7 @@ public static class PermitCoverageIssues
         (keys, slices) = await Security.LateRows
             .LeaveOutAsync(rows, Security.LateRowsOf.Month, periodKey, keys, slices, ct).ConfigureAwait(false);
         var results = await ResultsOfPartsAsync(shownResults, documentId, periodKey, parts, relying, tables, keys, slices, ct).ConfigureAwait(false);
+        var yearNumbers = await Permits.History.YearNumbers.ReadAsync(periods, snapshot, documentId, periodKey, bounds, ct).ConfigureAwait(false);
         var messages = new List<ValidationMessage>();
         var withParts = RowsWithParts(parts);
 
@@ -463,7 +470,8 @@ public static class PermitCoverageIssues
 
             foreach (var (rowId, byColumn) in rowsOf)
             {
-                if (keyOf.GetValueOrDefault(rowId) is not { } rowKey)
+                if (keyOf.GetValueOrDefault(rowId) is not { } rowKey
+                    || yearNumbers.AreOfAnotherMonth(table, instance.SheetCopyId, rowKey))
                 {
                     continue;
                 }

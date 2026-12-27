@@ -48,7 +48,8 @@ public sealed class GetDocumentCalcStatusHandler(
     // ✎ B2 L0 (A-1): шаблон документа для шкали пари (проєкт, шаблон); без нього (тести) — основний шаблон проєкту.
     IDocumentStore? documents = null,
     ISourceRefreshStore? refreshes = null,
-    ISourceCascadePendingGate? gate = null)
+    ISourceCascadePendingGate? gate = null,
+    IPeriodStore? periods = null)    // `null` - tests.
 {
     /// <summary>
     /// ✎ Огляд M7: скільки живе кеш частини «застарілість + провал». Ключ несе склад живих задач документа (JobId і стан) і
@@ -308,7 +309,10 @@ public sealed class GetDocumentCalcStatusHandler(
         var templateId = documents is null
             ? null
             : await documents.FindTemplateIdAsync(documentId, ct).ConfigureAwait(false);
+        // A quarter keeps its own copy of the document, whatever the layout: another quarter says nothing about it, as on the card.
         return layouts.IsYearVersion(await timeline.VersionOfAsync(projectId, templateId, key.Value, ct).ConfigureAwait(false))
+               && (periods is null
+                   || await periods.FindPeriodKindAsync(documentId, ct).ConfigureAwait(false) is null or Domain.Enums.PeriodKind.Monthly)
             ? key.Year
             : null;
     }

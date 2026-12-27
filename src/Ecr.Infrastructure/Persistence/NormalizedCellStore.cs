@@ -272,7 +272,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
 
         long[] ids = [.. rowIds];
         var rows = await SliceRowsAsync(
-                SliceQuery(RowStore.TableInstancesInPeriodQuery(db, [tableInstanceId], periodKey))
+                SliceQuery(RowStore.TableInstancesInPeriodQuery(db, [tableInstanceId], periodKey), db.TableRows)
                     .Where(r => ids.Contains(r.TableRowId)),
                 byInstance: false,
                 ct)
@@ -338,7 +338,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
 
         long[] ids = [.. rowIds];
         var rows = await SliceRowsAsync(
-                SliceQuery(RowStore.TableInstancesInPeriodQuery(db, tableInstanceIds, periodKey)).Where(r => ids.Contains(r.TableRowId)),
+                SliceQuery(RowStore.TableInstancesInPeriodQuery(db, tableInstanceIds, periodKey), db.TableRows).Where(r => ids.Contains(r.TableRowId)),
                 byInstance: true,
                 ct)
             .ConfigureAwait(false);
@@ -372,7 +372,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     /// </remarks>
     private Task<SliceRead> SliceRowsAsync(
         IQueryable<Domain.Entities.Documents.TableInstance> instances, bool byInstance, CancellationToken ct)
-        => SliceRowsAsync(SliceQuery(instances), byInstance, ct);
+        => SliceRowsAsync(SliceQuery(instances, RowsOfTheTables()), byInstance, ct);
 
     private Task<SliceRead> SliceRowsAsync(IQueryable<SliceRow> query, bool byInstance, CancellationToken ct)
     {
@@ -573,10 +573,23 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         ("IsEmpty", nameof(SliceRow.IsEmpty)),
     ];
 
+    /// <summary>The rows, found by their table and never by the month alone.</summary>
+    /// <remarks>
+    /// ⛔ F260: while the statistics take the table for small, or do not know a new month yet, the server read the rows of ALL documents of the month for
+    /// each table, and kept that plan: 306 pages instead of 6 beside a few hundred documents, 655 beside 20,000 rows. With true statistics the plan is
+    /// the same as without the hint, also for a table of 20,000 rows (365 pages both).
+    /// </remarks>
+    private IQueryable<Domain.Entities.Documents.TableRow> RowsOfTheTables()
+        => db.TableRows.FromSqlRaw(
+            "SELECT x.* FROM doc.TableRow AS x WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId))) WHERE x.IsDeleted = 0");
+
     /// <summary>Запит зрізу — форма, з якої EF будує SQL (<see cref="SliceCommand"/>).</summary>
-    private IQueryable<SliceRow> SliceQuery(IQueryable<Domain.Entities.Documents.TableInstance> instances)
+    /// <param name="instances">The table instances.</param>
+    /// <param name="rows">Where their rows are read: <see cref="RowsOfTheTables"/>, or all rows when the caller filters them by their ids.</param>
+    private IQueryable<SliceRow> SliceQuery(
+        IQueryable<Domain.Entities.Documents.TableInstance> instances, IQueryable<Domain.Entities.Documents.TableRow> rows)
         => from instance in instances
-            join row in db.TableRows.AsNoTracking()
+            join row in rows.AsNoTracking()
                 on new { P = instance.PeriodKeyValue, I = instance.Id }
                 equals new { P = row.PeriodKeyValue, I = row.TableInstanceId }
             join cell in db.CellValues.AsNoTracking()

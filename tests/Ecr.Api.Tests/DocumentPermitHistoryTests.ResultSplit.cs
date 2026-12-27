@@ -118,6 +118,118 @@ public sealed partial class DocumentPermitHistoryTests
         Assert.Equal((PartsRule, "Warning"), (finding.Rule, finding.Severity));
     }
 
+    /// <summary>
+    /// F05: a year sheet keeps the table once, in January, and a methodology gives the number of a row of September there. September divides it, January does
+    /// not; the parts lie under September, and the report finds them at the result of January. A number of a row without a month is one of January.
+    /// </summary>
+    /// <param name="rowMonth">The month of the row.</param>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F200")]
+    [Trait("Finding", "F05")]
+    [InlineData(9)]
+    [InlineData(null)]
+    public async Task A_result_kept_once_a_year_is_divided_in_the_month_of_its_row(int? rowMonth)
+    {
+        var s = await ArrangeYearAsync().ConfigureAwait(true);
+        try
+        {
+            await KeepOnceAYearAsync(s, rowMonth).ConfigureAwait(true);
+            (int Project, int Table) of;
+            await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+            {
+                of = (await db.Documents.Where(d => d.Id == s.DocumentId).Select(d => d.ProjectId).SingleAsync().ConfigureAwait(true),
+                    await db.ColumnDefs.Where(c => c.Id == s.SepColumnId).Select(c => c.TableDefId).SingleAsync().ConfigureAwait(true));
+            }
+
+            var (column, _, versionId) = await AddResultColumnAsync(of.Table, ordinal: 61).ConfigureAwait(true);
+            await ResultsAsync((of.Project, s.DocumentId, s.AnchorInstanceId, YearAnchor), versionId, placed: true, (12m, null)).ConfigureAwait(true);
+            using var app = BootWithoutSetting();
+            using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+            var (month, instance, other, otherInstance) = rowMonth is null
+                ? (YearAnchor, s.AnchorInstanceId, YearSeptember, s.SeptemberInstanceId)
+                : (YearSeptember, s.SeptemberInstanceId, YearAnchor, s.AnchorInstanceId);
+            await ChangePermitAsync(client, s, rowMonth is null ? "2099-01-15" : "2099-09-15").ConfigureAwait(true);
+            var first = await FirstPermitAsync(s).ConfigureAwait(true);
+            Assert.Equal([$"12|{s.PermitBId}|None"], await ReportedYearAsync().ConfigureAwait(true));
+
+            using (var refused = await DivideYearAsync(other, otherInstance).ConfigureAwait(true))
+            {
+                await AssertRefusedAsync(refused, "err.ECR-REQ-0422.permitSplitInvalid", app).ConfigureAwait(true);
+            }
+
+            Assert.Empty(await PartMonthsAsync().ConfigureAwait(true));
+            using (var saved = await DivideYearAsync(month, instance).ConfigureAwait(true))
+            {
+                Assert.True(
+                    saved.StatusCode == HttpStatusCode.OK, $"{saved.StatusCode}: {await saved.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
+            }
+
+            Assert.Equal([$"{month}|1|5", $"{month}|2|7"], await PartMonthsAsync().ConfigureAwait(true));
+            Assert.Equal([$"5|{first}|Valid", $"7|{s.PermitBId}|Valid"], await ReportedYearAsync().ConfigureAwait(true));
+            Assert.Equal((0, 0), (await OutOfDateAsync(month).ConfigureAwait(true), await OutOfDateAsync(other).ConfigureAwait(true)));
+
+            // A new number: the month of the row says that the parts are old, no other one; the report has the number whole, with the permit of that month.
+            await ResultsAsync((of.Project, s.DocumentId, s.AnchorInstanceId, YearAnchor), versionId, placed: true, (14m, null)).ConfigureAwait(true);
+            Assert.Equal((1, 0), (await OutOfDateAsync(month).ConfigureAwait(true), await OutOfDateAsync(other).ConfigureAwait(true)));
+            Assert.Equal([$"14|{s.PermitBId}|OutOfDate"], await ReportedYearAsync().ConfigureAwait(true));
+
+            async Task<HttpResponseMessage> DivideYearAsync(int periodKey, long instanceId)
+            {
+                var row = await SliceRowAsync(app, client, s, instanceId).ConfigureAwait(false);
+                return await client.PutAsJsonAsync(
+                    new Uri($"{Base(s.DocumentId)}/splits", UriKind.Relative),
+                    new
+                    {
+                        periodKey,
+                        items = new[]
+                        {
+                            new
+                            {
+                                tableInstanceId = instanceId,
+                                rowKey = s.RowKey,
+                                columnCode = column.Code,
+                                baseVersion = row.GetProperty("rowVersion").GetString(),
+                                parts = new decimal?[] { 5m, 7m },
+                                expectedParts = new decimal?[] { null, null },
+                            },
+                        },
+                    }).ConfigureAwait(false);
+            }
+
+            async Task<int> OutOfDateAsync(int periodKey)
+            {
+                using var check = await client.PostAsJsonAsync(
+                    new Uri($"/api/v1/documents/{s.DocumentId.ToString(CultureInfo.InvariantCulture)}/validate", UriKind.Relative), new { periodKey })
+                    .ConfigureAwait(false);
+                var text = await check.Content.ReadAsStringAsync().ConfigureAwait(false);
+                Assert.True(check.StatusCode == HttpStatusCode.OK, $"check: {check.StatusCode}: {text}\n{app.ErrorsText}");
+                return JsonDocument.Parse(text).RootElement.GetProperty("messages").EnumerateArray()
+                    .Count(m => m.GetProperty("ruleCode").GetString() == PartsRule);
+            }
+        }
+        finally
+        {
+            await ResetYearAsync(s).ConfigureAwait(true);
+        }
+
+        Task<List<string>> ReportedYearAsync()
+            => TextLinesAsync(
+                """
+                SELECT CONCAT(FORMAT(Value, N'0.##', N'en-US'), N'|', PermitId, N'|', PartState)
+                  FROM rpt.v_CalculationResultByPermit WHERE DocumentId = @id ORDER BY PartNo;
+                """,
+                s.DocumentId);
+
+        Task<List<string>> PartMonthsAsync()
+            => TextLinesAsync(
+                """
+                SELECT CONCAT(PeriodKey, N'|', PartNo, N'|', FORMAT(ValueNumeric, N'0.##', N'en-US'))
+                  FROM doc.CellPermitPart WHERE DocumentId = @id ORDER BY PeriodKey, PartNo;
+                """,
+                s.DocumentId);
+    }
+
     /// <summary>A number that is not one result, or whose row a report cannot find, stays whole; the page and the refusal say why.</summary>
     [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -282,7 +394,19 @@ public sealed partial class DocumentPermitHistoryTests
     private async Task<(Scenario S, int MethodologyId, int VersionId)> ArrangeResultAsync(string? rowBase = "year", bool typed = true)
     {
         var s = await ArrangeAsync(rowBase).ConfigureAwait(false);
-        var tableDefId = s.Document!.TableDefId;
+        var (column, methodologyId, versionId) = await AddResultColumnAsync(s.Document!.TableDefId, ordinal: 11).ConfigureAwait(false);
+        if (!typed)
+        {
+            await ExecAsync($"DELETE FROM doc.CellValue WHERE ColumnDefId = {s.DataColumnId.ToString(CultureInfo.InvariantCulture)} AND TableRowId = @id;", s.RowId)
+                .ConfigureAwait(false);
+        }
+
+        return (s with { DataColumnCode = column.Code, DataColumnId = column.Id }, methodologyId, versionId);
+    }
+
+    /// <summary>A column a methodology fills in, without a result yet.</summary>
+    private async Task<((int Id, string Code) Column, int MethodologyId, int VersionId)> AddResultColumnAsync(int tableDefId, int ordinal)
+    {
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var methodology = new Methodology(EcrCode.Create($"RS{tag}"), Text("Results"));
@@ -291,18 +415,12 @@ public sealed partial class DocumentPermitHistoryTests
         var version = new MethodologyVersion(
             methodology.Id, "1.0", CalculationLevel.Configuration, createdByUserId: 1, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc));
         db.MethodologyVersions.Add(version);
-        var column = new ColumnDef(tableDefId, EcrCode.Create($"RES{tag}"), Text("Result"), 11, CellDataType.Calculated);
+        var column = new ColumnDef(tableDefId, EcrCode.Create($"RES{tag}"), Text("Result"), ordinal, CellDataType.Calculated);
         db.ColumnDefs.Add(column);
         await db.SaveChangesAsync().ConfigureAwait(false);
         db.CalculationBindings.Add(new CalculationBinding(tableDefId, column.Id, methodology.Id, "OUT", "{}"));
         await db.SaveChangesAsync().ConfigureAwait(false);
-        if (!typed)
-        {
-            await ExecAsync($"DELETE FROM doc.CellValue WHERE ColumnDefId = {s.DataColumnId.ToString(CultureInfo.InvariantCulture)} AND TableRowId = @id;", s.RowId)
-                .ConfigureAwait(false);
-        }
-
-        return (s with { DataColumnCode = $"RES{tag}", DataColumnId = column.Id }, methodology.Id, version.Id);
+        return ((column.Id, $"RES{tag}"), methodology.Id, version.Id);
     }
 
     /// <summary>A new calculation of January takes the place of the earlier one: every row gets these results.</summary>
@@ -310,13 +428,17 @@ public sealed partial class DocumentPermitHistoryTests
     /// <param name="versionId">Version of the methodology.</param>
     /// <param name="placed"><c>false</c> - as before the table was stored with a result.</param>
     /// <param name="results">Values with their substances.</param>
-    private async Task ResultsAsync(Scenario s, int versionId, bool placed, params (decimal Value, long? Substance)[] results)
+    private Task ResultsAsync(Scenario s, int versionId, bool placed, params (decimal Value, long? Substance)[] results)
+        => ResultsAsync((s.Document!.ProjectId, s.DocumentId, s.TableInstanceId, 202601), versionId, placed, results);
+
+    private async Task ResultsAsync(
+        (int ProjectId, long DocumentId, long InstanceId, int PeriodKey) of, int versionId, bool placed, params (decimal Value, long? Substance)[] results)
     {
         var at = new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
-        await db.CalculationRuns.Where(r => r.ProjectId == s.Document!.ProjectId).ExecuteUpdateAsync(
+        await db.CalculationRuns.Where(r => r.ProjectId == of.ProjectId).ExecuteUpdateAsync(
             u => u.SetProperty(r => r.Status, CalculationRun.SupersededStatus)).ConfigureAwait(false);
-        var run = new CalculationRun(s.Document!.ProjectId, 202601, triggeredByUserId: null, at);
+        var run = new CalculationRun(of.ProjectId, of.PeriodKey, triggeredByUserId: null, at);
         run.Complete("Succeeded", at.AddMinutes(1), "{}", errorMessage: null);
         run.MakeCurrent();
         db.CalculationRuns.Add(run);
@@ -330,18 +452,19 @@ public sealed partial class DocumentPermitHistoryTests
             command.CommandText = """
                 INSERT INTO calc.CalculationResult
                     (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId, SubstanceEntryId, TableInstanceId)
-                SELECT NEXT VALUE FOR calc.CalculationResultSeq, @run, @version, 202601, @document, r.RowKey, N'OUT', CONVERT(decimal(34,16), @value), @unit,
+                SELECT NEXT VALUE FOR calc.CalculationResultSeq, @run, @version, @period, @document, r.RowKey, N'OUT', CONVERT(decimal(34,16), @value), @unit,
                        @substance, CASE WHEN @placed = 1 THEN r.TableInstanceId END
-                  FROM doc.TableRow AS r WHERE r.PeriodKey = 202601 AND r.TableInstanceId = @instance;
+                  FROM doc.TableRow AS r WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance;
                 """;
             command.Parameters.AddWithValue("@run", run.Id);
             command.Parameters.AddWithValue("@version", versionId);
-            command.Parameters.AddWithValue("@document", s.DocumentId);
+            command.Parameters.AddWithValue("@period", of.PeriodKey);
+            command.Parameters.AddWithValue("@document", of.DocumentId);
             command.Parameters.AddWithValue("@value", value.ToString(CultureInfo.InvariantCulture));
             command.Parameters.AddWithValue("@unit", unit);
             command.Parameters.AddWithValue("@substance", (object?)substance ?? DBNull.Value);
             command.Parameters.AddWithValue("@placed", placed);
-            command.Parameters.AddWithValue("@instance", s.TableInstanceId);
+            command.Parameters.AddWithValue("@instance", of.InstanceId);
             await command.ExecuteNonQueryAsync().ConfigureAwait(false);
         }
     }

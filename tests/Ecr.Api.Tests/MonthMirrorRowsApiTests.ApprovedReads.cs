@@ -92,6 +92,9 @@ public sealed partial class MonthMirrorRowsApiTests
                     await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, approved, ("M10", "4"))).ConfigureAwait(true);
                 }
 
+                // The mark for a month column is written by the job of the edit, not by the edit itself.
+                Assert.True(await WaitedForJobsAsync(s).ConfigureAwait(true), await StateAsync(s).ConfigureAwait(true));
+
                 await using var read = s.Builder.CreateContext();
                 var marks = await read.Database
                     .SqlQuery<int>($"""
@@ -153,6 +156,9 @@ public sealed partial class MonthMirrorRowsApiTests
                             },
                         },
                     })).ConfigureAwait(true);
+
+                // The mark for a month column is written by the job of the edit, not by the edit itself.
+                Assert.True(await WaitedForJobsAsync(s).ConfigureAwait(true), await StateAsync(s).ConfigureAwait(true));
 
                 await using var read = s.Builder.CreateContext();
                 var marks = await read.Database
@@ -239,6 +245,19 @@ public sealed partial class MonthMirrorRowsApiTests
                 .ApprovedReadsChangedAsync(s.Doc.DocumentId, CancellationToken.None).ConfigureAwait(false);
             return [.. marked.Select(m => m.PeriodKey)];
         }
+    }
+
+    /// <summary>The jobs of the document have begun and none is left: only then a missing mark says anything.</summary>
+    private static async Task<bool> WaitedForJobsAsync(Scenario s)
+    {
+        await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(false);
+        await using var db = s.Builder.CreateContext();
+        var id = s.Doc.DocumentId;
+        var done = (await db.Database.SqlQuery<int>($"""
+            SELECT COUNT(*) AS [Value] FROM itg.JobProgress
+             WHERE (DocumentId = {id} OR TargetKey LIKE CONCAT('%doc', {id}, '-%')) AND State = 'Succeeded'
+            """).ToListAsync().ConfigureAwait(false)).Single();
+        return done > 0 && await NothingRunsAsync(s).ConfigureAwait(false);
     }
 
     private static async Task<List<int>> ApprovedMarksAsync(Scenario s)

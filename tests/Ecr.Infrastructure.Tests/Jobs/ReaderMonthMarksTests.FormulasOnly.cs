@@ -97,14 +97,21 @@ public sealed partial class ReaderMonthMarksTests
     /// the approval would take the old number for a right one. Once the submission is over, one mark is enough again.
     /// </summary>
     /// <param name="ofCopy">A copy of the sheet is submitted, not the original.</param>
+    /// <param name="moved">The project has moved from February on: January stands on the version the sheets of the document do not name any more (B14).</param>
     [Theory]
     [Trait("Requirement", "NEW1")]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_job_lost_while_the_marked_sheet_is_being_submitted_writes_a_mark_the_approval_sees(bool ofCopy)
+    [InlineData(true, true)]
+    public async Task A_job_lost_while_the_marked_sheet_is_being_submitted_writes_a_mark_the_approval_sees(bool ofCopy, bool moved = false)
     {
         var s = await FormulasOnlyAsync(kind: 0, offset: null);
         long? copyId = ofCopy ? (await AddCopyAsync(s)).CopyId : null;
+        if (moved)
+        {
+            await MoveFromFebruaryAsync(s);
+        }
+
         var edit = new FormulaRecalculationRequest(s.Doc.TableInstanceId, Jan, [new DirtyCell(s.Doc.RowIds[0], s.Common)]);
         await LoseAsync(s, edit);
         var older = await LostSinceAsync(s);

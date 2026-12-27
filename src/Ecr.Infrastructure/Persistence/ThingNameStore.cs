@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Persistence/ThingNameStore.cs
 using Ecr.Application.Localization;
 using Ecr.Application.Ports;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,6 +32,18 @@ public sealed class ThingNameStore(EcrDbContext db) : IThingNameStore
             .ToDictionaryAsync(d => d.Id, d => d.BusinessKey, ct)
             .ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    public async Task<PeriodKind?> PeriodKindAsync(int? projectId, long? documentId, CancellationToken ct)
+        => await (projectId is { } project
+                ? db.Projects.AsNoTracking().Where(p => p.Id == project)
+                : from d in db.Documents.AsNoTracking()
+                  where d.Id == documentId
+                  join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                  select p)
+            .Select(p => (PeriodKind?)p.PeriodKind)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
 
     /// <inheritdoc />
     public async Task<string?> SourceEntityAsync(int sourceEntityId, CancellationToken ct)

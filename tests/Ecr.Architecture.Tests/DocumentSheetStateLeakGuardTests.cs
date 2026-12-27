@@ -25,6 +25,8 @@ public sealed class DocumentSheetStateLeakGuardTests
     {
         ["src/Ecr.Api/Controllers/DocumentsController.cs"] =
             "лише ProducesResponseType: тіло збирає GetDocumentHandler/ListDocumentsHandler (фільтр у них)",
+        ["src/Ecr.Application/Documents/Opening/GetDocumentOpeningHandler.cs"] =
+            "the card is the answer of GetDocumentHandler, as it is",
         ["src/Ecr.Application/Documents/DocumentVersionHandlers.cs"] =
             "RequireAsync бере GetDocumentHandler як ворота видимості; склад і стан далі не віддаються",
     };

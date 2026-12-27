@@ -90,6 +90,67 @@ public sealed partial class DocumentCellsByPermitViewTests
         }
     }
 
+    /// <summary>
+    /// F05: a year layout keeps a table without months in its columns once, in January, and the month of a row says where its number is divided. R3 is of
+    /// February: its parts lie under February and divide the result of January. R1 is of March: parts under January, where its permit changes, are not of it.
+    /// An undivided result has the permit of the last day of that month, the same one as a number of a formula in the same row.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F200")]
+    [Trait("Finding", "F05")]
+    public async Task A_result_kept_once_a_year_belongs_to_the_month_of_its_row()
+    {
+        var kit = await CalculatedAsync();
+        var methodologyId = await StoredResultsAsync(kit);
+        var (a, b) = (kit.A, kit.B);
+        Assert.Equal([$"R1|{b}", $"R2|{a}", $"R3|{a}"], await OwnersAsync());
+        await QueryAsync($"""
+            DECLARE @project int = (SELECT ProjectId FROM doc.Document WHERE Id = {kit.DocumentId});
+            INSERT INTO doc.Period (ProjectId, PeriodKey, Sequence, PeriodStart, PeriodEnd, State, ComputedOpenAt, ComputedGraceAt, ComputedCloseAt, StateChangedAt)
+            SELECT p.ProjectId, m.PeriodKey, m.No, m.F, m.T, p.State, p.ComputedOpenAt, p.ComputedGraceAt, p.ComputedCloseAt, p.StateChangedAt
+              FROM doc.Period AS p CROSS JOIN (VALUES ({Period + 1}, 2, '20260201', '20260228'), ({Period + 2}, 3, '20260301', '20260331')) AS m (PeriodKey, No, F, T)
+             WHERE p.ProjectId = @project AND p.PeriodKey = {Period};
+            UPDATE v SET Layout = 1 FROM cfg.TemplateVersion AS v JOIN cfg.SheetDef AS s ON s.TemplateVersionId = v.Id
+              JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id WHERE t.Id = {kit.T};
+            UPDATE cfg.TableDef SET LayoutKind = 3 WHERE Id = {kit.T};
+            INSERT INTO cfg.RowDef (TableDefId, RowKey, Ordinal, LabelL10n, RowKind, MonthNumber)
+            VALUES ({kit.T}, N'R1', 1, N'{"{}"}', 1, 3), ({kit.T}, N'R2', 2, N'{"{}"}', 1, NULL), ({kit.T}, N'R3', 3, N'{"{}"}', 1, 2);
+            """);
+        Assert.Equal([$"R1|{b}", $"R2|{a}", $"R3|{b}"], await OwnersAsync());
+
+        await PartsAsync(kit, kit.T, "R3", kit.Col["RES"], Period + 1,
+            (a, new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 9), 2m), (b, new DateOnly(2026, 2, 10), new DateOnly(2026, 2, 28), 3m));
+        await PartsAsync(kit, kit.T, "R1", kit.Col["RES"], Period,
+            (a, new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 14), 40m), (b, new DateOnly(2026, 1, 15), new DateOnly(2026, 1, 31), 60m));
+        await NameResultAsync(kit, methodologyId);
+        string[] expected =
+        [
+            $"R1|{b}|100.0000000000000000||100.0000000000000000|None", $"R2|{a}|30.0000000000000000||30.0000000000000000|None",
+            $"R3|{a}|2.0000000000000000|1|5.0000000000000000|Valid", $"R3|{b}|3.0000000000000000|2|5.0000000000000000|Valid",
+        ];
+        Assert.Equal(expected, await ByPermitAsync(kit));
+        try
+        {
+            await CopyToArchiveAsync(kit);
+            await RemoveLiveAsync(kit);
+            Assert.Equal(expected, await ByPermitAsync(kit));
+        }
+        finally
+        {
+            await RemoveArchivedAsync(kit);
+        }
+
+        // The formula number and the result of a row have one permit.
+        async Task<List<string>> OwnersAsync()
+        {
+            var results = await LinesAsync($"SELECT SourceRowKey, PermitId FROM rpt.v_CalculationResult WHERE DocumentId = {kit.DocumentId} ORDER BY SourceRowKey");
+            Assert.Equal(results, await LinesAsync($"SELECT RowKey, PermitId FROM rpt.v_DocumentNumbersByPermit WHERE DocumentId = {kit.DocumentId} AND ColumnCode = N'CALC' ORDER BY RowKey"));
+            return results;
+        }
+    }
+
     /// <summary>A new number, another methodology or another substance: the parts are not of this result, though they are stored.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]

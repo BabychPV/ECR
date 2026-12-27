@@ -87,7 +87,8 @@ public sealed partial class UnlockedMonthRecalculation
                      WHERE d.ProjectId = {scope.ProjectId} AND a.Status = 2 AND a.SheetCopyId IS NULL
                        AND a.SheetDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({sheetsJson}) AS j)
                        AND NOT EXISTS (SELECT 1 FROM doc.DocumentSheet AS copy
-                                        WHERE copy.DocumentId = a.DocumentId AND copy.SheetDefId = a.SheetDefId AND copy.CopyOrdinal > 1)
+                                         JOIN cfg.SheetDef AS named ON named.Id = copy.SheetDefId AND named.Code = s.Code
+                                        WHERE copy.DocumentId = a.DocumentId AND copy.CopyOrdinal > 1)
                     """)
                 .ToListAsync(ct)
                 .ConfigureAwait(false))

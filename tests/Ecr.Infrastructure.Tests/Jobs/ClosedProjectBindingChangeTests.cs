@@ -113,6 +113,53 @@ public sealed partial class ClosedProjectBindingChangeTests(SqlServerFixture sql
     }
 
     /// <summary>
+    /// The original is approved and a copy of the sheet is in work: a binding changed meanwhile makes the number of the copy an old one, so the month is found.
+    /// Also when the project has moved from a later month on, and the sheets of the document name the version of that month.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Finding", "B14")]
+    public async Task An_approved_original_does_not_hide_its_copy_in_work(bool moved)
+    {
+        var f = await ArrangeAsync();
+        var other = await PublishedMethodologyAsync(f.Builder, "AB", Now.AddDays(-10));
+        var (document, sheet, period) = (f.Document.DocumentId, f.Document.SheetDefId, f.Document.PeriodKey.Value);
+        await using var db = f.Builder.CreateContext();
+        var state = new Ecr.Domain.Entities.Workflow.ApprovalState(document, sheet, period);
+        state.Submit(1, Now.AddMinutes(10));
+        state.Approve(1, Now.AddMinutes(20));
+        db.ApprovalStates.Add(state);
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            var held = await new ApprovedContentStore(db).CaptureAsync(sheet, CancellationToken.None);
+            state.HoldApprovedContent(held.BindingSetId, held.RowMark);
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+
+        await SaveBindingAsync(db, f, other);
+        Assert.Empty(await FoundAsync());
+
+        _ = await new DocumentSheetCopyStore(db).AddCopyAsync(document, sheet, CancellationToken.None);
+        await db.SaveChangesAsync();
+        if (moved)
+        {
+            var version = await new TemplateVersionStore(db).CloneAsync(
+                f.Document.TemplateVersionId, FormattableString.Invariant($"7.{Guid.NewGuid().GetHashCode() & 0xFFFFFF}.0.1"), 1, Now, CancellationToken.None);
+            var there = await db.SheetDefs
+                .Where(s => s.TemplateVersionId == version && db.SheetDefs.Any(o => o.Id == sheet && o.Code == s.Code)).Select(s => s.Id).SingleAsync();
+            Assert.Equal(2, await db.Database.ExecuteSqlAsync(
+                $"UPDATE doc.DocumentSheet SET SheetDefId = {there} WHERE DocumentId = {document} AND SheetDefId = {sheet}"));
+        }
+
+        Assert.Equal([new OutOfDateMarks.SheetMonth(document, period, sheet)], await FoundAsync());
+
+        Task<List<OutOfDateMarks.SheetMonth>> FoundAsync()
+            => UnlockedMonthRecalculation.FindOlderThanBindingsAsync(db, new UnlockedMonths(f.Document.ProjectId), CancellationToken.None);
+    }
+
+    /// <summary>
     /// fx-closed-months-queued: the project is open, a binding is changed. Every state except Approved is recalculated, also a month closed
     /// for input; an archived project and a month after the window stay out by the real rule of the trigger.
     /// </summary>

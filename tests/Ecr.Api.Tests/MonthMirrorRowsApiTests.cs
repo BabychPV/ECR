@@ -624,7 +624,8 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
     }
 
     private async Task<(EcrApiFactory App, HttpClient Client)> BootAsync(
-        Scenario s, bool flag, bool measured = false, bool databaseQueue = false, Action<IServiceCollection>? extra = null)
+        Scenario s, bool flag, bool measured = false, bool databaseQueue = false, Action<IServiceCollection>? extra = null,
+        bool cachesStay = false)
     {
         Environment.SetEnvironmentVariable(FlagVariable, flag ? "true" : "false");
         try
@@ -633,6 +634,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
             var app = databaseQueue
                 ? new EcrApiFactory(sql)
                 {
+                    CachesStay = cachesStay,
                     Settings = new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database" },
                     ExtraServices = services =>
                     {
@@ -641,7 +643,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
                         extra?.Invoke(services);
                     },
                 }
-                : new EcrApiFactory(sql) { ExtraServices = extra };
+                : new EcrApiFactory(sql) { CachesStay = cachesStay, ExtraServices = extra };
             app.Server.PreserveExecutionContext = measured;
             var client = app.CreateClient();
             var login = await client.PostAsJsonAsync(

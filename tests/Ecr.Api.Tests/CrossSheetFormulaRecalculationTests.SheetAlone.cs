@@ -43,6 +43,7 @@ public sealed partial class CrossSheetFormulaRecalculationTests
         await PatchAsync(app, client, s, (s.RowKeys[0], 10m), (s.RowKeys[1], 0m)).ConfigureAwait(true);
         await ExpectSheetBAsync(app, client, s, out1: 60m, out2: 0m).ConfigureAwait(true);
         await ExpectNumberAsync(app, s, c.ColumnDefId, 61m).ConfigureAwait(true);
+        await DocumentJobs.EndAsync(s.Builder, RecalcDeadline, s.Document.DocumentId).ConfigureAwait(true);
         var (sheetA, sheetB) = (s.Document.SheetDefId, await SheetBAsync(s).ConfigureAwait(true));
 
         await RecalculateAsync(app, client, s, sheetA).ConfigureAwait(true);
@@ -100,6 +101,7 @@ public sealed partial class CrossSheetFormulaRecalculationTests
         await PublishAloneAsync(app, client, s, column).ConfigureAwait(true);
         await PatchAsync(app, client, s, (s.RowKeys[0], 10m), (s.RowKeys[1], 0m)).ConfigureAwait(true);
         await ExpectSheetBAsync(app, client, s, out1: 60m, out2: 0m).ConfigureAwait(true);
+        await DocumentJobs.EndAsync(s.Builder, RecalcDeadline, s.Document.DocumentId).ConfigureAwait(true);
         var sheetB = await SheetBAsync(s).ConfigureAwait(true);
         await ChangeInputUnseenAsync(s, from: 10m, to: 20m).ConfigureAwait(true);
 
@@ -130,6 +132,7 @@ public sealed partial class CrossSheetFormulaRecalculationTests
         await PublishAloneAsync(app, client, s, column, (c.TableDefId, c.ColumnDefId)).ConfigureAwait(true);
         await PatchAsync(app, client, s, (s.RowKeys[0], 10m), (s.RowKeys[1], 0m)).ConfigureAwait(true);
         await ExpectNumberAsync(app, s, c.ColumnDefId, 61m).ConfigureAwait(true);
+        await DocumentJobs.EndAsync(s.Builder, RecalcDeadline, s.Document.DocumentId).ConfigureAwait(true);
         await ApproveSheetBAsync(s).ConfigureAwait(true);
 
         await PatchAsync(app, client, s, (s.RowKeys[0], 20m)).ConfigureAwait(true);
@@ -172,6 +175,7 @@ public sealed partial class CrossSheetFormulaRecalculationTests
         await PublishAloneAsync(app, client, s, column).ConfigureAwait(true);
         await PatchAsync(app, client, s, (s.RowKeys[0], 10m), (s.RowKeys[1], 0m)).ConfigureAwait(true);
         await ExpectSheetBAsync(app, client, s, out1: 60m, out2: 0m).ConfigureAwait(true);
+        await DocumentJobs.EndAsync(s.Builder, RecalcDeadline, s.Document.DocumentId).ConfigureAwait(true);
         await ChangeInputUnseenAsync(s, from: 10m, to: 20m).ConfigureAwait(true);
         await RecalculateAsync(app, client, s, s.Document.SheetDefId).ConfigureAwait(true);
         await ExpectSheetBAsync(app, client, s, out1: 60m, out2: 0m).ConfigureAwait(true);
@@ -201,6 +205,7 @@ public sealed partial class CrossSheetFormulaRecalculationTests
         await PatchAsync(app, client, s, (s.RowKeys[0], 10m), (s.RowKeys[1], 0m)).ConfigureAwait(true);
         await ExpectSheetBAsync(app, client, s, out1: 60m, out2: 0m).ConfigureAwait(true);
         await ExpectNumberAsync(app, s, back.Id, 61m).ConfigureAwait(true);
+        await DocumentJobs.EndAsync(s.Builder, RecalcDeadline, s.Document.DocumentId).ConfigureAwait(true);
         var (sheetA, sheetB) = (s.Document.SheetDefId, await SheetBAsync(s).ConfigureAwait(true));
         await ChangeInputUnseenAsync(s, from: 10m, to: 20m).ConfigureAwait(true);
 

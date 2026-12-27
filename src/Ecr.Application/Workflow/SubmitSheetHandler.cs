@@ -465,7 +465,8 @@ public sealed class SubmitSheetHandler(
                 tables.Keys, boundMethodologyIds, documentId, periodKey, ct,
                 new OldNumbersRead(
                     methodologies, versions, snapshot, templateVersionId, documentId, periodKey, periods,
-                    yearLayout: monthRouter?.RoutesComputedVersion(templateVersionId) == true, workflow: workflow,
+                    yearLayout: await Documents.YearDocumentPeriods.HoldsYearAsync(monthRouter, templateVersionId, documentId, periodKey, ct).ConfigureAwait(false),
+                    workflow: workflow,
                     readerCopy: sheetCopyId is { } copyId ? (sheetDefId, copyId) : null),
                 names: new PeriodNames(periods, documentId), documents: documents).ConfigureAwait(false);
             if (staleRefusal is not null)
