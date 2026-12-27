@@ -1389,8 +1389,13 @@ public sealed partial class CalcSubjectSyncHandlerTests
         source.BeforeRead = async (_, _, ct) =>
         {
             await Task.Delay(100, CancellationToken.None); // registered after the wait of the sync, so it runs before it
-            _ = ct.Register(() => driver.Wait());
-            reading.TrySetResult();
+            // On a slow machine the limit may have passed by now: the call then runs right here, so it has to tell of the reading itself.
+            _ = ct.Register(() =>
+            {
+                reading.TrySetResult();
+                driver.Wait();
+            });
+            reading.TrySetResult(); // not before the registration: the person cancels as soon as it is told
             await Task.Run(() => driver.Wait(), CancellationToken.None); // deaf to the cancellation on purpose
         };
         var writes = Capture(store);
