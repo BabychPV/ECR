@@ -464,20 +464,22 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         await db.SaveChangesAsync();
     }
 
-    /// <summary>The approved sheet of the month is a copy: it is marked by its own approval.</summary>
+    /// <summary>The approved sheet of the month is a copy: no methodology calculates it, so nothing it holds is made of what one reads.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-approved-month-mark")]
-    public async Task An_approved_copy_of_a_sheet_is_marked()
+    public async Task An_approved_copy_of_a_sheet_is_not_marked_by_what_a_methodology_reads()
     {
         var world = await ArrangeAsync();
+        await ApproveAsync(world, 1);
         await ApproveCopyAsync(world, 3);
 
         Assert.Empty(await MarkedAsync(world));
         await JournalAsync(world, month: 2, "10", "11", minutes: 1);
 
-        Assert.Equal([Period(3)], await MarkedAsync(world));
+        // January is approved as the original and is marked by the same change.
+        Assert.Equal([Period(1)], await MarkedAsync(world));
     }
 
     /// <summary>

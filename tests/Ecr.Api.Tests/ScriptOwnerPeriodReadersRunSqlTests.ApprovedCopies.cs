@@ -4,17 +4,21 @@ using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 
 namespace Ecr.Api.Tests;
 
 /// <summary>
-/// A sheet with two copies, each approved on its own. A copy reads its own pages of its sheet and the original nothing of a copy, so a change marks
-/// only the approval that reads the page it was made on.
+/// A sheet with two copies, each approved on its own. A methodology calculates the tables of the original and none of a copy
+/// (<c>RecalculationJobSheetScopeResultsTests.An_approved_copy_has_no_results_of_a_methodology</c>): what one reads marks the original only, and never for a
+/// change on the page of a copy. A copy has the formulas of the template, and is marked by what they read.
 /// </summary>
 public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 {
@@ -29,7 +33,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         /// <summary>A row is deleted.</summary>
         Row,
 
-        /// <summary>The number of a methodology.</summary>
+        /// <summary>The number of a methodology, on the original: a copy has none.</summary>
         Number,
     }
 
@@ -49,14 +53,11 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [InlineData(PageChange.Row, 1, 1)]
     [InlineData(PageChange.Row, 1, 2)]
     [InlineData(PageChange.Number, 0, 0)]
-    [InlineData(PageChange.Number, 0, 1)]
     [InlineData(PageChange.Number, 1, 0)]
-    [InlineData(PageChange.Number, 1, 1)]
-    [InlineData(PageChange.Number, 1, 2)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", ApprovedCopies)]
-    public async Task A_change_marks_only_the_sheet_that_reads_the_page(PageChange change, int approved, int changed)
+    public async Task What_a_methodology_reads_marks_the_original_only(PageChange change, int approved, int changed)
     {
         var world = await ArrangeAsync(layout: TemplateLayout.PerMonthCopies);
         var pages = await SheetsAsync(world, 2, 3);
@@ -65,7 +66,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
         await ChangePageAsync(world, change, 2, pages, changed);
 
-        int[] marked = approved == changed ? [Period(3)] : [];
+        int[] marked = (approved, changed) == (0, 0) ? [Period(3)] : [];
         Assert.Equal(marked, await MarkedAsync(world));
     }
 
@@ -74,7 +75,6 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [Theory]
     [InlineData(PageChange.Value)]
     [InlineData(PageChange.Row)]
-    [InlineData(PageChange.Number)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", ApprovedCopies)]
@@ -92,7 +92,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
     /// <summary>
     /// A year with its months in columns: the approval of the original says which rows are too new for ITS month. A copy has rows of its own, all of them
-    /// newer than that approval, and its month is out of date when one of them changes.
+    /// newer than that approval, and its month is out of date when one of them changes that a formula of the copy reads.
     /// </summary>
     /// <param name="change">What changes.</param>
     [Theory]
@@ -103,15 +103,127 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [Trait("Requirement", ApprovedCopies)]
     public async Task A_row_of_a_copy_is_not_late_because_the_original_was_approved_before_it(PageChange change)
     {
-        var world = await ArrangeAsync();
+        var world = await ArrangeWithoutMethodologyAsync(TemplateLayout.YearWithMonthColumns);
+        await AddFormulaAsync(world, "FREAD", month: 3, MonthsBack, -1, world.InputColumns[2]);
         await ApproveWithMarkAsync(world, world.Doc.SheetDefId, 3);
         var pages = await SheetsAsync(world, 2, 3);
         await ApproveSheetAsync(world, 3, pages[1]);
-        Assert.Empty(await MarkedAsync(world));
+        Assert.Empty(await MarkedOverVersionsAsync(world));
 
         await ChangePageAsync(world, change, 2, pages, changed: 1);
 
-        Assert.Equal([Period(3)], await MarkedAsync(world));
+        Assert.Equal([Period(3)], await MarkedOverVersionsAsync(world));
+    }
+
+    /// <summary>
+    /// The number of February changes and comes back, calculated by the real run, in a document whose sheet has copies. The approved March of the original is
+    /// marked and the mark goes. An approved copy holds no number made of it and is never marked, with a page of its own in February or without.
+    /// </summary>
+    /// <param name="ownPage">The copies have a page in February.</param>
+    /// <param name="original">March of the original is approved too.</param>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ApprovedCopies)]
+    public async Task A_number_that_changes_and_comes_back_marks_no_approved_copy(bool ownPage, bool original)
+    {
+        var world = await ArrangeReadersAsync(Change.InputOfTheYear, Library.None);
+        await CalculateYearAsync(world);
+        int[] months = ownPage ? [2, 3] : [3];
+        var pages = await SheetsAsync(world, months);
+        await ApproveSheetAsync(world, 3, pages[1]);
+        if (original)
+        {
+            await ApproveAsync(world, 3);
+        }
+
+        await SetInputAsync(world, month: 2, 30m);
+        await JournalAsync(world, month: 2, "10", "30", minutes: 1);
+        await PressFebruaryAsync(world);
+        int[] marked = original ? [Period(3)] : [];
+        Assert.Equal(marked, await MarkedAsync(world));
+
+        await SetInputAsync(world, month: 2, 10m);
+        await JournalAsync(world, month: 2, "30", "10", minutes: 11);
+        await RunMonthAsync(world, 2, minutes: 20);
+        Assert.Equal("M02|20", await ReaderValueAsync(world, 2, "M02"));
+        Assert.Empty(await MarkedAsync(world));
+
+        // One record for the column of the month, whatever copies there are: a second kind of record would never be compared with the first.
+        await using var db = world.Builder.CreateContext();
+        var head = MonthNumbers.Head(world.Doc.DocumentId);
+        var records = await db.Database
+            .SqlQuery<string>(
+                $"SELECT CorrelationId AS Value FROM aud.StructureChange WHERE Operation = {MonthNumbers.Operation} AND CorrelationId LIKE {head} + N'%'")
+            .ToListAsync();
+        Assert.All(records, r => Assert.Equal(2, r[head.Length..].Split(':').Length));
+        long?[] ofCopies = [.. pages.Skip(1).SelectMany(p => p.Instances.Values)];
+        Assert.False(await db.CalculationResults.AnyAsync(r => r.DocumentId == world.Doc.DocumentId && ofCopies.Contains(r.TableInstanceId)));
+        if (original)
+        {
+            Assert.Equal((2, 1), (records.Count, records.Distinct().Count()));
+        }
+    }
+
+    /// <summary>
+    /// The methodology of the sheet adds up the numbers of another sheet, and these become other ones. The original is calculated again; its approved copy has
+    /// no number made of them.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ApprovedCopies)]
+    public async Task A_number_of_another_sheet_marks_no_approved_copy()
+    {
+        var world = await ArrangeEmptyAsync(TemplateLayout.PerMonthCopies);
+        var (other, source) = await OtherSheetInFebruaryAsync(world, reader: "Sum(Src.Q[period.Month])", dependent: true);
+        var pages = await SheetsAsync(world, 2);
+        await ApproveSheetAsync(world, 2, pages[1]);
+
+        await PublishVersionAsync(world, source, "Q02", $"rows from {other.Code};\noutput Q02: kg = row.V[period.Month] * 6;");
+        await RunMonthAsync(world, 2, minutes: 10);
+
+        Assert.Equal("Z|60", await ReaderValueAsync(world, 2));
+        Assert.Empty(await MarkedAsync(world));
+    }
+
+    /// <summary>F268: the list before a move follows the same rule. The move changes a value of another sheet that a methodology of this one reads.</summary>
+    /// <param name="approved">0 - the original, 1 - a copy.</param>
+    /// <param name="named">Whether March is in the list.</param>
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ApprovedCopies)]
+    public async Task The_list_before_a_move_names_no_copy_for_what_a_methodology_reads(int approved, bool named)
+    {
+        var world = await ArrangeAsync(layout: TemplateLayout.PerMonthCopies);
+        var source = await AddSheetAsync(world);
+        await ReadOtherSheetAsync(world, source);
+        var pages = await SheetsAsync(world, 2, 3);
+        await ApproveSheetAsync(world, 3, pages[approved]);
+        await using var db = world.Builder.CreateContext();
+        await OriginalAsync(db, world, source.SheetDefId);
+        var version = world.Doc.TemplateVersionId;
+        var sheets = await db.SheetDefs.Where(s => s.TemplateVersionId == version).Select(s => s.Id).ToListAsync();
+        var move = new ApprovedMarkQuestion(
+            world.Doc.ProjectId, version, version, [Period(1), Period(2), Period(3)], Period(1), [], [], sheets.ToDictionary(s => s),
+            new Dictionary<int, int>())
+        {
+            Calculated = [new MovedCells(source.ColumnDefId, null)],
+        };
+
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var marked = await ApprovedReadsMark.PlannedAsync(
+            db, move, MonthColumnCodes.Default, new MetadataCache(memory, db), router: null, CancellationToken.None);
+
+        int[] expected = named ? [Period(3)] : [];
+        Assert.Equal(expected, marked.Select(m => m.PeriodKey));
     }
 
     /// <summary>Another sheet is read as its original, whoever reads it: a copy of it changes no number of the reader.</summary>
@@ -217,7 +329,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         {
             PageChange.Value => JournalAsync(world, month, "10", "11", minutes: 1, pages[changed].Rows[month]),
             PageChange.Row => DeletedRowAsync(world, month, pages[changed].Rows[month]),
-            _ => RecordNewNumbersAsync(world, month, [.. pages.Select(p => p.Instances[month])], pages[changed].Instances[month]),
+            _ => RecordNewNumbersAsync(world, month),
         };
 
     /// <summary>The journal says that a row of the page was deleted, as the store writes it: with the table of the document it was in.</summary>
@@ -234,16 +346,16 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
              """));
     }
 
-    /// <summary>The month is calculated again, and the number of one page becomes 20 instead of 10; the run writes down what it changes.</summary>
-    private static async Task RecordNewNumbersAsync(World world, int month, long[] instances, long changed)
+    /// <summary>The month is calculated again, and its number becomes 20 instead of 10; the run writes down what it changes.</summary>
+    private static async Task RecordNewNumbersAsync(World world, int month)
     {
-        var (period, documentId) = (Period(month), world.Doc.DocumentId);
+        var (period, documentId, instance) = (Period(month), world.Doc.DocumentId, world.Instances[month]);
         await using var db = world.Builder.CreateContext();
         var binding = await db.CalculationBindings.AsNoTracking().SingleAsync(b => b.TableDefId == world.Doc.TableDefId && b.OutputCode == "M02");
         var version = await db.MethodologyVersions.Where(v => v.MethodologyId == binding.MethodologyId).Select(v => v.Id).SingleAsync();
         var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
-        await RunOfAsync(Now.AddMinutes(-10), current: true, _ => 10m);
-        var run = await RunOfAsync(Now.AddMinutes(1), current: false, i => i == changed ? 20m : 10m);
+        await RunOfAsync(Now.AddMinutes(-10), current: true, 10m);
+        var run = await RunOfAsync(Now.AddMinutes(1), current: false, 20m);
 
         await using var transaction = await db.Database.BeginTransactionAsync();
         await MonthNumbers.WriteAsync(
@@ -252,7 +364,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await transaction.CommitAsync();
         Assert.Equal(1, await NumbersRecordedAsync(world));
 
-        async Task<long> RunOfAsync(DateTime startedAt, bool current, Func<long, decimal> valueOf)
+        async Task<long> RunOfAsync(DateTime startedAt, bool current, decimal value)
         {
             var started = new CalculationRun(world.Doc.ProjectId, period, triggeredByUserId: null, startedAt, documentId);
             started.Complete("Succeeded", startedAt.AddSeconds(1), profileJson: null, errorMessage: null);
@@ -263,17 +375,12 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
             db.CalculationRuns.Add(started);
             await db.SaveChangesAsync();
-            foreach (var instance in instances)
-            {
-                var value = valueOf(instance);
-                await db.Database.ExecuteSqlAsync(
-                    $"""
-                     INSERT calc.CalculationResult
-                         (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId, TableInstanceId)
-                     VALUES (NEXT VALUE FOR calc.CalculationResultSeq, {started.Id}, {version}, {period}, {documentId}, N'r', N'M02', {value}, {unit}, {instance})
-                     """);
-            }
-
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                 INSERT calc.CalculationResult
+                     (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId, TableInstanceId)
+                 VALUES (NEXT VALUE FOR calc.CalculationResultSeq, {started.Id}, {version}, {period}, {documentId}, N'r', N'M02', {value}, {unit}, {instance})
+                 """);
             return started.Id;
         }
     }

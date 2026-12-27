@@ -471,6 +471,49 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Equal((recordedBefore ? 1 : 0, 0), (await NumbersRecordedAsync(world), (await MarkedAsync(world)).Length));
     }
 
+    /// <summary>
+    /// The column of February is switched off while its sheet is approved. The calculation of the document goes on with the other sheet and leaves this one as
+    /// it was, so its own moment is still the one before the switch. Returned and calculated, it shows the number no more, and March, approved with that
+    /// number, is out of date. The results are the same, the methodology fills another column too. A further calculation tells it no second time.
+    /// </summary>
+    /// <param name="wholeYear">The calculation between the switch and the return was of all months, not of February.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", VanishedNumber)]
+    public async Task A_column_switched_off_while_its_sheet_was_approved_is_told_when_the_sheet_is_returned(bool wholeYear)
+    {
+        var world = await ArrangeReadersAsync(Change.InputOfTheYear, Library.None);
+        await BindSecondColumnAsync(world);
+        var other = await AddTableAsync(world, TableLayoutKind.MonthsInColumns, ownSheet: false, [], Code("V", 2), Code("Q", 2));
+        await PublishOnAsync(world, other.TableDefId, other.Columns[Code("Q", 2)], "Q02", $"rows from {other.Code};\noutput Q02: kg = row.V[2] * 2;");
+        await SetCellAsync(world, other, month: 2, row: 0, Code("V", 2), 5m);
+        await CalculateYearAsync(world);
+        await ApproveAsync(world, 2);
+        await ApproveAsync(world, 3);
+        await SwitchSourceAsync(world, isActive: false, Now.AddMinutes(5));
+
+        await SetCellAsync(world, other, month: 2, row: 0, Code("V", 2), 7m);
+        await using (var passing = new Harness(sql.ConnectionString, Now.AddMinutes(10), running: true))
+        {
+            await passing.RefreshRegistryAsync();
+            await passing.RunAsync(world, periodKey: wholeYear ? null : Period(2));
+            await passing.RunPassesAsync(world);
+        }
+
+        Assert.Equal((0, 0), (await NumbersRecordedAsync(world), (await MarkedAsync(world)).Length));
+
+        await ReturnSheetAsync(world, world.Doc.SheetDefId, 2, minutes: 20);
+        await RunMonthAsync(world, 2, minutes: 30);
+        await RunMonthAsync(world, 2, minutes: 40);
+
+        Assert.Equal("Z|20", await ReaderValueAsync(world, 3));
+        Assert.Equal([Period(3)], await MarkedAsync(world));
+        Assert.Equal(1, await NumbersRecordedAsync(world));
+    }
+
     /// <summary>The number goes once: a second calculation of February finds nothing gone and calls no month out of date again.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
