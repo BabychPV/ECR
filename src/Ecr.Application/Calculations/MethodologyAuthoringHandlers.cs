@@ -999,7 +999,8 @@ public sealed class SaveCalculationBindingHandler(
     IBackgroundJobScheduler? jobs = null,
     IMetadataCache? metadata = null,
     IMonthColumnRouter? monthRouter = null,
-    IRecalcOutbox? outbox = null)
+    IRecalcOutbox? outbox = null,
+    IUnitCatalog? units = null)
 {
     /// <summary>Право на редагування правил прив'язки (`02-contracts.md` §9).</summary>
     /// <remarks>
@@ -1218,7 +1219,8 @@ public sealed class SaveCalculationBindingHandler(
         // виходу вже немає: інакше осиротілу прив'язку неможливо прибрати з прогону.
         if (existing is null || isActive)
         {
-            await RequireDeclaredOutputAsync(methodologyId, code.Value, ct).ConfigureAwait(false);
+            // The units are compared when a pair is switched on; a pair that works already stays, and the methodology page names it.
+            await RequireDeclaredOutputAsync(methodologyId, code.Value, existing?.IsActive == true ? null : column, ct).ConfigureAwait(false);
         }
 
         CalculationBinding binding;
@@ -1489,6 +1491,7 @@ public sealed class SaveCalculationBindingHandler(
     /// </summary>
     /// <param name="methodologyId">Методологія.</param>
     /// <param name="outputCode">Код виходу або видимої формули.</param>
+    /// <param name="column">The column, to compare its unit; <c>null</c> - not compared.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <exception cref="BusinessRuleException"><c>ECR-CALC-0422</c>, <c>bindingUnknownOutput</c>.</exception>
     /// <remarks>
@@ -1498,9 +1501,15 @@ public sealed class SaveCalculationBindingHandler(
     /// сітці 301). ⚠ Невидима — ні: її значення не пишеться, і колонка чекала б числа,
     /// якого ніхто не запише.
     /// </remarks>
-    private async Task RequireDeclaredOutputAsync(int methodologyId, string outputCode, CancellationToken ct)
+    private async Task RequireDeclaredOutputAsync(int methodologyId, string outputCode, BoundColumnRef? column, CancellationToken ct)
     {
         var versions = await drafts.GetAllVersionsAsync(methodologyId, ct).ConfigureAwait(false);
+        var catalog = units is not null && column?.UnitId is not null
+            ? await units.GetAsync(ct).ConfigureAwait(false)
+            : UnitCatalogSnapshot.Empty;
+
+        // Refused only when no version gives the result in a unit that can be a number of the column.
+        int? otherUnitId = null;
 
         foreach (var version in versions)
         {
@@ -1509,14 +1518,32 @@ public sealed class SaveCalculationBindingHandler(
             var outputs = await methodologies.GetOutputsAsync(version.Id, ct).ConfigureAwait(false);
             if (CalculationBindingRules.Declares(CalculationBindingRules.DeclaredOutputCodes(outputs, []), outputCode))
             {
-                return;
+                var unitId = outputs.First(o => string.Equals(o.Code, outputCode, StringComparison.OrdinalIgnoreCase)).UnitId;
+                if (!OutputColumnUnits.AreOfOtherDimension(unitId, column?.UnitId, catalog))
+                {
+                    return;
+                }
+
+                otherUnitId ??= unitId;
+                continue;
             }
 
             var formulas = await methodologies.GetFormulasAsync(version.Id, ct).ConfigureAwait(false);
             if (CalculationBindingRules.Declares(CalculationBindingRules.DeclaredOutputCodes([], formulas), outputCode))
             {
-                return;
+                var unitId = formulas.First(f => string.Equals(f.Code, outputCode, StringComparison.OrdinalIgnoreCase)).OutputUnitId;
+                if (!OutputColumnUnits.AreOfOtherDimension(unitId, column?.UnitId, catalog))
+                {
+                    return;
+                }
+
+                otherUnitId ??= unitId;
             }
+        }
+
+        if (otherUnitId is not null)
+        {
+            throw OutputColumnUnits.Refusal(outputCode, otherUnitId, column!.Code, column.UnitId, catalog);
         }
 
         throw new BusinessRuleException(

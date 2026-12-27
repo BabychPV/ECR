@@ -68,6 +68,22 @@ public sealed class OutputScalePerColumnTests
         Assert.NotEqual(0.333333m, value);
     }
 
+    /// <summary>
+    /// 1/3 t in a column in kg with two digits: converted first and rounded after that (333.33, not 330). A row of another table and a row of no
+    /// document keep the unit of the result.
+    /// </summary>
+    [Theory]
+    [InlineData(3, 333.33, 1)]
+    [InlineData(4, 0.33, 2)]
+    [InlineData(null, 0.33, 2)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task A_result_is_converted_to_the_unit_of_its_column_before_it_is_rounded(int? tableDefId, double expected, int expectedUnitId)
+    {
+        var value = await RunValueAsync(2, outputUnitId: 2, tableDefId, [new OutputColumnUnit("total", 3, 1)]);
+
+        Assert.Equal(((decimal)expected, expectedUnitId), (value.Value, value.UnitId));
+    }
+
     /// <summary>Значення з шістнадцятьма знаками — те, що дає замовчування.</summary>
     private const decimal DefaultScaleValue = 0.3333333333333333m;
 
@@ -97,7 +113,10 @@ public sealed class OutputScalePerColumnTests
     /// 28 знаками, тож усе, що видно на виході, — робота саме округлення, а не
     /// залишок подвійної точності.
     /// </remarks>
-    private static async Task<decimal> RunAsync(byte? scale)
+    private static async Task<decimal> RunAsync(byte? scale) => (await RunValueAsync(scale)).Value;
+
+    private static async Task<CalculationOutputValue> RunValueAsync(
+        byte? scale, int outputUnitId = 1, int? tableDefId = null, IReadOnlyList<OutputColumnUnit>? columnUnits = null)
     {
         var formula = new MethodologyFormula(VersionId, EcrCode.Create("Total"), "@Jan / 3");
         formula.SetEvaluationOrder(1);
@@ -105,7 +124,7 @@ public sealed class OutputScalePerColumnTests
         var store = Substitute.For<IMethodologyStore>();
         store.GetFormulasAsync(VersionId, Arg.Any<CancellationToken>()).Returns([formula]);
         store.GetOutputsAsync(VersionId, Arg.Any<CancellationToken>())
-             .Returns([new MethodologyOutput(VersionId, EcrCode.Create("Total"), unitId: 1)]);
+             .Returns([new MethodologyOutput(VersionId, EcrCode.Create("Total"), outputUnitId)]);
         store.GetSubstancesAsync(VersionId, Arg.Any<CancellationToken>()).Returns([]);
 
         var bindings = Substitute.For<ICalculationBindingStore>();
@@ -114,6 +133,9 @@ public sealed class OutputScalePerColumnTests
                 {
                     ["Total"] = scale,
                 });
+
+        bindings.ListOutputColumnUnitsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+                .Returns(new Dictionary<int, IReadOnlyList<OutputColumnUnit>> { [MethodologyId] = columnUnits ?? [] });
 
         var module = new GenericCalculationModule(
             new RealFormulaEngine(),
@@ -140,11 +162,14 @@ public sealed class OutputScalePerColumnTests
             TableInstanceId: 500,
             PeriodKey: new PeriodKey(202601),
             SourceRowKey: "7001001",
-            Arguments: [new CalculationArgument("Jan", 1m, null, null)]);
+            Arguments: [new CalculationArgument("Jan", 1m, null, null)])
+        {
+            TableDefId = tableDefId,
+        };
 
         var output = await module.ExecuteAsync(input, CancellationToken.None);
 
-        return Assert.Single(output.Values).Value;
+        return Assert.Single(output.Values);
     }
 
     private static IPeriodStore Periods()
@@ -163,6 +188,7 @@ public sealed class OutputScalePerColumnTests
             new Dictionary<string, UnitRef>(StringComparer.OrdinalIgnoreCase)
             {
                 ["kg"] = new(1, "kg", 1, 1m),
+                ["t"] = new(2, "t", 1, 1000m),
             },
             new Dictionary<string, int>(StringComparer.Ordinal)));
 

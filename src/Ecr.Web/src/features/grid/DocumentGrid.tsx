@@ -94,6 +94,7 @@ import { calcErrorHint, calcErrorOf } from './calcError';
 import { useEmptyYearCells, useWaitingCells, waitingCellKey, waitingTableKey } from './waitingMarks';
 import { sinceSubmissionCellKey, useSinceSubmissionCells, type SinceSubmissionCells } from './sinceSubmissionMarks';
 import { markOverrideReason, overrideReasonOf, previousOverrideReasonOf } from './overrideReasons';
+import { useDocumentPeriod } from '@/features/documents/documentPeriod';
 import { reasonToEdit } from '@/features/piData/overrideReason';
 import {
   publishTableAttention,
@@ -1595,6 +1596,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   // ✎ UAT 08.11 (F13-p209 P2-2): a row with a lost reference — WHICH value and why ("permit KZ…, valid
   // 01.03.2026 – …, does not cover January 2026"). The data is already on the client: the list on the date and the fetched closed entries.
+  const documentPeriod = useDocumentPeriod(periodKey);
   const rowLookupProblems = useMemo(() => {
     if (knownSlice === undefined) return new Map<string, RowLookupProblem>();
     const permitRegistries = new Set(
@@ -1613,8 +1615,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           : { label: localized(detail.displayL10n) || detail.code, validFrom: detail.validFrom, validTo: detail.validTo };
       },
       (registryId) => permitRegistries.has(registryId),
+      documentPeriod,
     );
-  }, [knownSlice, registryTargets, lookupEntriesByRegistryId, unlistedDetailsByRegistryId]);
+  }, [knownSlice, registryTargets, lookupEntriesByRegistryId, unlistedDetailsByRegistryId, documentPeriod]);
 
   // ✎ UAT 08.11 (Water Report): rows with a lost reference and closed months — into the shared store, from which
   // Issues (item and explanation) and the save-status row read. The same slice as in the grid (`rowAttention.ts`).
@@ -1644,12 +1647,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   useEffect(() => {
     if (known === undefined) return undefined;
-    const attention = tableAttentionOf(known.slice, rowLookupProblems, rowWarnings, tableDefId, columnMonths, lookupLabel);
+    const attention = tableAttentionOf(known.slice, rowLookupProblems, rowWarnings, tableDefId, columnMonths, lookupLabel, documentPeriod);
     // A long table: a list of closed rows would be a list of the rows scrolled to - the one sentence about its columns instead.
     publishTableAttention(tableInstanceId, longTable ? { ...attention, lockedRows: [], lostTotal: known.total, lostUnread: known.unread === true } : attention);
 
     return () => publishTableAttention(tableInstanceId, null);
-  }, [known, longTable, tableInstanceId, rowLookupProblems, rowWarnings, tableDefId, columnMonths, lookupLabel]);
+  }, [known, longTable, tableInstanceId, rowLookupProblems, rowWarnings, tableDefId, columnMonths, lookupLabel, documentPeriod]);
 
   /*
    * ⚠ `X-13`: registries that are STILL IN FLIGHT. The editor of such a column shows

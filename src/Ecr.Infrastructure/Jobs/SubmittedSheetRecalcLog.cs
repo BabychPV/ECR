@@ -79,7 +79,8 @@ internal static class SubmittedSheetRecalcLog
     /// <remarks>
     /// "Only of the year" is said when it is proven. The changed columns come without their rows, so a table that holds its months in rows may have
     /// changed in the row of this very month; a copy of a sheet keeps a table of its own in every month, so its column without a month is a number of
-    /// that month. Both count as the month itself.
+    /// that month. Both count as the month itself. A project of quarters or of its own periods keeps a copy of the document for every period, whatever
+    /// the layout, so all its numbers are of the period itself.
     /// </remarks>
     /// <param name="db">Context.</param>
     /// <param name="documentId">Document.</param>
@@ -95,13 +96,15 @@ internal static class SubmittedSheetRecalcLog
         var tableIds = changed.Select(c => c.TableDefId).Distinct().ToList();
         var columnIds = changed.Select(c => c.ColumnDefId).Distinct().ToList();
         var month = new PeriodKey(periodKey).Sequence; // a copy of a sheet keeps the columns of all months in every month
+        var keptForYear = db.Documents.Where(d => d.Id == documentId
+            && db.Projects.Any(p => p.Id == d.ProjectId && p.PeriodKind == Domain.Enums.PeriodKind.Monthly));
         var found = await db.TableInstances
             .AsNoTracking()
             .Where(i => i.DocumentId == documentId && i.PeriodKeyValue == periodKey && tableIds.Contains(i.TableDefId))
             .Join(db.TableDefs, i => i.TableDefId, td => td.Id, (i, td) => new { i.TableDefId, td.LayoutKind, td.SheetDefId, i.SheetCopyId })
             .Join(db.SheetDefs, t => t.SheetDefId, sd => sd.Id, (t, sd) => new { t.TableDefId, t.LayoutKind, t.SheetDefId, t.SheetCopyId, sd.TemplateVersionId })
             .Join(db.TemplateVersions, t => t.TemplateVersionId, v => v.Id, (t, v) => new { t.TableDefId, t.LayoutKind, t.SheetDefId, t.SheetCopyId, v.Layout })
-            .Select(t => new { t.SheetDefId, t.SheetCopyId, OfMonth = t.Layout != Domain.Enums.TemplateLayout.YearWithMonthColumns || t.SheetCopyId != null
+            .Select(t => new { t.SheetDefId, t.SheetCopyId, OfMonth = t.Layout != Domain.Enums.TemplateLayout.YearWithMonthColumns || t.SheetCopyId != null || !keptForYear.Any()
                 || t.LayoutKind == Domain.Enums.TableLayoutKind.MonthsInRows || db.RowDefs.Any(r => r.TableDefId == t.TableDefId && !r.IsDeleted && r.MonthNumber != null)
                 || db.ColumnDefs.Any(c => c.TableDefId == t.TableDefId && c.IsMonthColumn && (c.MonthNumber == null || c.MonthNumber == month) && columnIds.Contains(c.Id)) })
             .Distinct()

@@ -126,6 +126,59 @@ public sealed partial class DocumentStaleResultsStoreTests
     }
 
     /// <summary>
+    /// A project of quarters keeps a copy of the document for every quarter, whatever the layout: a column shows the number of its own quarter, never that of
+    /// the first one, and a column of any month is told when its binding changes under a submitted quarter. A project of months stays as it was.
+    /// </summary>
+    [Theory]
+    [InlineData(PeriodKind.Quarterly, 0, 1)]
+    [InlineData(PeriodKind.Monthly, 1, 0)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F245")]
+    public async Task A_quarter_shows_its_own_numbers_when_a_binding_changes(PeriodKind kind, int approvedByFirstPeriod, int submittedToldOfApril)
+    {
+        var (db, chain) = await YearChainAsync(TemplateLayout.YearWithMonthColumns);
+        await using var _ = db;
+        try
+        {
+            var version = await BoundVersionAsync(db, chain, OutputWithResults);
+            db.CalculationBindings.Add(new CalculationBinding(chain.TableDefId, chain.ColumnDefIds[0], version.MethodologyId, OutputWithoutResults, "{}"));
+            await db.SaveChangesAsync(CancellationToken.None);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE doc.Project SET PeriodKind = {(int)kind} WHERE Id = {chain.ProjectId};
+                UPDATE cfg.TableDef SET LayoutKind = {(int)TableLayoutKind.MonthsInColumns} WHERE Id = {chain.TableDefId};
+                """);
+            var store = new BindingMonthStore(db);
+            var question = new BindingNumbersQuestion(
+                chain.TableDefId, chain.ColumnDefIds[1], version.MethodologyId, OutputWithResults, SwitchesOn: false);
+
+            // The column has no month, only the first period has a number, the later one is approved.
+            await MonthRunAsync(db, chain, version.VersionId, YearAnchor, Now);
+            var state = await ApprovedAsync(db, chain, Now.AddHours(1));
+            Assert.Equal(approvedByFirstPeriod, (await store.ListApprovedWithNumbersAsync(question, CancellationToken.None)).Count);
+
+            // The column is of April, the later period has a number of its own and is submitted.
+            db.ApprovalStates.Remove(state);
+            var submitted = new ApprovalState(chain.DocumentId, chain.SheetDefId, YearMonth);
+            submitted.Submit(Me, Now.AddHours(1));
+            db.ApprovalStates.Add(submitted);
+            await db.SaveChangesAsync(CancellationToken.None);
+            await MonthInstanceAsync(db, chain);
+            await MonthRunAsync(db, chain, version.VersionId, YearMonth, Now);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE cfg.ColumnDef SET IsMonthColumn = 1, MonthNumber = 4 WHERE Id = {chain.ColumnDefIds[1]};
+                UPDATE calc.CalculationResult SET TableInstanceId = -{chain.DocumentId} WHERE DocumentId = {chain.DocumentId} AND PeriodKey = {YearMonth};
+                """);
+            Assert.Equal(submittedToldOfApril, (await store.NoteSubmittedAsync(question, Now.AddHours(2), CancellationToken.None)).Count);
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE calc.CalculationRun SET Status = N'Superseded' WHERE ProjectId = {chain.ProjectId} AND Status = N'Current';");
+        }
+    }
+
+    /// <summary>
     /// F230: the first calculation of the month goes on while the settings change. It has no current run yet, and what it ends with was made with the settings
     /// from before: the month gets one mark, later than the start of that run, also from the first month of a year template and from a run of the project.
     /// </summary>

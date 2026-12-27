@@ -58,6 +58,9 @@ public sealed partial class MonthColumnArgumentsModule : ICalculationModule
     /// <summary>Код безрозмірної одиниці — запасна одиниця результату.</summary>
     private const string DimensionlessUnitCode = "one";
 
+    /// <summary>The runs of this module name one column for a result, so the table of a result is not asked for.</summary>
+    private const int AnyTable = 0;
+
     private readonly GenericCalculationModule _inner;
     private readonly ScriptCalculationModule? _script;
     private readonly IUnitCatalog _unitCatalog;
@@ -333,6 +336,7 @@ public sealed partial class MonthColumnArgumentsModule : ICalculationModule
 
             var outputs = new List<MethodologyOutput>();
             var scales = new Dictionary<string, byte?>(StringComparer.OrdinalIgnoreCase);
+            var columnUnits = new List<OutputColumnUnit>();
             var noUnit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var target in targets)
             {
@@ -351,17 +355,26 @@ public sealed partial class MonthColumnArgumentsModule : ICalculationModule
                 outputs.Add(new MethodologyOutput(
                     binding.Methodology.MethodologyVersionId, EcrCode.Create(target.Formula.Code), unitId));
                 scales[target.Formula.Code] = column.Scale;
+                if (column.UnitId is { } columnUnitId)
+                {
+                    columnUnits.Add(new OutputColumnUnit(target.Formula.Code, AnyTable, columnUnitId));
+                }
             }
 
+            var units = Application.Calculations.OutputColumnUnits.Of(columnUnits, catalog);
+
             var result = await inner.ExecuteAsync(
-                    binding with { Methodology = descriptor, Outputs = outputs, OutputScales = scales },
+                    binding with { Methodology = descriptor, Outputs = outputs, OutputScales = scales, OutputUnits = units },
                     new CalculationInput(
                         descriptor, input.DocumentId, input.TableInstanceId, input.PeriodKey,
-                        MonthKey(month), arguments),
+                        MonthKey(month), arguments)
+                    {
+                        TableDefId = AnyTable,
+                    },
                     ct)
                 .ConfigureAwait(false);
 
-            Collect(result, targets, month, filled, noUnit, dependencies, silent, outputs, rows);
+            Collect(result, targets, month, filled, noUnit, dependencies, silent, outputs, units, rows);
         }
 
         return new SheetRun(
@@ -387,6 +400,7 @@ public sealed partial class MonthColumnArgumentsModule : ICalculationModule
         Dictionary<string, List<string>> dependencies,
         bool silent,
         IReadOnlyList<MethodologyOutput> outputs,
+        Application.Calculations.OutputColumnUnits? units,
         Dictionary<(long TableInstanceId, string RowKey), RowResult> rows)
     {
         var firstStep = new Dictionary<string, CalculationTraceStep>(StringComparer.OrdinalIgnoreCase);
@@ -438,7 +452,8 @@ public sealed partial class MonthColumnArgumentsModule : ICalculationModule
                     is { } declared)
                 {
                     row.Values.Add(new CalculationOutputValue(
-                        declared.MethodologyVersionId, null, column.Code, 0m, declared.UnitId));
+                        declared.MethodologyVersionId, null, column.Code, 0m,
+                        units?.UnitFor(AnyTable, code, declared.UnitId) ?? declared.UnitId));
                 }
 
                 continue;

@@ -51,6 +51,8 @@ function kindText(state: BindingState, months: readonly number[] = []): KindText
         title: t('methodologies.bindKind.monthNotLinked'),
         next: t('methodologies.bindNext.monthNotLinked', { months: months.map(formatMonthName).join(', ') }),
       };
+    case 'OtherUnit':
+      return { title: t('methodologies.bindKind.otherUnit'), next: t('methodologies.bindNext.otherUnit') };
     case 'SwitchedOff':
       return { title: t('methodologies.bindKind.switchedOff'), next: t('methodologies.bindNext.switchedOff') };
     case 'Condition':
@@ -73,6 +75,7 @@ const Problems: ReadonlySet<BindingState> = new Set<BindingState>([
   'OutputWithoutColumn',
   'NotConnected',
   'MonthNotLinked',
+  'OtherUnit',
 ]);
 
 /** Kinds that are about a result without a binding: there are no rows to show. */

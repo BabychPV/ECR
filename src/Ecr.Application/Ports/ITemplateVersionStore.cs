@@ -288,6 +288,14 @@ public interface ITemplateVersionStore
     public Task<TemplateVersionName?> FindWithMonthColumnsAsync(IReadOnlyCollection<int> versionIds, CancellationToken ct);
 
     /// <summary>
+    /// The projects in use on the version whose periods are neither months nor a year (<see cref="Ecr.Domain.Services.MonthColumnFit"/>), by id; the first
+    /// hundred.
+    /// </summary>
+    /// <param name="templateVersionId">The version.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<ProjectName>> ListProjectsWithoutMonthsAsync(int templateVersionId, CancellationToken ct);
+
+    /// <summary>
     /// Замінює розкриті залежності формул версії.
     /// </summary>
     /// <remarks>
@@ -482,6 +490,11 @@ public sealed record HeaderGroupRow(
 /// <param name="Field">Поле; має належати презентаційному шару.</param>
 /// <param name="Value">Нове значення в текстовому вигляді; <c>null</c> — стерти.</param>
 public sealed record PresentationChange(string EntityType, int EntityId, string Field, string? Value);
+
+/// <summary>A project as a person knows it.</summary>
+/// <param name="ProjectId">The project.</param>
+/// <param name="Code">Its code.</param>
+public sealed record ProjectName(int ProjectId, string Code);
 
 /// <summary>A version of a template as a person knows it.</summary>
 /// <param name="VersionId">The version.</param>

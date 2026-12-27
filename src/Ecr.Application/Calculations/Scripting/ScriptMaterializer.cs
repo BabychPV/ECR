@@ -127,7 +127,7 @@ public sealed class ScriptMaterializer(
             return new ScriptMaterialization(0, [], dependencies);
         }
 
-        var (added, bound) = await BindOutputsAsync(methodologyId, script, environment, ct).ConfigureAwait(false);
+        var (added, bound) = await BindOutputsAsync(methodologyId, script, environment, catalog, ct).ConfigureAwait(false);
         await methodologies.ReplaceDependenciesAsync(methodologyId, dependencies, ct).ConfigureAwait(false);
 
         // ✎ D-568: поля власної таблиці, які читає скрипт (прохід читача — RecalculationJob.ReaderPeriodsOfOwnersAsync).
@@ -353,7 +353,7 @@ public sealed class ScriptMaterializer(
     /// Наявні прив'язки не змінюються й не видаляються.
     /// </summary>
     private async Task<(IReadOnlyList<CalculationBinding> Added, IReadOnlyList<string> Bound)> BindOutputsAsync(
-        int methodologyId, CompiledScript script, ScriptEnvironment environment, CancellationToken ct)
+        int methodologyId, CompiledScript script, ScriptEnvironment environment, UnitCatalogSnapshot catalog, CancellationToken ct)
     {
         var existing = await bindings.ListAsync(methodologyId, ct).ConfigureAwait(false);
         var bound = new HashSet<string>(
@@ -369,6 +369,8 @@ public sealed class ScriptMaterializer(
             var monthNames = table.MonthNames(_monthCodes);
             foreach (var output in script.Outputs)
             {
+                var outputUnitId = catalog.Units.TryGetValue(output.UnitCode, out var unit) ? unit.Id : (int?)null;
+
                 // ms-bindings-summary: the same rule tells the methodology page which bindings are automatic.
                 foreach (var column in ScriptOutputColumns.Of(table, output.Code, monthNames))
                 {
@@ -388,6 +390,13 @@ public sealed class ScriptMaterializer(
                     if (other is not null)
                     {
                         throw TwoOutputsOneColumn(table.TableCode, column.Code, other, output.Code);
+                    }
+
+                    // A number in another unit of the same dimension is converted when it is stored; of another dimension it would be a wrong number.
+                    // Only new pairs: a pair that exists stays, and the methodology page names it.
+                    if (OutputColumnUnits.AreOfOtherDimension(outputUnitId, column.UnitId, catalog))
+                    {
+                        throw OutputColumnUnits.Refusal(output.Code, outputUnitId, column.Code, column.UnitId, catalog);
                     }
 
                     addedTo[column.Id] = output.Code;

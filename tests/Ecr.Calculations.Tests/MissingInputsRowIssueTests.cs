@@ -297,7 +297,28 @@ public sealed class MissingInputsRowIssueTests
 
         Assert.Single(profile.MissingInputRows);
     }
-    private sealed record Monthly(decimal?[]? TypeByRow = null, decimal?[]? Qty2ByRow = null);
+
+    /// <summary>
+    /// F245: period 2 of a project of quarters is April-June. The number of the period is not a month: the value of February is not an input of it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "F245")]
+    public async Task The_run_of_the_second_quarter_does_not_read_the_value_of_February()
+    {
+        // The step fails only if it gets a value: an input without one leaves no failed step.
+        var profile = await RunAsync("@Qty / \"abc\"", [5m], monthly: new Monthly(
+            Key: 202602, Dates: new PeriodBounds(new DateOnly(2026, 4, 1), new DateOnly(2026, 6, 30))));
+
+        Assert.Empty(profile.StepErrorRows);
+    }
+
+    /// <param name="TypeByRow">Values of the column without a month.</param>
+    /// <param name="Qty2ByRow">Values of the second month column.</param>
+    /// <param name="Key">The period; its month columns are those of the month with the same number.</param>
+    /// <param name="Dates">Its dates; <c>null</c> - January.</param>
+    private sealed record Monthly(
+        decimal?[]? TypeByRow = null, decimal?[]? Qty2ByRow = null, int Key = Period, PeriodBounds? Dates = null);
 
     private const int TypeColumn = 13;
     private const int Qty2Column = 14;
@@ -314,7 +335,7 @@ public sealed class MissingInputsRowIssueTests
         return await orchestrator.RunAsync(
             calculationRunId: 1,
             DocumentId,
-            new PeriodKey(Period),
+            new PeriodKey(monthly?.Key ?? Period),
             [new CalculationBindingRef(TableInstance, Methodology)],
             NoOpProgress.Instance,
             CancellationToken.None);
@@ -356,37 +377,37 @@ public sealed class MissingInputsRowIssueTests
         store.GetSubstancesAsync(Version, Arg.Any<CancellationToken>()).Returns([]);
         store.GetOutputsAsync(Version, Arg.Any<CancellationToken>()).Returns(outputs);
 
-        periods.FindPeriodBoundsAsync(DocumentId, Period, Arg.Any<CancellationToken>())
-               .Returns(new PeriodBounds(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31)));
+        periods.FindPeriodBoundsAsync(DocumentId, monthly?.Key ?? Period, Arg.Any<CancellationToken>())
+               .Returns(monthly?.Dates ?? new PeriodBounds(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31)));
 
         var rows = Substitute.For<IRowStore>();
         rows.ResolveTableInstanceAsync(TableInstance, Arg.Any<CancellationToken>())
-            .Returns(new TableInstanceRef(TableInstance, DocumentId, 3, TemplateVersion, Period));
+            .Returns(new TableInstanceRef(TableInstance, DocumentId, 3, TemplateVersion, monthly?.Key ?? Period));
         var rowIds = new Dictionary<string, long>();
         var records = new List<CellRecord>();
         for (var i = 0; i < qtyByRow.Length; i++)
         {
             rowIds[$"R{i:000}"] = 1000 + i;
             records.Add(new CellRecord(
-                new CellAddress(new PeriodKey(Period), 1000 + i, FuelColumn),
+                new CellAddress(new PeriodKey(monthly?.Key ?? Period), 1000 + i, FuelColumn),
                 TableDefId: 3,
                 new CellValueData { ValueString = "Gas" }));
             if (monthly?.TypeByRow is { } types && types[i] is { } typeValue)
             {
                 records.Add(new CellRecord(
-                    new CellAddress(new PeriodKey(Period), 1000 + i, TypeColumn), TableDefId: 3, new CellValueData { ValueNumeric = typeValue }));
+                    new CellAddress(new PeriodKey(monthly?.Key ?? Period), 1000 + i, TypeColumn), TableDefId: 3, new CellValueData { ValueNumeric = typeValue }));
             }
 
             if (monthly?.Qty2ByRow is { } qty2s && qty2s[i] is { } qty2)
             {
                 records.Add(new CellRecord(
-                    new CellAddress(new PeriodKey(Period), 1000 + i, Qty2Column), TableDefId: 3, new CellValueData { ValueNumeric = qty2 }));
+                    new CellAddress(new PeriodKey(monthly?.Key ?? Period), 1000 + i, Qty2Column), TableDefId: 3, new CellValueData { ValueNumeric = qty2 }));
             }
 
             if (qtyByRow[i] is { } qty)
             {
                 records.Add(new CellRecord(
-                    new CellAddress(new PeriodKey(Period), 1000 + i, QtyColumn),
+                    new CellAddress(new PeriodKey(monthly?.Key ?? Period), 1000 + i, QtyColumn),
                     TableDefId: 3,
                     new CellValueData { ValueNumeric = qty }));
             }
@@ -401,13 +422,13 @@ public sealed class MissingInputsRowIssueTests
         var columns = new Dictionary<int, ColumnDef>
         {
             [FuelColumn] = Column("Fuel", 0, CellDataType.String),
-            [QtyColumn] = Column(monthly is null ? "Qty" : "Qty_M01", 1, CellDataType.Decimal),
+            [QtyColumn] = Column(monthly is null ? "Qty" : $"Qty_M{monthly.Key % 100:00}", 1, CellDataType.Decimal),
         };
         var aliases = new List<MonthInputAlias>();
         if (monthly is not null)
         {
             // Місячні дані - псевдоніми редаговних колонок (конфігурація шаблону): @Qty (+ @Qty2) за місяць 1.
-            aliases.Add(new MonthInputAlias(3, "Qty", 1, QtyColumn));
+            aliases.Add(new MonthInputAlias(3, "Qty", (byte)(monthly.Key % 100), QtyColumn));
             if (monthly.Qty2ByRow is not null)
             {
                 columns[Qty2Column] = Column("Qty2_M01", 3, CellDataType.Decimal);
@@ -426,7 +447,7 @@ public sealed class MissingInputsRowIssueTests
             {
                 MonthInputAliases = aliases.Count == 0
                     ? new Dictionary<(int TableDefId, int MonthNumber), IReadOnlyList<MonthInputAlias>>()
-                    : new Dictionary<(int TableDefId, int MonthNumber), IReadOnlyList<MonthInputAlias>> { [(3, 1)] = aliases },
+                    : new Dictionary<(int TableDefId, int MonthNumber), IReadOnlyList<MonthInputAlias>> { [(3, (monthly?.Key ?? Period) % 100)] = aliases },
             });
 
         var units = Substitute.For<IUnitCatalog>();

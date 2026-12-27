@@ -422,13 +422,16 @@ public static class PublishChecks
         // 3. Типи сумісні в кожній операції.
         if (scope.TypeContext is { } typeContext)
         {
-            new TypeChecker().Check(root, typeContext, diagnostics);
+            // A name without a table is a column of the table of the expression, as in the calculation.
+            var types = typeContext is SnapshotTypeContext ofVersion && site.TableDefId is { } typesOf ? ofVersion.OfTable(typesOf) : typeContext;
+            new TypeChecker().Check(root, types, diagnostics);
         }
 
         // 9, 10. Одиниці сумісні або є явний CONVERT.
         if (scope.UnitContext is { } unitContext)
         {
-            new UnitChecker().Check(root, unitContext, diagnostics);
+            var columnUnits = unitContext is SnapshotUnitContext ofVersion && site.TableDefId is { } unitsOf ? ofVersion.OfTable(unitsOf) : unitContext;
+            new UnitChecker().Check(root, columnUnits, diagnostics);
         }
 
         return new ExpressionCheckResult(parsed.Expression, dependencies);
@@ -1513,6 +1516,17 @@ public static class PublishChecks
                 ? "—"
                 : string.Join(", ", codes.Take(3)) + (codes.Count > 3 ? ", …" : string.Empty);
     }
+
+    /// <summary>F250: the version has columns of single months and a project on it has periods that are neither months nor a year.</summary>
+    /// <param name="projectCode">Code of the project; <c>null</c> - the person may see none of them, so it is not named.</param>
+    public static ExpressionDiagnostic ProjectWithoutMonths(string? projectCode)
+        => new(
+            "ECR-TMPL-0422",
+            $"The version has columns for single months; the periods of the project {projectCode} that uses it are longer than a month.",
+            0,
+            1,
+            projectCode is null ? "err.ECR-TMPL-0422.projectWithoutMonthsUnnamed" : "err.ECR-TMPL-0422.projectWithoutMonths",
+            projectCode is null ? null : new Dictionary<string, string> { ["projectCode"] = projectCode });
 
     /// <summary>
     /// ✎ LAND-YEAR L0a: псевдоніми місячних входів методологій (<c>cfg.MonthInputAlias</c>) — відмова публікації

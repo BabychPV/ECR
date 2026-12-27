@@ -184,7 +184,8 @@ public sealed class ScriptPreviewRunner(
         var rest = allKeys.Where(k => !selectedSet.Contains(k)).Take(Math.Max(0, request.MaxRows - runKeys.Count)).ToList();
 
         var inputs = await inputBuilder
-            .BuildAsync(instance.TableInstanceId, runKeys, prepared.PeriodKey, descriptor, ct, outcome.Read)
+            .BuildAsync(instance.TableInstanceId, runKeys, prepared.PeriodKey, descriptor, ct, outcome.Read,
+                new PeriodBounds(prepared.Period.Start, prepared.Period.End))
             .ConfigureAwait(false);
         var byKey = inputs
             .GroupBy(i => i.SourceRowKey ?? string.Empty, StringComparer.Ordinal)

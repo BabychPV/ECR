@@ -4,6 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { DocumentTableDto, TableSliceDto } from '@/api/types';
+import { DocumentPeriodContext } from '@/features/documents/documentPeriod';
 import { seedSlice } from '@/features/grid/paging/__tests__/paging.fixtures';
 import { testTheme } from '@/test/render';
 import { permitHistoryKey, type DocumentPermitHistory } from '../api';
@@ -324,6 +325,37 @@ describe('HeaderPermitSection (jh1)', () => {
     expect(addHeaderPermit).toHaveBeenCalledWith(3, expect.objectContaining({ validFrom: '2026-02-01' }));
     expect(note.textContent).toContain('permits.header.addedWhole');
     expect(note.textContent).not.toContain('permits.header.added ');
+  });
+
+  it.each([
+    ['2026-04-01', '2026-06-30', '01.04.2026'],
+    [null, null, null],
+  ])('quarter 2 (from %s): the form starts at the first day of the quarter; days not known yet - no date and no saving', async (start, end, shown) => {
+    const queries = client();
+    queries.setQueryData([...queryKeys.registries.entries('PRM_WATER'), 'document', 3], [
+      { id: 11, code: 'E1', display: 'KZ04TST00000004', validFrom: '2021-02-15', validTo: '2027-02-14' },
+      { id: 12, code: 'E2', display: 'KZ05TST00000005', validFrom: '2026-02-15', validTo: '2031-02-14' },
+    ]);
+    wrap(
+      <DocumentPeriodContext.Provider value={{ periodKey: 202602, kind: 'Quarterly', start, end }}>
+        <HeaderPermitSection documentId={3} periodKey={202602} fieldCode="PermitNo" registryCode="PRM_WATER" currentEntryId={11} canEdit />
+      </DocumentPeriodContext.Provider>,
+      queries,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '+ permits.history.add' }));
+    const form = screen.getByRole('form', { name: 'permits.header.addTitle' });
+    fireEvent.click(within(form).getByRole('textbox', { name: 'permits.history.permit' }));
+    fireEvent.click(await screen.findByRole('option', { name: /KZ05TST00000005/ }));
+
+    const keeps = form.querySelector('[data-add-keeps]');
+    const save = within(form).getByRole('button', { name: 'permits.history.addSubmit' });
+    if (shown === null) {
+      expect(keeps).toBeNull();
+      expect(save).toHaveProperty('disabled', true);
+    } else {
+      expect(keeps?.textContent).toContain(`"from":"${shown}"`);
+      expect(save).toHaveProperty('disabled', false);
+    }
   });
 
   it('shows the header history and adds a permit from a date to the header with the period', async () => {

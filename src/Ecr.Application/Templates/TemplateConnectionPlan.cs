@@ -11,7 +11,11 @@ namespace Ecr.Application.Templates;
 /// <param name="Methodology">Methodology version that gives the result.</param>
 /// <param name="OutputCode">Result.</param>
 /// <param name="WithTemplate">Every such script names the table together with its template.</param>
-public sealed record ColumnFit(int ColumnDefId, string TableCode, MethodologyVersionInfo Methodology, string OutputCode, bool WithTemplate);
+public sealed record ColumnFit(int ColumnDefId, string TableCode, MethodologyVersionInfo Methodology, string OutputCode, bool WithTemplate)
+{
+    /// <summary>The result is in a unit of another dimension than the column.</summary>
+    public bool IsOfOtherUnit { get; init; }
+}
 
 /// <summary>The decision about one column.</summary>
 /// <param name="Column">Column.</param>

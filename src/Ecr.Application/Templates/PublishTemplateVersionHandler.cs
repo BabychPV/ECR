@@ -292,6 +292,18 @@ public sealed partial class PublishTemplateVersionHandler(
         var monthInputAliases = await versionStore.ListMonthInputAliasesAsync(templateVersionId, ct).ConfigureAwait(false);
         diagnostics = [.. diagnostics, .. PublishChecks.CheckMonthInputAliases(version, monthInputAliases)];
 
+        // F250: a project made with the draft. A project of quarters has no place for a column of one month, whenever the column came.
+        if (PublishChecks.LiveTables(version.Sheets).Any(t => t.Columns.Any(c => c is { IsDeleted: false, IsMonthColumn: true })))
+        {
+            var projects = await versionStore.ListProjectsWithoutMonthsAsync(templateVersionId, ct).ConfigureAwait(false);
+            if (projects.Count > 0)
+            {
+                var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+                var named = projects.FirstOrDefault(p => Projects.ProjectVisibility.IsKnownByRole(profile, p.ProjectId));
+                diagnostics = [.. diagnostics, PublishChecks.ProjectWithoutMonths(named?.Code)];
+            }
+        }
+
         // ✎ RC16-2: ціль Lookup-колонок і Lookup-полів шапки - живий активний довідник.
         // Без сховища довідників (збирання без нього) існування цілі не перевіряється, як і в `PublishMethodologyHandler`;
         // Lookup без довідника (R16-1) відсівається завжди.

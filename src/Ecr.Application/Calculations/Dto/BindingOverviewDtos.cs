@@ -25,6 +25,9 @@ public enum BindingState
     /// <summary>The template links the output for some months, but not for this one (no binding).</summary>
     MonthNotLinked,
 
+    /// <summary>The result and the column are in units of different dimensions: the number in the column is not in the unit of the column.</summary>
+    OtherUnit,
+
     /// <summary>Switched off by a person.</summary>
     SwitchedOff,
 

@@ -5,6 +5,7 @@ import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { RegistryEntryDto } from '@/api/types';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
+import { useDocumentPeriod, type DocumentPeriod } from '@/features/documents/documentPeriod';
 import { DateOnlyInput } from '@/features/registries/rc816/DateOnlyInput';
 import { LookupEntriesStaleTimeMs } from '@/features/registries/lookupEntriesStaleTime';
 import { entryLabelsOf } from '@/features/registries/lookupEntryLabels';
@@ -45,8 +46,18 @@ function nextDay(date: string): string {
   return next.toISOString().slice(0, 10);
 }
 
-/** Default «valid from»: the day after the current permit ends inside the period, else the 1st of the period month. */
-export function defaultValidFrom(periodKey: number, currentValidTo: string | null | undefined): string {
+/**
+ * Default «valid from»: the day after the current permit ends inside the period, else the first day of the period. `period` - the days of a period
+ * that is not a month; while they are not known the date stays empty.
+ */
+export function defaultValidFrom(periodKey: number, currentValidTo: string | null | undefined, period: DocumentPeriod | null = null): string {
+  if (period !== null) {
+    if (period.start === null || period.end === null) return '';
+    const endsInside = typeof currentValidTo === 'string' && currentValidTo.slice(0, 10) >= period.start && currentValidTo.slice(0, 10) <= period.end;
+
+    return endsInside ? nextDay(currentValidTo) : period.start;
+  }
+
   const month = `${String(Math.floor(periodKey / 100))}-${String(periodKey % 100).padStart(2, '0')}`;
   if (typeof currentValidTo === 'string' && currentValidTo.slice(0, 7) === month) return nextDay(currentValidTo);
 
@@ -76,9 +87,10 @@ export function AddRowPermitForm(props: AddRowPermitFormProps): JSX.Element {
   const addLoading = usePendingLoading(add.isPending);
 
   const current = entries.data?.find((entry) => entry.id === currentEntryId);
+  const documentPeriod = useDocumentPeriod(periodKey);
   const [entryId, setEntryId] = useState<string | null>(null);
   const [validFrom, setValidFrom] = useState<string | null>(null);
-  const from = validFrom ?? defaultValidFrom(periodKey, current?.validTo);
+  const from = validFrom ?? defaultValidFrom(periodKey, current?.validTo, documentPeriod);
 
   const list = (entries.data ?? []).filter((entry) => entry.id !== currentEntryId);
   const labels = entryLabelsOf(list);
@@ -141,7 +153,7 @@ export function AddRowPermitForm(props: AddRowPermitFormProps): JSX.Element {
           }}
         />
         {/* F13 p220 j7: no «— from 01.10» preview before a permit is picked. */}
-        {chosenLabel !== null && (
+        {chosenLabel !== null && from !== '' && (
           <Text size="xs" c="dimmed" data-add-keeps="">
             {t(header ? 'permits.header.addKeeps' : 'permits.history.addKeeps', {
               current: currentLabel ?? '—',
@@ -151,7 +163,7 @@ export function AddRowPermitForm(props: AddRowPermitFormProps): JSX.Element {
             })}
           </Text>
         )}
-        {!from.endsWith('-01') && (
+        {from !== '' && !from.endsWith('-01') && (
           <Text size="xs" c="statusWarning" data-add-split-hint="">
             {header ? t('permits.header.addSplitHint') : t('permits.history.addSplitHint')}
           </Text>
@@ -203,7 +215,7 @@ export function AddRowPermitForm(props: AddRowPermitFormProps): JSX.Element {
           <Button size="xs" variant="default" onClick={props.onCancel}>
             {t('common.cancel')}
           </Button>
-          <Button size="xs" type="submit" loading={addLoading} disabled={chosen === undefined}>
+          <Button size="xs" type="submit" loading={addLoading} disabled={chosen === undefined || from === ''}>
             {t('permits.history.addSubmit')}
           </Button>
         </Group>

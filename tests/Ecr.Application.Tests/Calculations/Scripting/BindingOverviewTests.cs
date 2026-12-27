@@ -234,6 +234,31 @@ public sealed class BindingOverviewTests
             version.Issues.Select(i => (i.State, Assert.Single(i.OutputCodes), i.Counts.Columns)));
     }
 
+    /// <summary>
+    /// OUT_A is in t: with a column in kg nothing is wrong, the number is converted. With a column in m3 the page says so, and the publication does not
+    /// connect such a pair by itself.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task A_result_and_a_column_of_other_dimensions_are_named_and_not_connected()
+    {
+        Script(Text);
+        AddLive(100, "T1", Column(1, "OUT_A") with { UnitId = ScriptTestKit.Kg });
+        AddLive(200, "T2", Column(2, "OUT_A") with { UnitId = ScriptTestKit.CubicMetre });
+        Bind(100, 1, "OUT_A");
+        Bind(200, 2, "OUT_A");
+
+        var version = Assert.Single((await SummaryAsync()).TemplateVersions);
+
+        Assert.Equal(1, version.Automatic.Columns);
+        Assert.Equal(["T2"], Assert.Single(version.Issues, i => i.State == BindingState.OtherUnit).TableCodes);
+
+        _facts.Clear();
+        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(PublishAsync);
+        Assert.Equal("err.ECR-CALC-0422.outputUnitOfOtherDimension", refusal.Details!["messageKey"]);
+        Assert.Equal([1], _facts.Select(f => f.ColumnDefId));
+    }
+
     /// <summary>The same problem in several tables is one line; another set of outputs is another line.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
@@ -430,7 +455,7 @@ public sealed class BindingOverviewTests
                      ?? new LiveColumn(columnId, "C" + columnId, CellDataType.Calculated, false, null, null);
         _facts.Add(new BindingFact(
             _facts.Count + 1, tableId, columnId, column.Code, column.DataType, column.IsMonthColumn, column.MonthNumber, deleted,
-            output, match, active));
+            output, match, active, column.UnitId));
     }
 
     /// <summary>Runs the real publication step over the same tables and keeps what it added.</summary>
@@ -448,12 +473,12 @@ public sealed class BindingOverviewTests
             new ScriptMaterializeOptions(Publish: true), default);
     }
 
-    private GetBindingSummaryHandler Summary() => new(_bindings, _drafts, _store, MonthColumnCodes.Default, _access, _user, _clock);
+    private GetBindingSummaryHandler Summary() => new(_bindings, _drafts, _store, MonthColumnCodes.Default, _access, _user, _clock, ScriptTestKit.Catalog());
 
     private Task<BindingSummaryDto> SummaryAsync() => Summary().HandleAsync(MethodologyId, default);
 
     private Task<PagedResult<BindingRowDto>> ListAsync(BindingListFilter filter, CursorRequest page)
-        => new GetBindingPageHandler(_bindings, _drafts, _store, MonthColumnCodes.Default, _access, _user, _clock)
+        => new GetBindingPageHandler(_bindings, _drafts, _store, MonthColumnCodes.Default, _access, _user, _clock, ScriptTestKit.Catalog())
             .HandleAsync(MethodologyId, filter, page, default);
 
     private static BoundTemplateVersion Version(int id, int templateId, TemplateVersionStatus status = TemplateVersionStatus.Published)

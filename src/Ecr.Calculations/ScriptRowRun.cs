@@ -258,7 +258,7 @@ internal sealed class ScriptRowRun(
         if (statement.UnitCode is { } unitCode && runtime.UnitIds.TryGetValue(unitCode, out var unitId))
         {
             CalculationSteps.EmitValue(
-                values, _version, binding, numeric, trace, statement.Name, value, unitId, _substance,
+                values, _version, binding, input.TableDefId, numeric, trace, statement.Name, value, unitId, _substance,
                 CalculationResultKind.Intermediate);
         }
         else
@@ -354,7 +354,7 @@ internal sealed class ScriptRowRun(
         }
 
         CalculationSteps.EmitValue(
-            values, _version, binding, numeric, trace, statement.Code, value, unitId,
+            values, _version, binding, input.TableDefId, numeric, trace, statement.Code, value, unitId,
             statement.SubstanceVar is null ? null : _substance, CalculationResultKind.Output);
     }
 
@@ -367,7 +367,7 @@ internal sealed class ScriptRowRun(
         if (binding.Outputs.FirstOrDefault(o => string.Equals(o.Code, code, StringComparison.OrdinalIgnoreCase)) is { } target)
         {
             CalculationSteps.EmitValue(
-                values, _version, binding, numeric, trace, code, value, target.UnitId, null, CalculationResultKind.Output);
+                values, _version, binding, input.TableDefId, numeric, trace, code, value, target.UnitId, null, CalculationResultKind.Output);
         }
     }
 

@@ -185,6 +185,48 @@ public sealed partial class MethodologyScriptEndToEndTests
     }
 
     /// <summary>
+    /// A result in tonnes and a column in cubic metres: no number of the one is a number of the other. The publish that would connect them is
+    /// refused with both units named and writes nothing; a column in kg takes the result, and its number is converted.
+    /// </summary>
+    [Theory]
+    [InlineData(209811, "m3", false)]
+    [InlineData(209812, "kg", true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Publish_does_not_bind_a_result_to_a_column_in_a_unit_of_another_dimension(int periodKey, string columnUnit, bool isBound)
+    {
+        var s = await ArrangeAsync(periodKey, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        var column = s.Calculated.Single().Id;
+        await using (var db = s.Builder.CreateContext())
+        {
+            var unitId = await db.Units.Where(u => u.Code == columnUnit).Select(u => u.Id).SingleAsync().ConfigureAwait(true);
+            (await db.ColumnDefs.SingleAsync(c => c.Id == column).ConfigureAwait(true)).SetUnit(unitId);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+        var m = await CreateScriptVersionAsync(u.Author, isBound ? "K" : "W").ConfigureAwait(true);
+        await SaveOutputsAsync(u.Author, m, s, ["OUT_A"]).ConfigureAwait(true);
+
+        using var response = await PublishRawAsync(u.Publisher, m, "2099-01-01").ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+
+        var bound = await ActiveBindingsAsync(s, m.MethodologyId).ConfigureAwait(true);
+        if (isBound)
+        {
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode}: {body}\n{app.ErrorsText}");
+            Assert.Equal(["OUT_A"], bound.Select(b => b.Output));
+            return;
+        }
+
+        Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{(int)response.StatusCode}: {body}");
+        Assert.Contains("err.ECR-CALC-0422.outputUnitOfOtherDimension", body, StringComparison.Ordinal);
+        Assert.Contains("m3", body, StringComparison.Ordinal);
+        Assert.Empty(bound);
+    }
+
+    /// <summary>
     /// The column is bound to an output that the new script no longer has: it is not a second output of this version, so the
     /// publish binds the output of the script and leaves the old binding as it is.
     /// </summary>

@@ -195,7 +195,11 @@ public sealed class GenericCalculationModule(
             string.IsNullOrWhiteSpace(categoryRule) ? null : categoryRule,
             substanceCodes,
             string.IsNullOrWhiteSpace(categoryRule) ? null : KnownCategoriesOf(constants, libraries),
-            SourceDocuments: sourceValues);
+            SourceDocuments: sourceValues)
+        {
+            OutputUnits = await JobBatchedReads
+                .OutputUnitsAsync(bindingStore, unitCatalog, methodology.MethodologyId, ct).ConfigureAwait(false),
+        };
     }
 
     /// <summary>
@@ -571,13 +575,13 @@ public sealed class GenericCalculationModule(
         // Рівень рядка: виходи «раз на рядок» і проміжні значення видимих Row-формул.
         foreach (var output in outputs.Where(o => !o.IsPerSubstance))
         {
-            CalculationSteps.EmitValue(values, version, binding, numeric, trace, output.Code, rowContext.GetFormulaResult(output.Code),
+            CalculationSteps.EmitValue(values, version, binding, input.TableDefId, numeric, trace, output.Code, rowContext.GetFormulaResult(output.Code),
                  output.UnitId, substance: null, CalculationResultKind.Output);
         }
 
         foreach (var formula in VisibleIntermediates(rowFormulas, outputCodes))
         {
-            CalculationSteps.EmitValue(values, version, binding, numeric, trace, formula.Code, rowContext.GetFormulaResult(formula.Code),
+            CalculationSteps.EmitValue(values, version, binding, input.TableDefId, numeric, trace, formula.Code, rowContext.GetFormulaResult(formula.Code),
                  formula.OutputUnitId!.Value, substance: null, CalculationResultKind.Intermediate);
         }
 
@@ -672,13 +676,13 @@ public sealed class GenericCalculationModule(
 
             foreach (var output in perSubstanceOutputs)
             {
-                CalculationSteps.EmitValue(values, version, binding, numeric, trace, output.Code, context.GetFormulaResult(output.Code),
+                CalculationSteps.EmitValue(values, version, binding, input.TableDefId, numeric, trace, output.Code, context.GetFormulaResult(output.Code),
                      output.UnitId, substance, CalculationResultKind.Output);
             }
 
             foreach (var formula in substanceIntermediates)
             {
-                CalculationSteps.EmitValue(values, version, binding, numeric, trace, formula.Code, context.GetFormulaResult(formula.Code),
+                CalculationSteps.EmitValue(values, version, binding, input.TableDefId, numeric, trace, formula.Code, context.GetFormulaResult(formula.Code),
                      formula.OutputUnitId!.Value, substance, CalculationResultKind.Intermediate);
             }
         }
