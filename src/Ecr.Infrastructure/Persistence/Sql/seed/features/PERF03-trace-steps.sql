@@ -66,7 +66,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'document.stepTrace.readTimes', N'ru', N'Прочитано несколько раз ({count}) с разными результатами, поэтому одно значение не показано'),
     (N'document.stepTrace.readTableGone', N'ru', N'Таблица, которой в документе больше нет'),
     (N'document.stepTrace.readsLeftOut', N'ru', N'Показано не всё, что этот шаг прочитал из других таблиц: запись шага ограничена по длине. На значение шага это не влияет.'),
-    (N'document.stepTrace.readsHidden', N'ru', N'Этот шаг прочитал и данные, к которым у вас нет доступа. Если они вам нужны, попросите доступ у администратора.'),
+    (N'document.stepTrace.readsHidden', N'ru', N'Часть этого шага не показана из-за ваших прав доступа. Если она вам нужна, обратитесь к администратору.'),
     (N'document.stepErrorRows.traceOff', N'kz', N'Қате болған қадам көрінбейді: соңғы қайта есептеу әдістеменің ({methodologies}) аралық қадамдарын сақтамады — трассалау өшірулі. Әдістеме формулаларын өңдеу құқығы бар пайдаланушы оны қоса алады; қайта есептегеннен кейін мұнда қатесі бар қадам мен оның кірістері көрінеді.'),
     (N'document.stepErrorRows.traceOffLink', N'kz', N'{methodology} әдістемесін трассалау'),
     (N'document.stepErrorRows.showStep', N'kz', N'қадамды көрсету'),
@@ -82,7 +82,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'document.stepTrace.readTimes', N'kz', N'Бірнеше рет ({count}) оқылды, нәтижелері әртүрлі, сондықтан бір мән көрсетілмейді'),
     (N'document.stepTrace.readTableGone', N'kz', N'Құжатта енді жоқ кесте'),
     (N'document.stepTrace.readsLeftOut', N'kz', N'Бұл қадам басқа кестелерден оқығанның бәрі көрсетілмеген: қадам жазбасының ұзындығы шектеулі. Қадамның мәніне бұл әсер етпейді.'),
-    (N'document.stepTrace.readsHidden', N'kz', N'Бұл қадам сізге қолжетімсіз деректерді де оқыды. Олар сізге қажет болса, әкімшіден рұқсат сұраңыз.')
+    (N'document.stepTrace.readsHidden', N'kz', N'Қол жеткізу құқықтарыңызға байланысты бұл қадамның бір бөлігі көрсетілмеген. Ол сізге қажет болса, әкімшіге жүгініңіз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -106,7 +106,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'document.stepTrace.readTimes', N'en', N'Read several times ({count}) with different results, so no single value is shown', 1),
     (N'document.stepTrace.readTableGone', N'en', N'A table the document no longer has', 1),
     (N'document.stepTrace.readsLeftOut', N'en', N'Not everything this step read from other tables is shown: the record of a step has a limited length. The value of the step is not affected.', 1),
-    (N'document.stepTrace.readsHidden', N'en', N'This step also read data you have no access to. If you need it, ask an administrator for access.', 1)
+    (N'document.stepTrace.readsHidden', N'en', N'A part of this step is not shown because of your access rights. If you need it, ask an administrator.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

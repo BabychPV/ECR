@@ -44715,7 +44715,7 @@ export interface components {
             /** @description What the step read from other tables; `null` - nothing, or nothing this reader may see. */
             reads?: null | components["schemas"]["CalculationStepReadDto"][];
             /**
-             * @description The step also read data this reader may not see. It is not named.
+             * @description A part of the step is not shown to this reader.
              * @default false
              */
             readsHidden: boolean;
@@ -44776,7 +44776,7 @@ export interface components {
              * @description Rows that counted, also those with an empty cell.
              */
             rows: number;
-            /** @description Name of the table; `null` - the document has it no more. */
+            /** @description Name of the table, or of all the read went over; `null` - the document has it no more. */
             table: null | string;
             /**
              * Format: int32

@@ -248,12 +248,22 @@ public sealed record TraceSource(string Methodology, int VersionId);
 /// <param name="Miss">Registry search the error of the step comes from; <c>null</c> - none.</param>
 /// <param name="Reads">What the step read from other tables; <c>null</c> - nothing.</param>
 /// <param name="ReadsLeftOut">The step read more than its record keeps.</param>
+/// <param name="Depends">What the value rests on; <c>null</c> - a step of plain inputs, which stand in <paramref name="Inputs"/>.</param>
 public sealed record TraceDetail(
     string? UnitCode, IReadOnlyList<TraceInput> Inputs, RegistryMiss? Miss = null, IReadOnlyList<TraceTableRead>? Reads = null,
-    bool ReadsLeftOut = false);
+    bool ReadsLeftOut = false, TraceDependencies? Depends = null);
+
+/// <summary>What the value of a step rests on.</summary>
+/// <param name="Tables">Tables with their columns; <c>null</c> - not all of it can be named.</param>
+public sealed record TraceDependencies(IReadOnlyList<TraceDependency>? Tables);
+
+/// <summary>A table the value of a step rests on.</summary>
+/// <param name="TableInstanceId">Table of the document.</param>
+/// <param name="Columns">Codes of its columns; empty - only its rows.</param>
+public sealed record TraceDependency(long TableInstanceId, IReadOnlyList<string> Columns);
 
 /// <summary>One read of another table, however many rows it went over. Codes only: names and rights are asked when a person reads it.</summary>
-/// <param name="TableInstanceId">Table of the document.</param>
+/// <param name="Tables">Tables of the document: that of the single row, or all the read went over.</param>
 /// <param name="Columns">Codes of the columns the value is made of; empty - rows were counted.</param>
 /// <param name="Conditions">Codes of the columns that decided which rows count.</param>
 /// <param name="Rows">Rows that counted, empty cells too.</param>
@@ -262,7 +272,7 @@ public sealed record TraceDetail(
 /// <param name="UnitCode">Unit of a single cell.</param>
 /// <param name="Times">More than one - the read was repeated and gave different answers.</param>
 public sealed record TraceTableRead(
-    long TableInstanceId, IReadOnlyList<string> Columns, IReadOnlyList<string> Conditions, int Rows, string? RowKey, string? Value,
+    IReadOnlyList<long> Tables, IReadOnlyList<string> Columns, IReadOnlyList<string> Conditions, int Rows, string? RowKey, string? Value,
     string? UnitCode, int Times = 1);
 
 /// <summary>Один вхід кроку — значення з того самого контексту, що рахував формулу.</summary>
@@ -274,7 +284,7 @@ public sealed record TraceTableRead(
 /// <param name="SubstanceEntryId">Речовина, для якої резолвилася константа.</param>
 /// <param name="PeriodOffset">Зсув періоду; ненульовий лише для <c>[Period-1].X</c>.</param>
 /// <param name="ShownOnly">
-/// The step reads the cell only by month (<c>row.X[m]</c>) or inside <c>a ? b : c</c>. The step shows it; it takes no row of the stored inputs
+/// The step reads it only by month (<c>row.X[m]</c>). The step shows it; it takes no row of the stored inputs
 /// of the run, which would grow by one per row and month.
 /// </param>
 public sealed record TraceInput(
@@ -377,7 +387,13 @@ public static class TraceJson
             foreach (var read in reads)
             {
                 json.WriteStartObject();
-                json.WriteNumber("table", read.TableInstanceId);
+                json.WriteStartArray("tables");
+                foreach (var table in read.Tables)
+                {
+                    json.WriteNumberValue(table);
+                }
+
+                json.WriteEndArray();
                 WriteCodes(json, "columns", read.Columns);
                 WriteCodes(json, "conditions", read.Conditions);
                 json.WriteNumber("rows", read.Rows);
@@ -395,6 +411,31 @@ public static class TraceJson
         {
             json.WriteBoolean("readsLeftOut", true);
         }
+
+        if (detail?.Depends is { } depends)
+        {
+            WriteDependencies(json, depends);
+        }
+    }
+
+    private static void WriteDependencies(Utf8JsonWriter json, TraceDependencies depends)
+    {
+        if (depends.Tables is not { } tables)
+        {
+            json.WriteNull("depends");
+            return;
+        }
+
+        json.WriteStartArray("depends");
+        foreach (var table in tables)
+        {
+            json.WriteStartObject();
+            json.WriteNumber("table", table.TableInstanceId);
+            WriteCodes(json, "columns", table.Columns);
+            json.WriteEndObject();
+        }
+
+        json.WriteEndArray();
     }
 
     private static void WriteCodes(Utf8JsonWriter json, string name, IReadOnlyList<string> codes)
@@ -445,6 +486,11 @@ public static class TraceJson
             json.WriteString("row", cell.RowKey);
             json.WriteString("column", cell.Column);
             json.WriteEndObject();
+        }
+
+        if (input.ShownOnly)
+        {
+            json.WriteBoolean("shownOnly", true);
         }
 
         json.WriteEndObject();

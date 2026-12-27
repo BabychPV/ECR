@@ -4571,7 +4571,7 @@
           },
           "readsHidden": {
             "default": false,
-            "description": "The step also read data this reader may not see. It is not named.",
+            "description": "A part of the step is not shown to this reader.",
             "type": "boolean"
           },
           "readsLeftOut": {
@@ -4705,7 +4705,7 @@
             "type": "integer"
           },
           "table": {
-            "description": "Name of the table; `null` - the document has it no more.",
+            "description": "Name of the table, or of all the read went over; `null` - the document has it no more.",
             "type": [
               "null",
               "string"
@@ -6426,7 +6426,7 @@
               },
               {
                 "$ref": "#/components/schemas/RegistryMissDto",
-                "description": "The registry search that found nothing (`#N/A`); `null` - another error, not recorded, or the reader may not read that registry or one of the inputs."
+                "description": "The registry search that found nothing (`#N/A`); `null` - another error, not recorded, or the reader may not read that registry or\none of the inputs."
               }
             ]
           },

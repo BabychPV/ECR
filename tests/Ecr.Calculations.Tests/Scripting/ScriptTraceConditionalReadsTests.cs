@@ -8,19 +8,19 @@ using Xunit;
 namespace Ecr.Calculations.Tests.Scripting;
 
 /// <summary>
-/// A step with <c>a ? b : c</c> names what was really read: the inputs of the condition and of the branch taken, not of the other one.
+/// A step with <c>a ? b : c</c> names the inputs of the whole expression: the condition and both branches. It does not say which branch was taken.
 /// </summary>
 public sealed class ScriptTraceConditionalReadsTests
 {
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Requirement", "trace-conditional-reads")]
-    [InlineData("output Y: kg = row.A > 5 ? row.B * 2 : row.C;", 6, "A = 7, B = 3")]
-    [InlineData("output Y: kg = row.A > 9 ? row.B * 2 : row.C;", 4, "A = 7, C = 4")]
-    [InlineData("output Y: kg = row.A > 5 ? (row.B > 5 ? row.D : row.C) : row.D;", 4, "A = 7, B = 3, C = 4")]
-    [InlineData("output Y: kg = row.D + (row.A > 5 ? row.B : row.C);", 4, "D = 1, A = 7, B = 3")]
-    [InlineData("output Y: kg = Sum(G.V) > 5 ? row.B : row.C;", 3, "B = 3")]
-    public async Task A_step_names_the_inputs_of_the_condition_and_of_the_branch_taken(string body, int value, string expected)
+    [InlineData("output Y: kg = row.A > 5 ? row.B * 2 : row.C;", 6, "A = 7, B = 3, C = 4")]
+    [InlineData("output Y: kg = row.A > 9 ? row.B * 2 : row.C;", 4, "A = 7, B = 3, C = 4")]
+    [InlineData("output Y: kg = row.A > 5 ? (row.B > 5 ? row.D : row.C) : row.D;", 4, "A = 7, B = 3, D = 1, C = 4")]
+    [InlineData("output Y: kg = row.D + (row.A > 5 ? row.B : row.C);", 4, "D = 1, A = 7, B = 3, C = 4")]
+    [InlineData("output Y: kg = Sum(G.V) > 5 ? row.B : row.C;", 3, "B = 3, C = 4")]
+    public async Task A_step_names_the_inputs_of_the_condition_and_of_both_branches(string body, int value, string expected)
     {
         var output = await RunAsync(body);
 
@@ -28,18 +28,18 @@ public sealed class ScriptTraceConditionalReadsTests
         Assert.Equal(expected, InputsOf(output, "Y"));
     }
 
-    /// <summary>The step says it; the stored inputs of the run (<c>calc.CalculationInput</c>) stay those they were.</summary>
+    /// <summary>The stored inputs of the run (<c>calc.CalculationInput</c>) are the same ones.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Requirement", "trace-conditional-reads")]
-    [InlineData("output Y: kg = row.A > 5 ? row.B : row.C;", "")]
-    [InlineData("output Y: kg = (row.A > 5 ? row.B : row.C) + row.A;", "A")]
-    [InlineData("output Y: kg = row.A + (row.A > 5 ? row.B : row.C);", "A")]
-    public async Task The_stored_inputs_of_the_run_stay_as_they_were(string body, string stored)
+    [InlineData("output Y: kg = row.A > 5 ? row.B : row.C;")]
+    [InlineData("output Y: kg = (row.A > 5 ? row.B : row.C) + row.A;")]
+    [InlineData("output Y: kg = row.A + (row.A > 5 ? row.B : row.C);")]
+    public async Task The_stored_inputs_of_the_run_are_the_same_ones(string body)
     {
         var output = await RunAsync(body);
 
-        Assert.Equal(stored, string.Join(',', (output.Inputs ?? []).Select(i => i.ArgumentCode)));
+        Assert.Equal("A,B,C", string.Join(',', (output.Inputs ?? []).Select(i => i.ArgumentCode)));
     }
 
     private static async Task<CalculationOutput> RunAsync(string body)

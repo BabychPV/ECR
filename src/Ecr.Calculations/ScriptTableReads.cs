@@ -23,6 +23,47 @@ internal sealed record TableReadShape(
         return new TableReadShape(values, conditions);
     }
 
+    /// <summary>
+    /// Whether a step tells more than its plain inputs: a read by month or of another table. By the text only, so all steps of one
+    /// formula are recorded alike.
+    /// </summary>
+    /// <param name="root">Expression.</param>
+    public static bool TellsMore(AstNode root)
+    {
+        var pending = new Stack<AstNode>();
+        pending.Push(root);
+        while (pending.TryPop(out var node))
+        {
+            switch (node)
+            {
+                case FunctionNode { Name: "$agg" or "$month" }:
+                    return true;
+
+                case BinaryNode binary:
+                    pending.Push(binary.Left);
+                    pending.Push(binary.Right);
+                    break;
+
+                case UnaryNode unary:
+                    pending.Push(unary.Operand);
+                    break;
+
+                case FunctionNode function:
+                    foreach (var argument in function.Arguments)
+                    {
+                        pending.Push(argument);
+                    }
+
+                    break;
+
+                default:
+                    break;
+            }
+        }
+
+        return false;
+    }
+
     private static void Collect(
         CompiledScript script, string alias, AstNode? root, List<(string Column, AstNode? Month)> found,
         List<(string Column, AstNode? Month)> inner)
@@ -91,10 +132,7 @@ internal sealed class TableReadLog
     /// <summary>Reads one step keeps; what is over is told as left out.</summary>
     internal const int MaxReads = 20;
 
-    /// <summary>
-    /// Columns all reads of one step name together. A read is kept whole or not at all: the rights of the reader are asked by its columns, so a
-    /// shortened list would show what it should not.
-    /// </summary>
+    /// <summary>Columns all reads of one step name together. A read is kept whole or not at all.</summary>
     internal const int MaxColumns = 100;
 
     /// <summary>Characters of a text a formula got.</summary>
@@ -107,7 +145,7 @@ internal sealed class TableReadLog
 
     private sealed class Entry
     {
-        public required TraceTableRead Read { get; init; }
+        public required TraceTableRead Read { get; set; }
 
         public int Times { get; set; }
 
@@ -127,6 +165,12 @@ internal sealed class TableReadLog
             var known = _entries[place];
             known.Times++;
             known.Differs |= known.Read.Value != read.Value || known.Read.Rows != read.Rows || known.Read.RowKey != read.RowKey;
+            if (!known.Read.Tables.SequenceEqual(read.Tables))
+            {
+                known.Differs = true;
+                known.Read = known.Read with { Tables = [.. known.Read.Tables.Union(read.Tables)] };
+            }
+
             return;
         }
 

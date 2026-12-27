@@ -436,7 +436,7 @@ public sealed class ScriptCalculationModule(
                 instance);
             foreach (var (owner, alias, read) in tables)
             {
-                context.SetAliasRows(owner, alias, wholeYear ? read.All : read.OfMonth, read.Table);
+                context.SetAliasRows(owner, alias, wholeYear ? read.All : read.OfMonth, read.Tables);
             }
 
             new ScriptRowRun(context, runtime, binding, input, numeric, steps, results, all, limits, MaxRowEvaluationSteps, ct).Run();

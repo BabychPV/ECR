@@ -64,8 +64,10 @@ internal sealed record AliasRow(string RowKey, IReadOnlyDictionary<string, Calcu
 /// </param>
 internal sealed record AliasRows(IReadOnlyList<AliasRow> All, IReadOnlyList<AliasRow> OfMonth)
 {
-    /// <summary>The table itself, also when it has no rows; <c>null</c> - the document has no such table.</summary>
-    public InstanceData? Table { get; init; }
+    /// <summary>
+    /// The tables themselves, also those without rows: the code of a table is unique on its sheet only. Empty - the document has none.
+    /// </summary>
+    public IReadOnlyList<InstanceData> Tables { get; init; } = [];
 
     /// <summary>Whether a number of the month counts other rows than one of the year.</summary>
     public bool HasLate => !ReferenceEquals(All, OfMonth);
@@ -605,11 +607,11 @@ public sealed class ScriptRuntime
         var late = await LateRowsAsync(chosen, current.Reference, instances, ct).ConfigureAwait(false);
         var result = new List<AliasRow>();
         var ofMonth = new List<AliasRow>();
-        InstanceData? first = null;
+        var tables = new List<InstanceData>(chosen.Count);
         foreach (var instance in chosen.OrderBy(i => i.TableInstanceId))
         {
             var data = await InstanceAsync(instance.TableInstanceId, ct).ConfigureAwait(false);
-            first ??= data;
+            tables.Add(data);
 
             // ✎ PSS-08: екземпляр того самого періоду, що й прогін, — зріз з дефолтами й рядки з кешу виклику: рівно те, що
             // `BuildAsync` прочитав би сам (зріз за періодом екземпляра, рядки за періодом прогону — тут це той самий
@@ -662,7 +664,7 @@ public sealed class ScriptRuntime
             }
         }
 
-        return new AliasRows(result, ofMonth.Count == result.Count ? result : ofMonth) { Table = first };
+        return new AliasRows(result, ofMonth.Count == result.Count ? result : ofMonth) { Tables = tables };
     }
 
     private static readonly IReadOnlyList<AliasRow> NoRowsOfAlias = [];
