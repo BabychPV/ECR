@@ -62,7 +62,7 @@ public sealed record SplitMonthDto(
 /// <param name="Total">The stored value (the sum once split; the single «unsplit» value before).</param>
 /// <param name="Parts">Entered part values by part number (A, B, …); <c>null</c> — not entered.</param>
 /// <param name="IsSplit">Every part holds a value (the cell no longer blocks Submit). F200: the parts of a calculated number must also give it.</param>
-/// <param name="IsCalculated">F200: the number is calculated. It may be divided. A number of the formula never blocks Submit, one put by hand in its place does until it is divided. Its parts without <c>IsSplit</c> are out of date.</param>
+/// <param name="IsCalculated">F200: the number is calculated. It may be divided. The number of a formula never blocks Submit; one a person put over the formula does until <c>IsSplit</c>. Parts of a formula without <c>IsSplit</c> are out of date.</param>
 public sealed record CellSplitValueDto(string ColumnCode, decimal? Total, IReadOnlyList<decimal?> Parts, bool IsSplit, bool IsCalculated = false);
 
 /// <summary>j2/jh3: save the parts of month cells (partial save allowed — a cell whose parts are all entered gets the total).</summary>

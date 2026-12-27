@@ -46051,7 +46051,7 @@ export interface components {
             /** @description The month column. */
             columnCode: string;
             /**
-             * @description F200: the number is calculated. It may be divided. A number of the formula never blocks Submit, one put by hand in its place does until it is divided. Its parts without `IsSplit` are out of date.
+             * @description F200: the number is calculated. It may be divided. The number of a formula never blocks Submit; one a person put over the formula does until `IsSplit`. Parts of a formula without `IsSplit` are out of date.
              * @default false
              */
             isCalculated: boolean;
