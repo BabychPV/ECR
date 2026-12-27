@@ -184,12 +184,25 @@ public sealed partial class DocumentVersionMigrationTests
     private static Task<(HttpStatusCode Status, string Body)> MovesAsync(HttpClient client, Scenario s)
         => MovesAsync(client, s.Doc.DocumentId, s.Doc.PeriodKey.Value);
 
+    /// <remarks>
+    /// Which projects are moving is read every two seconds (<c>MigratingProjectsRefresher</c>): right after a move the document may still be refused as one that
+    /// is being moved, and the text says to try again in a moment. So does this.
+    /// </remarks>
     private static async Task<(HttpStatusCode Status, string Body)> MovesAsync(HttpClient client, long documentId, int periodKey)
     {
-        using var response = await client.GetAsync(new Uri(
-            string.Create(CultureInfo.InvariantCulture, $"/api/v1/documents/{documentId}/version-moves?periodKey={periodKey}"),
-            UriKind.Relative)).ConfigureAwait(false);
-        return (response.StatusCode, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+        for (var attempt = 0; ; attempt++)
+        {
+            using var response = await client.GetAsync(new Uri(
+                string.Create(CultureInfo.InvariantCulture, $"/api/v1/documents/{documentId}/version-moves?periodKey={periodKey}"),
+                UriKind.Relative)).ConfigureAwait(false);
+            var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            if (attempt == 60 || response.StatusCode != HttpStatusCode.Conflict || !body.Contains("structureChanging", StringComparison.Ordinal))
+            {
+                return (response.StatusCode, body);
+            }
+
+            await Task.Delay(500).ConfigureAwait(false);
+        }
     }
 
     /// <summary>The real writer: the record of the move is written, then the move fails.</summary>
