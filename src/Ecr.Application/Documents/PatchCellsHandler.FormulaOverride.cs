@@ -106,7 +106,7 @@ public sealed partial class PatchCellsHandler
 
         var upserts = new List<CellRecord>(planned.Upserts.Count);
         var deletes = new List<CellAddress>(planned.Deletes.Count);
-        var restoreCandidates = new List<(CellAddress Address, (string, int) Key)>();
+        var restoreCandidates = new List<(CellAddress Address, (string RowKey, int ColumnDefId) Key)>();
 
         foreach (var upsert in planned.Upserts)
         {
