@@ -227,17 +227,17 @@ public sealed class AcceptSourceUnitChangeHandler(
         // Одиницю з позначки могли прибрати з довідника до рішення — це той
         // самий випадок «її спершу треба завести», що й відсутній id.
         if (requestedSourceUnitId is null
-            && map.PendingSourceUnitId is { } pending
+            && map is { PendingSourceUnitId: { } pending, PendingSourceUnitCode: { } pendingCode }
             && !await sources.UnitExistsAsync(pending, ct).ConfigureAwait(false))
         {
             throw new BusinessRuleException(
                 ErrorCodes.SourceUnitChanged,
-                $"Одиниці «{map.PendingSourceUnitCode}» немає в довіднику: спершу заведіть її.",
+                $"Одиниці «{pendingCode}» немає в довіднику: спершу заведіть її.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-INT-0422.pendingUnitNotInCatalog",
                     ["sourceField"] = map.SourceField,
-                    ["unitCode"] = map.PendingSourceUnitCode,
+                    ["unitCode"] = pendingCode,
                 });
         }
 
