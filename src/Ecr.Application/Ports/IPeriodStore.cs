@@ -209,6 +209,28 @@ public interface IPeriodStore
     }
 
     /// <summary>
+    /// The months each document may not be typed into, by the rule of its template and with the months opened for one document alone; a month the project
+    /// does not have counts as closed. The real store asks for all of them in one command.
+    /// </summary>
+    /// <param name="documentIds">Documents.</param>
+    /// <param name="periodKeys">Months.</param>
+    /// <param name="ct">Cancellation.</param>
+    public async Task<IReadOnlyCollection<CalculationTarget>> FindClosedMonthsAsync(
+        IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        var closed = new List<CalculationTarget>();
+        foreach (var period in periodKeys)
+        {
+            var states = await FindPeriodStatesOfDocumentsAsync(documentIds, period, ct).ConfigureAwait(false);
+            closed.AddRange(states.Where(s => s.Value is null or Ecr.Domain.Enums.PeriodState.Closed)
+                .Select(s => new CalculationTarget(s.Key, new Ecr.Domain.ValueObjects.PeriodKey(period))));
+        }
+
+        return closed;
+    }
+
+    /// <summary>
     /// ✎ D-603/D-118 (пакетний запис): <see cref="HasReopenedSheetAsync"/> для багатьох документів одного періоду —
     /// документи, у яких відповідь «так».
     /// </summary>

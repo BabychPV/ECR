@@ -163,7 +163,8 @@ public sealed partial class IntegrationCellPatcher(
                 w.PeriodKey,
                 [.. w.Cells.Select(c => new PlannedCell(c.RowKey, c.ColumnDefId, c.Value)
                 {
-                    Governed = c.Governed, Waiting = c.Waiting, Source = c.Source, OwnMonth = c.OwnMonth, YearWindow = c.YearWindow,
+                    Governed = c.Governed, JustBound = c.JustBound, Waiting = c.Waiting, Source = c.Source, OwnMonth = c.OwnMonth,
+                    YearWindow = c.YearWindow,
                 })],
                 rowsOf: null))
             .ToList();
@@ -242,6 +243,12 @@ public sealed partial class IntegrationCellPatcher(
     {
         /// <summary>✎ D-603: "manual" is decided only by the override mark, not the log (<see cref="IntegrationCellValue.Governed"/>).</summary>
         public bool Governed { get; init; }
+
+        /// <summary>Bound a moment ago (<see cref="IntegrationCellValue.JustBound"/>).</summary>
+        public bool JustBound { get; init; }
+
+        /// <summary>The journal of changes says whether a person holds the cell; for a cell bound a moment ago the mark says so too.</summary>
+        public bool ByJournal => !Governed || JustBound;
 
         /// <summary>What brings the value (<see cref="IntegrationCellValue.Waiting"/>).</summary>
         public WaitingValueSource? Waiting { get; init; }
@@ -571,7 +578,7 @@ public sealed partial class IntegrationCellPatcher(
                 yield return new OwnerCellsAtCommit.Cell(
                     target.TableInstanceId, target.DocumentId, target.TableDefId, month, cell.RowKey, cell.ColumnDefId,
                     cell.YearWindow?.BindingId, cell.YearWindow?.WindowStartUtc,
-                    cell.Governed ? null : target.LastHumanEntry.GetValueOrDefault($"{cell.RowKey}:{code}"));
+                    cell.ByJournal ? target.LastHumanEntry.GetValueOrDefault($"{cell.RowKey}:{code}") : null, cell.Governed);
             }
         }
     }
@@ -944,7 +951,7 @@ public sealed partial class IntegrationCellPatcher(
         foreach (var target in targets)
         {
             await PlanStepAsync(target, async () =>
-                manual[target] = target.Cells.All(c => c.Governed)
+                manual[target] = !target.Cells.Any(c => c.ByJournal)
                     ? HumanEntries.None()
                     : target.Routing is not null
                         ? await UnderCodesOfTodayAsync(
@@ -1344,9 +1351,9 @@ public sealed partial class IntegrationCellPatcher(
             //
             // ✎ D-603: a cell under a PI binding (`Governed`) is judged ONLY by the manual value mark
             // (`doc.CellFormulaOverride`): the log lies here — a human who erased the manual value leaves the last
-            // entry human, and PI would never return.
+            // entry human, and PI would never return. Only a cell bound a moment ago is asked both ways: an emptied cell holds nothing there.
             var address = $"{cell.RowKey}:{column.Code}";
-            if (cell.Governed ? overridden.Contains(address) : manual.Contains(address))
+            if ((cell.Governed && overridden.Contains(address)) || (cell.ByJournal && manual.Contains(address)))
             {
                 kept.Add(address);
                 continue;

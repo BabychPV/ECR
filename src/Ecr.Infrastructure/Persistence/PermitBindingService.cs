@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/PermitBindingService.cs
+using System.Data;
 using System.Globalization;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
@@ -10,6 +11,7 @@ using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Expressions.Evaluation;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -87,7 +89,7 @@ public sealed partial class PermitBindingService(
 
         var views = await bindings.ListActiveRowsAsync(createdTableDefIds, ct).ConfigureAwait(false);
         var created = 0;
-        var changed = new List<(long RowId, int ColumnId)>();
+        var changed = new List<PermitChangedCell>();
         long entryInstanceId = 0;
 
         var bounds = await periods.FindPeriodBoundsAsync(documentId, periodKey.Value, ct).ConfigureAwait(false);
@@ -178,9 +180,11 @@ public sealed partial class PermitBindingService(
             var known = await KnownRowsAsync(documentId, periodKey, instanceId, view.Binding.SheetTableDefId, year?.First, ct)
                 .ConfigureAwait(false);
             WarnDeleted(known, plan.Rows, warnings);
-            created += await InsertRowsAsync(
-                    documentId, periodKey, instanceId, view, plan.Rows, known, warnings, changed, ct)
-                .ConfigureAwait(false);
+            created += year is null
+                ? await InsertRowsAsync(documentId, periodKey, instanceId, view, plan.Rows, known, warnings, changed, ct)
+                    .ConfigureAwait(false)
+                : await InsertRowsOfYearAsync(documentId, periodKey, instanceId, view, plan.Rows, known, year, warnings, changed, ct)
+                    .ConfigureAwait(false);
             _ = await UpdateExistingAsync(
                     documentId, periodKey, instanceId, view, plan.Rows, known, warnings, changed, ct, year: year)
                 .ConfigureAwait(false);
@@ -200,7 +204,11 @@ public sealed partial class PermitBindingService(
         return materialized with
         {
             Recalculation = await outbox
-                .AddDocumentsForCallerAsync([(projectId, new CalculationTarget(documentId, periodKey))], [], ct).ConfigureAwait(false),
+                .AddDocumentsForCallerAsync(
+                    [.. materialized.ChangedCells.Select(c => c.PeriodKey).Distinct().Order()
+                        .Select(p => (projectId, new CalculationTarget(documentId, new PeriodKey(p))))],
+                    [], ct)
+                .ConfigureAwait(false),
         };
     }
 
@@ -221,7 +229,7 @@ public sealed partial class PermitBindingService(
         long documentId,
         int created,
         List<PermitBindingIssue> warnings,
-        IReadOnlyList<(long RowId, int ColumnId)>? changed = null,
+        IReadOnlyList<PermitChangedCell>? changed = null,
         long entryInstanceId = 0)
     {
         foreach (var warning in warnings)
@@ -272,8 +280,8 @@ public sealed partial class PermitBindingService(
     }
 
     /// <summary>
-    /// The rows the table has in the month, deleted ones included. With <paramref name="firstMonth"/> also the rows deleted there: a year
-    /// sheet has one set of rows, so what was deleted for the year does not come back with the next month.
+    /// The rows the table has in the month, deleted ones included. With <paramref name="firstMonth"/> also the rows of that month: a year
+    /// sheet has one set of rows, so what was deleted for the year does not come back with the next month, and a new row goes there too.
     /// </summary>
     /// <remarks>
     /// One command. The caller holds the lock of the sheet for the month, so nobody adds a row between this and the insert.
@@ -283,7 +291,11 @@ public sealed partial class PermitBindingService(
     {
         var rows = db.TableRows.AsNoTracking()
             .Where(r => r.PeriodKeyValue == periodKey.Value && r.TableInstanceId == instanceId)
-            .Select(r => new ExistingRow { Id = r.Id, Key = r.RowKeyValue, IsDeleted = r.IsDeleted, Ordinal = r.Ordinal, OfFirstMonth = false });
+            .Select(r => new ExistingRow
+            {
+                Id = r.Id, Key = r.RowKeyValue, IsDeleted = r.IsDeleted, Ordinal = r.Ordinal,
+                InstanceId = r.TableInstanceId, OfFirstMonth = false,
+            });
         if (firstMonth is { } first)
         {
             rows = rows.Concat(
@@ -291,10 +303,11 @@ public sealed partial class PermitBindingService(
                 where instance.PeriodKeyValue == first.Value && instance.DocumentId == documentId && instance.TableDefId == tableDefId
                 join row in db.TableRows.AsNoTracking()
                     on new { P = instance.PeriodKeyValue, I = instance.Id } equals new { P = row.PeriodKeyValue, I = row.TableInstanceId }
-                where row.PeriodKeyValue == first.Value && row.IsDeleted
+                where row.PeriodKeyValue == first.Value
                 select new ExistingRow
                 {
-                    Id = row.Id, Key = row.RowKeyValue, IsDeleted = row.IsDeleted, Ordinal = row.Ordinal, OfFirstMonth = true,
+                    Id = row.Id, Key = row.RowKeyValue, IsDeleted = row.IsDeleted, Ordinal = row.Ordinal,
+                    InstanceId = row.TableInstanceId, OfFirstMonth = true,
                 });
         }
 
@@ -304,7 +317,7 @@ public sealed partial class PermitBindingService(
     private static void WarnDeleted(List<ExistingRow> existing, PermitRowPlan plan, List<PermitBindingIssue> warnings)
     {
         var planned = plan.Rows.Select(r => r.RowKey).ToHashSet(StringComparer.Ordinal);
-        planned.ExceptWith(existing.Where(r => !r.IsDeleted).Select(r => r.Key));
+        planned.ExceptWith(existing.Where(r => !r.IsDeleted && !r.OfFirstMonth).Select(r => r.Key));
         foreach (var key in existing.Where(r => r.IsDeleted && planned.Contains(r.Key)).Select(r => r.Key).Distinct(StringComparer.Ordinal))
         {
             warnings.Add(Warning(
@@ -326,7 +339,9 @@ public sealed partial class PermitBindingService(
 
         public int Ordinal { get; init; }
 
-        /// <summary>A deleted row of the first month of the year; it takes no place in this one.</summary>
+        public long InstanceId { get; init; }
+
+        /// <summary>A row of the first month of the year; it takes no place in this one.</summary>
         public bool OfFirstMonth { get; init; }
     }
 
@@ -341,7 +356,7 @@ public sealed partial class PermitBindingService(
         PermitRowPlan plan,
         List<ExistingRow> existing,
         List<PermitBindingIssue> warnings,
-        List<(long RowId, int ColumnId)>? changed,
+        List<PermitChangedCell>? changed,
         CancellationToken ct,
         int author = SystemUserId)
     {
@@ -353,24 +368,8 @@ public sealed partial class PermitBindingService(
         }
 
         var tableDefId = view.Binding.SheetTableDefId;
-        var max = await db.TableDefs.AsNoTracking()
-            .Where(t => t.Id == tableDefId)
-            .Select(t => t.MaxDynamicRows)
-            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
-
         var live = existing.Where(r => !r.OfFirstMonth).ToList();
-        if (max is { } limit)
-        {
-            var room = Math.Max(0, limit - live.Count);
-            if (fresh.Count > room)
-            {
-                warnings.Add(Warning(
-                    "binding.warning.rowsClamped",
-                    $"Дозвіл має {fresh.Count} нових рядків, а в таблиці вільно {room} із межі {limit}: решту не створено."));
-                fresh = [.. fresh.Take(room)];
-            }
-        }
-
+        fresh = await WithinLimitAsync(tableDefId, fresh, live.Count, warnings, ct).ConfigureAwait(false);
         if (fresh.Count == 0)
         {
             return 0;
@@ -415,7 +414,7 @@ public sealed partial class PermitBindingService(
                 }
 
                 var address = new CellAddress(periodKey, rowId, column.Id);
-                changed?.Add((rowId, column.Id));
+                changed?.Add(new PermitChangedCell(rowId, column.Id, periodKey.Value, instanceId));
                 upserts.Add(new CellRecord(address, tableDefId, data));
                 audits.Add(new CellChangeRecord(
                     now, address, documentId, planned.RowKey, OldValue: null, NewValue: Describe(data),
@@ -440,6 +439,40 @@ public sealed partial class PermitBindingService(
         return fresh.Count;
     }
 
+    /// <summary>The new rows that the ceiling of the table leaves room for, with a warning if some are left out.</summary>
+    private async Task<List<PlannedRow>> WithinLimitAsync(
+        int tableDefId, List<PlannedRow> fresh, int taken, List<PermitBindingIssue> warnings, CancellationToken ct)
+    {
+        var max = await db.TableDefs.AsNoTracking()
+            .Where(t => t.Id == tableDefId)
+            .Select(t => t.MaxDynamicRows)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (max is { } limit)
+        {
+            var room = Math.Max(0, limit - taken);
+            if (fresh.Count > room)
+            {
+                warnings.Add(Warning(
+                    "binding.warning.rowsClamped",
+                    $"Дозвіл має {fresh.Count} нових рядків, а в таблиці вільно {room} із межі {limit}: решту не створено."));
+                return [.. fresh.Take(room)];
+            }
+        }
+
+        return fresh;
+    }
+
+    /// <summary>Writes the cells of each month's table, then their journal.</summary>
+    private async Task WriteCellsAsync(IEnumerable<CellChangeSet> sets, List<CellChangeRecord> audits, CancellationToken ct)
+    {
+        foreach (var set in sets)
+        {
+            _ = await cells.ApplyAsync(set, ct).ConfigureAwait(false);
+        }
+
+        await audit.WriteCellChangesAsync(audits, ct).ConfigureAwait(false);
+    }
+
     /// <inheritdoc />
     public async Task<PermitRefreshResult> RefreshAsync(
         long documentId, PeriodKey periodKey, long tableInstanceId, PermitBindingView view, PermitBindingPlan plan, CancellationToken ct,
@@ -450,7 +483,7 @@ public sealed partial class PermitBindingService(
         ArgumentNullException.ThrowIfNull(plan);
 
         var warnings = new List<PermitBindingIssue>(plan.Warnings);
-        var changed = new List<(long RowId, int ColumnId)>();
+        var changed = new List<PermitChangedCell>();
 
         if (plan.Resolution.EntryId is null)
         {
@@ -460,15 +493,22 @@ public sealed partial class PermitBindingService(
             return new PermitRefreshResult(0, 0, [], warnings, changed);
         }
 
-        var existing = await KnownRowsAsync(documentId, periodKey, tableInstanceId, view.Binding.SheetTableDefId, firstMonth: null, ct)
-            .ConfigureAwait(false);
-        var existingKeys = existing.Select(r => r.Key).ToHashSet(StringComparer.Ordinal);
+        // A year sheet: only a caller that holds the locks of its months may write to the first one, and it knows what protects them.
+        var tableDefId = view.Binding.SheetTableDefId;
+        var year = protectedBy is null
+            ? null
+            : await YearOfAsync(
+                    documentId, periodKey,
+                    await db.TableDefs.AsNoTracking().FirstAsync(t => t.Id == tableDefId, ct).ConfigureAwait(false), ct)
+                .ConfigureAwait(false);
+        var existing = await KnownRowsAsync(documentId, periodKey, tableInstanceId, tableDefId, year?.First, ct).ConfigureAwait(false);
+        var existingKeys = OfTheMonth(existing).Select(r => r.Key).ToHashSet(StringComparer.Ordinal);
         var plannedKeys = plan.Rows.Rows.Select(r => r.RowKey).ToHashSet(StringComparer.Ordinal);
         WarnDeleted(existing, plan.Rows, warnings);
 
         // Рядки, яких у дозволі більше немає, НЕ видаляються (там можуть бути введені факти) - лише повідомляються.
         var removed = existing
-            .Where(r => !r.IsDeleted && IsPermitKey(r.Key) && !plannedKeys.Contains(r.Key))
+            .Where(r => !r.IsDeleted && !r.OfFirstMonth && IsPermitKey(r.Key) && !plannedKeys.Contains(r.Key))
             .Select(r => r.Key)
             .Order(StringComparer.Ordinal)
             .ToList();
@@ -476,9 +516,12 @@ public sealed partial class PermitBindingService(
         var added = 0;
         if (!keepRows)
         {
-            added = await InsertRowsAsync(
-                    documentId, periodKey, tableInstanceId, view, plan.Rows, existing, warnings, changed, ct, author)
-                .ConfigureAwait(false);
+            added = year is null
+                ? await InsertRowsAsync(documentId, periodKey, tableInstanceId, view, plan.Rows, existing, warnings, changed, ct, author)
+                    .ConfigureAwait(false)
+                : await InsertRowsOfYearAsync(
+                        documentId, periodKey, tableInstanceId, view, plan.Rows, existing, year, warnings, changed, ct, author)
+                    .ConfigureAwait(false);
         }
         else if (plannedKeys.Except(existingKeys).Any())
         {
@@ -489,7 +532,7 @@ public sealed partial class PermitBindingService(
         }
 
         var updated = await UpdateExistingAsync(
-                documentId, periodKey, tableInstanceId, view, plan.Rows, existing, warnings, changed, ct, author, protectedBy)
+                documentId, periodKey, tableInstanceId, view, plan.Rows, existing, warnings, changed, ct, author, protectedBy, year)
             .ConfigureAwait(false);
 
         return new PermitRefreshResult(added, updated, removed, warnings, changed);
@@ -510,13 +553,13 @@ public sealed partial class PermitBindingService(
         PermitRowPlan plan,
         List<ExistingRow> existing,
         List<PermitBindingIssue> warnings,
-        List<(long RowId, int ColumnId)> changed,
+        List<PermitChangedCell> changed,
         CancellationToken ct,
         int author = SystemUserId,
         Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? protectedBy = null,
         YearTable? year = null)
     {
-        var live = existing.Where(r => !r.IsDeleted).ToDictionary(r => r.Key, r => r.Id, StringComparer.Ordinal);
+        var live = existing.Where(r => !r.IsDeleted && !r.OfFirstMonth).ToDictionary(r => r.Key, r => r.Id, StringComparer.Ordinal);
         var targets = plan.Rows.Where(p => live.ContainsKey(p.RowKey)).ToList();
         if (targets.Count == 0)
         {
@@ -536,21 +579,32 @@ public sealed partial class PermitBindingService(
             .ToDictionaryAsync(c => c.Code, StringComparer.Ordinal, ct)
             .ConfigureAwait(false);
 
-        // The opening of a month: a shared value of the year is kept in the first month and shown from there, so a value of this month
-        // would be seen by nobody. Only the columns of the month itself get theirs.
-        var machineCodes = new List<string>(mapped.Count);
+        // A shared value of the year is kept in the first month and shown from there, so a value of this month would be seen by nobody. The
+        // opening of a month leaves it as it is; a refresh, which comes with the months that protect it, writes it there or says why not.
+        var first = year is not null && protectedBy is not null ? existing.Find(r => r.OfFirstMonth)?.InstanceId : null;
+        var firstIsClosed = first is not null && await IsClosedAsync(documentId, year!.First, ct).ConfigureAwait(false);
+        Dictionary<string, long> liveOfFirst = first is null
+            ? []
+            : existing.Where(r => !r.IsDeleted && r.OfFirstMonth).ToDictionary(r => r.Key, r => r.Id, StringComparer.Ordinal);
+        var places = new List<(string Code, ColumnDef Column, PeriodKey Period)>(mapped.Count);
         foreach (var code in mapped.Where(columns.ContainsKey))
         {
-            if (year is null
-                || !await monthRouter!.HasForeignOwnerAsync(year.Document, year.Table, columns[code], periodKey, ct).ConfigureAwait(false))
+            if (await KeptInAsync(year, columns[code], periodKey, ct).ConfigureAwait(false) is { } kept
+                && (kept == periodKey || first is not null))
             {
-                machineCodes.Add(code);
+                places.Add((code, columns[code], kept));
             }
         }
 
-        var addresses = targets
-            .SelectMany(t => machineCodes.Select(code => new CellAddress(periodKey, live[t.RowKey], columns[code].Id)))
-            .ToList();
+        long? RowOf(string rowKey, PeriodKey period)
+            => (period == periodKey ? live : liveOfFirst).TryGetValue(rowKey, out var id) ? id : null;
+
+        var addresses = (
+            from target in targets
+            from place in places
+            let rowId = RowOf(target.RowKey, place.Period)
+            where rowId is not null
+            select new CellAddress(place.Period, rowId.Value, place.Column.Id)).ToList();
         if (addresses.Count == 0)
         {
             return 0;
@@ -558,23 +612,34 @@ public sealed partial class PermitBindingService(
 
         var current = await cells.ReadCellsAsync(addresses, ct).ConfigureAwait(false);
         var origins = await LastOriginsAsync(documentId, periodKey, instanceId, ct).ConfigureAwait(false);
+        if (first is { } firstInstance && places.Exists(p => p.Period != periodKey))
+        {
+            foreach (var (cell, origin) in await LastOriginsAsync(documentId, year!.First, firstInstance, ct).ConfigureAwait(false))
+            {
+                origins[cell] = origin;
+            }
+        }
 
         var now = clock.UtcNow;
         var upserts = new List<CellRecord>();
         var deletes = new List<CellAddress>();
         var audits = new List<CellChangeRecord>();
-        var touchedRows = new HashSet<long>();
+        var touchedRows = new HashSet<string>(StringComparer.Ordinal);
         var notFromPermit = 0;
         var ofApprovedMonth = 0;
+        var ofClosedMonth = new HashSet<string>(StringComparer.Ordinal);
         var approvedMonths = new HashSet<(string Sheet, int Period)>();
 
         foreach (var target in targets)
         {
-            var rowId = live[target.RowKey];
-            foreach (var code in machineCodes)
+            foreach (var (code, column, period) in places)
             {
-                var column = columns[code];
-                var address = new CellAddress(periodKey, rowId, column.Id);
+                if (RowOf(target.RowKey, period) is not { } rowId)
+                {
+                    continue;
+                }
+
+                var address = new CellAddress(period, rowId, column.Id);
 
                 CellValueData? desired = null;
                 if (target.Cells.TryGetValue(code, out var value) && value is not null)
@@ -617,6 +682,12 @@ public sealed partial class PermitBindingService(
                     continue;
                 }
 
+                if (firstIsClosed && period != periodKey)
+                {
+                    ofClosedMonth.Add(target.RowKey);
+                    continue;
+                }
+
                 if (desired is null)
                 {
                     deletes.Add(address);
@@ -631,8 +702,8 @@ public sealed partial class PermitBindingService(
                     OldValue: existingValue is null ? null : Describe(existingValue),
                     NewValue: desired is null ? null : Describe(desired),
                     author, CellChangeOrigins.Permit, IsLateEdit: false, CorrelationId: null));
-                changed.Add((rowId, column.Id));
-                touchedRows.Add(rowId);
+                changed.Add(new PermitChangedCell(rowId, column.Id, period.Value, period == periodKey ? instanceId : first!.Value));
+                touchedRows.Add(target.RowKey);
             }
         }
 
@@ -656,15 +727,25 @@ public sealed partial class PermitBindingService(
                 $"{ofApprovedMonth} cells were not updated: approved months ({months}) show them."));
         }
 
+        if (ofClosedMonth.Count > 0)
+        {
+            warnings.Add(FirstMonthHeld(ofClosedMonth.Count, year!.First));
+        }
+
         if (audits.Count == 0)
         {
             return 0;
         }
 
-        await cells.ApplyAsync(
-            new CellChangeSet(instanceId, upserts, deletes, [.. touchedRows], author, IsLateEdit: false), ct)
+        await WriteCellsAsync(
+                audits.Select(a => a.Address.PeriodKey).Distinct().OrderBy(p => p.Value).Select(p => new CellChangeSet(
+                    p == periodKey ? instanceId : first!.Value,
+                    [.. upserts.Where(u => u.Address.PeriodKey == p)],
+                    [.. deletes.Where(d => d.PeriodKey == p)],
+                    [.. audits.Where(a => a.Address.PeriodKey == p).Select(a => a.Address.TableRowId).Distinct()],
+                    author, IsLateEdit: false)),
+                audits, ct)
             .ConfigureAwait(false);
-        await audit.WriteCellChangesAsync(audits, ct).ConfigureAwait(false);
 
         return touchedRows.Count;
     }
@@ -681,45 +762,42 @@ public sealed partial class PermitBindingService(
         => AuditReader.WithArchiveFallbackAsync(
             withArchive => QueryOriginsAsync(documentId, periodKey, instanceId, withArchive, ct), log);
 
+    /// <summary>
+    /// The statement of <see cref="LastOriginsAsync"/>. From the rows of the table into the journal by <c>IX_CellChange_Cell</c>, whatever the statistics
+    /// say: the journal holds the changes of every table and document, and those of others must not be read to find the few of these rows (I07).
+    /// </summary>
+    internal static string LastOriginsSql(bool withArchive)
+    {
+        static string Of(string journal) => $"""
+            SELECT c.Id, c.ChangedAt, c.TableRowId, c.ColumnDefId, c.Origin
+              FROM doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId)))
+             INNER LOOP JOIN {journal} AS c WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId)))
+                ON c.DocumentId = @document AND c.TableRowId = r.Id
+             WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance AND c.PeriodKey = @period
+            """;
+
+        var records = withArchive ? $"{Of("aud.CellChange")}\nUNION ALL\n{Of("arc.AuditCellChange")}" : Of("aud.CellChange");
+        return $"""
+            SELECT x.TableRowId, x.ColumnCode, x.Origin
+              FROM (SELECT u.TableRowId, d.Code AS ColumnCode, u.Origin,
+                           ROW_NUMBER() OVER (PARTITION BY u.TableRowId, d.Code ORDER BY u.ChangedAt DESC, u.Id DESC) AS Rn
+                      FROM ({records}) AS u
+                      JOIN cfg.ColumnDef AS d ON d.Id = u.ColumnDefId) AS x
+             WHERE x.Rn = 1
+            """;
+    }
+
     private async Task<Dictionary<(long RowId, string ColumnCode), string>> QueryOriginsAsync(
         long documentId, PeriodKey periodKey, long instanceId, bool withArchive, CancellationToken ct)
     {
-        var pk = periodKey.Value;
-        var query = withArchive
-            ? db.Database.SqlQuery<OriginRow>($"""
-                SELECT x.TableRowId AS TableRowId, x.ColumnCode AS ColumnCode, x.Origin AS Origin
-                FROM (
-                    SELECT u.TableRowId, d.Code AS ColumnCode, u.Origin,
-                           ROW_NUMBER() OVER (PARTITION BY u.TableRowId, d.Code ORDER BY u.ChangedAt DESC, u.Id DESC) AS Rn
-                    FROM (
-                        SELECT c.Id, c.ChangedAt, c.TableRowId, c.ColumnDefId, c.Origin
-                        FROM aud.CellChange c
-                        WHERE c.DocumentId = {documentId} AND c.PeriodKey = {pk}
-                          AND c.TableRowId IN (SELECT r.Id FROM doc.TableRow r WHERE r.PeriodKey = {pk} AND r.TableInstanceId = {instanceId})
-                        UNION ALL
-                        SELECT a.Id, a.ChangedAt, a.TableRowId, a.ColumnDefId, a.Origin
-                        FROM arc.AuditCellChange a
-                        WHERE a.DocumentId = {documentId} AND a.PeriodKey = {pk}
-                          AND a.TableRowId IN (SELECT r.Id FROM doc.TableRow r WHERE r.PeriodKey = {pk} AND r.TableInstanceId = {instanceId})
-                    ) u
-                    JOIN cfg.ColumnDef d ON d.Id = u.ColumnDefId
-                ) x
-                WHERE x.Rn = 1
-                """)
-            : db.Database.SqlQuery<OriginRow>($"""
-                SELECT x.TableRowId AS TableRowId, x.ColumnCode AS ColumnCode, x.Origin AS Origin
-                FROM (
-                    SELECT c.TableRowId, d.Code AS ColumnCode, c.Origin,
-                           ROW_NUMBER() OVER (PARTITION BY c.TableRowId, d.Code ORDER BY c.ChangedAt DESC, c.Id DESC) AS Rn
-                    FROM aud.CellChange c
-                    JOIN cfg.ColumnDef d ON d.Id = c.ColumnDefId
-                    WHERE c.DocumentId = {documentId} AND c.PeriodKey = {pk}
-                      AND c.TableRowId IN (SELECT r.Id FROM doc.TableRow r WHERE r.PeriodKey = {pk} AND r.TableInstanceId = {instanceId})
-                ) x
-                WHERE x.Rn = 1
-                """);
-
-        var rows = await query.ToListAsync(ct).ConfigureAwait(false);
+        var rows = await db.Database
+            .SqlQueryRaw<OriginRow>(
+                LastOriginsSql(withArchive),
+                new SqlParameter("@document", SqlDbType.BigInt) { Value = documentId },
+                new SqlParameter("@period", SqlDbType.Int) { Value = periodKey.Value },
+                new SqlParameter("@instance", SqlDbType.BigInt) { Value = instanceId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
         return rows.ToDictionary(r => (r.TableRowId, r.ColumnCode), r => r.Origin);
     }
 

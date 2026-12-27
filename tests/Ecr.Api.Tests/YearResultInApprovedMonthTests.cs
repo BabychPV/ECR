@@ -105,14 +105,14 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
 
     // -- the product's own way ----------------------------------------------
 
-    private static async Task PatchMayAsync(EcrApiFactory app, HttpClient client, World w, decimal value)
+    private static async Task PatchMayAsync(EcrApiFactory app, HttpClient client, World w, decimal? value)
     {
         await SendMayAsync(app, client, w, value);
         await DrainAsync(app, w);
     }
 
     /// <summary>The edit alone: a calculation may be running.</summary>
-    private static async Task SendMayAsync(EcrApiFactory app, HttpClient client, World w, decimal value)
+    private static async Task SendMayAsync(EcrApiFactory app, HttpClient client, World w, decimal? value)
     {
         var row = await RowAsync(client, w, w.Inputs[5], w.RowKey);
         var seen = Value(row, "IN_M05");
@@ -129,7 +129,7 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
                     baseVersion = row.GetProperty("rowVersion").GetString(),
                     cells = new[]
                     {
-                        new { columnCode = "IN_M05", value = (object)value.ToString(CultureInfo.InvariantCulture), expected = new { value = seen } },
+                        new { columnCode = "IN_M05", value = (object?)value?.ToString(CultureInfo.InvariantCulture), expected = new { value = seen } },
                     },
                 },
             },

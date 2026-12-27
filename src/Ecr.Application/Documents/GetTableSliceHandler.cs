@@ -1058,8 +1058,11 @@ public sealed class GetTableSliceHandler(
                 : await cellSources!.ReadValuesAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false);
 
         var manual = new Dictionary<string, FormulaManualCellDto>(StringComparer.Ordinal);
+        var typed = new List<string>();
         if (formulaOverrides is not null)
         {
+            var columnById = table.Columns.ToDictionary(c => c.Id);
+
             // Marks of other months are read by the key of the row, in one command as before.
             IEnumerable<(string? RowKey, FormulaOverrideMark Mark)> marks = owners is { Count: > 0 }
                 ? (await formulaOverrides
@@ -1085,9 +1088,21 @@ public sealed class GetTableSliceHandler(
                         };
                     }
 
+                    // P61: the formula is gone, the typed number can still be corrected and cleared.
+                    if (policy.HasLostFormula(rowKey!, columnById[mark.ColumnDefId]) && bindings?.ContainsKey((rowKey!, mark.ColumnDefId)) != true)
+                    {
+                        cell = cell with { Source = FormulaManualCellDto.NoSource };
+                        typed.Add(key);
+                    }
+
                     manual[key] = cell;
                 }
             }
+        }
+
+        if (typed.Count > 0)
+        {
+            overridableCells = [.. overridableCells.Union(typed, StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         }
 
         // ⚠ Право — проєктне (храповик ФВ-6.8: через `PermissionCheck.IsGrantedIn`); симуляція не пише нічого.

@@ -6,6 +6,7 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { statusKey } from '@/shared/ui/StatusBadge';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { useProjectPeriodName } from '@/features/projects/projectPeriodName';
+import { periodRanges } from './periodRanges';
 import { t } from '@/shared/i18n';
 import { rowKeyText } from '@/features/grid/rowKeyText';
 import { useSettledAction } from '@/features/grid/settleEdits';
@@ -102,6 +103,15 @@ export function itemKindText(kind: string): string {
     // ✎ D-461: a manual value instead of a formula will not move over as manual — the cell is again calculated by the formula of the target version.
     case 'OverrideLost':
       return t('documents.migrateKindOverrideLost');
+    // Point 61: the new version has no formula for a calculated column; the new value names the months.
+    case 'NumberWithoutFormula':
+      return t('documents.migrateKindNumberWithoutFormula');
+    // The same in submitted, approved and closed months: the number goes when such a month is open again and calculated.
+    case 'NumberKeptWithoutFormula':
+      return t('documents.migrateKindNumberKeptWithoutFormula');
+    // Point 61: the year sheet shows such a column from the first month only; the new value names the months.
+    case 'TypedNotOnYearSheet':
+      return t('documents.migrateKindTypedNotOnYearSheet');
     // fx-binding-change-marks-months: the numbers of a submitted or approved sheet would come from other bindings.
     case BindingsDiffer:
       return t('documents.migrateKindBindingsDiffer');
@@ -576,6 +586,43 @@ function MoreSheets({ total, shown, unseen, of }: {
   );
 }
 
+/** F268: the approved months that will say "out of date" after the move. Their numbers stay, so this is told and hinders nothing. */
+function ApprovedMarks({ report, name }: {
+  readonly report: VersionMigrationReport;
+  readonly name: (periodKey: number) => string;
+}): JSX.Element | null {
+  const total = report.approvedMarkMonths ?? 0;
+  if (total === 0) return null;
+
+  const shown = (report.approvedMarks ?? []).slice(0, ShownItems);
+  const rest = total - shown.reduce((sum, item) => sum + item.periodKeys.length, 0);
+
+  return (
+    <Alert color="statusWarning" data-migrate-approved-marks="">
+      <Stack gap="xs">
+        <Text size="sm">{t('documents.migrateApprovedMarks')}</Text>
+        {shown.map((item) => (
+          // A new tab: the report of the check stays open.
+          <Anchor
+            size="xs"
+            key={`${String(item.documentId)}|${item.sheetCode}`}
+            href={`/documents/${String(item.documentId)}?periodKey=${String(item.periodKeys[0])}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {t('documents.migrateApprovedMarkItem', { document: item.documentId, sheet: item.sheetCode, periods: periodRanges(item.periodKeys, name) })}
+          </Anchor>
+        ))}
+        {rest > 0 && (
+          <Text size="xs" c="dimmed" role="note" data-migrate-more="marks">
+            {t('documents.migrateMoreApprovedMarks', { count: rest })}
+          </Text>
+        )}
+      </Stack>
+    </Alert>
+  );
+}
+
 /** Dry run report: how many documents, what will move, what will hinder. */
 function MigrationReport({ report }: { readonly report: VersionMigrationReport }): JSX.Element {
   const periodName = useProjectPeriodName();
@@ -666,6 +713,15 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
       {(report.lockedSheetsCarried ?? 0) > 0 && (
         <Alert color="statusWarning" data-migrate-locked-carried="">
           {t('documents.migrateLockedCarried', { count: report.lockedSheetsCarried ?? 0 })}
+        </Alert>
+      )}
+
+      <ApprovedMarks report={report} name={name} />
+
+      {(report.warnings ?? []).some((w) => w.code === 'calculationOwed') && (
+        // The list above knows only what the move changes: a calculation that is still owed may mark other approved months.
+        <Alert color="statusWarning" data-migrate-warn-calculation-owed="">
+          {t('documents.migrateWarnCalculationOwed')}
         </Alert>
       )}
 

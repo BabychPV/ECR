@@ -258,6 +258,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'permits.sheetBinding.warning.approvedMonthsNamed', N'ru', N'Не обновлено ячеек: {count}. Их показывают утверждённые периоды листов {months}. Чтобы обновить их, верните эти периоды на редактирование на этих листах.'),
     (N'permits.sheetBinding.warning.approvedMonths', N'kz', N'Кейбір ұяшықтар жаңартылмады: оларды бекітілген кезеңдер көрсетеді. Жаңарту үшін сол кезеңдерді өңдеуге қайтарыңыз.'),
     (N'permits.sheetBinding.warning.approvedMonthsNamed', N'kz', N'Жаңартылмаған ұяшықтар: {count}. Оларды мына парақтардың бекітілген кезеңдері көрсетеді: {months}. Жаңарту үшін сол парақтарда сол кезеңдерді өңдеуге қайтарыңыз.'),
+    (N'permits.sheetBinding.warning.firstMonthHeld', N'ru', N'Строк, у которых общие значения не обновлены: {count}. Значения, общие для всего года, например лимит, хранятся в периоде {month}. Он закрыт, ждёт утверждения или ещё не открывался. Откройте его или дождитесь утверждения, затем снова обновите из разрешения.'),
+    (N'permits.sheetBinding.warning.firstMonthHeld', N'kz', N'Ортақ мәндері жаңартылмаған жолдар: {count}. Бүкіл жылға ортақ мәндер, мысалы лимит, {month} кезеңінде сақталады. Ол жабық, бекітуді күтіп тұр немесе әлі ашылмаған. Оны ашыңыз немесе бекітілгенше күтіңіз, содан кейін рұқсаттан қайта жаңартыңыз.'),
     (N'permits.sheetBinding.warning.sheetLocked', N'ru', N'Строки из разрешения не созданы: этот период листа подан или утверждён. Верните его на редактирование, и строки появятся сами.'),
     (N'permits.sheetBinding.warning.periodUnknown', N'ru', N'Границы периода неизвестны, поэтому строки из разрешения не созданы.'),
     (N'permits.sheetBinding.warning.sheetLocked', N'kz', N'Рұқсаттан жолдар жасалмады: парақтың бұл кезеңі тапсырылған немесе бекітілген. Оны өңдеуге қайтарыңыз, сонда жолдар өздігінен пайда болады.'),
@@ -401,6 +403,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'permits.sheetBinding.warning.cellNotFromPermit', N'en', N'Some cells were not updated: their last change was not made from the permit.', 1),
     (N'permits.sheetBinding.warning.approvedMonths', N'en', N'Some cells were not updated: approved periods show them. To update them, return those periods for editing.', 1),
     (N'permits.sheetBinding.warning.approvedMonthsNamed', N'en', N'Cells not updated: {count}. Approved periods of the sheets {months} show them. To update them, return those periods for editing on those sheets.', 1),
+    (N'permits.sheetBinding.warning.firstMonthHeld', N'en', N'Rows whose shared values were not updated: {count}. Values that the whole year shares, such as the limit, are kept in {month}. That period is closed, waits for approval or has not been opened yet. Open it, or wait until it is approved, then refresh from the permit again.', 1),
     (N'permits.sheetBinding.warning.sheetLocked', N'en', N'No rows were created from the permit: this period of the sheet is submitted or approved. Return it for editing and the rows appear by themselves.', 1),
     (N'permits.sheetBinding.warning.periodUnknown', N'en', N'The period boundaries are unknown, so no rows were created from the permit.', 1),
     (N'permits.sheetBinding.warning.periodClosed', N'en', N'The period is closed, so no rows were created from the permit.', 1)

@@ -3566,7 +3566,7 @@ public sealed class AccessDecisionService(
         {
             if (instance.SheetCopyId is not null
                 || snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId) is not { } table
-                || !Application.Documents.FormulaOverride.FormulaOverridePolicy.For(table).HasTargets)
+                || !Application.Documents.FormulaOverride.FormulaOverridePolicy.For(table).CanHoldTyped)
             {
                 continue;
             }

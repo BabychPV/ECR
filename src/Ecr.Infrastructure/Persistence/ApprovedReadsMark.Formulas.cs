@@ -209,30 +209,37 @@ internal static partial class ApprovedReadsMark
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        var graph = new TemplateVersionStore(db, metadata);
-
-        // The setting says which columns are kept once a year, so what was made without it is not the answer with it.
-        var kind = router is { AllVersions: true } ? FormulasKind + "-setting" : FormulasKind;
         var formulas = new Dictionary<int, FormulasOfVersion>();
         foreach (var version in versions)
         {
-            // C06: nothing is kept once a year in a project that does not go by months, and the number of its period is no month.
-            var id = version.Id;
-            var ofYear = version.ByMonths;
-            formulas[id] = await metadata
-                .GetDerivedAsync(
-                    id,
-                    ofYear ? kind : kind + "-periods",
-                    async token => FormulasOfVersion.Of(
-                        await metadata.GetAsync(id, token).ConfigureAwait(false),
-                        await graph.ListFormulaDependenciesAsync(id, token).ConfigureAwait(false),
-                        router,
-                        ofYear),
-                    ct)
-                .ConfigureAwait(false);
+            formulas[version.Id] = await FormulasOfAsync(db, version.Id, version.ByMonths, metadata, router, ct).ConfigureAwait(false);
         }
 
         return formulas;
+    }
+
+    /// <summary>What the formulas of one version read, kept with the version.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="versionId">Template version.</param>
+    /// <param name="ofYear">C06: nothing is kept once a year in a project that does not go by months, and the number of its period is no month.</param>
+    /// <param name="metadata">The versions of the template.</param>
+    /// <param name="router">Router of the columns.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private static Task<FormulasOfVersion> FormulasOfAsync(
+        EcrDbContext db, int versionId, bool ofYear, IMetadataCache metadata, IMonthColumnRouter? router, CancellationToken ct)
+    {
+        // The setting says which columns are kept once a year, so what was made without it is not the answer with it.
+        var kind = router is { AllVersions: true } ? FormulasKind + "-setting" : FormulasKind;
+        var graph = new TemplateVersionStore(db, metadata);
+        return metadata.GetDerivedAsync(
+            versionId,
+            ofYear ? kind : kind + "-periods",
+            async token => FormulasOfVersion.Of(
+                await metadata.GetAsync(versionId, token).ConfigureAwait(false),
+                await graph.ListFormulaDependenciesAsync(versionId, token).ConfigureAwait(false),
+                router,
+                ofYear),
+            ct);
     }
 
     /// <summary>

@@ -74,7 +74,7 @@ told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandle
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|ReadAnchorFillAsync(MaxItems)|1|examples of conflicts; the count refuses the move
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxGuardedOverwriteItems)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxItems)|2|the answer has the total or a sign that it is cut
-told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxLockedItems)|4|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxLockedItems)|5|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(NamedColumns)|1|the text says how many more; the preview lists them all
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxMappingKeysListed)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/VersionMigration/VersionMigrationDefaultTexts.cs|Take(MaxColumns)|2|the text of the row ends with "… (+N)" for the columns not named; the other place reads the names of the same columns only
