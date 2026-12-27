@@ -64,52 +64,85 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
     /// </summary>
     private const string OneThread = " OPTION (MAXDOP 1);";
 
-    /// <summary>
-    /// E06: the live rows with the unit of their template row and their place on the page. The database groups by the unit: one line for each
-    /// column and unit comes back, whatever the number of rows.
-    /// </summary>
-    private const string RowsWithPlace = """
-         FROM (
-               SELECT r.Id, d.UnitId, ROW_NUMBER() OVER (ORDER BY ISNULL(d.Ordinal, 2147483647), r.Id) AS Place
+    /// <summary>E06: the live rows and their place on the page.</summary>
+    private const string PlaceOfRow = """
+        ROW_NUMBER() OVER (ORDER BY ISNULL(d.Ordinal, 2147483647), r.Id) AS Place
                  FROM doc.TableRow r
                  LEFT JOIN cfg.RowDef d ON d.TableDefId = @table AND d.RowKey = r.RowKey AND d.IsDeleted = 0
-                WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance AND r.IsDeleted = 0
-        """ + RowsPlace + ") x";
-
-    /// <summary>F11: the unit of a row for the column <c>p</c>: its cell in that unit column (an unfilled one by the default), else the template row.</summary>
-    private const string UnitOfRow = """
-
-          LEFT JOIN doc.CellValue u WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId, ColumnDefId)))
-            ON u.PeriodKey = @period AND u.TableRowId = x.Id AND u.ColumnDefId = p.UnitColumn
-         CROSS APPLY (SELECT COALESCE(u.ValueUnitId, CASE WHEN u.TableRowId IS NULL THEN p.DefaultUnit END, x.UnitId) AS UnitId) v
-
         """;
 
+    private const string RowsOfInstance = """
+
+                WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance AND r.IsDeleted = 0
+        """ + RowsPlace;
+
     /// <summary>
-    /// The server doesn't know how many columns the parameter names and would set aside ten times the memory it uses (402 MB measured, 10 MB
-    /// used); many people open a table at once.
+    /// F11: the server doesn't know how many columns the parameter names and would set aside ten to fifty times the memory it uses (up to
+    /// 402 MB measured, 10 MB used); many people open a table at once.
     /// </summary>
     private const string OneThreadLittleMemory = " OPTION (MAXDOP 1, MAX_GRANT_PERCENT = 3);";
 
-    private const string UnitNumbersSql = """
-        SELECT c.ColumnDefId, v.UnitId, SUM(c.ValueNumeric), COUNT(c.ValueNumeric), COUNT(*), SUM(CAST(c.IsEmpty AS int))
+    /// <summary>
+    /// E06: numbers by column and unit where all columns take their unit from one place. The unit is looked up below the numbering of the rows,
+    /// so once for each row, whatever the number of columns. One line for each column and unit comes back.
+    /// </summary>
+    private const string NumbersOfOnePlaceSql = """
+        SELECT c.ColumnDefId, x.UnitId, SUM(c.ValueNumeric), COUNT(c.ValueNumeric), COUNT(*), SUM(CAST(c.IsEmpty AS int))
+          FROM (
+               SELECT r.Id, COALESCE(u.ValueUnitId, CASE WHEN u.TableRowId IS NULL THEN @defaultUnit END, d.UnitId) AS UnitId,
 
-        """ + RowsWithPlace + """
+        """ + PlaceOfRow + """
 
+                 LEFT JOIN doc.CellValue u WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId, ColumnDefId)))
+                   ON u.PeriodKey = r.PeriodKey AND u.PeriodKey = @period AND u.TableRowId = r.Id AND u.ColumnDefId = @unitColumn
+        """ + RowsOfInstance + """
+        ) x
           JOIN doc.CellValue c WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON c.PeriodKey = @period AND c.TableRowId = x.Id
-          JOIN OPENJSON(@columns) WITH (ColumnDefId int '$.c', UnitColumn int '$.u', DefaultUnit int '$.d') p ON p.ColumnDefId = c.ColumnDefId
-        """ + UnitOfRow + """
+         WHERE c.ColumnDefId IN (SELECT j.ColumnDefId FROM OPENJSON(@columns) WITH (ColumnDefId int '$.c') j)
+         GROUP BY c.ColumnDefId, x.UnitId
+         ORDER BY c.ColumnDefId, MIN(CASE WHEN c.ValueNumeric IS NOT NULL THEN x.Place END)
+        """ + OneThreadLittleMemory;
+
+    /// <summary>
+    /// F11: the same for columns with different places of the unit, in two passes over the cells of the table: the unit cells, then the numbers.
+    /// A look-up of the unit for each number would cost a seek for each cell.
+    /// </summary>
+    private const string NumbersOfPlacesSql = """
+        WITH x AS (
+               SELECT r.Id, d.UnitId,
+
+        """ + PlaceOfRow + RowsOfInstance + """
+        ),
+        p AS (
+               SELECT j.ColumnDefId, j.UnitColumn, j.DefaultUnit
+                 FROM OPENJSON(@columns) WITH (ColumnDefId int '$.c', UnitColumn int '$.u', DefaultUnit int '$.d') j),
+        u AS (
+               SELECT c.TableRowId, c.ColumnDefId, c.ValueUnitId
+                 FROM x
+                 JOIN doc.CellValue c WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON c.PeriodKey = @period AND c.TableRowId = x.Id
+                WHERE c.ColumnDefId IN (SELECT p.UnitColumn FROM p))
+        SELECT c.ColumnDefId, v.UnitId, SUM(c.ValueNumeric), COUNT(c.ValueNumeric), COUNT(*), SUM(CAST(c.IsEmpty AS int))
+          FROM x
+          JOIN doc.CellValue c WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON c.PeriodKey = @period AND c.TableRowId = x.Id
+          JOIN p ON p.ColumnDefId = c.ColumnDefId
+          LEFT JOIN u ON u.TableRowId = x.Id AND u.ColumnDefId = p.UnitColumn
+         CROSS APPLY (SELECT COALESCE(u.ValueUnitId, CASE WHEN u.TableRowId IS NULL THEN p.DefaultUnit END, x.UnitId) AS UnitId) v
          GROUP BY c.ColumnDefId, v.UnitId
          ORDER BY c.ColumnDefId, MIN(CASE WHEN c.ValueNumeric IS NOT NULL THEN x.Place END)
         """ + OneThreadLittleMemory;
 
+    /// <summary>How many rows there are of each unit, for each place of the unit.</summary>
     private const string UnitRowsSql = """
         SELECT p.UnitColumn, v.UnitId, COUNT(*)
+          FROM (
+               SELECT r.Id, d.UnitId,
 
-        """ + RowsWithPlace + """
-
+        """ + PlaceOfRow + RowsOfInstance + """
+        ) x
          CROSS JOIN OPENJSON(@places) WITH (UnitColumn int '$.u', DefaultUnit int '$.d') p
-        """ + UnitOfRow + """
+          LEFT JOIN doc.CellValue u WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId, ColumnDefId)))
+            ON u.PeriodKey = @period AND u.TableRowId = x.Id AND u.ColumnDefId = p.UnitColumn
+         CROSS APPLY (SELECT COALESCE(u.ValueUnitId, CASE WHEN u.TableRowId IS NULL THEN p.DefaultUnit END, x.UnitId) AS UnitId) v
          GROUP BY p.UnitColumn, v.UnitId
          ORDER BY p.UnitColumn, MIN(x.Place)
         """ + OneThreadLittleMemory;
@@ -242,7 +275,16 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
 
         var groups = new List<UnitCellGroup>();
         var named = JsonSerializer.Serialize(columns.Select(c => new { c = c.ColumnDefId, u = c.UnitColumnDefId, d = c.DefaultUnitId }));
-        await RunAsync(of(UnitNumbersSql), p => BindJson(p, "@columns", named), async reader =>
+        var onePlace = columns.DistinctBy(c => c.UnitColumnDefId).Count() == 1;
+        await RunAsync(of(onePlace ? NumbersOfOnePlaceSql : NumbersOfPlacesSql), p =>
+        {
+            BindJson(p, "@columns", named);
+            if (onePlace)
+            {
+                p.Add("@unitColumn", SqlDbType.Int).Value = (object?)columns.First().UnitColumnDefId ?? DBNull.Value;
+                p.Add("@defaultUnit", SqlDbType.Int).Value = (object?)columns.First().DefaultUnitId ?? DBNull.Value;
+            }
+        }, async reader =>
         {
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
