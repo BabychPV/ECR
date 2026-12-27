@@ -256,6 +256,10 @@ public sealed record TraceDetail(string? UnitCode, IReadOnlyList<TraceInput> Inp
 /// <param name="Cell">Адреса комірки — лише для <c>@Arg</c>.</param>
 /// <param name="SubstanceEntryId">Речовина, для якої резолвилася константа.</param>
 /// <param name="PeriodOffset">Зсув періоду; ненульовий лише для <c>[Period-1].X</c>.</param>
+/// <param name="ByMonthOnly">
+/// The step reads the cell by month (<c>row.X[m]</c>) and not by the code of its column. The step shows it; it takes no row of the stored
+/// inputs of the run, which would be one per row and month.
+/// </param>
 public sealed record TraceInput(
     TraceInputKind Kind,
     string Code,
@@ -263,7 +267,8 @@ public sealed record TraceInput(
     string? UnitCode,
     TraceCell? Cell = null,
     long? SubstanceEntryId = null,
-    int PeriodOffset = 0);
+    int PeriodOffset = 0,
+    bool ByMonthOnly = false);
 
 /// <summary>Комірка, з якої прийшов аргумент.</summary>
 /// <param name="TableInstanceId">Таблиця документа.</param>

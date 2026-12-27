@@ -833,7 +833,8 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
                     if ((function.Name is "$key" or "$month") && function.Arguments.Count > 0
                         && function.Arguments[0] is LiteralNode { Value: string field })
                     {
-                        AddArgument(inputs, seen, field, function);
+                        var column = function.Name == "$month" ? MonthColumnOf(field, function) : null;
+                        AddArgument(inputs, seen, column ?? field, function, byMonth: column is not null);
                     }
                     else if (function.Name == "$lookup" && function.Arguments.Count > 0
                              && function.Arguments[0] is LiteralNode { Value: string map }
@@ -857,10 +858,24 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
         return new TraceDetail(unitCode, inputs);
     }
 
-    private void AddArgument(List<TraceInput> inputs, HashSet<(TraceInputKind, string)> seen, string name, AstNode node)
+    /// <summary>The column a read by month takes: every month is an input of its own. <c>null</c> - there is none, the step names the field.</summary>
+    private string? MonthColumnOf(string field, FunctionNode read)
+        => read.Arguments.Count > 1
+           && TryMonth(Evaluate(read.Arguments[1], new EvaluationBudget(Evaluator.MaxEvaluationSteps)), out var month)
+            ? _instance.MonthColumn(field, month)
+            : null;
+
+    private void AddArgument(
+        List<TraceInput> inputs, HashSet<(TraceInputKind, string)> seen, string name, AstNode node, bool byMonth = false)
     {
         if (!seen.Add((TraceInputKind.Argument, name)))
         {
+            var known = byMonth ? -1 : inputs.FindIndex(i => i.ByMonthOnly && i.Code == name);
+            if (known >= 0)
+            {
+                inputs[known] = inputs[known] with { ByMonthOnly = false };
+            }
+
             return;
         }
 
@@ -870,7 +885,8 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             name,
             Format(Evaluate(node, new EvaluationBudget(Evaluator.MaxEvaluationSteps))),
             argument?.UnitId is { } unitId ? _runtime.UnitCodes.GetValueOrDefault(unitId) : null,
-            new TraceCell(_input.TableInstanceId, _input.SourceRowKey, name)));
+            new TraceCell(_input.TableInstanceId, _input.SourceRowKey, name),
+            ByMonthOnly: byMonth));
     }
 
     /// <summary>Значення для трейсу й живого перегляду.</summary>
