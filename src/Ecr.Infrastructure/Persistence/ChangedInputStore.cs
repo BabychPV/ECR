@@ -113,7 +113,7 @@ public sealed class ChangedInputStore(EcrDbContext db) : IChangedInputStore
         {
             var former = entries.Select(e => e.TableDefId).Where(id => !sheetOf.ContainsKey(id)).Distinct().ToList();
             var today = former.Count == 0
-                ? []
+                ? new Dictionary<int, int>()
                 : IdsOfToday(await new ColumnPathMapper(db).TableLineageAsync(former, documentId, ct).ConfigureAwait(false), sheetOf.ContainsKey);
             var wanted = tableDefIds?.ToHashSet();
             return
