@@ -59,7 +59,7 @@ public sealed class MovedColumnApprovalTests(SqlServerFixture sql)
             {
                 var reader = AddReaderSheet(db, w.S.TargetSheetDefId);
                 var formula = db.FormulaDefs.Where(f => f.TableDefId == reader.Table).Select(f => f.Id).Single();
-                db.FormulaDependencies.AddRange(new[] { "C2", "C4" }.Select((code, i) => FormulaDependency.ForFormula(
+                db.FormulaDependencies.AddRange(ReadColumns.Select((code, i) => FormulaDependency.ForFormula(
                     formula, dependsOnKind: 3, w.S.TargetTableDefId, rowKey: null, w.S.TargetColumns[code], filterJson: null, periodOffset: -1, sortOrder: i + 1)));
                 db.SaveChanges();
                 return reader;
