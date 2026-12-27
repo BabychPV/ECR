@@ -102,6 +102,8 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('consistency.finding.OUTPUT_WITHOUT_BINDING', params);
     case 'consistency.finding.BINDING_DEAD_COLUMN':
       return t('consistency.finding.BINDING_DEAD_COLUMN', params);
+    case 'consistency.finding.BINDING_YEAR_COLUMN':
+      return t('consistency.finding.BINDING_YEAR_COLUMN', params);
     case 'consistency.finding.CALC_DUPLICATE_CURRENT_RESULT':
       return t('consistency.finding.CALC_DUPLICATE_CURRENT_RESULT', params);
     case 'consistency.finding.CALC_CURRENT_RUN_NOT_SUCCEEDED':
