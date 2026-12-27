@@ -4758,7 +4758,7 @@ public sealed partial class RecalculationJob(
         IReadOnlySet<(int Period, int SheetDefId)> BlockedReaders)
     {
         /// <summary>Tables whose bindings the plan has read.</summary>
-        public IReadOnlyList<int> Tables { get; init; } = [];
+        public List<int> Tables { get; init; } = [];
 
         /// <summary>G09: the methodologies those tables were bound to, ordered as <see cref="BindingPairsAsync"/> gives them.</summary>
         public IReadOnlyList<BindingRow> Pairs { get; init; } = [];
