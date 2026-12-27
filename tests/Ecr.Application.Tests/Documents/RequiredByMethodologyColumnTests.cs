@@ -29,6 +29,9 @@ public sealed class RequiredByMethodologyColumnTests
     private const int VolumeId = 11;
     private const int CategoryId = 12;
     private const int MethodologyId = 100;
+    private static readonly string[] Asked1 = { "KIND:Info" };
+    private static readonly string[] Asked2 = { "QTY_M06:Warning", "FLOW_M04:Warning" };
+    private static readonly string[] Asked3 = { "KIND:Warning" };
     private static readonly DateTime Now = new(2026, 1, 20, 9, 0, 0, DateTimeKind.Utc);
 
     private readonly IRowStore _rows = Substitute.For<IRowStore>();
@@ -317,7 +320,7 @@ public sealed class RequiredByMethodologyColumnTests
     {
         var quarter = Quarter(6, new("KIND", false), new("QTY", false));
 
-        Assert.All(await quarter.AskedAsync((Qty(2), 12m)), asked => Assert.Equal(new[] { "KIND:Info" }, asked));
+        Assert.All(await quarter.AskedAsync((Qty(2), 12m)), asked => Assert.Equal(Asked1, asked));
     }
 
     /// <summary>
@@ -333,7 +336,7 @@ public sealed class RequiredByMethodologyColumnTests
 
         Assert.All(
             await quarter.AskedAsync((Qty(4), 12m), (Qty(5), 5m)),
-            asked => Assert.Equal(new[] { "QTY_M06:Warning", "FLOW_M04:Warning" }, asked));
+            asked => Assert.Equal(Asked2, asked));
     }
 
     /// <summary>
@@ -349,7 +352,7 @@ public sealed class RequiredByMethodologyColumnTests
 
         Assert.All(
             await quarter.AskedAsync((Qty(4), 12m), (Qty(5), 5m), (Qty(6), 5m)),
-            asked => Assert.Equal(new[] { "KIND:Warning" }, asked));
+            asked => Assert.Equal(Asked3, asked));
     }
 
     private const int SecondQuarterKey = 202602;
