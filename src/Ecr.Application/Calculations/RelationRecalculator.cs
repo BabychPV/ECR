@@ -55,7 +55,11 @@ public sealed record RelationRunInput(
 /// комірку знімається.
 /// </param>
 /// <param name="Rollup">What the number is made of; <c>null</c> - not told.</param>
-public sealed record RelationCellWrite(long TargetInstanceId, CellRecord Record, bool Unchanged, RollupRelation? Rollup = null);
+public sealed record RelationCellWrite(long TargetInstanceId, CellRecord Record, bool Unchanged, RollupRelation? Rollup = null)
+{
+    /// <summary>The cell has a stored number. The recalculation itself may not have read it: no formula has to read the cell.</summary>
+    public bool HadNumber { get; init; }
+}
 
 /// <summary>
 /// ТОЧКА ІНТЕГРАЦІЇ зв'язків у перерахунок документа (D-230): <c>RecalculationService.RunAsync</c> кличе її
@@ -236,7 +240,10 @@ public sealed partial class RelationRecalculator(
 
             result[address] = new RelationCellWrite(
                 where.InstanceId, new CellRecord(address, relationWrite.TargetTableDefId, data), unchanged,
-                relations.Find(r => r.Code == relationWrite.RelationCode));
+                relations.Find(r => r.Code == relationWrite.RelationCode))
+            {
+                HadNumber = current is { IsEmpty: false },
+            };
         }
 
         return [.. result.Values];

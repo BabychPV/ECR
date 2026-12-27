@@ -1396,8 +1396,42 @@ public sealed partial class RecalculationService(
         // D-230: Rollup — ПІСЛЯ формул документа (значення джерела вже перераховані) і тим самим шляхом
         // запису: записи йдуть у `byInstance`, далі той самий `WriteBatchAsync`/аудит/гейти аркушів.
         // Уся логіка — в `IRelationRecalculator`; без активного Rollup/Check тут нічого не читається.
+        var sums = relationsActive && formulaErrors is not null ? new RelationSums() : null;
         if (relationsActive)
         {
+            // The marked numbers this pass did not work out: a relation finds the approved ones there, not those of today.
+            var allWorkedOut = dirty is null && crossPeriodSources is null && copyPass is null && copyScope is null && sheetDefId is null;
+            var notWorkedOut = persisted
+                .Where(p => Domain.Entities.Calculations.FormulaError.IsMark(p.ErrorCode)
+                            && (errors.Outcomes.GetValueOrDefault(p.Address) ?? approvedRows?.WorkedOut.Outcomes.GetValueOrDefault(p.Address)) is var outcome
+                            && (outcome is null ? !allWorkedOut : outcome.Kind is not null))
+                .Select(p => (p.TableDefId, p.ColumnDefId))
+                .ToHashSet();
+            bool SourceIsKnown(Calculations.RollupRelation? rollup)
+                => notWorkedOut.Count == 0
+                   || (rollup is not null
+                       && tables.GetValueOrDefault(rollup.SourceTableDefId)?.Columns
+                           .FirstOrDefault(c => !c.IsDeleted && string.Equals(c.Code, rollup.Rollup.SourceColumn, StringComparison.Ordinal)) is { } source
+                       && !notWorkedOut.Contains((rollup.SourceTableDefId, source.Id)));
+
+            // An approved row or number of the year is worked out apart, like the cells of formulas (ApprovedRows).
+            void KeepToday(Calculations.RelationCellWrite write)
+            {
+                if (approvedRows?.CellsOf(write.TargetInstanceId) is not { } today)
+                {
+                    return;
+                }
+
+                if (write.Unchanged)
+                {
+                    today.Remove(write.Record.Address);
+                }
+                else
+                {
+                    today[write.Record.Address] = write.Record;
+                }
+            }
+
             var rollupSeeds = new DirtySet();
             var pending = byInstance.Values
                 .SelectMany(cells => cells.Values)
@@ -1424,17 +1458,27 @@ public sealed partial class RecalculationService(
                     continue;
                 }
 
-                if (rowMonths is not null
-                    && rowKeyByRowIdByInstance.TryGetValue(relationWrite.TargetInstanceId, out var keysOfTarget)
-                    && keysOfTarget.TryGetValue(relationWrite.Record.Address.TableRowId, out var keyOfTarget)
-                    && rowMonths.Kept.Contains((relationWrite.Record.TableDefId, keyOfTarget)))
+                // As with a formula: a column of another month is written by the calculation of that month only, and read from there.
+                if (ownedElsewhere?.GetValueOrDefault(relationWrite.Record.TableDefId)?.Contains(relationWrite.Record.Address.ColumnDefId) == true)
                 {
                     continue;
                 }
 
-                // As with a formula: a column of another month is written by the calculation of that month only, and read from there.
-                if (ownedElsewhere?.GetValueOrDefault(relationWrite.Record.TableDefId)?.Contains(relationWrite.Record.Address.ColumnDefId) == true)
+                var keyOfTarget = rowKeyByRowIdByInstance.GetValueOrDefault(relationWrite.TargetInstanceId)
+                    ?.GetValueOrDefault(relationWrite.Record.Address.TableRowId);
+                if (keyOfTarget is not null)
                 {
+                    sums?.Add(relationWrite, keyOfTarget, SourceIsKnown(relationWrite.Rollup));
+                }
+
+                if (rowMonths is not null && keyOfTarget is not null
+                    && rowMonths.Kept.Contains((relationWrite.Record.TableDefId, keyOfTarget)))
+                {
+                    if (approvedRows?.Keys.Contains((relationWrite.Record.TableDefId, keyOfTarget)) == true)
+                    {
+                        KeepToday(relationWrite);
+                    }
+
                     continue;
                 }
 
@@ -1449,18 +1493,7 @@ public sealed partial class RecalculationService(
                         relationWrite.Record.Address, relationWrite.Record.TableDefId,
                         rowKeyByRowIdByInstance[relationWrite.TargetInstanceId][relationWrite.Record.Address.TableRowId],
                         byInstance.GetValueOrDefault(relationWrite.TargetInstanceId), values, stored, sharedLocks, approvedRows);
-                    if (approvedRows?.CellsOf(relationWrite.TargetInstanceId) is { } today)
-                    {
-                        if (relationWrite.Unchanged)
-                        {
-                            today.Remove(relationWrite.Record.Address);
-                        }
-                        else
-                        {
-                            today[relationWrite.Record.Address] = relationWrite.Record;
-                        }
-                    }
-
+                    KeepToday(relationWrite);
                     rollupSeeds.Add(relationWrite.Record.Address);
                     continue;
                 }
@@ -1621,7 +1654,8 @@ public sealed partial class RecalculationService(
                 approvedRows,
                 HasError: approvedRows is null
                     ? null
-                    : persisted.Where(p => !Domain.Entities.Calculations.FormulaError.IsMark(p.ErrorCode)).Select(p => p.Address).ToHashSet().Contains);
+                    : persisted.Where(p => !Domain.Entities.Calculations.FormulaError.IsMark(p.ErrorCode)).Select(p => p.Address).ToHashSet().Contains,
+                Sums: sums);
 
         if (written == 0 && errorDelta.IsEmpty && marks?.Touched != true)
         {
