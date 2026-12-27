@@ -77,6 +77,7 @@ told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandle
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxLockedItems)|4|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(NamedColumns)|1|the text says how many more; the preview lists them all
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxMappingKeysListed)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/VersionMigration/VersionMigrationDefaultTexts.cs|Take(MaxColumns)|2|the text of the row ends with "… (+N)" for the columns not named; the other place reads the names of the same columns only
 told|src/Ecr.Application/Documents/VersionMigration/VersionMigrationPlanner.cs|Take(VersionMigrationLookupRemaps.MaxListed)|2|the part field of the answer says so
 told|src/Ecr.Application/Integration/GetJobStatisticsHandler.cs|ReadAsync(MaxRuns)|1|the answer has a mark or the total
 told|src/Ecr.Application/Integration/JobStatistics.cs|Take(MaxGroups)|1|the number of groups stands beside them; the slowest are named as such
