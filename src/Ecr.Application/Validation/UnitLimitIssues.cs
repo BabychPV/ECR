@@ -45,6 +45,9 @@ public sealed class UnitLimitIssues
     /// </summary>
     public const string SharedParameter = "sharedByYear";
 
+    /// <summary>Parameter of the line about the numbers that are not named: how many they are.</summary>
+    public const string CountParameter = "count";
+
     private static readonly UnitLimitIssues Nothing = new(new Dictionary<int, UnitRef>(), sources: null);
 
     private readonly Dictionary<int, UnitRef> _limited;
@@ -91,6 +94,21 @@ public sealed class UnitLimitIssues
                && int.TryParse(sheet, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id)
             ? id
             : null;
+    }
+
+    /// <summary>How many numbers a finding stands for: the line about the numbers that are not named (<see cref="More"/>) has it, any other is one.</summary>
+    /// <param name="message">Finding.</param>
+    public static int NumbersOf(ValidationMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        return message.MessageKey == ValidationMessageTemplates.UnitMore
+               && int.TryParse(
+                   message.Params?.GetValueOrDefault(CountParameter), System.Globalization.NumberStyles.None,
+                   System.Globalization.CultureInfo.InvariantCulture, out var count)
+               && count > 0
+            ? count
+            : 1;
     }
 
     /// <summary>How many findings of this check are not named because of <see cref="MaxFindings"/>.</summary>
@@ -196,7 +214,7 @@ public sealed class UnitLimitIssues
 
         var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["count"] = Unlisted.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            [CountParameter] = Unlisted.ToString(System.Globalization.CultureInfo.InvariantCulture),
         };
         return new ValidationMessage(
             snapshot.EnforcesUnitLimits ? ValidationSeverity.Error : ValidationSeverity.Warning,

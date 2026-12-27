@@ -160,22 +160,24 @@ internal static class DocumentIssueCounts
         -- A check without the counts: from its findings.
         DECLARE @findings TABLE (
             d bigint NOT NULL, p int NOT NULL, t int NOT NULL, r nvarchar(100) COLLATE DATABASE_DEFAULT NULL,
-            isError int NOT NULL, isInput int NOT NULL, isEmpty int NOT NULL, isShared int NOT NULL);
+            isError int NOT NULL, isInput int NOT NULL, isEmpty int NOT NULL, isShared int NOT NULL,
+            n int NOT NULL);   -- how many issues the finding stands for
         IF EXISTS (SELECT 1 FROM @saved s JOIN @checks c ON c.id = s.id WHERE s.counts IS NULL AND c.found > 0)
         BEGIN
-            INSERT INTO @findings (d, p, t, r, isError, isInput, isEmpty, isShared)
+            INSERT INTO @findings (d, p, t, r, isError, isInput, isEmpty, isShared, n)
             SELECT q.d, q.p, m.TableDefId, m.RowKey, CASE WHEN m.Severity = 2 THEN 1 ELSE 0 END,
                    CASE WHEN m.RuleCode = N'{CheckIssueCounts.EmptyRequiredInputRule}' THEN 1 ELSE 0 END,
                    CASE WHEN m.RowKey IS NOT NULL
                          AND m.RuleCode IN (N'{CheckIssueCounts.EmptyRequiredCellRule}', N'{CheckIssueCounts.EmptyRequiredInputRule}')
                         THEN 1 ELSE 0 END,
-                   CASE WHEN m.Shared IS NULL THEN 0 ELSE 1 END
+                   CASE WHEN m.Shared IS NULL THEN 0 ELSE 1 END,
+                   CASE WHEN m.MessageKey = N'{ValidationMessageTemplates.UnitMore}' AND TRY_CAST(m.More AS int) > 0 THEN TRY_CAST(m.More AS int) ELSE 1 END
             FROM @saved q
             JOIN wf.ValidationResult v ON v.Id = q.id
             CROSS APPLY OPENJSON(v.MessagesJson) WITH (
                 Severity int '$.Severity', RuleCode nvarchar(max) '$.RuleCode', TableDefId int '$.TableDefId',
                 RowKey nvarchar(100) '$.RowKey', MessageKey nvarchar(400) '$.MessageKey',
-                Shared nvarchar(20) '$.Params.{UnitLimitIssues.SharedParameter}') m
+                Shared nvarchar(20) '$.Params.{UnitLimitIssues.SharedParameter}', More nvarchar(20) '$.Params.{UnitLimitIssues.CountParameter}') m
             WHERE q.counts IS NULL
               AND m.TableDefId IS NOT NULL
               AND m.RuleCode NOT IN (N'{FormulaErrorIssues.RuleCode}', N'{SheetMonthState.OutdatedRuleCode}')
@@ -183,7 +185,7 @@ internal static class DocumentIssueCounts
                    OR m.MessageKey NOT IN (SELECT g.value COLLATE DATABASE_DEFAULT FROM OPENJSON(@issueShortLivedGates) g));
 
             INSERT INTO @sheets (d, p, s, e, w, ie, iw, se, sw)
-            SELECT f.d, f.p, ISNULL(t.SheetDefId, 0), SUM(f.isError), SUM(1 - f.isError),
+            SELECT f.d, f.p, ISNULL(t.SheetDefId, 0), SUM(f.isError * f.n), SUM((1 - f.isError) * f.n),
                    SUM(f.isInput * f.isError), SUM(f.isInput * (1 - f.isError)), SUM(f.isShared * f.isError), SUM(f.isShared * (1 - f.isError))
             FROM @findings f
             LEFT JOIN cfg.TableDef t ON t.Id = f.t
