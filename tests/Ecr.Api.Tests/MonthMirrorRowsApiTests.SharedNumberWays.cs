@@ -258,11 +258,19 @@ public sealed partial class MonthMirrorRowsApiTests
         var ownMonths = total[2].Pages - total[1].Pages;
         Assert.True(factor[2].Pages <= factor[1].Pages + ownMonths + (10 * eachMonth), $"The question is asked for each month again. {seen}");
 
-        static string Text(List<(int Commands, long Pages, string Table)> price)
+        // The commands that are the same without approvals may read more because of them too. The limit is wide: the plan the server has kept for the
+        // cells of a table alone made 300 pages of 6, with and without approvals, and a cache filled again reads the formulas once more (800).
+        foreach (var price in new[] { total, factor })
+        {
+            Assert.True(price.All(p => p.Others <= (2 * price[0].Others) + 500), $"The other commands read more with approved months. {seen}\n--- none:\n{price[0].Table}\n--- eleven:\n{price[2].Table}");
+        }
+
+        static string Text(List<(int Commands, long Pages, long Others, string Table)> price)
             => string.Create(
                 CultureInfo.InvariantCulture,
                 $"none/1/11 approved: commands={price[0].Commands}/{price[1].Commands}/{price[2].Commands} "
-                + $"pages={price[0].Pages}/{price[1].Pages}/{price[2].Pages}");
+                + $"pages={price[0].Pages}/{price[1].Pages}/{price[2].Pages} "
+                + $"others={price[0].Others}/{price[1].Others}/{price[2].Others}");
     }
 
     /// <summary>The check before a move, with a formula of months as the only difference: one ceiling, however many months are approved.</summary>
@@ -291,9 +299,9 @@ public sealed partial class MonthMirrorRowsApiTests
     /// The cheapest of three calculations with no, one and eleven approved months; October changes each time, so the number is written. A calculation
     /// that also filled a cache again has more commands and is not the cheapest.
     /// </summary>
-    private async Task<List<(int Commands, long Pages, string Table)>> PriceOfCalculationAsync(bool factor)
+    private async Task<List<(int Commands, long Pages, long Others, string Table)>> PriceOfCalculationAsync(bool factor)
     {
-        var prices = new List<(int Commands, long Pages, string Table)>();
+        var prices = new List<(int Commands, long Pages, long Others, string Table)>();
         HashSet<string> withoutApprovals = [];
         await OnYearlyPageAsync(
             [],
@@ -312,7 +320,7 @@ public sealed partial class MonthMirrorRowsApiTests
                         await ApproveNowAsync(s, month).ConfigureAwait(false);
                     }
 
-                    var seen = new List<(int Commands, long? Pages, string Table)>();
+                    var seen = new List<(int Commands, long? Pages, long Others, string Table)>();
                     for (var i = 0; i < 3; i++)
                     {
                         seen.Add(await RunAsync().ConfigureAwait(false));
@@ -320,10 +328,10 @@ public sealed partial class MonthMirrorRowsApiTests
 
                     var known = seen.Where(p => p.Pages is not null).OrderBy(p => p.Commands).ThenBy(p => p.Pages).ToList();
                     Assert.True(known.Count > 0, $"The server kept no plan of the judged commands in three calculations.\n{seen[0].Table}");
-                    prices.Add((seen.Min(p => p.Commands), known[0].Pages!.Value, known[0].Table));
+                    prices.Add((seen.Min(p => p.Commands), known[0].Pages!.Value, known[0].Others, known[0].Table));
                 }
 
-                async Task<(int, long?, string)> RunAsync()
+                async Task<(int, long?, long, string)> RunAsync()
                 {
                     october++;
                     var column = s.ColumnIds["M10"];
@@ -342,9 +350,9 @@ public sealed partial class MonthMirrorRowsApiTests
                         withoutApprovals.UnionWith(table.Kinds);
                     }
 
-                    var (pages, found) = table.Read(after, withoutApprovals);
+                    var (pages, others, found) = table.Read(after, withoutApprovals);
                     Assert.Equal((5m + october) * (factor ? 2 : 1), await SharedAsync(client, page).ConfigureAwait(false));
-                    return (commands.Total, pages, found);
+                    return (commands.Total, pages, others, found);
                 }
             },
             beforeStart: async s =>

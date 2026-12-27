@@ -2,6 +2,7 @@
 using System.Globalization;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -147,6 +148,95 @@ public sealed partial class SharedReadChangesReaderTests
         }
 
         static void Nothing(SharedReadChanges answer) => Assert.Equal((false, 0, 0), (answer.Unknown, answer.Cells.Count, answer.Formulas.Count));
+    }
+
+    /// <summary>
+    /// The records are those of an earlier version, so what became of their columns and tables is looked up by the codes. That is found by the keys, however many
+    /// other versions of templates there are, with a plan made for small tables too.
+    /// </summary>
+    /// <remarks>Mutation: drop the hints of the column, the table or the sheet - the columns of all versions are read for each record.</remarks>
+    [Fact]
+    public async Task The_pages_do_not_grow_with_the_versions_of_other_templates()
+    {
+        const int Few = 2;
+        const int Many = 300;
+        const int ColumnsOfEach = 20;
+        var doc = await _builder.BuildAsync(Period);
+        var other = await _builder.BuildAsync(Period);
+        var next = await SameStructureAsync(doc);
+        await ManyCellsAsync([doc.DocumentId], doc.RowIds[0], doc.ColumnDefIds[1], 20);
+        await ManyCellsAsync([doc.DocumentId], doc.RowIds[0], doc.ColumnDefIds[2], 20, CellChangeOrigins.Recalculation, atOnce: 10);
+        await RowAsync(doc, 0, RowChangeAction.Deleted, minutes: 1);
+        await using var db = _builder.CreateContext();
+        db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+        await db.Database.ExecuteSqlAsync($"UPDATE doc.Document SET CreatedAt = {Approved.AddDays(-30)} WHERE Id = {doc.DocumentId}");
+        var question = Question(doc.DocumentId, [next[1]], [next[2]], [], [new SharedReadSheet(doc.SheetDefId, Approved.AddMinutes(-1))], far: false);
+        var answers = new List<int>();
+        var versions = new List<int>();
+        try
+        {
+            await AddAsync(Few);
+            var few = await PagesOfSmallTablesAsync();
+            await AddAsync(Many - Few);
+            var many = await PagesOfSmallTablesAsync();
+
+            output.WriteLine($"pages with a plan for small tables, {Few}/{Many} versions of another template: {few}/{many}; cells {answers[0]}");
+            Assert.All(answers, a => Assert.Equal(answers[0], a));
+            Assert.True(many <= few + 200, $"{few}/{many}");
+        }
+        finally
+        {
+            await db.ColumnDefs.Where(c => db.TableDefs.Any(t => t.Id == c.TableDefId
+                && db.SheetDefs.Any(s => s.Id == t.SheetDefId && versions.Contains(s.TemplateVersionId)))).ExecuteDeleteAsync();
+            await db.TableDefs.Where(t => db.SheetDefs.Any(s => s.Id == t.SheetDefId && versions.Contains(s.TemplateVersionId))).ExecuteDeleteAsync();
+            await db.SheetDefs.Where(s => versions.Contains(s.TemplateVersionId)).ExecuteDeleteAsync();
+            await db.TemplateVersions.Where(v => versions.Contains(v.Id)).ExecuteDeleteAsync();
+            await db.Database.ExecuteSqlRawAsync("""
+                DBCC UPDATEUSAGE (0, 'cfg.SheetDef') WITH COUNT_ROWS, NO_INFOMSGS;
+                DBCC UPDATEUSAGE (0, 'cfg.TableDef') WITH COUNT_ROWS, NO_INFOMSGS;
+                DBCC UPDATEUSAGE (0, 'cfg.ColumnDef') WITH COUNT_ROWS, NO_INFOMSGS;
+                EXEC sys.sp_recompile N'cfg.SheetDef'; EXEC sys.sp_recompile N'cfg.TableDef'; EXEC sys.sp_recompile N'cfg.ColumnDef';
+                """);
+        }
+
+        async Task AddAsync(int count)
+        {
+            await using var adding = _builder.CreateContext();
+            adding.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+            var name = new LocalizedText(new Dictionary<string, string> { ["en"] = "Another version" });
+            List<TemplateVersion> added = [.. Enumerable.Range(versions.Count + 1, count)
+                .Select(n => new TemplateVersion(other.TemplateId, string.Create(CultureInfo.InvariantCulture, $"9.{n}.0"), 1, Approved))];
+            adding.TemplateVersions.AddRange(added);
+            await adding.SaveChangesAsync();
+            versions.AddRange(added.Select(v => v.Id));
+            List<SheetDef> sheets = [.. added.Select(v => new SheetDef(v.Id, EcrCode.Create("S1"), name, 1))];
+            adding.SheetDefs.AddRange(sheets);
+            await adding.SaveChangesAsync();
+            List<TableDef> tables = [.. sheets.Select(s => new TableDef(s.Id, EcrCode.Create("T1"), name, 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed))];
+            adding.TableDefs.AddRange(tables);
+            await adding.SaveChangesAsync();
+            adding.ColumnDefs.AddRange(tables.SelectMany(t => Enumerable.Range(1, ColumnsOfEach)
+                .Select(n => new ColumnDef(t.Id, EcrCode.Create($"C{n}"), name, n, CellDataType.Decimal))));
+            await adding.SaveChangesAsync();
+        }
+
+        async Task<long> PagesOfSmallTablesAsync()
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                UPDATE STATISTICS cfg.SheetDef WITH FULLSCAN; UPDATE STATISTICS cfg.TableDef WITH FULLSCAN; UPDATE STATISTICS cfg.ColumnDef WITH FULLSCAN;
+                UPDATE STATISTICS cfg.SheetDef WITH ROWCOUNT = 2, PAGECOUNT = 1;
+                UPDATE STATISTICS cfg.TableDef WITH ROWCOUNT = 2, PAGECOUNT = 1;
+                UPDATE STATISTICS cfg.ColumnDef WITH ROWCOUNT = 2, PAGECOUNT = 1;
+                EXEC sys.sp_recompile N'cfg.SheetDef'; EXEC sys.sp_recompile N'cfg.TableDef'; EXEC sys.sp_recompile N'cfg.ColumnDef';
+                """);
+            return await PagesAsync(question, answer =>
+            {
+                Assert.False(answer.Unknown);
+                Assert.Contains(answer.Cells, c => c.ColumnDefId == next[1]);
+                Assert.Contains(answer.Cells, c => c.ColumnDefId == next[2]);
+                answers.Add(answer.Cells.Count);
+            });
+        }
     }
 
     /// <summary>

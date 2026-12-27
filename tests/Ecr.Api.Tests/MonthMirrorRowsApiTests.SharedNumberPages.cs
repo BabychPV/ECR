@@ -60,20 +60,21 @@ public sealed partial class MonthMirrorRowsApiTests
         public HashSet<string> Kinds => [.. _commands.Select(c => Kind(c.Text))];
 
         /// <summary>
-        /// The pages that are judged, and all commands with theirs; the last command ends at <paramref name="after"/>. No pages when the server did not
+        /// The pages that are judged, those of the other commands, and all commands with theirs; the last command ends at <paramref name="after"/>. No pages when the server did not
         /// keep the plan of a judged command, so that nobody knows them.
         /// </summary>
         /// <param name="after">Pages of the session after the last command.</param>
         /// <param name="withoutApprovals">The kinds of commands sent without an approved month.</param>
-        public (long? Pages, string Table) Read(long after, HashSet<string> withoutApprovals)
+        public (long? Pages, long Others, string Table) Read(long after, HashSet<string> withoutApprovals)
         {
-            var (sum, text) = ((long?)0, new StringBuilder());
+            var (sum, others, text) = ((long?)0, 0L, new StringBuilder());
             for (var i = 0; i < _commands.Count; i++)
             {
                 var session = (i + 1 < _commands.Count ? _commands[i + 1].Before : after) - _commands[i].Before;
                 var pages = TableVariable().IsMatch(_commands[i].Text) ? StatementPages(_commands[i].Text) : session;
                 var judged = _commands[i].Text.Contains("Approval", StringComparison.Ordinal) || !withoutApprovals.Contains(Kind(_commands[i].Text));
                 sum = judged ? sum + pages : sum;
+                others += judged ? 0 : pages ?? session;
                 text.Append(CultureInfo.InvariantCulture, $"{pages,7} {(judged ? '*' : ' ')} {(pages == session ? string.Empty : $"(session {session})  ")}{Short(_commands[i].Text)}\n");
             }
 
@@ -95,7 +96,7 @@ public sealed partial class MonthMirrorRowsApiTests
                         """).Split('\u001e').Select(Short).Aggregate((a, b) => $"{a}\n{b}")).Append('\n');
             }
 
-            return (sum, text.ToString());
+            return (sum, others, text.ToString());
         }
 
         /// <summary>Pages of the statements of a command that has just run, each at its last run; none when the server did not keep the plan.</summary>
