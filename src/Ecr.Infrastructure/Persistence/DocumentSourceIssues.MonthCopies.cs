@@ -70,10 +70,12 @@ internal sealed partial class DocumentSourceIssues
     /// 20 tables with 300 rows on each of twelve pages: 304,117 -> 16,585 pages, with results 2,037,829 -> 327,861. The callers ask for all twelve
     /// months, so the hashes are most of the time that is left. <c>ISNULL</c> has them calculated once: SUM of a value that may be null counts its
     /// nulls too and calculated each hash twice. <c>HASH GROUP</c>: the server expects a few numbers and would sort all of them outside the memory.
-    /// The memory asked for (F253): the first side of a hash join is kept in memory, so the results come last in every join of their part; as the
-    /// first ones they made the statement ask for 72 MB and use 4. <c>DISABLE_OPTIMIZED_NESTED_LOOP</c>: no sort of the results before they are
-    /// looked up, for which it kept memory too. Now 25 MB, 40 before F244. With small tables or old statistics it asks for its least, which is a
-    /// megabyte for each hash: 12 MB, where the seeks of before asked for 3.
+    /// The memory (F253): the first side of a hash join is kept in memory, so the results come last in every join of their part.
+    /// <c>DISABLE_OPTIMIZED_NESTED_LOOP</c>: no sort of the results before they are looked up. <c>MAX_GRANT_PERCENT</c>: a full edition works in
+    /// batches from 131,072 results on and gave each hash its share of the whole estimate, 625 MB for 14 used; one percent leaves it the least
+    /// its hashes need, 30 MB (14 without batches). <c>MAXDOP 1</c>: each thread takes that least again, 176 MB for six; a recalculation reads
+    /// with one thread anyway, but <see cref="RecalcQueryHintInterceptor"/> leaves alone a statement that has hints of its own. All of them exist
+    /// from SQL Server 2016 SP1 on. <c>DISALLOW_BATCH_MODE</c> would be an error before 2019.
     /// </remarks>
     internal static readonly string MonthCopiesSql = string.Create(
         System.Globalization.CultureInfo.InvariantCulture,
@@ -152,7 +154,7 @@ internal sealed partial class DocumentSourceIssues
                                ON cd.TableDefId = pg.T AND cd.Code = res.OutputCode AND cd.MonthNumber <> res.PeriodKey % 100) AS x
                  GROUP BY x.D, x.Y, x.MonthNumber) AS m
                ON m.D = s.D AND m.Y = s.P / 100 AND m.MonthNumber = s.P % 100
-        OPTION (HASH GROUP, USE HINT ('DISABLE_OPTIMIZED_NESTED_LOOP'))
+        OPTION (HASH GROUP, MAXDOP 1, MAX_GRANT_PERCENT = 1, USE HINT ('DISABLE_OPTIMIZED_NESTED_LOOP'))
         """);
 
     /// <summary>The whole statement of the fingerprints. Stands after <see cref="MonthCopiesSql"/>: fields are set in the order of the file.</summary>
