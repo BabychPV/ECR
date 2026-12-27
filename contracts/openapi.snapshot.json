@@ -17967,7 +17967,7 @@
             ]
           },
           "lowSumVersions": {
-            "description": "Those of them with 0 &lt; Σ &lt; 90 %: most likely an incomplete composition.",
+            "description": "Those of them with 0 &lt; Σ below the limit of the sum rule (lowSumBelow): most likely an incomplete composition.",
             "format": "int32",
             "type": "integer"
           },
