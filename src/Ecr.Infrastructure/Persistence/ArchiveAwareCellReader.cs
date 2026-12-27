@@ -505,9 +505,10 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
     /// One command, however many tables and months (F116): a year of a document was read in 996 of them. The list is one parameter, so it
     /// has no limit to be cut at.
     /// <para>
-    /// ⛔ The join and the way into the table are named: one pass over the compressed columns of the asked months (the range leaves the parts
-    /// with other months out). Left to the server, it expects a few rows and reads the archive again for each table, or looks up every row.
-    /// A single table has a command of its own, with the way in left to the server as before: a page needs no pass over the month.
+    /// ⛔ The join and the index are named: a search for each table with its month, in one command, so the pages follow the asked tables and
+    /// not the archive. A pass over the compressed columns reads the months of all documents: a part of the table holds up to half a million
+    /// rows of a month, or whole months together when they are small.
+    /// A single table has a command of its own, with the way in left to the server as before.
     /// </para>
     /// </remarks>
     internal async Task<ILookup<(int PeriodKey, long TableInstanceId), ArchivedRow>> ReadArchivedRowsAsync(
@@ -524,15 +525,14 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
                 rows = await RowsOfTableAsync(asked[0].TableInstanceId, asked[0].PeriodKey, ct).ConfigureAwait(false);
                 break;
             default:
-                var (from, to) = (asked.Min(a => a.PeriodKey), asked.Max(a => a.PeriodKey));
                 var json = System.Text.Json.JsonSerializer.Serialize(asked.Select(a => new { p = a.PeriodKey, i = a.TableInstanceId }));
                 rows = await db.Database
                     .SqlQuery<ArchivedRow>($"""
                         SELECT r.PeriodKey, r.TableInstanceId, r.Id, r.RowKey, r.IsOrphaned
                         FROM OPENJSON({json}) WITH (p int '$.p', i bigint '$.i') AS asked
-                        INNER HASH JOIN arc.TableRow AS r WITH (INDEX(1))
+                        INNER LOOP JOIN arc.TableRow AS r WITH (FORCESEEK (IX_arc_TableRow_Instance (PeriodKey, TableInstanceId)))
                           ON r.PeriodKey = asked.p AND r.TableInstanceId = asked.i
-                        WHERE r.PeriodKey BETWEEN {from} AND {to} AND r.IsDeleted = 0
+                        WHERE r.IsDeleted = 0
                         """)
                     .ToListAsync(ct)
                     .ConfigureAwait(false);
