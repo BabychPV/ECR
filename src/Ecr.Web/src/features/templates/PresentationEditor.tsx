@@ -8,6 +8,7 @@ import { localized } from '@/shared/i18n/localized';
 import { draftsOf, flatten } from './headerGroupTree';
 import { LocalizedInput, type LocalizedValue } from '@/shared/ui/LocalizedInput';
 import { showApiError, showDone } from '@/shared/ui/notify';
+import { hasTotal } from '@/features/grid/totalTypes';
 import { t } from '@/shared/i18n';
 
 /** One change of the presentation layer, as the server accepts it. */
@@ -52,6 +53,7 @@ export function PresentationEditor({
   const [format, setFormat] = useState('');
   const [ordinal, setOrdinal] = useState(0);
   const [hidden, setHidden] = useState(false);
+  const [showTotal, setShowTotal] = useState(true);
   // D-234: the default width, px; '' — the default for the data type.
   const [width, setWidth] = useState<number | ''>('');
   // Heading groups: the column group id; `''` — no group.
@@ -66,6 +68,7 @@ export function PresentationEditor({
     setFormat(column.displayFormat ?? '');
     setOrdinal(column.ordinal);
     setHidden(column.isHidden);
+    setShowTotal(column.showTotal !== false);
     setWidth(column.widthPx ?? '');
     setGroupId(column.headerGroupId == null ? '' : String(column.headerGroupId));
   }
@@ -124,6 +127,10 @@ export function PresentationEditor({
 
     if (hidden !== column.isHidden) {
       result.push({ ...entity, field: 'IsHidden', value: hidden ? '1' : '0' });
+    }
+
+    if (showTotal !== (column.showTotal !== false)) {
+      result.push({ ...entity, field: 'ShowTotal', value: showTotal ? '1' : '0' });
     }
 
     if (width !== (column.widthPx ?? '')) {
@@ -205,6 +212,16 @@ export function PresentationEditor({
         checked={hidden}
         onChange={(event) => setHidden(event.currentTarget.checked)}
       />
+
+      {column !== null && hasTotal(column.dataType) && (
+        <Switch
+          mt="sm"
+          label={t('columns.showTotal')}
+          description={t('columns.showTotalHint')}
+          checked={showTotal}
+          onChange={(event) => setShowTotal(event.currentTarget.checked)}
+        />
+      )}
 
       <Group justify="flex-end" mt="md">
         <Button variant="default" onClick={handleClose}>

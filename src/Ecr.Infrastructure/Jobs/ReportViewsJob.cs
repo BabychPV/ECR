@@ -209,6 +209,11 @@ public sealed partial class ReportViewsJob(
             {
                 LogDatasetNotCurrent(logger, result.ViewName, result.Action, result.Warning);
             }
+
+            foreach (var result in results.Where(r => r.IsCurrent && r.Warning is not null))
+            {
+                LogViewWarning(logger, result.ViewName, result.Warning);
+            }
         });
     }
 
@@ -323,6 +328,9 @@ public sealed partial class ReportViewsJob(
         Level = LogLevel.Warning,
         Message = "ReportViewsJob: вʼюха звітного набору rpt.{ViewName} не оновлена ({Action}): {Reason}. Вʼюха лишилась попередньою; повтор — EXEC rpt.usp_GenerateDatasetViews.")]
     private static partial void LogDatasetNotCurrent(ILogger logger, string viewName, string action, string? reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ReportViewsJob: the view rpt.{ViewName} is made, with a remark: {Warning}.")]
+    private static partial void LogViewWarning(ILogger logger, string viewName, string? warning);
 
     [LoggerMessage(
         Level = LogLevel.Warning,

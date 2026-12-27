@@ -173,14 +173,16 @@ public sealed class FullCalculationReadingsTests(SqlServerFixture sql)
                 document.DocumentId))
             .OrderBy(r => r.PeriodKey)
             .ToListAsync();
-        var fromLinq = await FullCalculation.Moments(db)
-            .Where(r => r.DocumentId == document.DocumentId && r.PeriodKey >= 209901)
-            .OrderBy(r => r.PeriodKey)
-            .Select(r => new { r.PeriodKey, r.Since })
-            .ToListAsync();
-
         Assert.Equal(expected, fromSql);
-        Assert.Equal(expected.Select(r => ((int?)r.PeriodKey, r.Lenient)), fromLinq.Select(r => (r.PeriodKey, r.Since)));
+        foreach (var month in expected)
+        {
+            Assert.Equal(
+                month.Lenient,
+                await FullCalculation.Moments(db)
+                    .Where(r => r.ProjectId == document.ProjectId && r.PeriodKey == month.PeriodKey && r.DocumentId == document.DocumentId)
+                    .Select(r => r.Since)
+                    .SingleAsync());
+        }
     }
 
     private static async Task<long> AddRunAsync(

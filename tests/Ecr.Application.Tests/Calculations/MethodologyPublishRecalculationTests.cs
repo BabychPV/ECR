@@ -16,7 +16,7 @@ namespace Ecr.Application.Tests.Calculations;
 /// <remarks>
 /// Mutation proof: drop the <c>VersionOn</c> filter in <see cref="MethodologyPublishRecalculation.InRange"/> (return every
 /// candidate) — <see cref="Публікація_v2_перераховує_лише_її_діапазон"/> and the AC-U case go red.
-/// Closed periods and approved sheets are filtered by <see cref="ICalculationTrigger.RequestManyAsync"/> (its own tests).
+/// Closed periods and approved sheets are filtered by <see cref="ICalculationTrigger.RequestManyAsync(IReadOnlyCollection{CalculationTarget}, CascadeOrigins, CancellationToken)"/> (its own tests).
 /// </remarks>
 public sealed class MethodologyPublishRecalculationTests
 {

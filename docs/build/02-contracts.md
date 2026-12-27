@@ -1642,6 +1642,12 @@ found by what it adds up and not by its code; of several the strictest counts. `
 count in `deviatingVersions`. `IGasCompositionStore.FindRegistriesWithSumCheckAsync` reads the registries and the rule in one command. A changed
 tolerance changes marks only: it writes nothing and recalculates nothing, an approved month stays as it is.
 
+A month calculated with such a composition (F166): the run notes which of them a methodology really read and stores them as `calc.CalculationIssue` of
+the kind `CompositionSum` (`StepCode` - the entry of the registry of cases, `*` - the ones above 20 of a table; `ErrorCode` - the sum; `AffectedCount` -
+how many the entry stands for). `GET /api/v1/documents/{id}/calculation-issues` returns them apart from `items`, once per month and composition:
+`compositions: [{ periodKey, caseEntryId, sum, count, streamName, caseName, validFrom }]`; the names only with `GasComposition.View`
+(`IGasCompositionStore.ListCaseNamesAsync`, one command). A warning, it refuses nothing.
+
 ```csharp
 // src/Ecr.Application/Ports/IFlertSyncStatusReader.cs
 public interface IFlertCompositionSyncJob : IBackgroundJob;
@@ -2885,7 +2891,7 @@ columnCode }] }`) ЗАМІНЮЄ весь набір чернетки (поро�
 тоді дані видаляються явно від листя до кореня (каскадів на `doc.Document` немає).
 R9-F3 / F3-01: архівований проєкт або архівація — `409 ECR-DOC-0409`
 (`deleteProjectArchived`, `reason = ProjectArchived`); дані в ефективно закритому
-періоді — `409 ECR-DOC-0409` (`deleteClosedPeriod`, `reason = PeriodClosed`, `periodKey`): «закритий період блокує
+періоді — `409 ECR-DOC-0409` (`deleteClosedPeriod`, `reason = PeriodClosed`, `periodKey`; `deleteClosedPeriodHidden` without `periodKey` when the person has no access to the period; `deleteHasAssigneeData`: `lostData` lists what the person sees, `hiddenEdits` counts the rest): «закритий період блокує
 всіх» діє й на видалення. `aud.CellChange` не чіпається; видалення лягає в
 `aud.SecurityEvent` (`DocumentDeleted`).
 
@@ -2987,7 +2993,7 @@ public interface IDocumentPurgeStore
 перейменувати групу (назва — на оригіналі; показується «<Назва> N»), видалити копію. Видалення — явне й по періодах
 (екземпляри, рядки, комірки), потім стани й журнал подій копії, рядок складу, перенумерація решти (3→2); зрізи подань
 лишаються. Відмови: `409 ECR-DOC-0409` — `sheetCopyIsOriginal` (це оригінал), `sheetCopyHasWorkflow` (копія подана/затверджена
-хоч в одному періоді; `periodKey`, `status`), `sheetCopyProjectArchived`; `422 ECR-DOC-0422` — `sheetNotCopyable`,
+хоч в одному періоді; `periodKey`, `status`; `sheetCopyHasWorkflowHidden` without them when the person has no access to the period), `sheetCopyProjectArchived`; `422 ECR-DOC-0422` — `sheetNotCopyable`,
 `sheetNameInvalid`; `404 ECR-DOC-0404` — `sheetCopy`. Операції лягають в `aud.SecurityEvent` (`DocumentSheetCopyAdded`,
 `DocumentSheetGroupRenamed`, `DocumentSheetCopyDeleted`).
 
@@ -3725,8 +3731,10 @@ public interface IPermitStore
 шапки, мусить покривати їх усі (`err.ECR-HDR-4223.permitNotCoveringMonths`; Issues — `validation.permit.headerMonthsNotCovered`).
 Місяць має дані, коли ВВЕДЕНЕ чи ІМПОРТОВАНЕ (не обчислене формулою чи методологією) числове значення має рядок оригінального екземпляра таблиці документа:
 місячні стовпці таблиці «місяці в колонках» дають свій місяць року екземпляра (лише вони — описові стовпці таких таблиць
-не рахуються), таблиця без місячних стовпців — усі місяці періоду екземпляра. Таблиці з власною колонкою дозволу,
-приховані від автора таблиці й колонки виключає викликач.
+не рахуються), таблиця без місячних стовпців — усі місяці періоду екземпляра. Таблиці з власною колонкою дозволу виключає
+викликач. ✎ 2026-12-25: таблиці, колонки й місяці, закриті для автора, перевіряються так само — рахуються всі дані; відмова називає лише
+місяці, дані яких автор бачить (за межами самого місяця), решта — «…» із текстом, кого спитати
+(`err.ECR-HDR-4223.permitNotCoveringMonthsHidden`). Закриті для автора таблиці й колонки передають у читач лише на шляху відмови: відповідь — місяці, які можна назвати.
 
 ```csharp
 public interface IPermitDataMonthsReader
@@ -4874,7 +4882,7 @@ run and writes one warning with the count and the first few cells.
 
 Налаштування «тег PI → комірка (колонка місяця, рядок) шаблону з власним вікном» (`ext.CellSourceBinding`). Один
 тег живить M1..M12 рядка — кожен місяць своєю прив'язкою. Тег збирає наявний `ext.EntityFieldMap` пари
-(сутність, поле); немає — заводиться «сирий» (адресат — перша колонка запиту, `TargetRowKey NULL`, одиниці колонки;
+(сутність, поле); немає — заводиться «сирий» (адресат — перша колонка запиту, `TargetRowKey NULL`, одиниці колонки, а без неї — рядка: `FindRowUnitIdAsync`;
 `D-118`). Синк значень (`ext.CellSourceValue`) — окремий крок; порт обслуговує лише налаштування. Читання — без
 відстеження й одним запитом (`IX_CellSourceBinding_Table`); журнал — `aud.StructureChange` (`ext.CellSourceBinding`,
 для «сирого» мапінгу — ще й `ext.EntityFieldMap`) в одній транзакції із записом.
@@ -5053,6 +5061,22 @@ public interface IUnitCatalog
     public Task<UnitCatalogSnapshot> GetAsync(CancellationToken ct);
 }
 ```
+
+F82, limits of a unit: `UnitRef.MinValue`/`MaxValue` (`uom.Unit`, both may be `null`) are the least and the greatest number the unit can
+carry. `GET`/`PUT /units/{id}` have them as `limits { min, max }`; a body without `limits` keeps them. A row of a template may have a unit
+(`RowDef.UnitId`, `unitId` in the structure and in the body of the row: `0` removes, `null` keeps); it counts for the columns without a unit.
+The check gives a finding `UNIT-LIMIT` (`validation.unit.outside`, `.below`, `.above`) for an entered number outside of them: an error,
+which stops the submission, in versions with `TemplateVersion.EnforcesUnitLimits`, else a warning of the check only. Usage kind: `templateRow`.
+In a cell nobody can edit in a document (a read-only column or row, a source binding without a number by hand) the keys are
+`validation.unit.lockedOutside`, `.lockedBelow`, `.lockedAbove`: they name who can correct it. One check names at most 5,000 of them,
+`validation.unit.more` has the number of the rest. The text names the unit by its symbol; a unit whose symbol is its code (the seeded ones) is written
+as the pages write it (`UnitSymbolText`, `pct_vol` - `% vol`). A number shared by the year (no month column, no month of the row) is found by the check of every month, as
+by its submission; the finding carries `sharedByYear` in its stored parameters. `GET .../validation?year=true` returns it once, with the first month whose sheet
+is not submitted, and the document list counts it once in a year (`se`, `sw` of the saved counts).
+A number a person put in place of a formula is an entered one; results and column defaults are not compared. Migration UL01 gives the limits
+to units in use where they have none and sets `EnforcesUnitLimits` in drafts; published versions keep 0. A copy and an import enforce.
+`Down` keeps the limits, the units of rows and the versions that refuse in `cfg.KeptUnitLimit`, `cfg.KeptRowUnit`, `cfg.KeptUnitLimitVersion`; the next `Up`
+takes them back.
 
 #### `IUnitStore`
 
@@ -5268,7 +5292,7 @@ public interface IRegistrySaves
 
 Подання саме перераховує формули шаблону СВОГО аркуша (`ISubmitRecalculation`, той самий `RecalculationService`, звужений до аркуша × періоду) під своїм винятковим блокуванням, до валідації й зрізу: каскадна задача після правки могла ще стояти в черзі, а після подання поданий аркуш вона пропускає. Спільного блокування свого аркуша цей прогін не бере (той самий власник); інші аркуші документа, які читають його формули, читаються в останньому зафіксованому стані без блокувань.
 
-Блокування не взято за `Database:SheetLockTimeoutSeconds` (типово 30 с) або запит став жертвою дедлоку — `409 ECR-DOC-4091` з `messageKey` `err.ECR-DOC-4091.sheetBeingSubmitted` (чекала правка чи перерахунок) або `err.ECR-DOC-4091.sheetBeingEdited` (чекало подання). Стан, який повтором минає, тому 409, а не 423 (`Locked` у цьому API — заблокований обліковий запис) і не 503 (сервіс справний): те саме сімейство, що `ECR-CELL-0409`, — «ваш запит розминувся з чужою дією над тим самим ресурсом» (`SheetEditGateTimeoutTests`).
+Блокування не взято за `Database:SheetLockTimeoutSeconds` (типово 30 с) або запит став жертвою дедлоку — `409 ECR-DOC-4091` з `messageKey` `err.ECR-DOC-4091.sheetBeingSubmitted` (чекала правка чи перерахунок) або `err.ECR-DOC-4091.sheetBeingEdited` (чекало подання); подання чи затвердження, що марно чекало іншого місяця аркуша, — `err.ECR-DOC-4091.otherMonthBusy` (`month`, `periodKey`), а читачеві, який того місяця не бачить, — `err.ECR-DOC-4091.otherMonthBusyHidden` без них. Стан, який повтором минає, тому 409, а не 423 (`Locked` у цьому API — заблокований обліковий запис) і не 503 (сервіс справний): те саме сімейство, що `ECR-CELL-0409`, — «ваш запит розминувся з чужою дією над тим самим ресурсом» (`SheetEditGateTimeoutTests`).
 
 ```csharp
 public interface ISheetEditGate
@@ -5534,11 +5558,13 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-CFG-0422.condFormatOperand` | 422 | операнд правила не відповідає оператору чи типу колонки (нечислове значення, верхня межа менша за нижню) |
 | `err.ECR-CFG-0422.condFormatOperator` | 422 | невідомий оператор умовного форматування |
 | `err.ECR-REQ-0422.condFormatIfMatch` | 422 | `PUT …/conditional-formats` без `If-Match` (зміну випадку «змінили між читанням і записом» дає `ECR-TMPL-0409 condFormatChanged`) |
+| `err.ECR-CALC-0409.sheetsChangedMeanwhile` | 409 | `POST /documents/{id}/submit`, `…/approve`: another sheet or another month of the document was submitted, approved or returned for edits after the numbers of this sheet were calculated (`documentId`, `periodKey`, `sheetDefId` of that sheet). Nothing is saved; the same request can be repeated. A job keeps `err.ECR-CALC-0409.recalcStateChanged` and repeats by itself |
 | `err.ECR-DOC-0409.reopenWrongState` | 409 | ✎ b31: `POST /documents/{id}/reopen` для аркуша (або копії), що вже в `Draft`: відмова СТАНУ, не прав (`status = Draft`). Без `Document.Reopen` лишається `403 ECR-ACCS-0403 permission` (права — першими, стан чужому не розкривається); `403 reopenDenied` — лише коли відмова не про стан (грант, роль кроку, архів, симуляція) |
 | `err.ECR-DOC-0409.migrateProjectArchived` | 409 | перенос документів на нову версію шаблону: проєкт в архіві (ФВ-7.5) |
 | `err.ECR-DOC-0409.migrateSheetsLocked` | 409 | перенос версії зачепив би подані/затверджені аркуші (LP-32; решта поданих переноситься без змін) |
 | `err.ECR-DOC-0409.migrateLockedMonths` | 409 | the move to a year template would change a value that a submitted or approved month shows: a shared (non-month) value, a value on a row the first month does not have, or a shared column the recalculation writes anew; in every layout also when the version binds the column to other results of methodologies (`refusals` has `lockedMonthsChange`; `lockedSheetItems` lists sheet, period and status, `items` of kind `LockedMonthValue` the columns with the number of months, `columns` of the refusal the first three, `months` the sheets with their months, `sheetMonths` the same by the names of the sheets; a copy of a sheet has its number: `GAS (2)`). A row that would appear or disappear with a value refuses, also with a default one. Totals of the year don't refuse. `items` report without a refusal: `LockedMonthRowsAppear`, `LockedMonthRowsDisappear` (empty rows, `values` counts them) and `YearTotalFormula`; `newValue` names the months |
 | `err.ECR-DOC-0409.migrateLockedOverrides` | 409 | ✎ V-7: перенос версії зняв би ручні значення замість формул (D-461) на поданих/затверджених аркушах (`lockedOverrides`, `lockedOverrideSheets`, `lockedOverrideItems` — `SHEET\|період\|статус`); спершу повернути аркуші в роботу |
+| `err.ECR-DOC-0409.migrateSheetsLockedMore`, `…migrateLockedMonthsMore`, `…migrateLockedNewCalculatedMore`, `…migrateLockedOverridesMore` | 409 | the same four refusals for a person who does not see all of the sheets in their months: the numbers are those of the whole move, the lists name what the person sees, the text says that there are more and who can look. The preview then has the warning `moreLockedSheets` |
 | `err.ECR-SCHM-0422.migrateDataLoss` | 422 | перенос версії в режимі `Safe` втратив би дані |
 | `err.ECR-SCHM-0422.migrateMonthLinkConflict` | 422 | the move to another template version: two columns claim the same month of the same name (`cfg.MonthInputAlias`); `first`, `second`, `name`, `month`, all pairs in `monthLinkConflicts`, refusal `monthLinkConflict` |
 | `err.ECR-SCHM-0422.migrateGrantsNotMapped` | 422 | на аркуші/таблиці/колонці, якої в новій версії за кодом нема, стоїть будь-який грант: заборона або звужувальний дозвіл (`refusals` має `grantsNotMapped`); звіт сухого прогону й `details` несуть необов'язкове `blockedGrantCount` — лише кількість таких грантів (без переліку ресурсів/ролей; відсутнє, коли блокування немає) |
@@ -5549,6 +5575,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-SCHM-0422.migrateLookupNotMapped` | 422 | мапа Lookup не покриває всі вжиті значення шапки придатним записом (запису немає в мапі, або `to` відсутній/з чужого довідника/неактивний/видалений/нечинний у вікні проєкту; `refusals` має `lookupValuesNotMapped`); нічого не записано; звіт несе id записів без відповідника (`lookupRemapReport[].unmappedEntryIds`, `targetNotUsable`) |
 | `err.ECR-SCHM-0422.migrateLookupLockedDocuments` | 422 | мапа Lookup переписала б шапку документів із поданими/затвердженими аркушами без згоди (`allowLockedDocuments` не `true`; `refusals` має `lookupLockedDocuments`; `details.lockedDocumentCount` — кількість документів); нічого не записано. Рішення людини 21.10 («давай А»); ✎ 23.12: лише для поданих, із затвердженим місяцем — `headerApprovedMonths` |
 | `err.ECR-ACCS-0403.headerApprovedMonths` | 403 | the header of a document with approved months: `PATCH …/header`, a header permit added or undone from a date (approved months from that date on), `migrate-version` with `lookupRemaps` also with `allowLockedDocuments` (`refusals` of the preview has `headerEntryApproved`); `sheets` names sheets and months, `reason = DocumentApproved`. Only hidden approved sheets: `headerLocked`. Owner, 23.12 |
+| `err.ECR-ACCS-0403.headerApprovedMonthsAndHidden` | 403 | the same, and there are more approved months the person can't see; `sheets` names only those they can |
 | `err.ECR-ACCS-0403.rowPermitApprovedMonths` | 403 | a permit of a row added or undone from a date: approved months of the same sheet (or copy) that end on or after that date; `sheets`, `reason = DocumentApproved`. A version without approval has none |
 | `err.ECR-ACCS-0403.rowPermitApprovedMonthsAndHidden` | 403 | the same, and there are more approved months the person can't see; `sheets` names only those they can |
 | `err.ECR-ACCS-0403.rowPermitHiddenMonths` | 403 | the same, only months the person can't see: no `sheets` |
@@ -5643,6 +5670,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-REG-0422.naeSourceLevelChange` | 422 | вузол SRC дерева НАЕ змінює тип на інший (move `levelCode` або upsert): джерело, на яке дивляться дозволи, не стає групою — його закривають і заводять групу; деталі `entryCode`, `levelCode`. Зміна типу В SRC: збережений номер обов'язковий (`requiredFieldsMissing`) і вільний (`ECR-REG-4094`), регіон/район — похідні |
 | `err.ECR-REG-4222.entryNameRequired` | 422 | D14: у назві запису довідника немає жодної непорожньої мови (створення або правка, що стирає всі мови); деталі `registryCode`, `code` |
 | `err.ECR-TMPL-0409.presentationRevisionConflict` | 409 | `PATCH …/presentation?expectedPresentationRevision=N`: ревізія вигляду версії вже не `N` (правка з іншої вкладки, `PUT …/header-groups`); нічого не змінено; деталі `expectedRevision` (від клієнта), `actualRevision` (поточна). Той самий ключ дає й `TemplateVersion.ApplyPresentationRevision` |
+| `err.ECR-TMPL-0409.showTotalWithdrawn` | 409 | `PATCH …/presentation` with `ColumnDef.ShowTotal` on a withdrawn version; nothing is changed; detail `version` |
 | `err.ECR-DOC-4092.documentExistsForTemplate` | 409 | B151/B165: документ шаблону «один документ на проєкт» у проєкті вже є; нового не створено; деталі `projectId`, `templateId` і `existingDocumentId` — лише коли наявний документ видно викликачу. До B165 відмова їхала з кодом `ECR-DOC-0409` (той самий суфікс; старий ключ прибрано з сіду) |
 | `err.ECR-DOC-4092.documentLimitReached` | 409 | P-1129-ACCESS (AC-7): ліміт документів шаблону на проєкт (> 1) вичерпано; деталі `limit`, `count`, `existingDocumentIds` — лише видимі викликачу |
 | `err.ECR-TMPL-0409.documentLimitBelowExisting` | 409 | P-1129-ACCESS (AC-7): `PUT /templates/{id}/document-policy` з лімітом, меншим за наявну кількість документів у якомусь проєкті; деталі `limit`, `count`, `documentIds` (видимі) |
@@ -6024,7 +6052,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/recall` | — | 3 |
 | `GET` | `/api/v1/documents/{id}/approver-edit` | `Document.View` (✎ D-448: чи може викликач правити поданий аркуш як погоджувач поточного кроку; невидимий документ — 404) | 3 |
 | `GET` | `/api/v1/documents/{documentId}/period-reopen` | — (✎ приймальна 08.11 (i): видимий документ; стан місяця `?periodKey=` для документа — діючий виняток, `canOpen`/`denial` для викликача, `defaultOpenUntil` = кінець доби майданчика; невидимий документ — 404) | 3 |
-| `POST` | `/api/v1/documents/{documentId}/period-reopen` | `Period.Reopen` у проєкті документа (✎ приймальна 08.11 (i): відкриває ЗАКРИТИЙ місяць лише для цього документа до `openUntil`, причина обов'язкова; решта документів місяця закрита; діючий виняток замінюється; аудит `DocumentPeriodReopen/Reopen` і `Close`; 404 — невидимий документ чи немає місяця, 409 `ECR-PRD-0409` — місяць не закритий / проєкт архівований, 422 `ECR-PRD-0422` — причина порожня/задовга, строк не в майбутньому; ✎ аудит BL-5: строк далі за 366 діб — `err.ECR-PRD-0422.reopenUntilTooFar`) | 3 |
+| `POST` | `/api/v1/documents/{documentId}/period-reopen` | `Period.Reopen` у проєкті документа (✎ приймальна 08.11 (i): відкриває ЗАКРИТИЙ місяць лише для цього документа до `openUntil`, причина обов'язкова; решта документів місяця закрита; діючий виняток замінюється; аудит `DocumentPeriodReopen/Reopen` і `Close`; 404 — невидимий документ чи немає місяця, 409 `ECR-PRD-0409` — місяць не закритий / проєкт архівований, 422 `ECR-PRD-0422` — причина порожня/задовга, строк не в майбутньому; ✎ аудит BL-5: строк далі за 366 діб — `err.ECR-PRD-0422.reopenUntilTooFar`; ✎ 2026-12-27: a month outside the months of the person's role is answered 404 like a document that is not there, here and for `DELETE`) | 3 |
 | `DELETE` | `/api/v1/documents/{documentId}/period-reopen` | `Period.Reopen` у проєкті документа (✎ приймальна i4, «Close now» на вкладці Periods: закриває діючий виняток `?periodKey=` до строку — місяць знову закритий і для цього документа; нічого відкритого — 204 без змін; аудит `DocumentPeriodReopen/Close` із причиною `document.reopen.audit.closedManually`; 403 — немає права, 404 — невидимий документ) | 3 |
 | `GET` | `/api/v1/documents/{documentId}/row-locks` | — (✎ B75: видимий документ; незняті й не прострочені блокування рядків `?periodKey=`, лише таблиці, які читач бачить; невидимий документ — 404) | 3 |
 | `POST` | `/api/v1/documents/{documentId}/row-locks` | власник документа з `Write` на таблицю або `Document.RowLock` у проєкті документа (✎ B75: блокує рядки на проміжок дат, усе або нічого; 403 `rowLockDenied`, 404, 409 `rowAlreadyLocked`, 422 `lockRangeInvalid`) | 3 |
@@ -6161,7 +6189,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/jobs/count` | `System.ViewHealth` (or `mine=true`: one's own jobs). The filters of `GET /api/v1/jobs`; answer `{ total }`, all pages together. Older pages of the list: `before` + `beforeId` = `updatedAt` and `jobId` of the last job given (one without the other: `err.ECR-REQ-0422.jobCursor`) | 5 |
 | `GET` | `/api/v1/jobs/summary` | `System.ViewHealth` (або `mine=true` — власні задачі) | 5 |
 | `GET` | `/api/v1/jobs/statistics` | `System.ViewHealth` (або `mine=true` — власні запуски). Параметри: `from`, `to` (моменти UTC, вікно `[from, to)` до 32 діб), `compareFrom` (початок попереднього періоду, `< from`), `groupBy` — `type`, `project`, `document` або `author`. Відповідь `JobStatistics`: підсумки періоду й попереднього (запуски, сумарний час, медіана, p95, найдовший, середнє очікування в черзі, провали), групи (до 200 найбільших за часом, `groupCount` — скільки їх усього), 5 найдовших запусків, години UTC із часом виконання й найдовшим очікуванням. Джерело — `itg.JobRunHistory` (порт `IJobRunHistoryReader`), а не журнал; понад 400 000 запусків у вікні — `truncated: true`. Помилки: `err.ECR-REQ-0422.jobStatisticsGroupBy`, `err.ECR-REQ-0422.jobStatisticsWindow` | 5 |
-| `GET` | `/api/v1/jobs/{jobId}` | `System.ViewHealth` | 5 |
+| `GET` | `/api/v1/jobs/{jobId}` | `System.ViewHealth` (✎ 2026-12-25: місяці поза роллю читача в тексті — «…», у `writtenPeriods` їх немає; так само перелік задач) | 5 |
 | `POST` | `/api/v1/jobs/{jobId}/restart` | `System.RunJob` (чужа чи системна задача, S-2/D-496; свою — автор з `System.ViewHealth` або за L1-19; повтор збору/синку — ще `Integration.Manage`; ✎ аудит BL-4: повтор перерахунку «з затвердженими» — `includeApproved: true` у payload чи ціль `…-dependents-approved`; payload перерахунку невідомий — так само — ще `Calculation.RecalculateApprovedDependents`, інакше 403 `err.ECR-AUTH-0403.permission`) | 5 |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | `System.RunJob` (чужа чи системна задача, S-2/D-496; свою — автор без права, Q-156) | 5 |
 | `GET` | `/api/v1/sources` | `Integration.Manage` | 5 |
@@ -7918,9 +7946,10 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   ✎ integ-recalc-self-heal: після публікації методології ворота тримають рік і тоді, коли перерахунок ще не поставлено в чергу
   (`itg.RecalcOutbox`), без обмеження в часі. Той самий 422 `ECR-SUB-4221` (і знахідка `validate`) несе один із ключів
   **`err.ECR-SUB-4221.publishWaiting`** (почнеться сам), **`….publishFailing`** (не вдається поставити; читач може перерахувати
-  документ сам), **`….publishFailingNoRight`** (те саме, читач не має права), **`….publishSourceFailing`** (чекає документ-джерело; читачеві без доступу до нього — **`….publishSourceFailingHidden`** без його назви, як у панелі проблем),
+  документ сам), **`….publishFailingNoRight`** (те саме, читач не має права), **`….publishSourceFailing`** (чекає документ-джерело; читачеві без доступу до нього — **`….publishSourceFailingHidden`** без його назви й місяців, як у панелі проблем),
+  **`….publishFailingHidden`** і **`….publishSourceFailingMonthsHidden`** (читач не бачить одного з місяців, які треба перерахувати, свого документа чи джерела: `months` немає),
   **`….publishNotPrepared`** (не складено навіть перелік документів). Деталі: `methodology`; крім `publishWaiting` — `attempts`,
-  `minutes` (до наступної спроби), `nextAttemptAt` (UTC), `months` (`yyyy-MM, …`), `intentId`, для джерела — `sourceDocument`.
+  `minutes` (до наступної спроби), `nextAttemptAt` (UTC), `months` (`yyyy-MM, …`; лише коли читач бачить кожен із них), `intentId`, для джерела — `sourceDocument`.
   Успішний перерахунок усього документа, що почався після публікації, закриває її частину, коли охоплено всі місяці.
   Після переносу версії шаблону та після погодження чи повернення аркуша-джерела ворота так само тримають рік від коміту зміни. Доки
   задачу ставлять уперше або вона жива - ключі `ownRecalculationPending` / `sourceCascadePending`; коли поставити не вдалося і нічого не
@@ -8493,6 +8522,10 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   `EntityId = SheetDefId`, кореляція `sheet-recalc:{documentId}:{sheetDefId}[#{sheetCopyId}]:{periodKey}`) і поле
   `GET /documents/{id}?periodKey=` → `sheets[].recalculatedAfterInputClosed = true` (`bool`, нове поле
   `DocumentSheetState`; у переліку документів — `false`). Зникає з поданням аркуша (запис старший за `SubmittedAt`).
+  D31/D59: `sheets[].inputClosedMarks` gives the same for every closed month of the year of the card:
+  `{ periodKey, kind, causePeriodKey }`, `kind` = `month` (a number of the month itself changed, or it may have), `yearTotal` (only figures of the year
+  kept in it) or `null` (an entry written before the kind was kept); the field is absent when there are no marks and in the list of documents. The entry
+  has `kind` and `causePeriodKey` in `NewJson`.
   Схема бази не змінена.
 - **Чип стану розрахунку** (`GET /documents/{id}/calc-status`): `staleMonths[].lockedReason = "closed"` тепер означає
   «закритий і вікно проєкту закінчилось»; закритий місяць у вікні — `recalculable = true`, `lockedReason = null`.
@@ -9135,3 +9168,16 @@ reopened, or a person leaves the approved one.
   fills columns of both kinds goes over such a row twice, and each output is taken from the pass with its own rows; an output bound to columns of both
   kinds counts as a number of the year, and one bound to no column as a number of the month: it stands in the results of that month. A `reject when` that is true in either pass rejects the whole row, with the issue `CategoryRuleRejected`.
 - No new database objects, no migration.
+
+## The total under a column can be switched off (batch 22, F193)
+
+- `cfg.ColumnDef.ShowTotal` (migration CT01, nullable; `NULL` or 1 - shown, as before; 0 - switched off). Presentation: `ColumnDef.ShowTotal` in
+  `PATCH …/presentation` (`"0"`/`"1"`) is allowed in a draft and in a published version, raises the revision and writes `aud.StructureChange`. A
+  withdrawn version refuses it: `409 err.ECR-TMPL-0409.showTotalWithdrawn`. Permission `Template.Edit`.
+- `showTotal` in `ColumnDefDto`, `SaveColumnDefRequest`, `SaveColumnBatchItem` (not sent - stays as it is), in `TemplateColumnDto` of the structure and in
+  `ColumnDto` of the table.
+- Only the page changes: the place under the column is empty; with every total switched off there is no row of totals. `GET …/totals` still returns
+  every sum, because the sum of a selected column of a long table is taken from it. Exports, reports, calculations and approvals do not read the setting.
+- The package of a template has `showTotal: false` for such a column and no field otherwise. A package without the field shows the total; an older
+  build refuses a package that has it.
+- The way back of CT01 prints the columns whose total was switched off, then drops the setting: the older build shows every total again.

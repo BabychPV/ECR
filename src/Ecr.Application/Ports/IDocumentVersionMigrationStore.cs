@@ -373,9 +373,11 @@ public interface IDocumentVersionMigrationStore
     /// <param name="fromPeriodKey">The first month of the move.</param>
     /// <param name="entries">The columns the entries may name; one with several targets is given once for each.</param>
     /// <param name="bound">The cells the new version connects; one with the mark of a manual value is safe.</param>
+    /// <param name="yearTarget">The new version keeps its tables once a year.</param>
     /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyDictionary<int, long>> CountTypedNumbersInDoubtAsync(
-        int projectId, int fromPeriodKey, IReadOnlyCollection<TypedNumberEntry> entries, IReadOnlyCollection<NewlyBoundCell> bound, CancellationToken ct)
+        int projectId, int fromPeriodKey, IReadOnlyCollection<TypedNumberEntry> entries, IReadOnlyCollection<NewlyBoundCell> bound, bool yearTarget,
+        CancellationToken ct)
         => Task.FromResult<IReadOnlyDictionary<int, long>>(new Dictionary<int, long>());
 
     /// <summary>

@@ -51,6 +51,9 @@ public static class SourceDeleteKeys
     /// <summary>Потік читає <c>STREAMVALUE</c> в іншій методології — прогін споживача впав би.</summary>
     public const string StreamValue = "err.ECR-JOB-0409.sourceDeleteStreamValue";
 
+    /// <summary>F198: another stream is a shadow of this one - without it the shadow would get into the reports.</summary>
+    public const string ShadowExists = "err.ECR-JOB-0409.sourceDeleteShadow";
+
     /// <summary>Іде збір, синк чи розрахунок — видалення лишило б недописані рядки.</summary>
     public const string Busy = "err.ECR-JOB-0409.deleteBusy";
 

@@ -1,0 +1,75 @@
+// tests/Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.OtherVersionReads.cs
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>F-a, F184: two versions in one year give a month nothing of another one.</summary>
+public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
+{
+    /// <summary>
+    /// A year can stand on two versions only with a table per month (a year layout, or a table with months in columns, moves from January). There a script
+    /// takes the rows and the values of its own month: whatever February holds, March has the number it had.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F184")]
+    public async Task With_a_table_per_month_a_script_takes_nothing_of_another_month()
+    {
+        var world = await ArrangeReadersAsync(Change.InputOfTheMonth, Library.None);
+        await SetLayoutAsync(world, TemplateLayout.PerMonthCopies);
+        var source = await AddSheetAsync(world);
+        await ReadOtherSheetAsync(world, source);
+        await using var harness = NewHarness();
+        await PutAsync(world, source.ColumnDefId, source.Rows[3], month: 3, 4m);
+        await SetInputAsync(world, month: 2, 10m);
+        await harness.RunAsync(world, Period(2));
+        await harness.RunAsync(world, Period(3));
+        var before = await NumbersAsync(world, 3);
+        Assert.Contains("Q|4", before);
+
+        await PutAsync(world, source.ColumnDefId, source.Rows[2], month: 2, 50m);
+        await SetInputAsync(world, month: 2, 30m);
+        await harness.RunAsync(world, Period(2));
+        Assert.Contains("Q|50", await NumbersAsync(world, 2));
+        await harness.RunAsync(world, Period(3));
+
+        Assert.Equal(before, await NumbersAsync(world, 3));
+    }
+
+    private static async Task SetLayoutAsync(World world, TemplateLayout layout)
+    {
+        await using var db = world.Builder.CreateContext();
+        await db.TemplateVersions.Where(v => v.Id == world.Doc.TemplateVersionId).ExecuteUpdateAsync(x => x.SetProperty(v => v.Layout, layout));
+    }
+
+    private static async Task PutAsync(World world, int column, long row, int month, decimal value)
+    {
+        await using var db = world.Builder.CreateContext();
+        var table = await db.ColumnDefs.Where(c => c.Id == column).Select(c => c.TableDefId).SingleAsync();
+        var cell = await db.CellValues.SingleOrDefaultAsync(c => c.PeriodKeyValue == Period(month) && c.TableRowId == row && c.ColumnDefId == column);
+        if (cell is null)
+        {
+            db.CellValues.Add(new CellValue(new CellAddress(Key(month), row, column), table, new CellValueData { ValueNumeric = value }));
+        }
+        else
+        {
+            cell.Apply(new CellValueData { ValueNumeric = value });
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>The numbers of the methodologies in a month, <c>output|number</c>.</summary>
+    private static async Task<string[]> NumbersAsync(World world, int month)
+    {
+        await using var db = world.Builder.CreateContext();
+        var rows = await new Ecr.Infrastructure.Persistence.CalculationResultStore(db, new TestClock(Now)).ReadCurrentAsync(world.Doc.DocumentId, Period(month), default);
+        return [.. rows.Select(r => FormattableString.Invariant($"{r.OutputCode}|{r.Value:0.####}")).Order(StringComparer.Ordinal)];
+    }
+}

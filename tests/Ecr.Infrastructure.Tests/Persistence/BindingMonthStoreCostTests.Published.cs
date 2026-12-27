@@ -85,9 +85,8 @@ public sealed partial class BindingMonthStoreCostTests
                 t.Value <= headerOfOne.GetValueOrDefault(t.Key) + DeeperBy(t.Key),
                 $"{t.Key}: 1 document {headerOfOne.GetValueOrDefault(t.Key)} pages, 1,000 documents {t.Value}, {DeeperBy(t.Key)} more allowed"));
 
-            // The last failure of a year does grow: it walks once through the current runs of the project in the year, 12,000 of them on about 65 pages.
-            // Twice would be 130.
-            Assert.InRange(thousand[Failure].Pages, 1, one[Failure].Pages + 100);
+            // The last failure of a year looks for the runs of the document only: a walk through the 12,000 runs of the project is about 65 pages more.
+            Assert.InRange(thousand[Failure].Pages, 1, one[Failure].Pages + (2 * MonthsOfYear));
         }
         finally
         {

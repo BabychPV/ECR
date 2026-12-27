@@ -169,6 +169,13 @@ public sealed class CellSourceBindingStore(EcrDbContext db) : ICellSourceBinding
             .AnyAsync(r => r.TableDefId == tableDefId && r.RowKeyValue == rowKey && !r.IsDeleted, ct);
 
     /// <inheritdoc />
+    public Task<int?> FindRowUnitIdAsync(int tableDefId, string rowKey, CancellationToken ct)
+        => db.RowDefs.AsNoTracking()
+            .Where(r => r.TableDefId == tableDefId && r.RowKeyValue == rowKey && !r.IsDeleted)
+            .Select(r => r.UnitId)
+            .FirstOrDefaultAsync(ct);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<(string Zone, ProjectStatus Status)>> ProjectZonesAsync(CancellationToken ct)
     {
         var rows = await db.Projects.AsNoTracking()

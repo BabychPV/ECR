@@ -63,6 +63,9 @@ public static class ValidationMessageTemplates
     /// <summary>Feature (j) j3: a month shared by two permits of the row holds one value — must be split; blocks Submit.</summary>
     public const string PermitSplitNeeded = "validation.permit.splitNeeded";
 
+    /// <summary>F200: the parts of a calculated number no longer give it; a Warning, the report counts the number whole.</summary>
+    public const string PermitPartsOutOfDate = "validation.permit.partsOutOfDate";
+
     /// <summary>✎ C-1 (D-475): власна помилка формули комірки — блокує подання.</summary>
     public const string FormulaError = "validation.formula.error";
 
@@ -123,8 +126,57 @@ public static class ValidationMessageTemplates
     /// <summary>✎ 25.11: спрацювала умова правила доступу.</summary>
     public const string AccessExpression = "validation.access.expression";
 
+    /// <summary>F82: a number outside the least and the greatest number of its unit.</summary>
+    public const string UnitOutside = "validation.unit.outside";
+
+    /// <summary>The same for a unit with a least number only.</summary>
+    public const string UnitBelow = "validation.unit.below";
+
+    /// <summary>The same for a unit with a greatest number only.</summary>
+    public const string UnitAbove = "validation.unit.above";
+
+    /// <summary><see cref="UnitOutside"/> in a cell nobody can edit in a document: a read-only one, or one a source fills in.</summary>
+    public const string UnitLockedOutside = "validation.unit.lockedOutside";
+
+    /// <summary><see cref="UnitBelow"/> in a cell nobody can edit in a document.</summary>
+    public const string UnitLockedBelow = "validation.unit.lockedBelow";
+
+    /// <summary><see cref="UnitAbove"/> in a cell nobody can edit in a document.</summary>
+    public const string UnitLockedAbove = "validation.unit.lockedAbove";
+
+    /// <summary>F82: how many numbers outside the limits are not named one by one.</summary>
+    public const string UnitMore = "validation.unit.more";
+
     private static readonly Dictionary<string, (string En, string Ru, string Kz)> Table = new(StringComparer.Ordinal)
     {
+        [UnitOutside] = (
+            "{row}, {column}: {value} {unit} is not possible, allowed is {min} – {max}. Correct the value, or the unit in the template if it is wrong.",
+            "{row}, {column}: значение {value} {unit} невозможно, допустимо {min} – {max}. Исправьте значение или единицу в шаблоне, если она неверна.",
+            "{row}, {column}: {value} {unit} мәні мүмкін емес, рұқсат етілгені: {min} – {max}. Мәнді немесе қате болса, үлгідегі бірлікті түзетіңіз."),
+        [UnitBelow] = (
+            "{row}, {column}: {value} {unit} is not possible, allowed is from {min}. Correct the value, or the unit in the template if it is wrong.",
+            "{row}, {column}: значение {value} {unit} невозможно, допустимо от {min}. Исправьте значение или единицу в шаблоне, если она неверна.",
+            "{row}, {column}: {value} {unit} мәні мүмкін емес, рұқсат етілгені: {min} және одан жоғары. Мәнді немесе қате болса, үлгідегі бірлікті түзетіңіз."),
+        [UnitAbove] = (
+            "{row}, {column}: {value} {unit} is not possible, allowed is up to {max}. Correct the value, or the unit in the template if it is wrong.",
+            "{row}, {column}: значение {value} {unit} невозможно, допустимо до {max}. Исправьте значение или единицу в шаблоне, если она неверна.",
+            "{row}, {column}: {value} {unit} мәні мүмкін емес, рұқсат етілгені: {max} және одан төмен. Мәнді немесе қате болса, үлгідегі бірлікті түзетіңіз."),
+        [UnitLockedOutside] = (
+            "{row}, {column}: {value} {unit} is not possible, allowed is {min} – {max}. This cell can't be edited in the document: correct the number in its source, or ask the template administrator to check the cell, its unit and the limits of the unit.",
+            "{row}, {column}: значение {value} {unit} невозможно, допустимо {min} – {max}. Эту ячейку нельзя изменить в документе: исправьте число в источнике или попросите администратора шаблона проверить ячейку, её единицу и границы единицы.",
+            "{row}, {column}: {value} {unit} мәні мүмкін емес, рұқсат етілгені: {min} – {max}. Бұл ұяшықты құжатта өзгерту мүмкін емес: санды дереккөзде түзетіңіз немесе үлгі әкімшісінен ұяшықты, оның бірлігін және бірлік шектерін тексеруді сұраңыз."),
+        [UnitLockedBelow] = (
+            "{row}, {column}: {value} {unit} is not possible, allowed is from {min}. This cell can't be edited in the document: correct the number in its source, or ask the template administrator to check the cell, its unit and the limits of the unit.",
+            "{row}, {column}: значение {value} {unit} невозможно, допустимо от {min}. Эту ячейку нельзя изменить в документе: исправьте число в источнике или попросите администратора шаблона проверить ячейку, её единицу и границы единицы.",
+            "{row}, {column}: {value} {unit} мәні мүмкін емес, рұқсат етілгені: {min} және одан жоғары. Бұл ұяшықты құжатта өзгерту мүмкін емес: санды дереккөзде түзетіңіз немесе үлгі әкімшісінен ұяшықты, оның бірлігін және бірлік шектерін тексеруді сұраңыз."),
+        [UnitLockedAbove] = (
+            "{row}, {column}: {value} {unit} is not possible, allowed is up to {max}. This cell can't be edited in the document: correct the number in its source, or ask the template administrator to check the cell, its unit and the limits of the unit.",
+            "{row}, {column}: значение {value} {unit} невозможно, допустимо до {max}. Эту ячейку нельзя изменить в документе: исправьте число в источнике или попросите администратора шаблона проверить ячейку, её единицу и границы единицы.",
+            "{row}, {column}: {value} {unit} мәні мүмкін емес, рұқсат етілгені: {max} және одан төмен. Бұл ұяшықты құжатта өзгерту мүмкін емес: санды дереккөзде түзетіңіз немесе үлгі әкімшісінен ұяшықты, оның бірлігін және бірлік шектерін тексеруді сұраңыз."),
+        [UnitMore] = (
+            "{count} more numbers outside the limits of their unit are not listed. Correct the listed ones, then check again.",
+            "Ещё чисел вне границ своей единицы: {count} (не показаны). Исправьте показанные и повторите проверку.",
+            "Бірлігінің шектерінен тыс тағы {count} сан көрсетілмеген. Көрсетілгендерін түзетіп, тексеруді қайталаңыз."),
         [AccessReadOnly] = (
             "Access rule: read only.",
             "Правило доступа: только чтение.",
@@ -197,6 +249,10 @@ public static class ValidationMessageTemplates
             "{month} ({column}): the month is shared by permits {permits}, but holds one value. Split the month — enter the part for each permit; Submit is blocked until then.",
             "{month} ({column}): месяц разделён между разрешениями {permits}, но введено одно значение. Разделите месяц — введите часть для каждого разрешения; до этого подача заблокирована.",
             "{month} ({column}): ай {permits} рұқсаттары арасында бөлінген, бірақ бір мән енгізілген. Айды бөліңіз — әр рұқсат үшін бөлікті енгізіңіз; оған дейін тапсыру бұғатталған."),
+        [PermitPartsOutOfDate] = (
+            "{month} ({column}): the calculated number was divided between permits, and then it changed: the parts give {entered}, the number is {calculated}. The report counts it whole to {permit}, in force at the end of the month. Open the cell and divide the number again.",
+            "{month} ({column}): вычисленное число разделили между разрешениями, а потом оно изменилось: части дают {entered}, число равно {calculated}. Отчёт целиком учитывает его для {permit}, действующего в конце месяца. Откройте ячейку и разделите число заново.",
+            "{month} ({column}): есептелген сан рұқсаттар арасында бөлінген, кейін ол өзгерді: бөліктер {entered} береді, сан {calculated} тең. Есеп оны ай соңында жарамды {permit} рұқсатына толығымен есептейді. Ұяшықты ашып, санды қайта бөліңіз."),
         [PermitPartialMonth] = (
             "Permit {permit} (column \"{column}\") is valid only {days} in month {month}: the values of that month are accepted, but the permit covers those days only.",
             "Разрешение {permit} (колонка «{column}») действует только {days} в месяце {month}: значения этого месяца приняты, но разрешение покрывает только эти дни.",

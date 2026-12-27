@@ -77,8 +77,7 @@ export function usePermitGridMarks(
 }
 
 /**
- * The split of the cell read from the history alone. Wider than the marks by calculated month cells only (`CreditedCellMark`): those are
- * read-only by their own permission, no editor is ever asked for them.
+ * The split of the cell read from the history alone. A calculated number is never opened by typing, as with the marks.
  */
 function sharedMonthOf(
   history: DocumentPermitHistory | undefined,
@@ -94,7 +93,7 @@ function sharedMonthOf(
       row.rowKey === rowKey &&
       row.tableDefId === table.tableDefId &&
       (row.sheetCopyId ?? null) === sheetCopyId &&
-      row.splitMonths.some((month) => month.columnCodes.includes(columnCode) || month.cells.some((cell) => cell.columnCode === columnCode)),
+      row.splitMonths.some((month) => month.columnCodes.includes(columnCode) || month.cells.some((cell) => cell.columnCode === columnCode && cell.isCalculated !== true)),
   );
 
   return shared ? { ...table, rowKey, columnCode } : null;

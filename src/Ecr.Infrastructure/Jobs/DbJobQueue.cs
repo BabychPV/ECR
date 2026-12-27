@@ -817,6 +817,23 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
            + $"THEN TRY_CAST(JSON_VALUE([Message], '$.p.at') AS datetime2(3)) ELSE {available} END "
            + $"WHEN AvailableAt > {available} THEN {available} ELSE AvailableAt END";
 
+    /// <summary>
+    /// Where a payload keeps the moment of its first deferral and the mark of a job put back. F194: written into the statements as a literal,
+    /// because SQL Server 2016 takes no variable as the path of a JSON function (error 13610).
+    /// </summary>
+    private const string SincePath = "$." + JobDeferral.PayloadProperty;
+
+    /// <inheritdoc cref="SincePath"/>
+    private const string RequeuedPath = "$." + JobDeferral.RequeuedProperty;
+
+    /// <summary>New cells begin a new series: the limit of deferrals and the mark of the earlier one go.</summary>
+    private const string NewSeriesSql = $"""
+            IF @merged IS NOT NULL
+               AND (JSON_VALUE(@basePayload, '{SincePath}') IS NOT NULL OR JSON_VALUE(@basePayload, '{RequeuedPath}') IS NOT NULL)
+               AND EXISTS (SELECT [value] FROM OPENJSON(@addArray) EXCEPT SELECT [value] FROM OPENJSON(@oldArray))
+                SET @merged = JSON_MODIFY(JSON_MODIFY(@merged, '{SincePath}', NULL), '{RequeuedPath}', NULL);
+        """;
+
     /// <summary>Змінні злиття масиву payload (<see cref="MergeArraysSql"/>).</summary>
     private const string MergeDeclarations = """
         DECLARE @basePayload nvarchar(max) = NULL, @addPayload nvarchar(max) = NULL, @merged nvarchar(max) = NULL;
@@ -824,7 +841,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         """;
 
     /// <summary>
-    /// <c>@merged</c> = <c>@basePayload</c>, у якого масив <c>@mergePath</c> доповнено
+    /// <c>@merged</c> = <c>@basePayload</c>, у якого масив <see cref="FormulaRecalculationTarget.MergedArrayPath"/> доповнено
     /// елементами того самого масиву з <c>@addPayload</c>; <c>NULL</c> — не зливається.
     /// </summary>
     /// <remarks>
@@ -834,17 +851,17 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// перевіряється <c>ISJSON</c>; не JSON, немає масиву в одному з payload або понад
     /// <c>@maxPayload</c> — <c>NULL</c>, і викликач не зливає (O1).
     /// </remarks>
-    private const string MergeArraysSql = """
+    private const string MergeArraysSql = $"""
             SET @merged = NULL;
             IF ISJSON(@basePayload) = 1 AND ISJSON(@addPayload) = 1
             BEGIN
-                SET @oldArray = JSON_QUERY(@basePayload, @mergePath);
-                SET @addArray = JSON_QUERY(@addPayload, @mergePath);
+                SET @oldArray = JSON_QUERY(@basePayload, '{FormulaRecalculationTarget.MergedArrayPath}');
+                SET @addArray = JSON_QUERY(@addPayload, '{FormulaRecalculationTarget.MergedArrayPath}');
                 IF LEFT(@oldArray, 1) = N'[' AND LEFT(@addArray, 1) = N'['
                 BEGIN
                     SET @oldBody = SUBSTRING(@oldArray, 2, LEN(@oldArray) - 2);
                     SET @addBody = SUBSTRING(@addArray, 2, LEN(@addArray) - 2);
-                    SET @merged = JSON_MODIFY(@basePayload, @mergePath, JSON_QUERY(
+                    SET @merged = JSON_MODIFY(@basePayload, '{FormulaRecalculationTarget.MergedArrayPath}', JSON_QUERY(
                         N'[' + @oldBody + CASE WHEN @oldBody <> N'' AND @addBody <> N'' THEN N',' ELSE N'' END
                         + @addBody + N']'));
                     IF ISJSON(@merged) <> 1 OR LEN(@merged) > @maxPayload
@@ -952,15 +969,12 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             SELECT @jobId = q.JobId, @basePayload = q.Payload
             FROM itg.JobProgress AS q WITH (UPDLOCK, HOLDLOCK, INDEX(UX_JobProgress_Target_Queued))
             WHERE q.TargetKey = @target AND q.TargetKey IS NOT NULL AND q.[State] = 'Queued';
-        IF @jobId IS NOT NULL AND @mergePath IS NOT NULL
+        IF @jobId IS NOT NULL AND @mergeArray = 1
         BEGIN
             SET @addPayload = @payload;
         """ + "\n" + MergeArraysSql + "\n" + """
             -- Д-1 (O1): НОВІ комірки — нова серія: чужий відлік стелі й позначку перепостановки знято.
-            IF @merged IS NOT NULL
-               AND (JSON_VALUE(@basePayload, @sincePath) IS NOT NULL OR JSON_VALUE(@basePayload, @requeuedPath) IS NOT NULL)
-               AND EXISTS (SELECT [value] FROM OPENJSON(@addArray) EXCEPT SELECT [value] FROM OPENJSON(@oldArray))
-                SET @merged = JSON_MODIFY(JSON_MODIFY(@merged, @sincePath, NULL), @requeuedPath, NULL);
+        """ + "\n" + NewSeriesSql + "\n" + """
             IF @merged IS NOT NULL
                 UPDATE itg.JobProgress SET Payload = @merged WHERE JobId = @jobId;
             ELSE
@@ -1029,12 +1043,12 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             DECLARE @rows TABLE (Ord int NOT NULL PRIMARY KEY, NewId nvarchar(100) NOT NULL, Code nvarchar(64) NOT NULL,
                 Lane varchar({{JobLanes.MaxLength}}) NOT NULL, Payload nvarchar(max) NOT NULL, Target nvarchar({{JobProgress.MaxTargetKeyLength}}) NULL,
                 UserId int NULL, Correlation nvarchar({{JobProgress.MaxCorrelationIdLength}}) NULL, Document bigint NULL,
-                DelayMs bigint NOT NULL, Supersede bit NOT NULL, MergePath nvarchar(100) NULL);
+                DelayMs bigint NOT NULL, Supersede bit NOT NULL, MergeArray bit NOT NULL);
             INSERT INTO @rows
             SELECT r.o, r.i, r.c, r.l, r.p, r.t, r.u, r.r, r.d, r.w, r.s, r.m
             FROM OPENJSON(@batch) WITH (o int, i nvarchar(100), c nvarchar(64), l varchar({{JobLanes.MaxLength}}),
                 p nvarchar(max), t nvarchar({{JobProgress.MaxTargetKeyLength}}), u int, r nvarchar({{JobProgress.MaxCorrelationIdLength}}),
-                d bigint, w bigint, s bit, m nvarchar(100)) AS r;
+                d bigint, w bigint, s bit, m bit) AS r;
             -- Several targets in one transaction: all their locks first, in one order for everybody.
             DECLARE @locks TABLE (Place int NOT NULL PRIMARY KEY, Name nvarchar(255) NOT NULL);
             IF @targets IS NOT NULL
@@ -1057,12 +1071,12 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             DECLARE @ord int = -1, @tranAtStart int = @@TRANCOUNT, @newId nvarchar(100), @code nvarchar(64),
                 @lane varchar({{JobLanes.MaxLength}}), @payload nvarchar(max), @target nvarchar({{JobProgress.MaxTargetKeyLength}}), @user int,
                 @correlation nvarchar({{JobProgress.MaxCorrelationIdLength}}), @document bigint, @delayMs bigint, @supersede bit,
-                @mergePath nvarchar(100);
+                @mergeArray bit;
             WHILE 1 = 1
             BEGIN
                 SELECT TOP (1) @ord = Ord, @newId = NewId, @code = Code, @lane = Lane, @payload = Payload, @target = Target,
                     @user = UserId, @correlation = Correlation, @document = Document, @delayMs = DelayMs,
-                    @supersede = Supersede, @mergePath = MergePath
+                    @supersede = Supersede, @mergeArray = MergeArray
                 FROM @rows WHERE Ord > @ord ORDER BY Ord;
                 IF @@ROWCOUNT = 0 BREAK;
                 BEGIN TRY
@@ -1150,8 +1164,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                     p.Add("@document", SqlDbType.BigInt).Value = Db(request.DocumentId);
                     p.Add("@delayMs", SqlDbType.BigInt).Value = delayMs;
                     p.Add("@supersede", SqlDbType.Bit).Value = request.SupersedeRunning;
-                    BindMerge(p, JobPayloadMerge.ArrayPathOf(request.JobCode));
-                    BindDeferral(p);
+                    BindMerge(p, request.JobCode);
                     AddShown(p);
                 }, async r =>
                 {
@@ -1183,7 +1196,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             o = ord, i = $"{ShortCode(request.JobCode)}-{Guid.NewGuid():N}", c = request.JobCode, l = request.Lane,
             p = request.PayloadJson, t = request.TargetKey, u = request.CreatedByUserId, r = request.CorrelationId,
             d = request.DocumentId, w = Validated(request), s = request.SupersedeRunning,
-            m = JobPayloadMerge.ArrayPathOf(request.JobCode),
+            m = JobPayloadMerge.ArrayPathOf(request.JobCode) is not null,
         }).ToList();
 
         // Without a transaction of the caller every row has one of its own and holds one target at a time. The order is that of the text,
@@ -1204,7 +1217,6 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 p.Add("@batch", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(chunk);
                 p.Add("@targets", SqlDbType.NVarChar, -1).Value = Db(start == 0 ? targets : null);
                 p.Add("@maxPayload", SqlDbType.Int).Value = JobQueueLimits.MaxPayloadLength;
-                BindDeferral(p);
                 AddShown(p);
             }, async r =>
             {
@@ -1614,13 +1626,13 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             DECLARE @oldSince nvarchar(40) = NULL, @since nvarchar(40) = NULL, @ownPayload nvarchar(max) = NULL;
             IF ISJSON(@addPayload) = 1 AND LEFT(LTRIM(@addPayload), 1) = NCHAR(123)
             BEGIN
-                SET @oldSince = JSON_VALUE(@addPayload, @sincePath);
+                SET @oldSince = JSON_VALUE(@addPayload, '{SincePath}');
                 IF @sinceMode = 1
                     SET @since = ISNULL(@oldSince, @now);
                 IF @sinceMode = 1 AND @oldSince IS NULL
-                    SET @ownPayload = JSON_MODIFY(@addPayload, @sincePath, @since);
+                    SET @ownPayload = JSON_MODIFY(@addPayload, '{SincePath}', @since);
                 IF @sinceMode = 0 AND @oldSince IS NOT NULL
-                    SET @ownPayload = JSON_MODIFY(@addPayload, @sincePath, NULL);
+                    SET @ownPayload = JSON_MODIFY(@addPayload, '{SincePath}', NULL);
             END
             IF @ok = 1 AND @target IS NOT NULL
                 SELECT @behind = JobId, @basePayload = Payload
@@ -1630,7 +1642,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             BEGIN
                 SET @absorb = 1;
                 -- O1: масив злиття повернутої — у задачу позаду; не зливається — не поглинаємо.
-                IF @mergePath IS NOT NULL AND @code = @mergeCode
+                IF @mergeArray = 1 AND @code = @mergeCode
                 BEGIN
             {MergeArraysSql}
                     IF @merged IS NOT NULL
@@ -1649,7 +1661,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 -- свіжа правка, і чужий відлік валив би її раніше, ніж та чекала б сама.
                 -- ✎ PERF-02: ланцюжок (крок не дороблено) продовжує задача позаду — без свого відліку стелі.
                 DECLARE @chainOwn nvarchar(max) = CASE WHEN ISJSON(@addPayload) = 1 AND LEFT(LTRIM(@addPayload), 1) = NCHAR(123)
-                                                       THEN JSON_MODIFY(@addPayload, @sincePath, NULL) END;
+                                                       THEN JSON_MODIFY(@addPayload, '{SincePath}', NULL) END;
                 {AbsorbChainSql("@chainOwn")}
                 UPDATE itg.JobProgress
                 SET AvailableAt = {RevivedAvailableAt("@available")},
@@ -1682,7 +1694,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             p =>
             {
                 BindClaim(p, claim);
-                BindMerge(p, JobPayloadMerge.ArrayPathOf(JobPayloadMerge.MergeableJobCode));
+                BindMerge(p, JobPayloadMerge.MergeableJobCode);
                 p.Add("@mergeCode", SqlDbType.NVarChar, 64).Value = JobPayloadMerge.MergeableJobCode;
                 p.Add("@restoreAttempt", SqlDbType.Bit).Value = restoreAttempt;
                 p.Add("@sinceMode", SqlDbType.TinyInt).Value = (byte)since;
@@ -2308,12 +2320,11 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             WHERE JobId = @id AND Lane IS NOT NULL AND [State] IN ('Failed', 'Cancelled');
             """.Replace(
                 "<<RESETPAYLOAD>>",
-                ChainReset("JSON_MODIFY(Payload, @sincePath, NULL)"),
+                ChainReset($"JSON_MODIFY(Payload, '{SincePath}', NULL)"),
                 StringComparison.Ordinal),
             p =>
             {
                 p.Add("@id", SqlDbType.NVarChar, 100).Value = jobId;
-                BindDeferral(p);
                 AddShown(p);
             },
             r => r.ReadAsync(ct),
@@ -2610,21 +2621,14 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     private void AddShown(SqlParameterCollection p)
         => p.Add("@shown", SqlDbType.DateTime2).Value = clock.UtcNow;
 
-    /// <summary>
-    /// Параметри стелі відкладень: шлях властивості <see cref="JobDeferral.PayloadProperty"/>
-    /// і «зараз» за <see cref="IClock"/> — той самий годинник, яким <c>JobWorker</c> міряє стелю.
-    /// </summary>
+    /// <summary>«Зараз» стелі відкладень за <see cref="IClock"/> — той самий годинник, яким <c>JobWorker</c> міряє стелю.</summary>
     private void BindDeferral(SqlParameterCollection p)
-    {
-        p.Add("@sincePath", SqlDbType.NVarChar, 100).Value = "$." + JobDeferral.PayloadProperty;
-        p.Add("@requeuedPath", SqlDbType.NVarChar, 100).Value = "$." + JobDeferral.RequeuedProperty;
-        p.Add("@now",SqlDbType.NVarChar, 40).Value = clock.UtcNow.ToString("O", CultureInfo.InvariantCulture);
-    }
+        => p.Add("@now", SqlDbType.NVarChar, 40).Value = clock.UtcNow.ToString("O", CultureInfo.InvariantCulture);
 
-    /// <summary>Параметри <see cref="MergeArraysSql"/>; <paramref name="path"/> <c>null</c> — злиття немає.</summary>
-    private static void BindMerge(SqlParameterCollection p, string? path)
+    /// <summary>Параметри <see cref="MergeArraysSql"/>: чи задачі цього коду зливають масив.</summary>
+    private static void BindMerge(SqlParameterCollection p, string jobCode)
     {
-        p.Add("@mergePath", SqlDbType.NVarChar, 100).Value = Db(path);
+        p.Add("@mergeArray", SqlDbType.Bit).Value = JobPayloadMerge.ArrayPathOf(jobCode) is not null;
         p.Add("@maxPayload", SqlDbType.Int).Value = JobQueueLimits.MaxPayloadLength;
     }
 
@@ -2667,7 +2671,10 @@ internal static class JobPayloadMerge
     public static readonly string MergeableJobCode =
         typeof(IFormulaRecalculationJob).FullName ?? nameof(IFormulaRecalculationJob);
 
-    /// <summary>JSON-шлях масиву злиття для коду задачі; <c>null</c> — звичайне злиття.</summary>
+    /// <summary>
+    /// JSON-шлях масиву злиття для коду задачі; <c>null</c> — звичайне злиття. Черга в базі має цей шлях літералом у тексті
+    /// (<c>DbJobQueue.MergeArraysSql</c>): другий шлях потребує там другої гілки.
+    /// </summary>
     public static string? ArrayPathOf(string? jobCode)
         => string.Equals(jobCode, MergeableJobCode, StringComparison.Ordinal)
             ? FormulaRecalculationTarget.MergedArrayPath

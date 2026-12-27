@@ -126,6 +126,11 @@ public sealed class DeleteDocumentHandler(
             ? null
             : await sourceTrigger.PrepareDocumentDeletionAsync(documentId, ct).ConfigureAwait(false);
 
+        // Read before the transaction that holds the document: what the refusals below may name.
+        var scope = DocumentSheetVisibility.HasRestrictions(profile)
+            ? await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)
+            : null;
+
         var cells = 0;
         var lost = DocumentLostData.None;
         var ownerMode = profile.IsOwnerScoped(document.ProjectId);
@@ -152,13 +157,12 @@ public sealed class DeleteDocumentHandler(
 
             // ⛔ R9-F3 / F3-01: архів і закриті періоди — ДО станів аркушів (порядок блокувань
             // «період → стан аркуша», як у Recall/Reopen).
-            await EnsureNotFrozenAsync(documentId, ownerMode, profile, document.ProjectId, innerCt).ConfigureAwait(false);
+            await EnsureNotFrozenAsync(documentId, ownerMode, profile, document.ProjectId, scope, document.IncludedSheetCodes, innerCt).ConfigureAwait(false);
 
             var facts = await deletion.LockWorkflowFactsAsync(documentId, innerCt).ConfigureAwait(false);
             // ⛔ Відмова не називає код і стан аркуша, якого читач не бачить: схований непорожній аркуш
             // зводиться до загальної причини «документ уже проходив погодження» (без sheetDefId/reason).
-            var hidden = await DocumentSheetVisibility
-                .HiddenStatesAsync(access, profile, documentId, facts.SheetStates, innerCt).ConfigureAwait(false);
+            var hidden = DocumentSheetVisibility.HiddenStates(scope, facts.SheetStates);
             var visible = facts.SheetStates.Except(hidden).ToList();
             var name = DraftDocumentDeletion.Blocking(visible) is { } blocking
                 ? await RefusedSheet.OfAsync(documents, documentId, blocking.SheetDefId, blocking.SheetCopyId, innerCt).ConfigureAwait(false)
@@ -172,7 +176,7 @@ public sealed class DeleteDocumentHandler(
                 lost = await deletion.FindLostDataAsync(documentId, userId, innerCt).ConfigureAwait(false);
                 if (lost.TotalEdits > 0 && !confirmLostData)
                 {
-                    throw LostDataConflict(documentId, lost);
+                    throw LostDataConflict(documentId, lost, scope);
                 }
             }
 
@@ -212,6 +216,9 @@ public sealed class DeleteDocumentHandler(
                             businessKey = document.BusinessKey,
                             cells,
                             lostEdits = lost.TotalEdits,
+
+                            // All users on purpose: the security log is the whole record of the deletion. The answer to the person follows
+                            // the months of the role.
                             lostUsers = lost.Rows.Select(r => r.UserId).Distinct().Order().ToList(),
                         }),
                     userId,
@@ -233,8 +240,10 @@ public sealed class DeleteDocumentHandler(
     public const string CreatePermission = "Document.Create";
 
     /// <summary>R1: 409 з переліком «чиї дані втратяться» (межа — документ, який викликач уже має право видалити).</summary>
-    private static DomainException LostDataConflict(long documentId, DocumentLostData lost)
-        => new(
+    private static DomainException LostDataConflict(long documentId, DocumentLostData all, DocumentReadScope? scope)
+    {
+        var (lost, hiddenEdits) = all.For(r => scope is null || Sees(scope, r));
+        return new(
             Domain.Errors.ErrorCodes.DocumentSubmitted,
             $"Документ {documentId} містить дані інших людей ({lost.TotalEdits}): потрібне підтвердження.",
             new Dictionary<string, object?>
@@ -254,7 +263,23 @@ public sealed class DeleteDocumentHandler(
                         edits = r.Edits,
                     })
                     .ToList(),
+
+                // Edits the list does not show the reader; the total above has them.
+                ["hiddenEdits"] = hiddenEdits,
             });
+    }
+
+    /// <summary>The table of the row in its month; a row whose table is gone is that of the month.</summary>
+    private static bool Sees(DocumentReadScope scope, DocumentLostDataRow row)
+    {
+        if (row.SheetCode is null || row.TableCode is null)
+        {
+            return NamedMonths.Month(scope, row.PeriodKey, sheetCodes: null);
+        }
+
+        var month = new Domain.ValueObjects.PeriodKey(row.PeriodKey);
+        return month.IsValid && scope.InPeriod(month).CanReadTableCode(row.TableCode, row.SheetCode);
+    }
 
     /// <summary>Режим власника, і видаляє сам власник документа.</summary>
     private static bool OwnerDeletesOwn(AccessProfile profile, int projectId, int? ownerUserId)
@@ -269,9 +294,12 @@ public sealed class DeleteDocumentHandler(
     /// <param name="ownerMode">✎ 3c (AC-5): у режимі власника «дані» закритого періоду — лише людські.</param>
     /// <param name="profile">✎ AC-45: адміністратора всього закритий період не зупиняє (архів — так), зі слідом.</param>
     /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="scope">Limits of the reader; <c>null</c> - none. A closed period he does not see is not named.</param>
+    /// <param name="sheetCodes">Sheets of the document.</param>
     /// <param name="ct">Токен скасування (транзакції).</param>
     private async Task EnsureNotFrozenAsync(
-        long documentId, bool ownerMode, AccessProfile profile, int projectId, CancellationToken ct)
+        long documentId, bool ownerMode, AccessProfile profile, int projectId, DocumentReadScope? scope,
+        IReadOnlyList<string>? sheetCodes, CancellationToken ct)
     {
         var freeze = await (ownerMode
             ? deletion.LockHumanFreezeFactsAsync(documentId, ct)
@@ -290,6 +318,7 @@ public sealed class DeleteDocumentHandler(
         }
 
         var utcNow = clock.UtcNow;
+        var closedHidden = false;
         foreach (var period in freeze.PeriodsWithData)
         {
             // ⚠ Ефективний стан, а не збережений (W1-04): після межі чи `ReopenedUntil` період
@@ -302,6 +331,13 @@ public sealed class DeleteDocumentHandler(
                 && !profile.Bypasses(
                     AdminBypassKind.ClosedPeriod, projectId, periodKey: new Domain.ValueObjects.PeriodKey(period.PeriodKeyValue)))
             {
+                // Another closed period may be one the reader sees, and that one is named.
+                if (!NamedMonths.Month(scope, period.PeriodKeyValue, sheetCodes))
+                {
+                    closedHidden = true;
+                    continue;
+                }
+
                 // ⚠ Та сама родина відмов, що «не чернетка» (409 ECR-DOC-0409 з причиною): клієнт
                 // видалення вже розбирає саме її, і контракт маршруту інших статусів не обіцяє.
                 throw new DomainException(
@@ -315,6 +351,18 @@ public sealed class DeleteDocumentHandler(
                         ["periodState"] = state.ToString(),
                     });
             }
+        }
+
+        if (closedHidden)
+        {
+            throw new DomainException(
+                Domain.Errors.ErrorCodes.DocumentSubmitted,
+                $"Document {documentId} has data in a closed period the person does not see.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-DOC-0409.deleteClosedPeriodHidden",
+                    ["reason"] = "PeriodClosed",
+                });
         }
     }
 }

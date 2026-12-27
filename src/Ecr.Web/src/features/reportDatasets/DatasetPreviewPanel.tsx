@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { projectsQuery } from '@/features/projects/allProjects';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { FieldRow } from '@/shared/ui/FieldRow';
 import { truncatedOption } from '@/shared/ui/truncatedOption';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { previewDatasetDraft, type DatasetPreview } from './api';
@@ -110,7 +111,7 @@ export function DatasetPreviewPanel({
         <Text size="sm" c="dimmed">
           {t('reportDatasets.preview.notice')}
         </Text>
-        <Group align="flex-end" wrap="wrap">
+        <FieldRow gap="md">
           <Select
             label={t('reportDatasets.preview.project')}
             searchable
@@ -148,7 +149,7 @@ export function DatasetPreviewPanel({
             value={source === null ? null : String(source)}
             onChange={(value) => setSource(value === null ? null : Number(value))}
           />
-        </Group>
+        </FieldRow>
         {dirty && <Alert color="statusWarning">{t('reportDatasets.preview.saveFirst')}</Alert>}
         <Group>
           <Button

@@ -29,6 +29,7 @@ public sealed class TemplateVersion : Entity<int>
         PresentationRevision = 0;
         CreatedAt = utcNow;
         CreatedByUserId = createdByUserId;
+        EnforcesUnitLimits = true;
     }
 
     public int TemplateId { get; private set; }
@@ -91,6 +92,13 @@ public sealed class TemplateVersion : Entity<int>
         WorkflowMode = mode;
         return true;
     }
+
+    /// <summary>
+    /// A number outside the limits of its unit (<see cref="Units.Unit.MinValue"/>) is an error in this version, and stops the submission;
+    /// <c>false</c> - a warning of the check. A version is made with <c>true</c>, also as a copy or from a package; versions published
+    /// before the limits existed keep <c>false</c>: their documents must not stop at a rule nobody knew when they were filled in.
+    /// </summary>
+    public bool EnforcesUnitLimits { get; private set; }
 
     /// <summary>Ревізія презентаційного шару. Інкрементує застосунок одним statement (R-B7).</summary>
     public int PresentationRevision { get; private set; }

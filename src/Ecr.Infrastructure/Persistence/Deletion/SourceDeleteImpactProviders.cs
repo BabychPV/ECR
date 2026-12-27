@@ -34,6 +34,7 @@ public static class SourceDeleteImpactProviders
         new ArchiveImpactProvider(db),
         new ArchiveTransferRunningProvider(db, clock),
         new StreamValueImpactProvider(db),
+        new ShadowImpactProvider(db),
         new ConfigurationImpactProvider(db),
         new RunningImpactProvider(db, clock),
     ];
@@ -303,6 +304,36 @@ public sealed class StreamValueImpactProvider(EcrDbContext db) : ISourceDeleteBl
 
         impact.AddGroup(SourceDeleteImpactKinds.Methodologies, items);
         impact.Block(SourceDeleteKeys.StreamValue, items);
+    }
+}
+
+/// <summary>
+/// F198: streams that are a shadow of one that goes away, and do not go away with it. The purge clears the reference of a row to its own table
+/// (<see cref="SourceDeletionPlan"/>), so such a shadow, one that is switched off too, would lose its mark and get into the reports.
+/// </summary>
+/// <remarks>A shadow in the trash is no obstacle to a deletion; the purge waits for it, because until then it can be restored.</remarks>
+public sealed class ShadowImpactProvider(EcrDbContext db) : ISourceDeleteBlockerProvider
+{
+    /// <inheritdoc />
+    public async Task ContributeAsync(SourceDeleteImpactBuilder impact, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(impact);
+        var streamIds = impact.Scope.StreamIds.ToList();
+        if (streamIds.Count == 0)
+        {
+            return;
+        }
+
+        var purge = impact.Scope.DeletedAt is not null;
+        var shadows = await db.CalcSubjects.AsNoTracking()
+            .Where(s => s.ShadowOfId != null && streamIds.Contains(s.ShadowOfId.Value) && !streamIds.Contains(s.Id)
+                        && (purge || s.DeletedAt == null))
+            .Join(db.CalcSubjects.AsNoTracking(), s => s.ShadowOfId, b => b.Id, (s, b) => new { s.Code, s.Name, s.IsActive, Base = b.Code })
+            .OrderBy(s => s.Code)
+            .ToListAsync(ct).ConfigureAwait(false);
+        impact.Block(
+            SourceDeleteKeys.ShadowExists,
+            [.. shadows.Select(s => new SourceDeleteImpactItem(s.Code, s.Name, s.IsActive ? "Active" : "Inactive", s.Base))]);
     }
 }
 

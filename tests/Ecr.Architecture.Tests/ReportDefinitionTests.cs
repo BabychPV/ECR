@@ -98,6 +98,7 @@ public sealed partial class ReportDefinitionTests
     private static readonly HashSet<string> ReferenceViews = new(StringComparer.Ordinal)
     {
         "rpt.v_RegistryEntry", "rpt.v_Unit", "rpt.v_TemplateColumn",
+        "rpt.v_StateName", "rpt.v_RegistryEntryName", "rpt.v_UnitName", "rpt.v_ColumnName", // F170: names in every language
     };
 
     [Fact]
@@ -164,7 +165,8 @@ public sealed partial class ReportDefinitionTests
 
     private static bool IsRawDocumentView(string body) =>
         body.Contains("doc.CellValue", StringComparison.Ordinal)
-        || body.Contains("dic.RegistryValue", StringComparison.Ordinal);
+        || body.Contains("dic.RegistryValue", StringComparison.Ordinal)
+        || body.Contains("FROM rpt.v_DocumentNumbersByPermit", StringComparison.Ordinal);   // F171: the typed numbers of that view
 
     private static string SolutionRoot()
     {

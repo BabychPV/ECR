@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { animationsFinished } from './axeRule';
 
 /**
  * integ-rds-bulk-columns (AC-0, AC-1, AC-3, AC-5) проти РЕАЛЬНОГО стенда (`-Grep reportDatasetsBulkColumns`): набір
@@ -32,6 +33,8 @@ async function signedIn(browser: Browser): Promise<BrowserContext> {
 }
 
 async function axe(page: Page, scopeSelector: string): Promise<string[]> {
+  // F168: the page fades in; a contrast read in the middle of it is not the contrast a person sees.
+  await animationsFinished(page);
   await page.addScriptTag({ path: 'node_modules/axe-core/axe.min.js' });
 
   return page.evaluate(async (selector) => {

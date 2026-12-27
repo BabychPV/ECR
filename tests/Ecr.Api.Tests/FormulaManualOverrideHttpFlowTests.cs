@@ -353,6 +353,24 @@ public sealed class FormulaManualOverrideHttpFlowTests(SqlServerFixture sql)
         Assert.Equal((false, true), await StoredFlagsAsync(s, s.Rows[3]).ConfigureAwait(true));
         Assert.Equal(s.VersionId, await ProjectVersionAsync(s).ConfigureAwait(true));
 
+        // A person whose role closes the sheet in this month: the numbers stay and agree, the sheet is not named, the answer says so.
+        var limited = await NewUserAsync(s, GrantLevel.Manage, "Template.View", "Template.Edit", EditRules.OverrideFormulaPermission).ConfigureAwait(true);
+        await CloseSheetInMonthAsync(s, limited).ConfigureAwait(true);
+        using (var limitedClient = await SignInAsync(app, limited).ConfigureAwait(true))
+        {
+            var preview = Json(await ExpectAsync(app, HttpStatusCode.OK, limitedClient.PostAsJsonAsync(
+                migrate, new { targetVersionId = clone, mode = "Safe", dryRun = true })).ConfigureAwait(true));
+            Assert.Equal(1, preview.GetProperty("lockedOverridesLost").GetInt32());
+            Assert.Empty(preview.GetProperty("lockedOverrideItems").EnumerateArray());
+            Assert.Contains("documents.migrateWarnMoreLockedSheets", preview.GetProperty("warnings").ToString(), StringComparison.Ordinal);
+
+            var closed = Json(await ExpectAsync(app, HttpStatusCode.Conflict, limitedClient.PostAsJsonAsync(
+                migrate, new { targetVersionId = clone, mode = "Safe", dryRun = false })).ConfigureAwait(true));
+            Assert.Equal("err.ECR-DOC-0409.migrateLockedOverridesMore", closed.GetProperty("messageKey").GetString());
+            Assert.Equal("1", closed.GetProperty("lockedOverrides").GetString());
+            Assert.Equal("1", closed.GetProperty("lockedOverrideSheets").GetString());
+        }
+
         // ── Повернення аркуша в роботу → той самий перенос проходить і знімає позначку шляхом D-461 ──
         await ExpectAsync(app, HttpStatusCode.NoContent, adminClient.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Document.DocumentId}/reopen", UriKind.Relative),
@@ -738,6 +756,25 @@ public sealed class FormulaManualOverrideHttpFlowTests(SqlServerFixture sql)
         db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, s.Document.ProjectId, level));
         await db.SaveChangesAsync().ConfigureAwait(false);
         return name;
+    }
+
+    /// <summary>A second role of the user: the sheet is closed in the month of the document, nothing is given.</summary>
+    private static async Task CloseSheetInMonthAsync(Scenario s, string userName)
+    {
+        await using var db = s.Builder.CreateContext();
+        var userId = await db.Users.Where(u => u.UserName == userName).Select(u => u.Id).SingleAsync().ConfigureAwait(false);
+        var role = new Role(
+            EcrCode.Create($"R{Guid.NewGuid():N}"[..12].ToUpperInvariant()),
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "One month closed" }));
+        db.Roles.Add(role);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        var assignment = new RoleAssignment(role.Id, userId, null);
+        assignment.SetScope(RoleAssignmentScope.Create(
+            [s.Document.ProjectId], periodFrom: new PeriodKey(s.PeriodKey), periodTo: new PeriodKey(s.PeriodKey)));
+        db.RoleAssignments.Add(assignment);
+        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Sheet, s.Document.SheetDefId, GrantLevel.None, isDeny: true));
+        await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
     private static async Task<HttpClient> SignInAsync(EcrApiFactory app, string userName)

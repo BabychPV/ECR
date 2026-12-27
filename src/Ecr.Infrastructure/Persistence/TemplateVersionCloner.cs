@@ -197,6 +197,9 @@ public static class TemplateVersionCloner
         Set(source, nameof(TemplateVersion.PublishedAt), null);
         Set(source, nameof(TemplateVersion.PublishedByUserId), null);
 
+        // A copy is a new version: numbers outside the limits of their unit are errors there, whatever the source did.
+        Set(source, nameof(TemplateVersion.EnforcesUnitLimits), true);
+
         foreach (var sheet in source.Sheets)
         {
             Reset(sheet, nameof(SheetDef.Id));

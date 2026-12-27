@@ -323,6 +323,25 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     expect(query.getAttribute('aria-invalid')).toBe('true');
   });
 
+  // F198: the stream says itself which calculation it is a shadow of; the refusal of the server stands at that field.
+  it('shadow of: the form shows the calculation, sends it back, and the refusal is at the field', async () => {
+    const fetchMock = serve({
+      streamOverride: { shadowOfId: 21, shadowOfCode: 'TEST_BASE' },
+      putResponse: json({ title: 'Invalid', status: 422, errorCode: 'ECR-X', detail: 'A shadow has no shadow', messageKey: 'err.x', field: 'shadowOfId' }, 422),
+    });
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    fireEvent.click(await screen.findByRole('tab', { name: Catalog['extcalc.tab.settings']! }));
+    const field = (await screen.findByTestId('extcalc-shadow-of')) as HTMLInputElement;
+    expect(field.value).toBe('TEST_BASE');
+    fireEvent.change(await screen.findByLabelText(Catalog['extcalc.ed.cron']!, { exact: false }), { target: { value: '0 4 * * *' } });
+    fireEvent.click(screen.getByTestId('extcalc-save'));
+    expect(await screen.findByTestId('extcalc-save-error')).toBeTruthy();
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    const put = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PUT');
+    expect((JSON.parse(String((put![1] as RequestInit).body)) as { shadowOfId: number | null }).shadowOfId).toBe(21);
+  });
+
   // ✎ review #1118 LOW-3: the query override by server settings is visible next to the field; without it there is no hint.
   it('запит, перевизначений налаштуваннями сервера: попередження біля поля з кодом потоку', async () => {
     serve({ streamOverride: { query: 'SELECT 1', queryOverridden: true } });

@@ -227,7 +227,7 @@ describe('RegistriesList (UI-35)', () => {
 
     expect(within(drawer).getByText('Synced from PI AF', { selector: 'dd *, dd' })).toBeTruthy();
     expect(within(drawer).getByText('time-bound · hierarchical')).toBeTruthy();
-    await within(drawer).findByText('3 references of all kinds');
+    await within(drawer).findByText('References of all kinds: 3');
 
     expect(within(drawer).getByRole('link', { name: 'Open data' }).getAttribute('href')).toBe(
       '/admin/registries/SOURCES/entries',
@@ -285,7 +285,7 @@ describe('RegistriesList (UI-35)', () => {
     const container = show('/admin/registries?panel=SOURCES');
 
     await screen.findByRole('button', { name: 'Units of measure' });
-    await screen.findByText('3 references of all kinds');
+    await screen.findByText('References of all kinds: 3');
 
     const violations = await findViolations(container.ownerDocument.body);
     expect(violations, report(violations)).toEqual([]);
@@ -341,7 +341,7 @@ describe('RegistriesList (UI-35)', () => {
       show('/admin/registries?panel=UNITS');
 
       const drawer = await screen.findByRole('dialog');
-      expect(await within(drawer).findByText('3 references of all kinds')).toBeTruthy();
+      expect(await within(drawer).findByText('References of all kinds: 3')).toBeTruthy();
       expect(within(drawer).queryByText('Not used anywhere')).toBeNull();
       expect(within(drawer).getByText('In templates')).toBeTruthy();
       expect(within(drawer).getByText('no columns or header fields')).toBeTruthy();

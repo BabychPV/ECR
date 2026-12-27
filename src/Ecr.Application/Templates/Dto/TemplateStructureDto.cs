@@ -233,6 +233,9 @@ public sealed record TemplateColumnDto(
     bool? IsMonthColumn = null,
     byte? MonthNumber = null)
 {
+    /// <summary>False: the total under the column is switched off; presentation, changed in a published version too.</summary>
+    public bool ShowTotal { get; init; } = true;
+
     /// <summary>✎ D-461: Id формули колонки (для <c>PUT …/formulas/{formulaId}/manual-override</c>); <c>null</c> — формули немає.</summary>
     public int? FormulaId { get; init; }
 
@@ -300,6 +303,9 @@ public sealed record TemplateRowDto(
 
     /// <summary>Month of the row in a year table with months in rows; <c>null</c> - that of the row above it, or every month.</summary>
     public byte? MonthNumber { get; init; }
+
+    /// <summary>Unit of the numbers of the row, for its cells in columns without a unit; <c>null</c> - none.</summary>
+    public int? UnitId { get; init; }
 
     /// <summary>
     /// ✎ D-461: формула рядка дозволяє ручне значення. ⚠ Цілі формули рядка в колонках вводу редагуються й без

@@ -352,6 +352,31 @@ public sealed class CellSourceBindingsApiTests(SqlServerFixture sql)
 
     // ── стенд ────────────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// A table with its units on the rows: the tag of a cell gets the unit of the row, so the first collection compares and converts it, as it
+    /// does for a unit on the column.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F82")]
+    public async Task A_tag_of_a_cell_with_the_unit_on_its_row_gets_that_unit()
+    {
+        await using var stand = await ArrangeAsync();
+        var unitId = await ScalarAsync("SELECT Id FROM uom.Unit WHERE Code = N'pct_vol'");
+        Assert.Equal(1, await ScalarAsync(
+            $"UPDATE cfg.RowDef SET UnitId = {unitId} WHERE TableDefId = {stand.TableDefId} AND RowKey = N'{stand.Row}'; SELECT 1"));
+        using var app = new EcrApiFactory(sql);
+        using var manager = await SignedInAsync(app, ["Integration.Manage"], stand.ProjectId, GrantLevel.Manage);
+
+        var created = await manager.PostAsJsonAsync(Bindings, Body(stand, stand.Months));
+
+        Assert.True(created.StatusCode == HttpStatusCode.Created, $"{created.StatusCode}: {app.ErrorsText}");
+        Assert.Equal(1, await ScalarAsync(
+            $"SELECT COUNT(*) FROM ext.EntityFieldMap WHERE SourceEntityId = {stand.EntityId} AND SourceField = N'{stand.Field}'"
+            + $" AND SourceUnitId = {unitId} AND TargetUnitId = {unitId}"));
+    }
+
     private sealed record Stand(
         TestDocument Doc,
         int ProjectId,

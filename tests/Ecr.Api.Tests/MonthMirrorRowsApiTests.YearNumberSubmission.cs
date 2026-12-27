@@ -158,6 +158,59 @@ public sealed partial class MonthMirrorRowsApiTests
             services: _ => services => StepAtOtherMonths.Register(services, step)).ConfigureAwait(true);
     }
 
+    /// <summary>
+    /// F243: January is being submitted and has worked out the number of the year, 10 instead of the old 8; October is approved before the submission has
+    /// the locks of the other months. The number is worked out again under them, so the submission knows the approval and goes through: a number that
+    /// follows a month is 10, one that reads no month stays the 8 the approved October shows. Without the approval that one is 10 too.
+    /// </summary>
+    /// <remarks>
+    /// No month can be approved after that, so a submission is never refused because of a month. It is refused because of another sheet, and says so:
+    /// <see cref="CrossSheetFormulaRecalculationTests.A_submission_refused_because_another_sheet_was_approved_says_so_and_goes_through_the_second_time"/>.
+    /// </remarks>
+    /// <param name="source">Input the number reads: October's, or one the year has once.</param>
+    /// <param name="approves">October is approved meanwhile.</param>
+    /// <param name="expected">The number January is submitted with.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F243")]
+    [InlineData("M10", true, 10)]
+    [InlineData("PLAIN", true, 8)]
+    [InlineData("PLAIN", false, 10)]
+    public async Task January_is_submitted_with_the_right_number_when_october_was_approved_during_its_submission(string source, bool approves, int expected)
+    {
+        var step = new OtherMonthsStep();
+        await OnYearlyPageAsync(
+            [],
+            async (s, app, client, page) =>
+            {
+                var reached = false;
+                step.After = () => Task.CompletedTask;
+                step.Before = async () =>
+                {
+                    reached = true;
+                    if (approves)
+                    {
+                        await ApproveAsync(s, 10, markIsKnown: true).ConfigureAwait(false);
+                    }
+                };
+
+                await ExpectAsync(app, HttpStatusCode.NoContent, SubmitMonthAsync(client, s, Jan)).ConfigureAwait(true);
+
+                Assert.True(reached, "The submission asked for no locks of the other months");
+                Assert.Equal((Jan, s.RowKey, (decimal)expected), Assert.Single(await CalculatedAsync(s, "YF").ConfigureAwait(true)));
+                Assert.Equal(expected, (await FrozenAsync(s).ConfigureAwait(true)).OfYear);
+                Assert.Equal([Jan], await SubmittedMonthsAsync(s).ConfigureAwait(true));
+            },
+            databaseQueue: true,
+            beforeStart: async s =>
+            {
+                await AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula: false, source).ConfigureAwait(false);
+                await OldNumberOfTheYearAsync(s, source == "M10" ? Oct : Jan, source).ConfigureAwait(false);
+            },
+            services: _ => services => StepAtOtherMonths.Register(services, step)).ConfigureAwait(true);
+    }
+
     private static Task<HttpResponseMessage> SubmitMonthAsync(HttpClient client, Scenario s, int period)
         => WorkflowStepAsync(client, s, "submit", new { sheetDefId = s.Doc.SheetDefId, periodKey = period, acknowledgeWarnings = true });
 

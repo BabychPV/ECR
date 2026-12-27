@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Total under a column - mockups</title>
+<style>
+/* Colours, sizes and fonts are the ones of src/Ecr.Web/src/shared/theme (theme.ts, tokens.css, cell-states.css). All names and numbers are invented. */
+:root{color-scheme:light;
+ --ground:#f6f7fa;--surface:#fff;--sunken:#eef0f5;--border:#dadde6;--border-strong:#7b8294;--grid-line:#e3e5ec;--text:#1b1e2b;--muted:#5b6175;
+ --accent:#3b3fa8;--accent-text:#3b3fa8;--accent-soft:#e7e8f8;--select:#eeeffb;--ok:#1a7431;--warn:#a83c0b;--warn-soft:#fff4e6;
+ --grid-surface:#fff;--grid-text:#000;--ro-bg:#f5f5f5;--ro-line:#616161;--calc-bg:#eef6ff;--calc-line:#0a4a98;--scrim:rgba(0,0,0,.6)}
+:root[data-theme=dark]{color-scheme:dark;
+ --ground:#12141c;--surface:#191c27;--sunken:#151822;--border:#2e3346;--border-strong:#767e97;--grid-line:#272b3b;--text:#e6e8f0;--muted:#9aa1b5;
+ --accent:#5558c8;--accent-text:#acaee2;--accent-soft:#272b55;--select:#22264a;--ok:#8ce99a;--warn:#ffc078;--warn-soft:#2d2610;
+ --grid-surface:#242424;--grid-text:#c9c9c9;--ro-bg:#2a2a2a;--ro-line:#9a9a9a;--calc-bg:#1e2a38;--calc-line:#9fd0ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--text);font:400 13px/1.45 "IBM Plex Sans","Segoe UI",system-ui,Arial,sans-serif}
+.idx{padding:16px 24px}.idx a{color:var(--accent-text);margin-right:16px}
+.screen{position:relative;height:768px;overflow:hidden;display:flex;flex-direction:column;border-bottom:1px solid var(--border)}
+body.one .screen{height:100vh;border:0}
+.top{height:40px;flex:none;display:flex;align-items:center;gap:12px;padding:0 14px;background:var(--surface);border-bottom:1px solid var(--border)}
+.logo{font-weight:700;font-size:15px}.logo i{font-style:normal;color:var(--accent-text)}
+.crumb{color:var(--muted)}.crumb b{color:var(--text)}
+.sp{flex:1}
+.btn{display:inline-flex;align-items:center;height:28px;padding:0 12px;border:1px solid var(--border-strong);border-radius:4px;background:var(--surface);color:var(--text);font-weight:600;white-space:nowrap}
+.btn.p{background:var(--accent);border-color:var(--accent);color:#fff}
+.body{flex:1;min-height:0;display:flex}
+.rail{width:48px;flex:none;background:var(--surface);border-right:1px solid var(--border);padding:10px 0;display:flex;flex-direction:column;align-items:center;gap:14px}
+.rail span{width:18px;height:18px;border:1.5px solid var(--muted);border-radius:4px}.rail .on{border-color:var(--accent-text);background:var(--accent-soft)}
+main{flex:1;min-width:0;padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+h1{font-size:18px;margin:0;font-weight:600}h2{font-size:14px;margin:0;font-weight:600}
+.row{display:flex;align-items:center;gap:8px}.m{color:var(--muted)}.xs{font-size:11px}
+.chip{display:inline-block;padding:1px 8px;border:1px solid var(--border-strong);border-radius:4px;font-size:12px;font-weight:600}
+.badge{display:inline-block;margin-left:6px;padding:0 7px;border-radius:9px;border:1px solid var(--accent-text);color:var(--accent-text);font-size:10px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;line-height:16px;white-space:nowrap}
+.badge.soft{border-color:transparent;background:var(--sunken);color:var(--muted)}
+.months{display:flex;gap:3px}.months span{border:1px solid var(--border-strong);border-radius:3px;background:var(--surface);padding:1px 11px;font-size:12px}
+.months .on{border:2px solid var(--accent);font-weight:700}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:10px;min-width:0}
+/* grid */
+table.g{border-collapse:collapse;background:var(--grid-surface);color:var(--grid-text);font:14px Arial,Helvetica,sans-serif;table-layout:fixed}
+.g th{background:var(--sunken);color:var(--text);border-bottom:2px solid var(--border-strong);height:42px;padding:2px 14px;text-align:left;font:600 13px/1.15 "IBM Plex Sans","Segoe UI",Arial,sans-serif;vertical-align:middle}
+.g th small{display:block;color:var(--muted);font-weight:400;font-size:11px}
+.g td{position:relative;height:28px;padding:0 15px 0 14px;border-bottom:1px solid var(--grid-line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.g .n{text-align:right;font-variant-numeric:tabular-nums}
+.g .ro{background:var(--ro-bg)}
+.lock{position:absolute;top:3px;right:2px;width:9px;height:12px}.lock path{fill:var(--ro-line)}
+.g .calc{background:var(--calc-bg);border-left:3px dashed var(--calc-line)}
+.g .calc::before{content:"\0192";position:absolute;top:1px;right:3px;font-size:11px;line-height:1;color:var(--calc-line)}
+.g .grp td{font-weight:700}.g .ind{padding-left:30px}
+.g .sel{background:var(--select);box-shadow:inset 1px 0 0 var(--accent),inset -1px 0 0 var(--accent)}
+.g .sel.a{box-shadow:inset 0 0 0 2px var(--accent)}
+.g .tot td{border-bottom:0;border-top:1px solid var(--border-strong)}
+.status{display:flex;gap:16px;justify-content:flex-end;color:var(--muted);font-size:11px;padding-top:6px}.status b{color:var(--text)}
+.tip{position:absolute;background:#212529;color:#fff;border-radius:4px;padding:4px 9px;font-size:12px;white-space:nowrap}
+:root[data-theme=dark] .tip{background:#dee2e6;color:#000}
+/* editor */
+.list{width:100%;border-collapse:collapse}.list th{text-align:left;font-weight:600;padding:6px 10px;border-bottom:1px solid var(--border)}
+.list td{height:32px;padding:0 10px;border-bottom:1px solid var(--border)}.list a{color:var(--accent-text);font-weight:600;font-size:12px;margin-left:16px}
+.scrim{position:absolute;inset:0;background:var(--scrim)}
+.modal{position:absolute;left:50%;top:40px;bottom:40px;width:440px;transform:translateX(-50%);background:var(--surface);border-radius:6px;display:flex;flex-direction:column;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.modal header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;font-size:15px;border-bottom:1px solid var(--border)}
+.modal .scroll{flex:1;min-height:0;overflow:hidden;padding:12px 16px;display:flex;flex-direction:column;gap:10px}
+.modal footer{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--border)}
+.f label{display:block;font-weight:500;margin-bottom:3px}.f .in{height:28px;border:1px solid var(--border-strong);border-radius:4px;padding:3px 10px;background:var(--surface)}
+.f .in.off{background:var(--sunken);color:var(--muted)}.f small,.sw small{display:block;color:var(--muted);font-size:11px;line-height:1.35;margin-top:3px}
+.sw{display:flex;gap:10px;align-items:flex-start}.sw i{flex:none;width:34px;height:18px;border-radius:9px;background:var(--sunken);border:1px solid var(--border-strong);position:relative;margin-top:1px}
+.sw i::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--border-strong)}
+.sw.on i{background:var(--accent);border-color:var(--accent)}.sw.on i::after{left:18px;background:#fff}
+.new{outline:2px solid var(--warn);outline-offset:6px;border-radius:2px}
+.lang{position:absolute;right:14px;bottom:40px;width:290px;display:flex;flex-direction:column;gap:12px;background:var(--surface);border-radius:6px;padding:14px}
+.note{color:var(--warn);font-weight:600}
+</style>
+</head>
+<body>
+<div class="idx" id="idx"><h1>Total under a column</h1>
+<p class="m">Mockups to README.md. All names and numbers are invented. One screen alone: <code>?s=editor|month|year|compare&amp;theme=light|dark</code></p>
+<a href="?s=editor">Setting in the template</a><a href="?s=month">Table of a month</a><a href="?s=year">Table of a year</a><a href="?s=compare">Today and with the setting</a></div>
+<div id="app"></div>
+<script>
+const q=new URLSearchParams(location.search),only=q.get('s');
+document.documentElement.dataset.theme=q.get('theme')||'light';
+const lock='<svg class="lock" viewBox="0 0 8 10"><path d="M2 4V3a2 2 0 0 1 4 0v1h1v6H1V4h1zm1 0h2V3a1 1 0 0 0-2 0v1z"/></svg>';
+const nf=(v,d)=>v.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const r2=v=>Math.round(v*100)/100,sum=a=>a.reduce((x,y)=>x+y,0);
+const shell=(crumb,main,over='')=>`<section class="screen"><div class="top"><span class="logo">ECR <i>Web</i></span><span class="crumb">${crumb}</span><span class="sp"></span><span class="btn">My tasks</span><span class="btn">?</span></div><div class="body"><nav class="rail">${'<span></span>'.repeat(3)}<span class="on"></span>${'<span></span>'.repeat(6)}</nav><main>${main}</main></div>${over}</section>`;
+
+/* ---- the table of a month ---- */
+const eq=[['Boilers',[['Boiler 1',120.5,.712,18.4,74.2],['Boiler 2',98.3,.715,17.9,74.1],['Boiler 3',45.0,.709,18.1,74.3]]],
+          ['Engines',[['Engine 1',36.2,.731,22.6,75.0],['Engine 2',28.7,.728,23.1,74.9],['Engine 3',19.4,.734,22.8,75.1]]]]
+ .map(([g,rows])=>[g,rows.map(([n,v,d,t,c])=>{const m=r2(v*d);return{n,v,d,t,c,m,co:r2(m*c/100*3.664)}})]);
+const all=eq.flatMap(g=>g[1]);
+const cols=[['v','Volume','thousand m³',1,true],['d','Density','kg/m³',3,false],['m','Mass','t',2,true],['t','Temperature','°C',1,false],['c','Carbon content','%',1,false],['co','CO₂','t',2,true]];
+function month(setting,sel,w){
+ const cell=(k,v,d,cls)=>`<td class="n ${cls}">${v===''?'':nf(v,d)}`;
+ let h=`<table class="g" style="width:${w}"><colgroup><col style="width:200px"><col style="width:120px"></colgroup><tr><th>Equipment</th><th>Fuel</th>${cols.map(c=>`<th class="n">${c[1]}<small>${c[2]}</small></th>`).join('')}</tr>`;
+ for(const [g,rows] of eq){
+  const V=sum(rows.map(r=>r.v)),M=r2(sum(rows.map(r=>r.m)));
+  const own={v:V,m:M,d:M/V,co:r2(sum(rows.map(r=>r.co)))};
+  h+=`<tr class="grp"><td class="ro">${g}${lock}</td><td class="ro">${lock}</td>${cols.map(([k,,,d])=>k in own?cell(k,own[k],d,'calc')+'</td>':`<td class="ro">${lock}</td>`).join('')}</tr>`;
+  rows.forEach((r,i)=>{h+=`<tr><td class="ro ind">${r.n}${lock}</td><td>Fuel gas</td>${cols.map(([k,,,d])=>cell(k,r[k],d,(k==='m'||k==='co'?'calc':'')+(sel&&k==='d'&&g==='Engines'?' sel'+(i?'':' a'):''))+'</td>').join('')}</tr>`});
+ }
+ h+=`<tr class="tot"><td class="ro">Total${lock}</td><td class="ro">${lock}</td>${cols.map(([k,,,d,on])=>`<td class="n ro" data-t="${k}">${on||!setting?nf(sum(all.map(r=>r[k])),d):''}${lock}</td>`).join('')}</tr></table>`;
+ return h;
+}
+const S={};
+S.month=()=>{const e=eq[1][1].map(r=>r.d);return shell('Documents › DOC-000124 › <b>Fuel use</b>',
+ `<div class="row"><h1>Fuel use, North site</h1><span class="chip">Draft</span><span class="sp"></span><span class="btn">Export</span><span class="btn">More ▾</span><span class="btn p">Submit</span></div>
+ <div class="months">${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].map((m,i)=>`<span class="${i===2?'on':''}">${m}</span>`).join('')}</div>
+ <div class="panel" style="position:relative"><div class="row" style="margin-bottom:8px"><span class="m">1</span><h2>Fuel burned</h2><span class="m xs">March 2026</span><span class="sp"></span><span class="btn">View ▾</span></div>
+ ${month(true,true,'100%')}
+ <span class="tip">The template shows no total for this column.</span>
+ <div class="status" style="margin-top:40px"><span>Average <b>${nf(sum(e)/3,3)}</b></span><span>Count <b>3</b></span><span>Sum <b>${nf(sum(e),3)}</b></span><span>Rows: 6 · columns: 8</span></div></div>
+ <div class="m">1. <b>Volume, Mass, CO₂</b>: the total as before. <b>Density, Temperature, Carbon content</b>: switched off in the template, the place stays empty.<br>
+ 2. The rows of the groups keep the formulas of the template: the density of a group is mass by volume, not a sum.<br>
+ 3. Three cells are selected: the sum at the bottom right stays, because the person asked for it.</div>`)};
+S.compare=()=>`<section class="screen"><main style="gap:10px;padding:14px 20px"><h1>The same table, March 2026</h1>
+ <div class="panel"><div class="row" style="margin-bottom:6px"><h2>Today</h2><span class="note">every numeric column gets a sum: a density of ${nf(sum(all.map(r=>r.d)),3)} kg/m³, a temperature of ${nf(sum(all.map(r=>r.t)),1)} °C, ${nf(sum(all.map(r=>r.c)),1)} % carbon</span></div>${month(false,false,'100%')}</div>
+ <div class="panel"><div class="row" style="margin-bottom:6px"><h2>With the setting</h2><span class="m">switched off for three columns, nothing else changes</span></div>${month(true,false,'100%')}</div></main></section>`;
+/* ---- the table of a year ---- */
+S.year=()=>{
+ const M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],k=[1.08,1.02,1,.9,.8,.7,.66,.68,.79,.92,1.01,1.1];
+ const fuel=[['Boiler 1',85.8],['Boiler 2',70.3],['Boiler 3',31.9],['Engine 1',26.5],['Engine 2',20.9],['Engine 3',14.2]].map(([n,b])=>[n,k.map(x=>Math.round(b*x*10)/10)]);
+ const temp=[['Boiler 1',18.4],['Boiler 2',17.9],['Boiler 3',18.1],['Engine 1',22.6]].map(([n,b])=>[n,k.map(x=>Math.round((b+(1-x)*9)*10)/10)]);
+ const t=(rows,last,agg,tot)=>`<table class="g" style="width:100%"><colgroup><col style="width:130px"></colgroup><tr><th>Equipment</th>${M.map(m=>`<th class="n" style="padding:2px 8px">${m}</th>`).join('')}<th class="n" style="padding:2px 12px">${last}</th></tr>${rows.map(([n,v])=>`<tr><td class="ro">${n}${lock}</td>${v.map(x=>`<td class="n">${nf(x,1)}</td>`).join('')}<td class="n calc">${nf(agg(v),1)}</td></tr>`).join('')}${tot?`<tr class="tot"><td class="ro">Total${lock}</td>${M.map((_,i)=>`<td class="n ro">${nf(sum(rows.map(r=>r[1][i])),1)}${lock}</td>`).join('')}<td class="n ro">${nf(sum(rows.map(r=>sum(r[1]))),1)}${lock}</td></tr>`:''}</table>`;
+ return shell('Documents › DOC-000124 › <b>Year 2026</b>',`<div class="row"><h1>Fuel use, North site</h1><span class="chip">Year 2026</span><span class="sp"></span><span class="btn">Export</span><span class="btn">More ▾</span></div>
+ <div class="panel"><div class="row" style="margin-bottom:8px"><span class="m">1</span><h2>Fuel burned, t</h2><span class="m">the total is on: under each month, and under the year</span></div>${t(fuel,'Year',sum,true)}</div>
+ <div class="panel"><div class="row" style="margin-bottom:8px"><span class="m">2</span><h2>Gas temperature, °C</h2><span class="m">switched off for all columns of the table: there is no total row</span></div>${t(temp,'Average',v=>sum(v)/12,false)}</div>
+ <div class="m">The columns «Year» and «Average» are columns of the template with their own formulas. The setting never changes them, only the total under them.</div>`)};
+/* ---- the setting ---- */
+const T={en:['Show total','The sum of the rows, shown under the column. Switch it off where a sum means nothing: density, temperature, percentages, factors. The numbers in the rows and the calculations stay the same.'],
+ ru:['Показывать итог','Сумма строк под столбцом. Выключите там, где сумма не имеет смысла: плотность, температура, проценты, коэффициенты. Числа в строках и расчёты не меняются.'],
+ kz:['Жиынын көрсету','Баған астындағы жолдардың қосындысы. Қосындының мағынасы жоқ жерде өшіріңіз: тығыздық, температура, пайыздар, коэффициенттер. Жолдардағы сандар мен есептеулер өзгермейді.']};
+const sw=(on,l,h='',c='')=>`<div class="sw ${on?'on':''} ${c}"><i></i><div>${l}${h?`<small>${h}</small>`:''}</div></div>`;
+S.editor=()=>{const f=(l,v,h='',off='')=>`<div class="f"><label>${l}</label><div class="in ${off}">${v}</div>${h?`<small>${h}</small>`:''}</div>`;
+ const L=[['Equipment','EQUIPMENT','Text','—',''],['Fuel','FUEL','Text','—',''],['Volume','VOLUME','Number','thousand m³',''],['Density','DENSITY','Number','kg/m³','x'],['Mass','MASS','Formula','t',''],['Temperature','TEMPERATURE','Number','°C','x'],['Carbon content','CARBON','Number','%','x'],['CO₂','CO2','Formula','t','']];
+ return shell('Configure › Templates › Fuel use › <b>2.1</b>',`<div class="row"><h1>Template version 2.1</h1><span class="chip">Draft</span><span class="sp"></span><span class="btn">Compare versions</span><span class="btn p">Publish</span></div>
+ <div class="panel"><div class="row" style="margin-bottom:8px"><span class="chip">1.1</span><h2>Fuel burned</h2><span class="m">Columns 8 · Rows 8 · Formulas 6</span></div>
+ <table class="list"><tr><th>Column</th><th>Type</th><th>Unit</th><th></th></tr>${L.map(c=>`<tr><td>${c[0]} <span class="m">(${c[1]})</span>${c[4]?'<span class="badge">No total</span>':''}</td><td>${c[2]}${c[2]==='Formula'?'<span class="badge soft">Read-only</span>':''}</td><td>${c[3]}</td><td style="text-align:right"><a>Where used</a><a>Edit</a></td></tr>`).join('')}</table></div>`,
+ `<div class="scrim"></div><div class="modal"><header>Edit column<span class="m">✕</span></header><div class="scroll">${f('Code','DENSITY','The address of the column in the API. It cannot be renamed later.','off')}${f('Data type','Number','','off')}${f('Order','4')}${sw(true,'Required')}${sw(false,'Read-only')}${sw(false,'Hidden','Hidden columns stay in the structure but do not show on the form.')}${sw(false,...T.en,'new')}${f('Display format','0.000','How the value is formatted on screen; leave empty for the default.')}${f('Default width, px','120')}</div><footer><span class="btn">Cancel</span><span class="btn p">Save column</span></footer></div>
+ <div class="lang"><b>The same switch, ru and kz</b>${sw(false,...T.ru)}${sw(false,...T.kz)}<span class="m xs">New columns and all existing templates: on.</span></div>`)};
+if(only){document.body.classList.add('one');idx.remove()}
+app.innerHTML=(only?[only]:['editor','month','year','compare']).map(k=>S[k]()).join('');
+// The hint stands under the empty place of the density.
+const place=()=>document.querySelectorAll('.tip').forEach(tip=>{const box=tip.parentElement.getBoundingClientRect(),at=tip.parentElement.querySelector('[data-t=d]').getBoundingClientRect();tip.style.left=`${at.left-box.left+20}px`;tip.style.top=`${at.bottom-box.top+6}px`});
+place();addEventListener('resize',place);
+</script>
+</body>
+</html>

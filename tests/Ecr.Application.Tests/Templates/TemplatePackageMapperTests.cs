@@ -68,6 +68,7 @@ public sealed class TemplatePackageMapperTests
         var r2 = table.Rows.Single(r => r.RowKey == "R2");
         Assert.Equal("R1", r2.ParentRowKey);
         Assert.Equal("HEAD", r2.Style);
+        Assert.Equal("t", r2.Unit);
         Assert.Equal("ACT", table.Rows.Single(r => r.RowKey == "R1").CellDefaults!["STATUS"]);
 
         Assert.Contains(table.Formulas, f => f is { Scope: FormulaScope.Column, Column: "QTY", RowKey: null });
@@ -244,6 +245,7 @@ public sealed class TemplatePackageMapperTests
         var r2 = builder.Row(t1, "R2");
         r2.SetParent(r1.Id);
         r2.SetStyle(StyleHead);
+        r2.SetUnit(UnitTonne);
         var rowDeleted = builder.Row(t1, "RDEL");
         TemplateBuilder.Delete(rowDeleted);
 

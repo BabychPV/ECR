@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@t
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { testTheme } from '@/test/render';
+import { readSeedEnCatalog, readSeedSql } from '@/test/seedSql';
 import { CalcStatusChip } from '../CalcStatusChip';
 import { calcStatusOf, NoPreviousMonths, previousMonthsAfter, previousShown, showsPreviousState, type CalcActiveJob, type CardStaleness, type DocumentCalcStatus, type LocalRecalc } from '../calcStatusModel';
 import { useNotices, useRegisterNoticeLine } from '../../notices/noticeStore';
@@ -117,6 +118,60 @@ describe('calcStatusOf', () => {
     const approved = [{ periodKey: 202602, since: null, recalculable: false, lockedReason: 'approved' }] as const;
     expect(calcStatusOf(dto({ lastFailure: failure, staleMonths: [...closed] }), NoCard, Idle).status.kind).toBe('failed');
     expect(calcStatusOf(dto({ lastFailure: failure, staleMonths: [...approved] }), NoCard, Idle).status.kind).toBe('upToDate');
+  });
+});
+
+describe('F199: a calculation owed without a job can wait for hours', () => {
+  const owed = job({ jobId: 'owed', kind: 'owed', state: 'Queued', percent: 0, stepDone: null, stepTotal: null, currentPeriodKey: null, own: false });
+  const failure = { jobId: 'f', failedAt: 'x', errorCode: 'ECR-SYS-0500', correlationId: 'c', kind: 'auto', own: false } as const;
+  const stale = [{ periodKey: 202601, since: null, recalculable: true, lockedReason: null }] as const;
+  const describedBy = (): string => document.getElementById(screen.getByTestId('calc-status-chip').getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+
+  it('it hides neither the failure nor the old results, and is said beside them', () => {
+    expect(calcStatusOf(dto({ activeJobs: [owed], lastFailure: failure, resultsStale: true }), NoCard, Idle)).toMatchObject({ status: { kind: 'failed' }, owed: true });
+    expect(calcStatusOf(dto({ activeJobs: [owed], resultsStale: true, staleMonths: [...stale] }), NoCard, Idle)).toMatchObject({ status: { kind: 'stale' }, owed: true });
+    const local: LocalRecalc = { ...Idle, failed: { errorCode: null, correlationId: null } };
+    expect(calcStatusOf(dto({ activeJobs: [owed] }), NoCard, local)).toMatchObject({ status: { kind: 'failed' }, owed: true });
+  });
+
+  it('alone it is «owed», not «queued» and not «calculated»; a real job goes first', () => {
+    expect(calcStatusOf(dto({ activeJobs: [owed] }), NoCard, Idle)).toMatchObject({ status: { kind: 'owed' }, active: false });
+    expect(calcStatusOf(dto({ activeJobs: [owed] }), NoCard, { ...Idle, running: true }).status.kind).toBe('running');
+    expect(calcStatusOf(dto({ activeJobs: [owed, job()] }), NoCard, Idle).status.kind).toBe('running');
+    expect(calcStatusOf(dto(), NoCard, Idle)).toMatchObject({ owed: false });
+  });
+
+  it('the chip has its own words, and they go away with the calculation', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    show([dto({ activeJobs: [owed] }), dto()]);
+    await waitFor(() => expect(kind()).toBe('owed'));
+    expect(screen.getByTestId('calc-status-chip').textContent).toContain('⟦calcStatus.owed⟧');
+    expect(screen.getByTestId('calc-status').textContent).not.toContain('calcStatus.queued');
+    expect(describedBy()).toContain('⟦calcStatus.owedHint⟧');
+    await act(async () => vi.advanceTimersByTimeAsync(20_000));
+    await waitFor(() => expect(kind()).toBe('upToDate'));
+    expect(screen.getByTestId('calc-status').textContent).not.toContain('calcStatus.owed');
+  });
+
+  it('beside a failure: Retry stays, and what is still to come is a note with its explanation', async () => {
+    const { run } = show([dto({ activeJobs: [owed], lastFailure: failure, resultsStale: true })]);
+    await waitFor(() => expect(kind()).toBe('failed'));
+    fireEvent.click(screen.getByTestId('calc-status-action'));
+    expect(run).toHaveBeenCalledTimes(1);
+    const note = screen.getByTestId('calc-status-owed');
+    expect(note.textContent).toContain('⟦calcStatus.owed⟧');
+    expect(note.textContent).toContain('⟦calcStatus.owedHint⟧');
+  });
+
+  it('the formulas of an edit are no run of the methodologies: no month shows its previous results because of them', () => {
+    const formulas = job({ kind: 'formulas', state: 'Running', stepDone: null, stepTotal: null, currentPeriodKey: 202601 });
+    expect(showsPreviousState(dto({ activeJobs: [formulas] }), 202601)).toBe(false);
+    expect(calcStatusOf(dto({ activeJobs: [formulas] }), NoCard, Idle).status).toMatchObject({ kind: 'running', origin: { kind: 'auto' } });
+  });
+
+  const seed = `${readSeedEnCatalog()}\n${readSeedSql()}`;
+  it.each(['calcStatus.owed', 'calcStatus.owedHint', 'grid.formulasReady.owed'].flatMap((key) => ['en', 'ru', 'kz'].map((lang) => [key, lang])))('text %s %s', (key, lang) => {
+    expect(seed).toContain(`(N'${String(key)}', N'${String(lang)}', N'`);
   });
 });
 

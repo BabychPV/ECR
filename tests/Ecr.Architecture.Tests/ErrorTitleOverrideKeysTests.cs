@@ -34,6 +34,8 @@ public sealed partial class ErrorTitleOverrideKeysTests
         "err.ECR-DOC-0409.deleteClosedPeriod.title",
         // fx-doc-workflow-ux AC-4 (A-11): та сама причина — чернетка з історією погодження (повернена) не «подана».
         "err.ECR-DOC-0409.deleteHasHistory.title",
+        // F82: the common title of ECR-UOM-0422 speaks of a conversion; the limits of a unit have nothing to do with one.
+        "err.ECR-UOM-0422.limits.title",
     ];
 
     [Fact]

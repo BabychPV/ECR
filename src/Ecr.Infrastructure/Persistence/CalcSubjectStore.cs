@@ -352,7 +352,8 @@ public sealed class CalcSubjectStore(
 
             var approved = await db.CalcSubjectPeriods
                 .Where(p => p.CalcSubjectId == subjectId && p.PeriodKey == periodKey
-                            && p.Status == CalcSubjectPeriodStatus.Open && p.LastRunId != null)
+                            && p.Status == CalcSubjectPeriodStatus.Open && p.LastRunId != null
+                            && !db.CalcSubjects.Any(s => s.Id == subjectId && s.ShadowOfId != null))
                 .ExecuteUpdateAsync(
                     s => s.SetProperty(p => p.Status, CalcSubjectPeriodStatus.Approved)
                           .SetProperty(p => p.ApprovedAt, utcNow)
@@ -360,7 +361,10 @@ public sealed class CalcSubjectStore(
                     ct)
                 .ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
-            return approved == 1 ? CalcSubjectApproveOutcome.Approved : CalcSubjectApproveOutcome.NotCalculated;
+
+            // F198: the row is locked, open and calculated (above), so only the mark is left. It was saved after the service had looked: that save
+            // holds the months of the stream (CalcSubjectStreamAdminStore.ApprovedMonthsAsync), and this approval waited for it.
+            return approved == 1 ? CalcSubjectApproveOutcome.Approved : CalcSubjectApproveOutcome.Shadow;
         });
 
     /// <inheritdoc />
@@ -1373,7 +1377,7 @@ public sealed class CalcSubjectStore(
            from m in ms.DefaultIfEmpty()
            select new SubjectRow(
                s, d.Code, d.Transport, m != null ? m.Code : string.Empty,
-               db.CalcSubjects.Any(b => s.Code == b.Code + CalcSubject.ShadowSuffix));
+               db.CalcSubjects.Where(b => b.Id == s.ShadowOfId).Select(b => b.Code).FirstOrDefault());
 
     private static CalcSubjectInfo Info(SubjectRow row)
         => new(
@@ -1393,7 +1397,8 @@ public sealed class CalcSubjectStore(
             row.Subject.IsActive)
         {
             SourceEntityId = row.Subject.SourceEntityId,
-            IsShadow = row.IsShadow,
+            ShadowOfId = row.Subject.ShadowOfId,
+            ShadowOfCode = row.ShadowOfCode,
         };
 
     private static CalcSubjectPeriodInfo Info(CalcSubjectPeriod p)
@@ -1401,5 +1406,5 @@ public sealed class CalcSubjectStore(
             p.CompositionStamp);
 
     private sealed record SubjectRow(
-        CalcSubject Subject, string DataSourceCode, Domain.Enums.ExternalTransport Transport, string MethodologyCode, bool IsShadow);
+        CalcSubject Subject, string DataSourceCode, Domain.Enums.ExternalTransport Transport, string MethodologyCode, string? ShadowOfCode);
 }

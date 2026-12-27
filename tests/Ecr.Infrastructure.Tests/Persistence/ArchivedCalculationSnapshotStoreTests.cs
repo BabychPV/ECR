@@ -32,7 +32,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class ArchivedCalculationSnapshotStoreTests(SqlServerFixture sql)
+public sealed partial class ArchivedCalculationSnapshotStoreTests(SqlServerFixture sql)
 {
     private const int StorePeriod = 204501;
     private const int YearPeriod = 204601;

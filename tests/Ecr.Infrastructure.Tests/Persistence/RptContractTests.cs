@@ -89,6 +89,7 @@ public sealed class RptContractTests(SqlServerFixture sql)
         "ColumnUnitCode", "IsCalculated", "Status", "SheetCopyOrdinal", "SheetDisplayName", "IsArchived", "_WorkflowMode",
         "_RecalculatedAfterSubmission",
         "RowNameL10n", "RowParentKey", "RowMonth", "RowKind", // F161: of a fixed row, NULL for a row the user added
+        "SheetNameL10n", "ColumnMonth", "ColumnKind", // F170
     ];
 
     [Fact]
@@ -103,12 +104,15 @@ public sealed class RptContractTests(SqlServerFixture sql)
 
         // B138: дві колонки перед колонками F161 — режим погодження версії (cfg.TemplateVersion.WorkflowMode) і позначка «перераховано
         // після подання»; обидві tinyint NOT NULL.
-        Assert.Equal(("_WorkflowMode", "tinyint", 1, false), actual[^6]);
-        Assert.Equal(("_RecalculatedAfterSubmission", "tinyint", 1, false), actual[^5]);
-        Assert.Equal(("RowNameL10n", "nvarchar", -1, true), actual[^4]);
-        Assert.Equal(("RowParentKey", "nvarchar", 200, true), actual[^3]);
-        Assert.Equal(("RowMonth", "tinyint", 1, true), actual[^2]);
-        Assert.Equal(("RowKind", "nvarchar", 20, true), actual[^1]);
+        Assert.Equal(("_WorkflowMode", "tinyint", 1, false), actual[^9]);
+        Assert.Equal(("_RecalculatedAfterSubmission", "tinyint", 1, false), actual[^8]);
+        Assert.Equal(("RowNameL10n", "nvarchar", -1, true), actual[^7]);
+        Assert.Equal(("RowParentKey", "nvarchar", 200, true), actual[^6]);
+        Assert.Equal(("RowMonth", "tinyint", 1, true), actual[^5]);
+        Assert.Equal(("RowKind", "nvarchar", 20, true), actual[^4]);
+        Assert.Equal(("SheetNameL10n", "nvarchar", -1, true), actual[^3]);
+        Assert.Equal(("ColumnMonth", "tinyint", 1, true), actual[^2]);
+        Assert.Equal(("ColumnKind", "nvarchar", 24, true), actual[^1]);
     }
 
     /// <summary>The by-permit view: columns are only added, and only at the end.</summary>
@@ -118,15 +122,18 @@ public sealed class RptContractTests(SqlServerFixture sql)
     [Trait("Requirement", "F161")]
     public async Task The_by_permit_view_gets_new_columns_at_the_end_only()
     {
-        var actual = await ColumnsAsync("rpt", "v_DocumentCellsByPermit");
+        string[] earlier =
+        [
+            "ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey", "SheetCode", "SheetCopyOrdinal", "TableCode", "RowId", "RowKey",
+            "ColumnCode", "MonthNumber", "PermitId", "PermitCode", "PermitSource", "IsPart", "PartNo", "DayFrom", "DayTo", "ValueNumeric",
+            "IsCalculated", "Status", "IsArchived", "RowNameL10n", "RowParentKey", "RowMonth", "RowKind", "PermitEntryCode", "PermitNumber",
+        ];
+        Assert.Equal(earlier, (await ColumnsAsync("rpt", "v_DocumentCellsByPermit")).Select(c => c.Name));
 
+        // F171: the view with the calculated numbers has the same columns in the same places, and what tells its numbers apart behind them.
         Assert.Equal(
-            [
-                "ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey", "SheetCode", "SheetCopyOrdinal", "TableCode", "RowId", "RowKey",
-                "ColumnCode", "MonthNumber", "PermitId", "PermitCode", "PermitSource", "IsPart", "PartNo", "DayFrom", "DayTo", "ValueNumeric",
-                "IsCalculated", "Status", "IsArchived", "RowNameL10n", "RowParentKey", "RowMonth", "RowKind", "PermitEntryCode", "PermitNumber",
-            ],
-            actual.Select(c => c.Name));
+            [.. earlier, "DataType", "SheetNameL10n", "ColumnMonth", "ColumnKind", "PartState"],
+            (await ColumnsAsync("rpt", "v_DocumentNumbersByPermit")).Select(c => c.Name));
     }
 
     private async Task<IReadOnlyList<(string Name, string Type, int MaxLength, bool IsNullable)>> ColumnsAsync(

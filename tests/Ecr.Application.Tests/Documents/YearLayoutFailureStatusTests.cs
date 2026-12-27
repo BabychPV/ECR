@@ -74,7 +74,7 @@ public sealed class YearLayoutFailureStatusTests
         var failure = new RecalculationFailureFact("job-oct", Now.AddMinutes(-10), "ECR-CALC-0422", null, null, UserId, October);
         IReadOnlyList<RecalculationFailureFact> After(DateTime since) => since < failure.FailedAt ? [failure] : [];
         var store = Substitute.For<IDocumentCalcStatusStore>();
-        store.ActiveAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(Array.Empty<ActiveRecalculationFact>());
+        store.ActiveAsync(DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<ActiveRecalculationFact>());
         store.ApprovedReadsChangedAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(Array.Empty<StaleMonthFact>());
         store.CalculatedAtAsync(
                 DocumentId, AccessBuilder.ProjectId, Arg.Is<IReadOnlyCollection<int>>(p => p.Contains(November)), Arg.Any<CancellationToken>())

@@ -31,7 +31,7 @@ public sealed class ReportArchiveBranchTests
     [Trait("Finding", "R-1")]
     [InlineData("rpt.v_DocumentCells", new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance " })]
     [InlineData(
-        "rpt.v_DocumentCellsByPermit",
+        "rpt.v_DocumentNumbersByPermit",   // F171: rpt.v_DocumentCellsByPermit is a selection of it
         new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", "doc.CellPermitPart " })]
     // P5 (project-window §10.4): стан рядка розрахунку - екземпляри й рядки з arc.*, прогони - чинні (знімок періоду).
     [InlineData(
@@ -51,7 +51,7 @@ public sealed class ReportArchiveBranchTests
         // Two parts, live and archived: a cell is in exactly one of them, so nothing is counted twice. F60 (area-f-late-column): whatever follows them
         // starts from the values the first month leaves out (columns added after its approval), and both parts before it leave exactly these out.
         var lateParts = branches[2..];
-        Assert.Equal(view switch { "rpt.v_DocumentCells" => 1, "rpt.v_DocumentCellsByPermit" => 2, _ => 0 }, lateParts.Length);
+        Assert.Equal(view switch { "rpt.v_DocumentCells" => 1, "rpt.v_DocumentNumbersByPermit" => 2, _ => 0 }, lateParts.Length);
         Assert.All(lateParts, part => Assert.Matches(@"\nFROM rpt\.fn_LateYear(Cells|Values)\(\) AS ", part));
         if (lateParts.Length > 0)
         {
@@ -82,6 +82,7 @@ public sealed class ReportArchiveBranchTests
     private static void AssertRepeats(string hot, string archived, string[] archivedTables, string source, string notArchived, string isArchived)
     {
         Assert.Contains("CAST(0 AS bit) AS IsArchived", hot, StringComparison.Ordinal);
+        (hot, archived) = WithoutPermitOfRow(hot, archived);
 
         Assert.EndsWith(notArchived, hot, StringComparison.Ordinal);
         Assert.Contains(source, hot, StringComparison.Ordinal);
@@ -105,6 +106,39 @@ public sealed class ReportArchiveBranchTests
         foreach (var (from, _) in archivedTables.Select(Mapping))
         {
             Assert.DoesNotContain(from, archive, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// F171: the one passage that is not repeated: how the permit written in the row, or in another month of the year, is found. The live tables are searched
+    /// by a key for each cell; the archive is a columnstore without a search by the key of a row, where that search read every row of the table for each
+    /// cell, so there it is worked out once for the whole set. That both give the same permit is held by DocumentCellsByPermitViewTests, the price by
+    /// RptPermitCellCostTests. Each passage reads its own tables only; both begin at a named comment and end at the same line.
+    /// </summary>
+    private static (string Hot, string Archived) WithoutPermitOfRow(string hot, string archived)
+    {
+        const string Searched = "-- The cell of the row itself is asked first";
+        const string AsSet = "-- The same permit, worked out for the whole set";
+        if (!hot.Contains(Searched, StringComparison.Ordinal))
+        {
+            return (hot, archived);
+        }
+
+        var (live, livePassage) = Cut(hot, Searched);
+        var (stored, storedPassage) = Cut(archived, AsSet);
+        Assert.DoesNotContain("arc.", livePassage, StringComparison.Ordinal);
+        Assert.DoesNotContain("doc.", storedPassage, StringComparison.Ordinal);
+        return (live, stored);
+
+        static (string Others, string Passage) Cut(string part, string from)
+        {
+            const string To = " AS BaseId) AS bs\n";
+            var start = part.IndexOf(from, StringComparison.Ordinal);
+            Assert.True(start >= 0 && part.IndexOf(from, start + 1, StringComparison.Ordinal) < 0, $"Once: {from}");
+            var end = part.IndexOf(To, start, StringComparison.Ordinal);
+            Assert.True(end > start, $"After it: {To}");
+            end += To.Length;
+            return (part[..start] + part[end..], part[start..end]);
         }
     }
 

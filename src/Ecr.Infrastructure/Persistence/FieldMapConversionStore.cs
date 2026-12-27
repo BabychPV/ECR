@@ -16,7 +16,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// ⚠ Звернень — сталий набір незалежно від кількості мапінгів і документів: кандидати з усіма ознаками — один запит;
 /// B2 — один; комірки людини — одна команда (<see cref="HumanCellsSql"/>) на весь перелік цілей.
 /// </remarks>
-public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter? months = null) : IFieldMapConversionStore
+public sealed partial class FieldMapConversionStore(
+    EcrDbContext db, IMonthColumnRouter? months = null, Caching.MonthMoveMemory? moves = null) : IFieldMapConversionStore
 {
     /// <summary>
     /// The numbers of people in the cells of the targets (<c>@cells</c>: table, column, row, binding) into <c>@found</c>: original instances only
@@ -27,8 +28,9 @@ public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter?
     /// <para>
     /// In a table kept once a year the number that counts is in ONE month: that of the month column, otherwise the first month of the year
     /// (<see cref="MonthColumnRouter"/>). Its history may be in another: the move to a year layout copies a number typed in a later month to the
-    /// first one without an entry in the journal. So such a cell is judged by the journal of its row in all months of the year, as the patcher does
-    /// (<see cref="Integration.IntegrationCellPatcher.ManualCellsRoutedSql"/>), and the mark is set where the number counts.
+    /// first one without an entry in the journal. So such a cell is judged by the month its number came from, as the patcher does
+    /// (<see cref="Integration.IntegrationCellPatcher.ManualCellsRoutedSql"/>): the one that keeps it, when its last entry is a number, otherwise the
+    /// latest month with one. A month column has only the entries of its own month. The mark is set where the number counts.
     /// </para>
     /// <para>
     /// The number is that of a person when the newest entry is his and holds a value. The newest entry is the one with the highest number: clocks of
@@ -62,13 +64,13 @@ public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter?
 
         DECLARE @found TABLE (BindingId int NOT NULL, ColumnDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, Code nvarchar(200) NOT NULL,
                               PeriodKey int NOT NULL, TableRowId bigint NOT NULL, TableInstanceId bigint NOT NULL,
-                              DocumentId bigint NOT NULL, TableDefId int NOT NULL, FromKey int NOT NULL, ToKey int NOT NULL, Marked bit NOT NULL,
+                              DocumentId bigint NOT NULL, TableDefId int NOT NULL, FromKey int NOT NULL, ToKey int NOT NULL, Marked bit NOT NULL, IsMonth bit NOT NULL,
                               INDEX IX_found CLUSTERED (DocumentId, TableDefId, RowKey, FromKey));
-        INSERT @found (BindingId, ColumnDefId, RowKey, Code, PeriodKey, TableRowId, TableInstanceId, DocumentId, TableDefId, FromKey, ToKey, Marked)
+        INSERT @found (BindingId, ColumnDefId, RowKey, Code, PeriodKey, TableRowId, TableInstanceId, DocumentId, TableDefId, FromKey, ToKey, Marked, IsMonth)
         SELECT a.BindingId, a.ColumnDefId, a.RowKey, a.Code, r.PeriodKey, r.Id, i.Id, i.DocumentId, i.TableDefId,
                CASE WHEN y.Yr IS NULL THEN i.PeriodKey ELSE y.Yr * 100 + 1 END,
                CASE WHEN y.Yr IS NULL THEN i.PeriodKey ELSE y.Yr * 100 + 99 END,
-               CASE WHEN o.TableRowId IS NULL THEN 0 ELSE 1 END
+               CASE WHEN o.TableRowId IS NULL THEN 0 ELSE 1 END, a.IsMonth
           FROM @asked AS a
           JOIN doc.TableInstance AS i
             ON i.TableDefId = a.TableDefId AND i.SheetCopyId IS NULL
@@ -89,11 +91,15 @@ public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter?
         OPTION (RECOMPILE);
 
         DECLARE @typed TABLE (DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, FromKey int NOT NULL,
-                              Code nvarchar(200) NOT NULL, INDEX IX_typed CLUSTERED (DocumentId, TableDefId, RowKey, FromKey));
-        INSERT @typed (DocumentId, TableDefId, RowKey, FromKey, Code)
-        SELECT n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code
+                              Code nvarchar(200) NOT NULL, PeriodKey int NOT NULL, INDEX IX_typed CLUSTERED (DocumentId, TableDefId, RowKey, FromKey));
+        INSERT @typed (DocumentId, TableDefId, RowKey, FromKey, Code, PeriodKey)
+        SELECT k.DocumentId, k.TableDefId, k.RowKey, k.FromKey, k.Code, k.KeptKey
+          FROM (
+        SELECT n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code, kept.PeriodKey AS KeptKey, lc.Origin, x.HasNumber,
+               ROW_NUMBER() OVER (PARTITION BY n.DocumentId, n.TableDefId, n.RowKey, n.FromKey, n.Code, kept.PeriodKey
+                                  ORDER BY x.HasNumber DESC, CASE WHEN n.PeriodKey = kept.PeriodKey THEN 1 ELSE 0 END DESC, n.PeriodKey DESC) AS Place
           FROM (SELECT f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, known.Code, r.PeriodKey, ch.ChangedAt, ch.Id,
-                       ROW_NUMBER() OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, known.Code ORDER BY ch.Id DESC) AS Nth
+                       ROW_NUMBER() OVER (PARTITION BY f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, known.Code, r.PeriodKey ORDER BY ch.Id DESC) AS Nth
                   FROM (SELECT DISTINCT DocumentId, TableDefId, RowKey, FromKey, ToKey FROM @found WHERE Marked = 0) AS f
                   JOIN doc.TableInstance AS i
                     ON i.DocumentId = f.DocumentId AND i.TableDefId = f.TableDefId AND i.SheetCopyId IS NULL
@@ -102,9 +108,14 @@ public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter?
                     ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = f.RowKey
                   JOIN aud.CellChange AS ch ON ch.DocumentId = f.DocumentId AND ch.TableRowId = r.Id
                   JOIN cfg.ColumnDef AS known ON known.Id = ch.ColumnDefId) AS n
+          JOIN @found AS kept
+            ON kept.DocumentId = n.DocumentId AND kept.TableDefId = n.TableDefId AND kept.RowKey = n.RowKey AND kept.FromKey = n.FromKey
+           AND kept.Code = n.Code AND kept.Marked = 0 AND (kept.IsMonth = 0 OR kept.PeriodKey = n.PeriodKey)
           JOIN aud.CellChange AS lc
             ON lc.ChangedAt = n.ChangedAt AND lc.Id = n.Id AND lc.PeriodKey = n.PeriodKey
-         WHERE n.Nth = 1 AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(lc.NewValue) > 0
+         CROSS APPLY (SELECT CASE WHEN DATALENGTH(lc.NewValue) > 0 THEN 1 ELSE 0 END AS HasNumber) AS x
+         WHERE n.Nth = 1) AS k
+         WHERE k.Place = 1 AND k.HasNumber = 1 AND k.Origin IN ({CellChangeOrigins.HumanOriginsSql})
         OPTION (RECOMPILE);
 
         DELETE f
@@ -112,7 +123,7 @@ public sealed class FieldMapConversionStore(EcrDbContext db, IMonthColumnRouter?
          WHERE f.Marked = 0
            AND NOT EXISTS (SELECT 1 FROM @typed AS t
                             WHERE t.DocumentId = f.DocumentId AND t.TableDefId = f.TableDefId AND t.RowKey = f.RowKey
-                              AND t.FromKey = f.FromKey AND t.Code = f.Code)
+                              AND t.FromKey = f.FromKey AND t.Code = f.Code AND t.PeriodKey = f.PeriodKey)
         OPTION (RECOMPILE);
         """;
 

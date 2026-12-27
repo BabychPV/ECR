@@ -1,6 +1,6 @@
 import { useSyncExternalStore, type JSX } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -55,7 +55,7 @@ vi.mock('@/features/grid/useCellPatch', async () => {
 
 const March = 202603;
 const Me = {
-  denies: [], grants: { 'Project:7': 'Submit' }, isSimulation: false, language: 'en', mustChangePassword: false, permissions: [],
+  denies: [], grants: { 'Project:7': 'Submit' }, isSimulation: false, language: 'en', mustChangePassword: false, permissions: ['Document.View'],
   simulatedForUserId: null, userId: 9, userName: 'author',
 };
 
@@ -89,23 +89,32 @@ const pause = async (ms = 20): Promise<void> => {
   });
 };
 
+const OwnJob = 'f177-own';
+
 let nextDocument = 7_000;
 let nextJob = 0;
 
-function Wait({ documentId }: { readonly documentId: number }): JSX.Element {
+/** The state of the chip and the button as `DocumentActionBar` gives them. */
+function Head({ documentId }: { readonly documentId: number }): JSX.Element {
   const model = useSheetActions({ documentId, sheetDefId: 42, periodKey: March, state: 'Draft', lock: null });
-  return <span data-testid="wait" data-reason={model.submit?.blockedReason ?? 'none'}>{model.submit?.waitText ?? 'none'}</span>;
+  const own = model.recalculate;
+  return (
+    <>
+      <CalcStatusChip
+        documentId={documentId} periodKey={March} card={{ resultsStale: null, resultsStaleSince: null }}
+        local={{ running: own?.running === true && !own.queued, queued: own?.queued === true, failed: own?.failed ?? null }} recalculate={null} quiet
+      />
+      <span data-testid="wait" data-reason={model.submit?.blockedReason ?? 'none'}>{model.submit?.waitText ?? 'none'}</span>
+      <button type="button" data-testid="recalculate" onClick={own?.run}>-</button>
+    </>
+  );
 }
 
 function Page({ documentId }: { readonly documentId: number }): JSX.Element {
   useDocumentIssues({ documentId, periodKey: March, yearLayout: false, tables: [], messages: null, calc: [], activeCopyId: null });
   return (
     <>
-      <CalcStatusChip
-        documentId={documentId} periodKey={March} card={{ resultsStale: null, resultsStaleSince: null }}
-        local={{ running: false, queued: false, failed: null }} recalculate={null} quiet
-      />
-      <Wait documentId={documentId} />
+      <Head documentId={documentId} />
       <DocumentGrid documentId={documentId} tableInstanceId={1} tableDefId={1} periodKey={March} readOnly={false} allowsDynamicRows={false} maxDynamicRows={null} />
     </>
   );
@@ -118,17 +127,21 @@ interface Server {
   /** The formulas of an edit have ended; the state of `settle` is read then. */
   settle: (() => Promise<Response>) | null;
   job: Response | (() => Response);
+  /** State of the recalculation started with the button. */
+  own: 'Queued' | 'Running' | 'Succeeded';
   calls: string[];
 }
 
 async function open(first: DocumentCalcStatus = Idle) {
   const documentId = (nextDocument += 1);
-  const server: Server = { status: first, calcStatus: null, settle: null, job: () => json({ state: 'Succeeded', writtenCount: 0 }), calls: [] };
+  const server: Server = { status: first, calcStatus: null, settle: null, job: () => json({ state: 'Succeeded', writtenCount: 0 }), own: 'Running', calls: [] };
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     server.calls.push(url);
     if (url.includes('/api/v1/me')) return json(Me);
     if (url.includes('/calc-status')) return server.calcStatus === null ? json(server.status) : server.calcStatus();
+    if (url.endsWith('/recalculate')) return json({ jobId: OwnJob, skipped: [] }, 202);
+    if (url.includes(`/api/v1/jobs/${OwnJob}`)) return json({ state: server.own, writtenCount: 0 });
     if (url.includes('/settle')) return server.settle === null ? json({ job: { state: 'Succeeded', writtenCount: 0 }, calcStatus: server.status }) : server.settle();
     if (url.includes('/api/v1/jobs/')) return typeof server.job === 'function' ? server.job() : server.job;
     if (url.includes('/tables/1')) return json(slice);
@@ -232,6 +245,37 @@ describe('F80: the line above the table and the header say the same', () => {
     expect(waits()).toBe('none');
     expect(reason()).toBe('none');
     heard.stop();
+  });
+
+  it('F177: a recalculation started with the button - the line does not say «Recalculated» while the header says «Recalculating»', async () => {
+    const page = await open();
+    await page.save();
+    await waitFor(() => expect(line()).toBe('succeeded'));
+    const both: string[] = [];
+    const note = (): void => {
+      const header = document.querySelector('[data-calc-status]')?.getAttribute('data-calc-status') ?? 'none';
+      if ((header === 'running' || header === 'queued') && line() === 'succeeded') both.push(header);
+    };
+    const observer = new MutationObserver(note);
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+    const header = (): string | null => screen.queryByTestId('calc-status')?.getAttribute('data-calc-status') ?? null;
+
+    // The server has the job, and the last answer of `calc-status` does not know it yet.
+    fireEvent.click(screen.getByTestId('recalculate'));
+    await waitFor(() => expect(header()).toBe('running'), { timeout: 10_000 });
+    expect(line(), 'the job has begun').toBe('calculating');
+
+    // It has ended for `calc-status`, and the job itself is asked only after that.
+    await page.say(dto([], { calculatedAt: '2026-12-01T10:05:00Z' }));
+    expect(header()).toBe('running');
+    expect(line(), 'the end is seen by one of the two').toBe('calculating');
+
+    page.server.own = 'Succeeded';
+    await page.say(dto([], { calculatedAt: '2026-12-01T10:05:00Z' }));
+    await waitFor(() => expect(line()).toBe('succeeded'));
+    expect(header()).not.toBe('running');
+    expect(both, 'both at once').toEqual([]);
+    observer.disconnect();
   });
 
   it('only the jobs of other months are left: the table and the button wait and name them', async () => {

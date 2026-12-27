@@ -99,6 +99,55 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
         Assert.Null(await StoredAreaAsync(s).ConfigureAwait(true));
     }
 
+    /// <summary>Two later months are approved and a second role closes the sheet in one: the refusal names the other one and says that there are more.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "pc2-role-months")]
+    public async Task A_refused_header_says_that_there_are_more_approved_months()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var (named, left) = (s.PeriodKey + 7, s.PeriodKey + 8);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var sheet = await db.TableInstances.Where(t => t.DocumentId == s.DocumentId)
+                .Join(db.TableDefs, t => t.TableDefId, d => d.Id, (_, d) => d.SheetDefId).SingleAsync().ConfigureAwait(true);
+            var at = new DateTime(2026, 11, 20, 8, 0, 0, DateTimeKind.Utc);
+            foreach (var month in new[] { named, left })
+            {
+                var state = new ApprovalState(s.DocumentId, sheet, month);
+                state.Submit(1, at);
+                state.Approve(1, at.AddMinutes(1));
+                db.ApprovalStates.Add(state);
+            }
+
+            var role = new Role(
+                EcrCode.Create($"R{Guid.NewGuid():N}"[..12].ToUpperInvariant()),
+                new LocalizedText(new Dictionary<string, string> { ["en"] = "One month closed" }));
+            db.Roles.Add(role);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+
+            var projectId = await db.Documents.Where(d => d.Id == s.DocumentId).Select(d => d.ProjectId).SingleAsync().ConfigureAwait(true);
+            db.Periods.Add(new Period(projectId, new PeriodKey(left), (byte)(left % 100), new DateOnly(left / 100, left % 100, 1), new DateOnly(left / 100, left % 100, 28)));
+            var userId = await db.Users.Where(u => u.UserName == s.UserName).Select(u => u.Id).SingleAsync().ConfigureAwait(true);
+            var assignment = new RoleAssignment(role.Id, userId, null);
+            assignment.SetScope(RoleAssignmentScope.Create([projectId], periodFrom: new PeriodKey(left), periodTo: new PeriodKey(left)));
+            db.RoleAssignments.Add(assignment);
+            db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Sheet, sheet, GrantLevel.None, isDeny: true));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        using var response = await PatchAsync(client, s.DocumentId, "Tengiz", await VersionAsync(client, app, s.DocumentId).ConfigureAwait(true))
+            .ConfigureAwait(true);
+
+        var problem = await ProblemAsync(response, HttpStatusCode.Forbidden, app).ConfigureAwait(true);
+        Assert.Equal("err.ECR-ACCS-0403.headerApprovedMonthsAndHidden", problem.GetProperty("messageKey").GetString());
+        Assert.EndsWith($": {named % 100:00}.{named / 100}", problem.GetProperty("sheets").GetString(), StringComparison.Ordinal);
+        Assert.Null(await StoredAreaAsync(s).ConfigureAwait(true));
+    }
+
     /// <summary>A template version without submission and approval: an old state of a sheet doesn't hold the header.</summary>
     [Theory]
     [InlineData(DocumentStatus.Submitted)]

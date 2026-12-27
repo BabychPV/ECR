@@ -63,6 +63,7 @@ import { copyFieldsOf, sheetTabKey } from '@/features/documents/sheetCopies/shee
 import {
   chatMessageCountOf,
   groupBySheet,
+  inputClosedMarksOf,
   recalculatedAfterInputClosedOf,
   recalculatedAfterSubmissionOf,
   sheetItemsOf,
@@ -1366,6 +1367,7 @@ function DocumentPageBody(): JSX.Element {
             recalculatedAfterSubmission={recalculatedAfterSubmissionOf(active, summary.data?.sheets ?? [])}
             // ✎ recalc-window: позначка чернетки «перераховано після закриття вводу» — за тим самим ключем стану.
             recalculatedAfterInputClosed={recalculatedAfterInputClosedOf(active, summary.data?.sheets ?? [])}
+            inputClosedMarks={inputClosedMarksOf(active, summary.data?.sheets ?? [])}
             language={session.data?.language ?? 'en'}
             // ⛔ Імпорт лише туди, куди можна писати (`ФВ-5.20a`); поданий аркуш — нікому.
             canImport={can(session.data, 'Document.Import')}

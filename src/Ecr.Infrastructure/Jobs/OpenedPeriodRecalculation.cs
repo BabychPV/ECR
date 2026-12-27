@@ -70,7 +70,7 @@ public sealed partial class OpenedPeriodRecalculation(
             if (documentIds.Count > 0)
             {
                 await trigger
-                    .RequestManyAsync([.. documentIds.Select(id => new CalculationTarget(id, new PeriodKey(key)))], CascadeOrigins.System, ct)
+                    .RequestManyAsync([.. documentIds.Select(id => new CalculationTarget(id, new PeriodKey(key)))], SourceDocumentChangeHook.NothingTaken, CascadeOrigins.System, ct)
                     .ConfigureAwait(false);
             }
         }

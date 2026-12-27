@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { ActionIcon, Button, Card, Group, Modal, Select, Stack, TagsInput, Text, TextInput, Title } from '@mantine/core';
 import { t } from '@/shared/i18n';
+import { FieldRow, FieldRowActions } from '@/shared/ui/FieldRow';
 import { updateSource, type DatasetSourceColumn, type DatasetSourceSpec, type DatasetSpec } from './draftModel';
 import { sourceTitle } from './MappingMatrix';
 
@@ -86,7 +87,7 @@ export function SourceFilterModal({
             const n = index + 1;
             return (
               <Card key={index} withBorder padding="xs" data-dataset-row-filter="">
-                <Group gap="xs" align="flex-end" wrap="wrap">
+                <FieldRow>
                   {sourceColumns === undefined ? (
                     <TextInput
                       size="xs"
@@ -150,16 +151,18 @@ export function SourceFilterModal({
                     />
                   )}
                   {!readOnly && (
-                    <ActionIcon
-                      variant="subtle"
-                      color="statusError"
-                      aria-label={t('reportDatasets.filter.remove', { n })}
-                      onClick={() => setFilters(filters.filter((_, at) => at !== index))}
-                    >
-                      <span aria-hidden="true">×</span>
-                    </ActionIcon>
+                    <FieldRowActions size="xs">
+                      <ActionIcon
+                        variant="subtle"
+                        color="statusError"
+                        aria-label={t('reportDatasets.filter.remove', { n })}
+                        onClick={() => setFilters(filters.filter((_, at) => at !== index))}
+                      >
+                        <span aria-hidden="true">×</span>
+                      </ActionIcon>
+                    </FieldRowActions>
                   )}
-                </Group>
+                </FieldRow>
               </Card>
             );
           })}

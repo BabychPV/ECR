@@ -421,6 +421,132 @@ public sealed partial class RowWindowFetchJobTests
         }
     }
 
+    /// <summary>
+    /// A person emptied the cell, and before the source was asked again the document moved to a new version: the entry of the journal keeps the column of
+    /// the old one. The cell is still empty and still waits.
+    /// </summary>
+    /// <param name="moves">New versions one after another.</param>
+    /// <param name="typedAfter">The journal has a later number under the column of today: the emptying is no longer the last word.</param>
+    /// <param name="recordMoves">
+    /// The project is the first one to move: the step of the move itself takes the mapping and with it the record. Otherwise another project has taken the
+    /// mapping along before, and the record keeps its column.
+    /// </param>
+    /// <param name="renamed">The first move gives the column another code: 1 - a new one, 2 - that of a column it drops, which has a later number.</param>
+    /// <remarks>Mutations: look for the entry under the column of today only; leave out the kept renames; go by the path alone where there is a rename.</remarks>
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    [InlineData(1, false, true)]
+    [InlineData(2, false, true)]
+    [InlineData(2, true, true)]
+    [InlineData(1, false, true, 1)]
+    [InlineData(2, false, true, 1)]
+    [InlineData(2, true, true, 1)]
+    [InlineData(1, false, true, 2)]
+    [InlineData(2, false, true, 2)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F190")]
+    public async Task The_hourly_look_finds_a_cell_emptied_before_a_move(int moves, bool typedAfter, bool recordMoves = false, int renamed = 0)
+    {
+        const int march = 202603;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(periodKey: march, columnCount: 2, rowCount: 1, ct: CancellationToken.None);
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await using var db = sql.CreateContext();
+        await db.Periods.Where(p => p.ProjectId == doc.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Open));
+        var target = doc.ColumnDefIds[1];
+        var start = new ColumnDef(doc.TableDefId, EcrCode.Create($"MS_{doc.TableDefId}"), Name("Start"), 20, CellDataType.Date);
+        var end = new ColumnDef(doc.TableDefId, EcrCode.Create($"ME_{doc.TableDefId}"), Name("End"), 21, CellDataType.Date);
+        db.ColumnDefs.AddRange(start, end);
+        await db.SaveChangesAsync();
+        var map = RowWindowMap.Create(
+            await db.ColumnDefs.AsNoTracking().SingleAsync(c => c.Id == target), start, end, null, RowWindowSummaryKind.Average, isStep: false, stand.StdCubicId);
+        db.RowWindowMaps.Add(map);
+        await db.SaveChangesAsync();
+        map.AddSource(null, stand.SourceEntityId, "tag.moved", stand.StdCubicId);
+        var read = new DateTime(2026, 4, 10, 0, 0, 0, DateTimeKind.Utc);
+        var rowKey = await db.TableRows.Where(r => r.PeriodKeyValue == march && r.Id == doc.RowIds[0]).Select(r => r.RowKeyValue).SingleAsync();
+        db.RowWindowValues.Add(new RowWindowValue(
+            march, doc.TableInstanceId, rowKey, target, map.Id, stand.SourceEntityId, "tag.moved",
+            read.AddDays(-2), read.AddDays(-1), RowWindowSummaryKind.Average, stand.StdCubicId, read));
+        await db.SaveChangesAsync();
+        try
+        {
+            await WroteAsync(target, null, read.AddDays(1));
+            var sought = new EmptiedWindowCells.Table(doc.TableInstanceId, march);
+            Assert.Contains(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None));
+
+            // The columns the mapping needs, and the other one.
+            int[] now = [target, start.Id, end.Id, doc.ColumnDefIds[0]];
+            var codes = new List<string>();
+            foreach (var id in now)
+            {
+                codes.Add(await db.Database.SqlQuery<string>($"SELECT c.Code AS Value FROM cfg.ColumnDef AS c WHERE c.Id = {id}").SingleAsync());
+            }
+
+            if (renamed == 2)
+            {
+                await WroteAsync(now[3], "7", read.AddDays(2));
+                codes[0] = codes[3];
+                codes.RemoveAt(3);
+                now = now[..3];
+            }
+            else if (renamed == 1)
+            {
+                codes[0] = "NAMED_ANEW";
+            }
+
+            for (var number = 2; number < 2 + moves; number++)
+            {
+                var (table, columns) = await Persistence.EntriesUnderCodesOfTodayTests.VersionAsync(
+                    db, doc, $"{number}", layout: 0, [.. codes.Select(code => (code, (int?)null))]);
+                await using var transaction = await db.Database.BeginTransactionAsync();
+                await db.TableInstances.Where(i => i.PeriodKeyValue == march && i.Id == doc.TableInstanceId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(i => i.TableDefId, table));
+                if (renamed > 0 && number == 2)
+                {
+                    db.ColumnRenames.Add(new ColumnRename(target, columns[0]));
+                    db.ColumnRenameProjects.Add(new ColumnRenameProject(target, columns[0], doc.ProjectId));
+                    await db.SaveChangesAsync();
+                }
+
+                if (recordMoves)
+                {
+                    await new DocumentVersionMigrationStore(db).RemapEventAndWindowMapsAsync(
+                        doc.ProjectId, new ExtendedMappingRemap([], [new WindowMapRemap(map.Id, table, columns[0], columns[1], columns[2], null)]),
+                        now.Zip(columns).ToDictionary(p => p.First, p => p.Second), CancellationToken.None);
+                }
+
+                await transaction.CommitAsync();
+                now = columns;
+            }
+
+            var today = now[0];
+            Assert.Equal(
+                recordMoves ? today : target,
+                await db.RowWindowValues.AsNoTracking().Where(v => v.PeriodKey == march && v.TableInstanceId == doc.TableInstanceId).Select(v => v.ColumnDefId).SingleAsync());
+
+            if (typedAfter)
+            {
+                await WroteAsync(today, "8", read.AddDays(2));
+            }
+
+            Assert.Equal(!typedAfter, (await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None)).Contains(sought));
+        }
+        finally
+        {
+            await db.RowWindowMaps.Where(m => m.Id == map.Id).ExecuteUpdateAsync(s => s.SetProperty(m => m.IsActive, false));
+        }
+
+        async Task WroteAsync(int column, string? value, DateTime at)
+            => await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
+                VALUES ({at}, {march}, {doc.DocumentId}, {doc.RowIds[0]}, {rowKey}, {column}, N'5', {value}, {stand.HumanId}, N'UserEdit', 0)
+                """);
+    }
+
     /// <summary>The row is deleted in the month of its record and lives on in the month that keeps the cell: no load reads it any more.</summary>
     /// <remarks>Known red: the hourly run asked for such a table for ever.</remarks>
     [Fact]

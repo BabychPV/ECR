@@ -15,6 +15,7 @@ import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { Banner } from '@/shared/ui/Banner';
+import { listPartText, type ListPart } from '@/shared/ui/listPart';
 import { showApiError } from '@/shared/ui/notify';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
@@ -58,6 +59,13 @@ const DateInput = lazy(async () => ({ default: (await import('@/shared/dates/Dat
  * like `BusinessKeyChangeAction.tsx`.
  */
 const loadEntryDrawer = () => import('./EntryDrawer');
+
+/** Pasted cells whose match is not known, because the search read only a part; the first of them is named as the example. */
+interface CutPaste {
+  readonly count: number;
+  readonly text: string;
+  readonly part: ListPart;
+}
 const EntryDrawer = lazy(async () => ({ default: (await loadEntryDrawer()).EntryDrawer }));
 
 /** Pause before the live `dryRun` check (§8.4). */
@@ -100,6 +108,7 @@ export function RegistryDataPage(): JSX.Element {
   const [checkSummary, setCheckSummary] = useState<string>('');
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [unmatched, setUnmatched] = useState(0);
+  const [cutPaste, setCutPaste] = useState<CutPaste | null>(null);
   const seq = useRef(0);
   // ⚠ `?panel=` — via `useUrlState`, not `useDetailPanel` from `DetailDrawer`: that one pulled Mantine `Drawer` into
   // the route although the drawer is lazy (the same technique as "Edit access" on `DocumentPage`). The key is the same — `panel`.
@@ -222,6 +231,7 @@ export function RegistryDataPage(): JSX.Element {
     const resolved = await resolveLookups(lookups, asOf);
     const keysByIndex = gridRows.map((g) => g.rowKey);
     let misses = 0;
+    const cuts: Omit<CutPaste, 'count'>[] = [];
 
     for (const cell of cells) {
       while (keysByIndex.length <= cell.rowIndex) keysByIndex.push(addRow());
@@ -237,6 +247,7 @@ export function RegistryDataPage(): JSX.Element {
         const target = lookupCodeOf(field);
         const hit = target === null ? null : resolved(target, cell.text);
         if (hit === null) misses += 1;
+        else if ('part' in hit) cuts.push({ text: cell.text.trim(), part: hit.part });
         else onEdit(rowKey, field.code, hit.id, hit.display);
       } else if (field.dataType === 'Unit') {
         const unit = units.data?.find((u) => u.code.toLowerCase() === cell.text.toLowerCase());
@@ -251,6 +262,8 @@ export function RegistryDataPage(): JSX.Element {
       }
     }
     setUnmatched(misses);
+    const example = cuts[0];
+    setCutPaste(example === undefined ? null : { ...example, count: cuts.length });
   };
 
   // Live check: a batch with dryRun after a pause. A late response does not overwrite a fresher one.
@@ -415,6 +428,17 @@ export function RegistryDataPage(): JSX.Element {
           tone="warning"
           text={t('registries.data.unmatchedPaste', { count: unmatched })}
           dismiss={{ label: t('common.close'), onDismiss: () => setUnmatched(0) }}
+        />
+      )}
+      {cutPaste !== null && (
+        <Banner
+          tone="warning"
+          text={t('registries.data.cutPaste', {
+            count: cutPaste.count,
+            text: cutPaste.text,
+            part: listPartText(cutPaste.part) ?? '',
+          })}
+          dismiss={{ label: t('common.close'), onDismiss: () => setCutPaste(null) }}
         />
       )}
 

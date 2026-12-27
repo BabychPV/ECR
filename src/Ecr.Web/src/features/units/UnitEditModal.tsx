@@ -54,6 +54,18 @@ function factorFailureOf(error: unknown): string | null {
   return shown.detail ?? shown.title;
 }
 
+/** The refusal text of the limits, shown at their fields; `null` - the refusal is about something else. */
+function limitsFailureOf(error: unknown): string | null {
+  if (messageKeyOf(error, 422) !== 'err.ECR-UOM-0422.limits') return null;
+  const shown = problemText(error);
+  return shown.detail ?? shown.title;
+}
+
+/** A limit as it goes to the server; `null` - none, `undefined` - not a number. */
+function limitOf(text: string): string | null | undefined {
+  return text.trim().length === 0 ? null : (normalizeDecimal(text) ?? undefined);
+}
+
 /**
  * The reason why the multiplier and offset are not editable; `null` — editable.
  *
@@ -118,6 +130,8 @@ interface Draft {
   name: string;
   factor: string;
   offset: string;
+  min: string;
+  max: string;
 }
 
 function textIn(values: Record<string, string>): string {
@@ -134,6 +148,8 @@ function UnitEditForm({ unit, onDone }: { readonly unit: UnitDetail; readonly on
     name: textIn(unit.nameL10n),
     factor: unit.factorToBase,
     offset: unit.offsetToBase,
+    min: unit.limits.min ?? '',
+    max: unit.limits.max ?? '',
   }));
 
   // ⚠ Version for `If-Match`: first — of the displayed unit; after `409` — the one the
@@ -158,6 +174,9 @@ function UnitEditForm({ unit, onDone }: { readonly unit: UnitDetail; readonly on
   const factor = lock === null ? draft.factor : unit.factorToBase;
   const offset = lock === null ? draft.offset : unit.offsetToBase;
 
+  const min = limitOf(draft.min);
+  const max = limitOf(draft.max);
+
   const save = useMutation({
     meta: { handled: true },
     mutationFn: () =>
@@ -170,6 +189,7 @@ function UnitEditForm({ unit, onDone }: { readonly unit: UnitDetail; readonly on
           // ⛔ As a string: no `Number` — the 20th significant digit of the multiplier gets through.
           factorToBase: normalizeDecimal(factor) ?? factor,
           offsetToBase: normalizeDecimal(offset) ?? offset,
+          limits: { min: min ?? null, max: max ?? null },
         },
         rowVersion,
       ),
@@ -187,7 +207,9 @@ function UnitEditForm({ unit, onDone }: { readonly unit: UnitDetail; readonly on
   const fresh = freshUnitVersionOf(save.error);
   const inUse = factorInUseOf(save.error);
   const factorFailure = factorFailureOf(save.error);
-  const general = save.error !== null && fresh === null && inUse === null && factorFailure === null ? save.error : null;
+  const limitsFailure = limitsFailureOf(save.error);
+  const general =
+    save.error !== null && fresh === null && inUse === null && factorFailure === null && limitsFailure === null ? save.error : null;
 
   const takeFresh = (version: string): void => {
     setRowVersion(version);
@@ -203,7 +225,9 @@ function UnitEditForm({ unit, onDone }: { readonly unit: UnitDetail; readonly on
     draft.symbol.trim().length === 0 ||
     draft.name.trim().length === 0 ||
     normalizeDecimal(factor) === null ||
-    normalizeDecimal(offset) === null;
+    normalizeDecimal(offset) === null ||
+    min === undefined ||
+    max === undefined;
 
   return (
     <Stack gap="sm" data-unit-edit-form="">
@@ -249,6 +273,28 @@ function UnitEditForm({ unit, onDone }: { readonly unit: UnitDetail; readonly on
         description={lock ?? t('units.offsetHint')}
         data-field="offset"
       />
+
+      {/* Also for a used unit: the limits change no number, only what the check finds. */}
+      <Group grow align="flex-start" gap="sm">
+        <TextInput
+          label={t('units.limitMin')}
+          description={t('units.limitHint')}
+          inputMode="decimal"
+          value={draft.min}
+          onChange={(event) => set('min', event.currentTarget.value)}
+          error={min === undefined ? t('units.limitNotNumber') : (limitsFailure ?? undefined)}
+          data-field="limit-min"
+        />
+        <TextInput
+          label={t('units.limitMax')}
+          description={t('units.limitHint')}
+          inputMode="decimal"
+          value={draft.max}
+          onChange={(event) => set('max', event.currentTarget.value)}
+          error={max === undefined ? t('units.limitNotNumber') : undefined}
+          data-field="limit-max"
+        />
+      </Group>
 
       {inUse !== null && (
         <Text size="sm" c="statusError" data-unit-factor-in-use="">

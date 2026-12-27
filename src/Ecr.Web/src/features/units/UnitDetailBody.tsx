@@ -7,6 +7,7 @@ import type { UnitRef } from '@/api/types';
 import { UsageKindLabel } from '@/features/usage/UsageKindLabel';
 import { decimalEquals, formatDecimal } from '@/shared/format';
 import { dimensionLabel } from './dimensionLabel';
+import { unitLimitsText } from './unitLimits';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { KeyValue, type KeyValueItem } from '@/shared/ui/KeyValue';
@@ -81,6 +82,12 @@ export default function UnitDetailBody({
   if (hasOffset) {
     items.push({ label: t('units.offset'), value: offset, mono: true, hint: t('units.offsetHint') });
   }
+
+  items.push({
+    label: t('units.limits'),
+    value: unitLimitsText(unit.minValue ?? null, unit.maxValue ?? null) ?? t('units.limitsNone'),
+    hint: t('units.limitsHint'),
+  });
 
   return (
     <Stack gap="md">

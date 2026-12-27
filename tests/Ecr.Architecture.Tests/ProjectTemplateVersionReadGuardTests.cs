@@ -59,6 +59,7 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Infrastructure/Persistence/ApprovalQueueStore.cs"] = (3, Kind.Current),       // + ознака MultiVersion у тому ж запиті
         ["src/Ecr.Infrastructure/Security/ResourceNameResolver.cs"] = (1, Kind.Current),
         ["src/Ecr.Infrastructure/Security/EffectiveAccessStore.cs"] = (1, Kind.Current),
+        ["src/Ecr.Infrastructure/Persistence/EntriesUnderCodesOfToday.cs"] = (1, Kind.Current), // F188: the template of a project whose documents name none
         ["src/Ecr.Infrastructure/Persistence/MonthColumnRouter.cs"] = (1, Kind.Current),        // сімейство року іде однією версією (правило січня)
 
         // ✎ RPT-STABLE B2: колишній борг переведено на шкалу; лишились лише читання, що за визначенням про чинну версію.
@@ -195,6 +196,7 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Application/Documents/DeleteRowHandler.cs"] = (1, "записувач: ворота дзеркального видалення рядка"),
         ["src/Ecr.Application/Documents/PatchCellsHandler.MonthRouting.cs"] = (3, "записувач: базовий стан gate-у, дзеркало рядків, власники введених колонок"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = (1, "записувач (інтеграція): власники введених колонок"),
+        ["src/Ecr.Infrastructure/Jobs/SharedMonthColumns.cs"] = (1, "whether the setting applies to the document at all; the version of the answer is not read"),
         ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] = (1, "записувач: дзеркала рядків якоря в новому екземплярі; таблиці — AppliesToTable"),
     };
 

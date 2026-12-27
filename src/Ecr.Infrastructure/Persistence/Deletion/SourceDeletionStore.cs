@@ -113,7 +113,7 @@ public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) :
             {
                 var stream = await db.CalcSubjects.AsNoTracking()
                     .Where(s => s.Id == id)
-                    .Select(s => new { s.Id, s.Code, s.Name, s.DataSourceId, s.SourceEntityId, s.IsActive, s.DeletedAt, s.ScheduleCron, s.MethodologyId })
+                    .Select(s => new { s.Id, s.Code, s.Name, s.DataSourceId, s.SourceEntityId, s.IsActive, s.DeletedAt, s.ScheduleCron, s.MethodologyId, s.ShadowOfId })
                     .SingleOrDefaultAsync(ct).ConfigureAwait(false);
                 if (stream is null)
                 {
@@ -122,7 +122,7 @@ public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) :
 
                 var version = Hash(
                     $"{stream.Id}|{stream.Code}|{stream.Name}|{stream.DataSourceId}|{stream.SourceEntityId}|{stream.IsActive}|"
-                    + $"{stream.DeletedAt:O}|{stream.ScheduleCron}|{stream.MethodologyId}");
+                    + $"{stream.DeletedAt:O}|{stream.ScheduleCron}|{stream.MethodologyId}|{stream.ShadowOfId}");
                 // ✎ L-рев'ю #1300 LOW: підтвердження — назвою потоку, якщо вона є (людина бачить назву), інакше кодом.
                 var name = string.IsNullOrWhiteSpace(stream.Name) ? stream.Code : stream.Name;
                 return new SourceDeletionScope(kind, id, stream.Code, name, version, stream.DataSourceId, [], [id], stream.DeletedAt);

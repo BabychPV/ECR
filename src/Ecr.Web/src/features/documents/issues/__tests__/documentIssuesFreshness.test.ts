@@ -201,4 +201,11 @@ describe('AC-0/AC-3: calcFreshnessOf — «Recalculating… issues will update»
     expect(calcFreshnessOf({ activeJobs: [], resultsStale: false, staleMonths: [{ recalculable: true }] }, 0)).toBe('stale');
     expect(calcFreshnessOf({ activeJobs: [], resultsStale: false, staleMonths: [] }, 5)).toBeNull();
   });
+
+  it('F199: a calculation owed without a job can wait for hours: the issues may be old, they are not being recalculated', () => {
+    const owed = { jobId: 'owed', kind: 'owed' };
+    expect(calcFreshnessOf({ activeJobs: [owed], resultsStale: false, staleMonths: [] }, 0)).toBe('stale');
+    expect(calcFreshnessOf({ activeJobs: [owed], resultsStale: true, staleMonths: [] }, 0)).toBe('stale');
+    expect(calcFreshnessOf({ activeJobs: [owed, { jobId: 'j', kind: 'auto' }], resultsStale: true, staleMonths: [] }, 0)).toBe('pending');
+  });
 });

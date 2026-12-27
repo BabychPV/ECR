@@ -360,6 +360,12 @@ public sealed partial class SliceEvaluationContext : IBudgetedEvaluationContext
     /// <summary>✎ C-1: комірки, яким прогін не довіряє (помилка формули або «не оновлено через помилку»).</summary>
     internal IReadOnlyDictionary<CellKey, FormulaErrorSource>? Blocked { get; set; }
 
+    /// <summary>What the cells of approved sheets would be today; <c>null</c> - the pass has none.</summary>
+    internal ApprovedSheetsToday? ApprovedSheets { get; init; }
+
+    /// <summary>The cell worked out now is not written, it only shows what an approved number would be today: it reads the others of today.</summary>
+    internal bool ReadsToday { get; set; }
+
     /// <summary>✎ C-1: перше прочитане недовірене джерело поточного обчислення; скидається <see cref="BeginCell"/>.</summary>
     internal FormulaErrorSource? BlockedRead { get; private set; }
 
@@ -624,7 +630,12 @@ public sealed partial class SliceEvaluationContext : IBudgetedEvaluationContext
 
         // ✎ C-1 (D-475): читання комірки з помилкою формули чи «не оновленої через помилку» — ціль, що її читає, не
         // перераховується (RecalculationService.Evaluate); запам'ятовується ПЕРШЕ таке джерело.
-        if (BlockedRead is null && Blocked is { Count: > 0 } blocked && blocked.TryGetValue(key, out var source))
+        var today = ReadsToday ? ApprovedSheets : null;
+        if (BlockedRead is null && today?.IsWorkedOut(key) == true)
+        {
+            BlockedRead = today.Errors.Blocked.GetValueOrDefault(key);
+        }
+        else if (BlockedRead is null && Blocked is { Count: > 0 } blocked && blocked.TryGetValue(key, out var source))
         {
             BlockedRead = source;
         }
@@ -632,7 +643,8 @@ public sealed partial class SliceEvaluationContext : IBudgetedEvaluationContext
         // ⚠ Комірки немає — `null`, а не помилка: незаповнена комірка це
         // нормальний стан (`ФВ-3.8`), і агрегат над нею має визначений
         // результат. Помилка тут перетворила б порожню таблицю на `#REF`.
-        var value = _values.TryGetValue(key, out var found) ? found : ExpressionValue.Null;
+        var value = today?.Numbers.TryGetValue(key, out var ofToday) == true ? ofToday
+            : _values.TryGetValue(key, out var found) ? found : ExpressionValue.Null;
         if (_trace is { Count: < FormulaErrorTracker.MaxInputs } trace)
         {
             trace.Add((key, value));

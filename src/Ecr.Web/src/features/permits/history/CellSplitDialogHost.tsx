@@ -35,9 +35,9 @@ export function CellSplitDialogHost({ target }: { readonly target: SplitTarget }
   const slice = loadedSliceOf(queryClient, at);
   const row = slice?.rows.find((candidate) => candidate.rowKey === target.rowKey);
   const column = slice?.columns.find((candidate) => candidate.code === target.columnCode);
-  const mark =
-    permitGridMarksOf(history.data, target.tableDefId, target.sheetCopyId).cells.get(cellKey(target.rowKey, target.columnCode)) ??
-    null;
+  const marks = permitGridMarksOf(history.data, target.tableDefId, target.sheetCopyId);
+  const key = cellKey(target.rowKey, target.columnCode);
+  const mark = marks.cells.get(key) ?? marks.calculated.get(key) ?? null;
 
   return (
     <CellSplitDialog

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import { loadCatalog, setLanguage } from '@/shared/i18n';
+import type { RegistryRowsPage } from '@/features/registries/rows/api';
 import { mockServer, passed, showDataPage, storedRows, type SentBatch } from './fixtures';
 
 /**
@@ -320,6 +321,55 @@ describe('Дані довідника: табличний редактор', () 
     expect(within(cell(0, 1)).getByText('Autumn')).toBeDefined();
     window.removeEventListener('unhandledrejection', unhandled);
     expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  /**
+   * D-4: the linked registry has more entries with the pasted text than the search reads (10 pages of 500). What was not read may hold the
+   * entry, so "could not be matched" is not known, and the person has to be told what to do.
+   */
+  describe('paste into a Lookup when the search reads only a part of the entries', () => {
+    const entry = (id: number, code: string, display: string) => ({ ...storedRows[0]!, id, code, display, values: {} });
+
+    /** 6,000 entries contain the text; the server always has one more page. */
+    const partOf = (named?: { page: number; code: string; display: string }) => (cursor: string | null): RegistryRowsPage => {
+      const page = Number(cursor ?? '0');
+      const items = Array.from({ length: 500 }, (_, i) => entry(page * 500 + i + 1, `S16-${String(page * 500 + i)}`, `Part ${String(page * 500 + i)}`));
+      if (named?.page === page) items[0] = entry(9000, named.code, named.display);
+      return { items, nextCursor: String(page + 1), totalCount: 6000 };
+    };
+
+    async function pasteStream(page: (cursor: string | null) => RegistryRowsPage): Promise<void> {
+      mockServer({ lookupPage: page });
+      showDataPage();
+      const grid = await screen.findByRole('grid');
+      act(() => cell(0, 0).focus());
+      fireEvent.paste(grid, { clipboardData: { getData: () => 'S16\tAutumn\n' } });
+      await within(cell(0, 1)).findByText('Autumn');
+    }
+
+    it('says that only a part was searched, not that there is no match', async () => {
+      await pasteStream(partOf());
+
+      const banner = await screen.findByText(/pasted cells/);
+      expect(banner.textContent).toContain('5,000 of 6,000 shown.');
+      expect(banner.textContent).toContain('S16');
+      expect(banner.textContent).not.toContain('could not be matched');
+      expect(within(cell(0, 0)).getByText('1D-2 · HP Separator Gas')).toBeDefined();
+    });
+
+    it('does not take the only equal name of the part: another entry may have it too', async () => {
+      await pasteStream(partOf({ page: 3, code: 'X1', display: 'S16' }));
+
+      expect(cell(0, 0).textContent).toContain('1D-2 · HP Separator Gas');
+      expect((await screen.findByText(/pasted cells/)).textContent).toContain('5,000 of 6,000 shown.');
+    });
+
+    it('takes an equal code of the part: a code is unique in its registry', async () => {
+      await pasteStream(partOf({ page: 3, code: 'S16', display: 'Gas 16' }));
+
+      expect(await within(cell(0, 0)).findByText('Gas 16 (S16)')).toBeDefined();
+      expect(screen.queryByText(/pasted cells/)).toBeNull();
+    });
   });
 
   it('без Registry.EditData — лише читання: пояснення словами, без збереження, Enter не редагує', async () => {

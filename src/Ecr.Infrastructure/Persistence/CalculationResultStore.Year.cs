@@ -79,18 +79,19 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         // The run of each period - by the same rule as ReadCurrentAsync; a number row belongs to a period only when
         // its run is in the set of exactly this period (a project run of another period is not counted here).
         // ✎ P6: a period with a snapshot - the snapshot runs (by the same rule), not the live ones.
-        var effective = keys.ToDictionary(k => k, k => (snapshotKeys.Contains(k)
+        var runsOfMonth = keys.ToDictionary(k => k, k => (snapshotKeys.Contains(k)
                 ? EffectiveRuns([.. snapshotRuns.Where(r => r.PeriodKey == k)], documentId, k)
-                : EffectiveRuns(current, documentId, k))
-            .Select(r => r.Id).ToHashSet());
+                : EffectiveRuns(current, documentId, k)).ToList());
+        var effective = runsOfMonth.ToDictionary(m => m.Key, m => m.Value.Select(r => r.Id).ToHashSet());
 
-        // Months with the same set of runs - one query (sets of two kinds: document runs, or document +
-        // project ones), so in practice ≤ 2 queries and never more than the number of different sets per month.
+        // F182: the pairs themselves, so one query for all live months and one for those with a snapshot. The set of a month holds the runs
+        // of the other months too, but a run writes its numbers under its own period (WriteResultsAsync), so only a run without a period is
+        // asked about in every month: 12 seeks for 12 runs of a year, not 144.
         var limit = Ceiling * keys.Count;
-        var groups = effective
-            .Where(kv => kv.Value.Count > 0)
-            .GroupBy(kv => (snapshotKeys.Contains(kv.Key) ? "s:" : "l:") + string.Join(',', kv.Value.Order()), StringComparer.Ordinal)
-            .Select(g => new RunGroup(g.Select(kv => kv.Key).ToList(), g.First().Value.ToList(), snapshotKeys.Contains(g.First().Key)))
+        var groups = runsOfMonth
+            .SelectMany(m => m.Value.Where(r => r.PeriodKey is null || r.PeriodKey == m.Key).Select(r => (PeriodKey: m.Key, RunId: r.Id)))
+            .GroupBy(pair => snapshotKeys.Contains(pair.PeriodKey))
+            .Select(g => new RunGroup([.. g.Distinct()], g.Key))
             .ToList();
 
         // CRY03: the numeric part of the summary (keys, outputs aggregate, numbers without an instance) - from the cache if the current runs
@@ -177,19 +178,20 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
                 {
                     // ⚠ "ColumnDefId + 0": the column is a residual filter, not part of the seek. Otherwise the column list (one
                     // per table) multiplied the seeks per row: DMV - 10.6 million reads and 6.5 s for 240 thousand overview rows for the export.
+                    // F182: the columns stay in the text. They are a part of the template, not of the document, so the number of texts
+                    // is that of the tables; as a table they cost a lookup for each cell (2.2 million reads instead of 0.8).
                     // ✎ P6: archived periods - the same captions from arc.TableRow/arc.CellValue.
                     var t = Tables(archive);
                     var sql = $"""
-                        SELECT row.PeriodKey, row.TableInstanceId, row.RowKey, c.ColumnDefId, c.ValueString,
+                        {InstanceTable}SELECT row.PeriodKey, row.TableInstanceId, row.RowKey, c.ColumnDefId, c.ValueString,
                                CAST(c.ValueRegistryEntryId AS bigint) AS EntryId, c.ValueNumeric
-                          FROM {t.LiveRows}
+                          FROM {RowsFrom(t.LiveRows, t.Join)}
                          {t.Join} {t.Cells}
                             ON c.PeriodKey = row.PeriodKey AND c.TableRowId = row.Id
-                         WHERE {RowsOf(part, instanceIds)}
-                           AND c.ColumnDefId + 0 IN ({List(request.LabelColumnIds.Distinct())})
+                         WHERE c.ColumnDefId + 0 IN ({List(request.LabelColumnIds.Distinct().Order())})
                            AND c.IsEmpty = 0
                         """;
-                    labelCells.AddRange((await db.Database.SqlQueryRaw<LabelCellRow>(sql).ToListAsync(ct).ConfigureAwait(false))
+                    labelCells.AddRange((await db.Database.SqlQueryRaw<LabelCellRow>(sql, InstanceParameters(part, instanceIds)).ToListAsync(ct).ConfigureAwait(false))
                         .Select(c => new YearLabelCell(c.PeriodKey, c.TableInstanceId, c.RowKey, c.ColumnDefId, c.ValueString, c.EntryId, c.ValueNumeric)));
                 }
             }
@@ -259,12 +261,12 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         var rows = new List<YearRow>();
         foreach (var (part, archive) in Parts(keys, archived))
         {
+            var t = Tables(archive);
             var sql = $"""
-                SELECT row.TableInstanceId, row.RowKey, row.RowDefId, row.Ordinal
-                  FROM {Tables(archive).Rows}
-                 WHERE {RowsOf(part, instanceIds)}
+                {InstanceTable}SELECT row.TableInstanceId, row.RowKey, row.RowDefId, row.Ordinal
+                  FROM {RowsFrom(t.Rows, t.Join)}
                 """;
-            rows.AddRange(await db.Database.SqlQueryRaw<YearRow>(sql).ToListAsync(ct).ConfigureAwait(false));
+            rows.AddRange(await db.Database.SqlQueryRaw<YearRow>(sql, InstanceParameters(part, instanceIds)).ToListAsync(ct).ConfigureAwait(false));
         }
 
         return rows;
@@ -291,23 +293,23 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
 
     /// <summary>
     /// ✎ P6: row/cell/instance tables for a part of the request. Hot - with seek hints (CRY01); archive -
-    /// columnstore <c>arc.*</c> without seek indexes (so without hints and LOOP too).
+    /// columnstore <c>arc.*</c> without seek indexes (so without seek hints, and HASH instead of LOOP).
     /// </summary>
     private static (string Rows, string LiveRows, string Cells, string Instances, string Join) Tables(bool archive)
         => archive
-            ? ("arc.TableRow AS row", "arc.TableRow AS row", "arc.CellValue AS c", "arc.TableInstance AS ti", "INNER JOIN")
+            ? ("arc.TableRow AS row", "arc.TableRow AS row", "arc.CellValue AS c", "arc.TableInstance AS ti", "INNER HASH JOIN")
             : ($"doc.TableRow AS row {RowSeek}", $"doc.TableRow AS row {LiveRowSeek}", $"doc.CellValue AS c {CellSeek}",
                $"doc.TableInstance AS ti {InstanceSeek}", "INNER LOOP JOIN");
 
     /// <summary>
-    /// The set of current runs for a group of months; <paramref name="Snapshot"/> - snapshot runs and numbers
+    /// The (period, run) pairs of the current runs for a group of months; <paramref name="Snapshot"/> - snapshot runs and numbers
     /// (<c>arc.CalculationResult</c>), otherwise - the live <c>calc.CalculationResult</c>.
     /// </summary>
-    private sealed record RunGroup(List<int> Keys, List<long> Runs, bool Snapshot);
+    private sealed record RunGroup(List<(int PeriodKey, long RunId)> Pairs, bool Snapshot);
 
     /// <summary>✎ P6: the numbers table of a group - live (with the CRY01 seek) or a snapshot (columnstore, without hints).</summary>
-    private static string ResultsOf(RunGroup group, bool seek = false)
-        => group.Snapshot ? "arc.CalculationResult AS r" : seek ? $"calc.CalculationResult AS r {ResultSeek}" : "calc.CalculationResult AS r";
+    private static string ResultsOf(RunGroup group)
+        => group.Snapshot ? "arc.CalculationResult AS r" : $"calc.CalculationResult AS r {ResultSeek}";
 
     /// <inheritdoc />
     /// <remarks>
@@ -407,22 +409,73 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     /// </summary>
     private const string ResultSeek = "WITH (FORCESEEK, INDEX(IX_CalculationResult_DocRun))";
 
-    private static string RowsOf(IEnumerable<int> keys, IEnumerable<long> instanceIds)
-        => $"row.PeriodKey IN ({List(keys)}) AND row.TableInstanceId IN ({List(instanceIds)}) AND row.IsDeleted = 0";
+    /// <summary>
+    /// F182: the (period, run) pairs of a group, read once from the parameter <c>@pairs</c> into a small table with
+    /// a primary key. It is the first part of the SAME command.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ No id in the query text. Every recalculation makes a new run id, so a text with ids was a new text for each job: EF compiled
+    /// the query again, kept it in its cache (about 24 generated methods for each), and SQL Server compiled a new plan as well.
+    /// ⛔ And no <c>IN</c> over the parameters: the pairs DRIVE the read by a forced LOOP join, so the seek by (PeriodKey, DocumentId,
+    /// CalculationRunId, Kind) stays whatever the estimate says. A direct join with <c>OPENJSON</c> kept the seek too, but its guess of
+    /// the number of pairs (2,500 for two lists of ids) asked for 376 MB of memory on a document with 240 thousand numbers; the table asks for 22 MB.
+    /// </remarks>
+    private const string RunTable = """
+        DECLARE @k TABLE (PeriodKey int NOT NULL, RunId bigint NOT NULL, PRIMARY KEY (PeriodKey, RunId));
+        INSERT INTO @k (PeriodKey, RunId)
+        SELECT PeriodKey, RunId FROM OPENJSON(@pairs) WITH (PeriodKey int '$.p', RunId bigint '$.r');
+
+        """;
 
     /// <summary>
-    /// Outputs of the document in the runs of the group: periods and runs as literals (server-side integers), the document as the parameter
-    /// <c>@documentId</c>. A <c>IX_CalculationResult_DocRun</c> seek for each (period, run) pair.
+    /// The outputs of the document in the runs of the group, after <see cref="RunTable"/>. The archive has no seek index: there the
+    /// small table is the build side of a HASH join, also with an estimate of one row.
     /// </summary>
-    private static string OutputsOf(List<int> keys, List<long> runs)
-        => $"r.PeriodKey IN ({List(keys)}) AND r.DocumentId = @documentId AND r.CalculationRunId IN ({List(runs)}) "
-           + $"AND r.Kind = {((int)CalculationResultKind.Output).ToString(CultureInfo.InvariantCulture)}";
+    /// <remarks>
+    /// The archive holds every archived year in one columnstore without partitions. No list of months in the text is needed for it: the HASH
+    /// join hands the months of its small table to the scan, which skips the row groups of the other years by them. Measured at compatibility
+    /// level 130 with three archived years (36 row groups): 12 read and 24 skipped, with the months in the text as well as without them.
+    /// </remarks>
+    private static string OutputsFrom(RunGroup group)
+        => $"""
+            @k AS k
+             {(group.Snapshot ? "INNER HASH JOIN" : "INNER LOOP JOIN")} {ResultsOf(group)}
+                ON r.PeriodKey = k.PeriodKey AND r.DocumentId = @documentId AND r.CalculationRunId = k.RunId
+               AND r.Kind = {((int)CalculationResultKind.Output).ToString(CultureInfo.InvariantCulture)}
+            """;
 
-    /// <summary>The (period, run) pairs of the group as <c>VALUES</c> - the leading set of the page's number seek.</summary>
-    private static string RunPairs(List<int> keys, List<long> runs)
-        => "(VALUES " + string.Join(", ", keys.SelectMany(k => runs.Select(r =>
-               $"({k.ToString(CultureInfo.InvariantCulture)}, {r.ToString(CultureInfo.InvariantCulture)})")))
-           + ") AS k (PeriodKey, RunId)";
+    private static object[] RunParameters(long documentId, RunGroup group)
+        => [
+            new SqlParameter("@documentId", documentId),
+            Json("@pairs", string.Join(',', group.Pairs.Select(pair => string.Create(
+                CultureInfo.InvariantCulture, $"{{\"p\":{pair.PeriodKey},\"r\":{pair.RunId}}}")))),
+        ];
+
+    /// <summary>A list of ids as ONE parameter; always <c>nvarchar(max)</c>, or each length would have a plan of its own.</summary>
+    private static SqlParameter Json(string name, string list)
+        => new(name, System.Data.SqlDbType.NVarChar, -1) { Value = $"[{list}]" };
+
+    /// <summary>
+    /// F182: the (period, instance) pairs of a request as a small table with a primary key, like <see cref="RunTable"/>: the text does
+    /// not change with the document.
+    /// </summary>
+    private const string InstanceTable = """
+        DECLARE @t TABLE (PeriodKey int NOT NULL, InstanceId bigint NOT NULL, PRIMARY KEY (PeriodKey, InstanceId));
+        INSERT INTO @t (PeriodKey, InstanceId)
+        SELECT p.[value], i.[value] FROM OPENJSON(@periods) AS p CROSS JOIN OPENJSON(@instances) AS i;
+
+        """;
+
+    /// <summary>The live rows of the instances (<paramref name="rows"/> is a table of <see cref="Tables"/>), after <see cref="InstanceTable"/>.</summary>
+    private static string RowsFrom(string rows, string join)
+        => $"""
+            @t AS t
+             {join} {rows}
+                ON row.PeriodKey = t.PeriodKey AND row.TableInstanceId = t.InstanceId AND row.IsDeleted = 0
+            """;
+
+    private static object[] InstanceParameters(List<int> keys, List<long> instanceIds)
+        => [Json("@periods", List(keys.Distinct())), Json("@instances", List(instanceIds.Distinct()))];
 
     /// <summary>The month's run that really gave the document numbers: a document one before a project one, newer before older.</summary>
     private static List<YearRun> RunsOf(List<YearKeyRow> keyRows, List<CurrentRunRow> current)
@@ -449,6 +502,8 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         // ⚠ CRY01: raw SQL, not LINQ - EF's parameterized lists gave a seek by PeriodKey only (see the keys above).
         // Page: the (period, run) pairs drive a LOOP seek by the DocRun key down to Kind and TableInstanceId - only the
         // numbers of the page's instances are read (synthetic: 3 671 → 768 reads), not all numbers of the document for the year.
+        // ⛔ F182: two branches (without an instance; one seek for each instance), not "IS NULL OR EXISTS": that one read every number of
+        // the document and looked into the table of instances for each of them (481 thousand reads instead of 4 thousand).
         const string Projection = """
             r.PeriodKey, r.MethodologyVersionId, r.TableInstanceId, r.SourceRowKey, r.OutputCode,
                    CAST(r.SubstanceEntryId AS bigint) AS SubstanceEntryId, r.UnitId, r.Value
@@ -456,26 +511,29 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         var kept = new List<YearResult>();
         foreach (var group in groups)
         {
-            var (groupKeys, groupRuns) = (group.Keys, group.Runs);
-            var output = ((int)CalculationResultKind.Output).ToString(CultureInfo.InvariantCulture);
             var sql = slice is null
                 ? $"""
-                    SELECT {Projection}
-                      FROM {ResultsOf(group)}
-                     WHERE {OutputsOf(groupKeys, groupRuns)}
+                    {RunTable}SELECT {Projection}
+                      FROM {OutputsFrom(group)}
                      ORDER BY r.PeriodKey, r.Id
                     """
                 : $"""
-                    SELECT {Projection}
-                      FROM {RunPairs(groupKeys, groupRuns)}
-                     {(group.Snapshot ? "INNER JOIN" : "INNER LOOP JOIN")} {ResultsOf(group, seek: true)}
-                        ON r.PeriodKey = k.PeriodKey AND r.DocumentId = @documentId AND r.CalculationRunId = k.RunId
-                       AND r.Kind = {output}
-                       AND (r.TableInstanceId IS NULL{(slice.Count == 0 ? string.Empty : $" OR r.TableInstanceId IN ({List(slice)})")})
-                     ORDER BY r.PeriodKey, r.Id
+                    {RunTable}DECLARE @i TABLE (Id bigint NOT NULL PRIMARY KEY);
+                    INSERT INTO @i (Id) SELECT [value] FROM OPENJSON(@instances);
+
+                    SELECT x.PeriodKey, x.MethodologyVersionId, x.TableInstanceId, x.SourceRowKey, x.OutputCode, x.SubstanceEntryId, x.UnitId, x.Value
+                      FROM (SELECT {Projection}, r.Id
+                              FROM {OutputsFrom(group)} AND r.TableInstanceId IS NULL
+                            UNION ALL
+                            SELECT {Projection}, r.Id
+                              FROM @i AS i CROSS JOIN {OutputsFrom(group)} AND r.TableInstanceId = i.Id) AS x
+                     ORDER BY x.PeriodKey, x.Id
                     """;
+            object[] parameters = slice is null
+                ? RunParameters(documentId, group)
+                : [.. RunParameters(documentId, group), Json("@instances", List(slice.Distinct()))];
             kept.AddRange(await db.Database
-                .SqlQueryRaw<YearResult>(sql, new SqlParameter("@documentId", documentId))
+                .SqlQueryRaw<YearResult>(sql, parameters)
                 .ToListAsync(ct)
                 .ConfigureAwait(false));
         }
@@ -485,9 +543,13 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     }
 
     /// <summary>
-    /// Number keys of the document (aggregate, without values). ⚠ Raw SQL with literal lists, not LINQ: EF's parameterized
+    /// Number keys of the document (aggregate, without values). ⚠ Raw SQL driven by <see cref="RunTable"/>, not LINQ: EF's parameterized
     /// <c>IN (@p…)</c> gave a seek by PeriodKey only over ALL partitions, with DocumentId as a residual filter (CRY01).
     /// </summary>
+    /// <remarks>
+    /// HASH GROUP: the server takes the runs for one row and gives memory for a small sort, which then writes all numbers of a large
+    /// document to tempdb. There are few keys, so a hash table of them fits. Nobody relies on the order of the keys.
+    /// </remarks>
     private async Task<List<YearKeyRow>> KeyRowsAsync(
         long documentId, List<RunGroup> groups, CancellationToken ct)
     {
@@ -495,13 +557,13 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         foreach (var group in groups)
         {
             var sql = $"""
-                SELECT r.PeriodKey, r.CalculationRunId, r.TableInstanceId, r.MethodologyVersionId, r.OutputCode, COUNT(*) AS Count
-                  FROM {ResultsOf(group)}
-                 WHERE {OutputsOf(group.Keys, group.Runs)}
+                {RunTable}SELECT r.PeriodKey, r.CalculationRunId, r.TableInstanceId, r.MethodologyVersionId, r.OutputCode, COUNT(*) AS Count
+                  FROM {OutputsFrom(group)}
                  GROUP BY r.PeriodKey, r.CalculationRunId, r.TableInstanceId, r.MethodologyVersionId, r.OutputCode
+                OPTION (HASH GROUP)
                 """;
             keyRows.AddRange(await db.Database
-                .SqlQueryRaw<YearKeyRow>(sql, new SqlParameter("@documentId", documentId))
+                .SqlQueryRaw<YearKeyRow>(sql, RunParameters(documentId, group))
                 .ToListAsync(ct)
                 .ConfigureAwait(false));
         }
@@ -561,40 +623,41 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         var legacy = new List<YearResult>();
         foreach (var group in groups)
         {
-            var (groupKeys, groupRuns) = (group.Keys, group.Runs);
-            // ⚠ Only server-side integers (periods, runs) - in the query text, so that partitions are eliminated statically;
-            // the document - as a parameter.
+            // The instances of the document in these periods are the build side of a HASH join: with a free join and an estimate of one pair
+            // (SQL Server before 2019) the plan read them all again for each number (961 thousand reads instead of 1.1 thousand). The document
+            // is a part of the seek: by the period alone the instances of ALL documents were read.
+            // HASH GROUP as for the keys: a sort of all numbers in a small memory writes them to tempdb several times.
+            var instances = group.Snapshot
+                ? "INNER HASH JOIN arc.TableInstance AS i"
+                : $"INNER LOOP JOIN doc.TableInstance AS i {InstanceSeek}";
             var sql = $"""
-                SELECT MIN(r.TableInstanceId) AS TableInstanceId, r.MethodologyVersionId, r.SourceRowKey, r.OutputCode,
+                {RunTable}SELECT MIN(r.TableInstanceId) AS TableInstanceId, r.MethodologyVersionId, r.SourceRowKey, r.OutputCode,
                        CAST(r.SubstanceEntryId AS bigint) AS SubstanceEntryId, r.UnitId,
                        {MonthMask("r.PeriodKey")} AS Months
-                  FROM {ResultsOf(group)}
-                  LEFT JOIN {(group.Snapshot ? "arc" : "doc")}.TableInstance AS ti
+                  FROM (SELECT i.PeriodKey, i.Id, i.TableDefId, i.SheetCopyId
+                          FROM (SELECT DISTINCT PeriodKey FROM @k) AS p
+                         {instances} ON i.PeriodKey = p.PeriodKey AND i.DocumentId = @documentId) AS ti
+                 RIGHT HASH JOIN
+                       (SELECT r.PeriodKey, r.TableInstanceId, r.MethodologyVersionId, r.SourceRowKey, r.OutputCode, r.SubstanceEntryId, r.UnitId
+                          FROM {OutputsFrom(group)} AND r.TableInstanceId IS NOT NULL) AS r
                     ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
-                   AND ti.PeriodKey IN ({List(groupKeys)})
-                 WHERE r.PeriodKey IN ({List(groupKeys)})
-                   AND r.DocumentId = @documentId
-                   AND r.CalculationRunId IN ({List(groupRuns)})
-                   AND r.Kind = {(int)CalculationResultKind.Output}
-                   AND r.TableInstanceId IS NOT NULL
                  GROUP BY ti.TableDefId, ti.SheetCopyId, r.MethodologyVersionId, r.SourceRowKey, r.OutputCode,
                           r.SubstanceEntryId, r.UnitId
+                OPTION (HASH GROUP)
                 """;
             lines.AddRange(await db.Database
-                .SqlQueryRaw<AggregateResultRow>(sql, new SqlParameter("@documentId", documentId))
+                .SqlQueryRaw<AggregateResultRow>(sql, RunParameters(documentId, group))
                 .ToListAsync(ct)
                 .ConfigureAwait(false));
 
-            // Numbers without an instance: a seek by the DocRun key down to TableInstanceId IS NULL (CRY01) - literals, like the keys above.
+            // Numbers without an instance: a seek by the DocRun key down to TableInstanceId IS NULL (CRY01), like the keys above.
             var legacySql = $"""
-                SELECT r.PeriodKey, r.MethodologyVersionId, r.TableInstanceId, r.SourceRowKey, r.OutputCode,
+                {RunTable}SELECT r.PeriodKey, r.MethodologyVersionId, r.TableInstanceId, r.SourceRowKey, r.OutputCode,
                        CAST(r.SubstanceEntryId AS bigint) AS SubstanceEntryId, r.UnitId, CAST(0 AS decimal(34,16)) AS Value
-                  FROM {ResultsOf(group)}
-                 WHERE {OutputsOf(groupKeys, groupRuns)}
-                   AND r.TableInstanceId IS NULL
+                  FROM {OutputsFrom(group)} AND r.TableInstanceId IS NULL
                 """;
             legacy.AddRange(await db.Database
-                .SqlQueryRaw<YearResult>(legacySql, new SqlParameter("@documentId", documentId))
+                .SqlQueryRaw<YearResult>(legacySql, RunParameters(documentId, group))
                 .ToListAsync(ct)
                 .ConfigureAwait(false));
         }
@@ -635,14 +698,14 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         // a row reads all its cells (see 02-contracts.md, "Calculation results for the year", on the filtered index).
         // Rows - IX_TableRow_Live (CRY01): without a key lookup for IsDeleted on each row.
             var sql = $"""
-                SELECT TOP ({limit + 1}) row.PeriodKey, row.TableInstanceId, row.RowKey, c.ColumnDefId, c.ValueNumeric
-                  FROM {t.LiveRows}
+                {InstanceTable}SELECT TOP (@limit) row.PeriodKey, row.TableInstanceId, row.RowKey, c.ColumnDefId, c.ValueNumeric
+                  FROM {RowsFrom(t.LiveRows, t.Join)}
                  {t.Join} {t.Cells}
                     ON c.PeriodKey = row.PeriodKey AND c.TableRowId = row.Id
-                 WHERE {RowsOf(part, instanceIds)}
-                   AND c.IsCalculated = 1 AND c.IsEmpty = 0 AND c.ValueNumeric IS NOT NULL
+                 WHERE c.IsCalculated = 1 AND c.IsEmpty = 0 AND c.ValueNumeric IS NOT NULL
                 """;
-            cells.AddRange(await db.Database.SqlQueryRaw<FormulaCellRow>(sql).ToListAsync(ct).ConfigureAwait(false));
+            object[] parameters = [new SqlParameter("@limit", limit + 1), .. InstanceParameters(part, instanceIds)];
+            cells.AddRange(await db.Database.SqlQueryRaw<FormulaCellRow>(sql, parameters).ToListAsync(ct).ConfigureAwait(false));
         }
 
         ThrowIfOverCeiling(cells.Count, limit, documentId, keys[0]);

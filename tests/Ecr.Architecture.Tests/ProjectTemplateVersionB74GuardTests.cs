@@ -98,6 +98,13 @@ public sealed partial class ProjectTemplateVersionB74GuardTests
         // P6: which TEMPLATE a document without one of its own has, not which version of a month. Goes with such documents.
         ["src/Ecr.Infrastructure/Jobs/RegistryMonthMarks.cs"] = 1,
         ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs"] = 2,
+
+        // F188: which TEMPLATE the project has when no document names one; the moves of all its years are read from the security events.
+        ["src/Ecr.Infrastructure/Persistence/EntriesUnderCodesOfToday.cs"] = 1,
+
+        // F222: under which table and column the permit changes of a row lie TODAY: a move takes them along for all months, so the present version is meant.
+        // The version of the month itself comes from its instance.
+        ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = 5,
     };
 
     [Fact]

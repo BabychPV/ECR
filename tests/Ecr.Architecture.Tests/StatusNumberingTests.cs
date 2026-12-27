@@ -75,6 +75,7 @@ public sealed class StatusNumberingTests
         // збирається з однієї голови, тож у файлі вона одна)
         // area-f-owner-month-once: the two parts of the long view with computed copies of other months are gone, so six.
         // F60 (area-f-late-column): the values the first month leaves out, one more part of the long view and two of the one by permit, so nine.
-        Assert.Equal(9, System.Text.RegularExpressions.Regex.Count(sql, @"COALESCE\(a\.Status, 0\)"));
+        // F169: and the results (rpt.v_CalculationResult), so ten.
+        Assert.Equal(10, System.Text.RegularExpressions.Regex.Count(sql, @"COALESCE\(a\.Status, 0\)"));
     }
 }

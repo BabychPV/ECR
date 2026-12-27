@@ -184,18 +184,17 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
 
         // ✎ D-603/D-118: контексти прав (знімок, умови й стан аркуша, позначки, видимість), замки аркуша, шапка й стан
         // пізньої правки — теж пакетом: звернення до даних документів (doc.*, wf.*, замки) однакові на будь-якому N.
-        // Виняток — журнал правок людини (IntegrationCellPatcher.ManualCellsSql, «SELECT doc.TableRow»): по одному на
-        // екземпляр із комірками НЕ під прив'язкою PI (тут усі такі; синк PI його не читає зовсім).
+        // The exception is the journal of what people wrote (IntegrationCellPatcher.ManualCellsSql, "INSERT @name"): once for each instance with cells
+        // that are NOT bound to PI (all are such here; the PI sync does not read it at all).
         Assert.True(
-            large["SELECT doc.TableRow"] - small["SELECT doc.TableRow"] == 4,
-            $"SELECT doc.TableRow: {small["SELECT doc.TableRow"]} / {large["SELECT doc.TableRow"]}\n{large.Format()}");
+            large["INSERT @name"] - small["INSERT @name"] == 4,
+            $"INSERT @name: {small["INSERT @name"]} / {large["INSERT @name"]}\n{large.Format()}");
         foreach (var category in large.Categories
                      .Select(c => c.Category)
-                     .Where(c => (c.StartsWith("SELECT doc.", StringComparison.Ordinal)
-                                  || c.StartsWith("SELECT wf.", StringComparison.Ordinal)
-                                  || c.StartsWith("EXEC", StringComparison.Ordinal)
-                                  || c.StartsWith("INSERT @t", StringComparison.Ordinal))
-                                 && c != "SELECT doc.TableRow"))
+                     .Where(c => c.StartsWith("SELECT doc.", StringComparison.Ordinal)
+                                 || c.StartsWith("SELECT wf.", StringComparison.Ordinal)
+                                 || c.StartsWith("EXEC", StringComparison.Ordinal)
+                                 || c.StartsWith("INSERT @t", StringComparison.Ordinal)))
         {
             Assert.True(small[category] == large[category], $"{category}: {small[category]} / {large[category]}\n{large.Format()}");
         }

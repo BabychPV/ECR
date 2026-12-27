@@ -123,8 +123,8 @@ public sealed class OpenDocumentPeriodReopenHandler(
         var profile = await ProfileAsync(access, currentUser, ct).ConfigureAwait(false);
         var userId = profile.UserId;
 
-        // ⛔ Невидимий документ — та сама відповідь, що й відсутній: до права й до стану місяця.
-        await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, ct).ConfigureAwait(false);
+        // ⛔ Невидимий документ — та сама відповідь, що й відсутній: до права й до стану місяця. The same for the month, as when it is read.
+        await DocumentVisibility.RequireVisibleInPeriodAsync(access, profile, documentId, periodKey, ct).ConfigureAwait(false);
 
         var now = clock.UtcNow;
         var facts = await store.GetFactsAsync(documentId, periodKey, now, ct).ConfigureAwait(false)

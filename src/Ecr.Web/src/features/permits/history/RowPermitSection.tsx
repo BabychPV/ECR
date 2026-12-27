@@ -9,7 +9,7 @@ import { formatDecimal } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { AddRowPermitForm } from './AddRowPermitForm';
-import { cellKey, dayMonth, dottedDate, permitGridMarksOf, wireDecimal } from './splitModel';
+import { cellKey, dayMonth, divideNumbers, dottedDate, isNothing, permitGridMarksOf, splitUnitLabel, wholeTo, wireDecimal, type SplitCellMark } from './splitModel';
 import { rowDisplayName } from './rowName';
 import { requestCellSplit } from './splitRequest';
 import { usePermitHistory } from './usePermitHistory';
@@ -41,12 +41,26 @@ function shown(value: unknown): string {
   return text === null ? '—' : (formatDecimal(text) ?? text);
 }
 
+/** Whose a calculated number is now, and the word on the button that divides it. */
+function calculatedText(mark: SplitCellMark): { note: string; action: string } {
+  const month = splitUnitLabel(mark.month);
+  if (mark.isSplit) return { note: t('permits.divide.divided', { month }), action: t('permits.divide.change') };
+  if (!mark.outOfDate) return { note: t('permits.divide.why', { month, ...wholeTo(mark) }), action: t('permits.divide.open') };
+  const { entered, number } = divideNumbers(mark);
+
+  return {
+    note: t('permits.divide.outOfDate', { month, entered: shown(entered), number: shown(number), ...wholeTo(mark) }),
+    action: t('permits.divide.again'),
+  };
+}
+
 /**
  * Feature (j) Inspector «Info» of a row with a permit:
  *  - the permit cell — the row's permit history (who added which permit, from when), «Undo last» and
  *    «Add permit from date…» (j1a/j1b);
  *  - a month cell shared by two permits — the total and the parts, «Edit parts» opens the split dialog (j2);
- *  - a calculated cell of a row with history — why it is not split (the coordinator's note).
+ *  - F200: a calculated number of a shared month — whose it is, its parts, «Divide between permits»;
+ *  - a number of a methodology in a row with history — that it stays whole for now (the coordinator's note).
  */
 export function RowPermitSection({ documentId, periodKey, tableDefId, sheetCopyId, cell }: RowPermitSectionProps): JSX.Element | null {
   const queryClient = useQueryClient();
@@ -63,7 +77,7 @@ export function RowPermitSection({ documentId, periodKey, tableDefId, sheetCopyI
   const row = marks.rows.get(cell.rowKey);
   // Never the hex row key in our texts: the row's label, else «row N · permit» (fresh eyes 09.11).
   const rowName = rowDisplayName(slice, cell.rowKey, row?.permits[0]?.permit);
-  const mark = marks.cells.get(cellKey(cell.rowKey, cell.columnCode));
+  const mark = marks.cells.get(cellKey(cell.rowKey, cell.columnCode)) ?? marks.calculated.get(cellKey(cell.rowKey, cell.columnCode));
 
   const undo = useUndoRowPermit(documentId, periodKey);
   const undoLoading = usePendingLoading(undo.isPending);
@@ -84,6 +98,7 @@ export function RowPermitSection({ documentId, periodKey, tableDefId, sheetCopyI
     const parts = mark.month.parts;
     // Ship 2 (jh2): the row has no permit column of its own — its month is shared because the HEADER permit changed.
     const fromHeader = row?.permitSource === 'header';
+    const divided = mark.isCalculated ? calculatedText(mark) : null;
 
     return (
       <section className="ecr-insp-permit" aria-label={t('permits.history.splitSection')} data-permit-split-info="">
@@ -102,20 +117,24 @@ export function RowPermitSection({ documentId, periodKey, tableDefId, sheetCopyI
           </Text>
         )}
         <Text size="xs" c="dimmed">
-          {mark.needsSplit
-            ? t(fromHeader ? 'permits.header.splitNeeded' : 'permits.history.splitNeeded')
-            : t('permits.history.splitWhy')}
+          {divided !== null
+            ? divided.note
+            : mark.needsSplit
+              ? t(fromHeader ? 'permits.header.splitNeeded' : 'permits.history.splitNeeded')
+              : t('permits.history.splitWhy')}
         </Text>
-        {!cell.isReadOnly && (
+        {/* The number of a calculated cell is read-only, its parts are not: who may not change them is refused with the reason. */}
+        {(divided !== null || !cell.isReadOnly) && (
           <Button size="xs" variant="default" mt="xs" data-permit-split-open="" onClick={() => requestCellSplit(splitTarget)}>
-            {t('permits.history.editParts')}
+            {divided?.action ?? t('permits.history.editParts')}
           </Button>
         )}
       </section>
     );
   }
 
-  if (row !== undefined && (cell.isCalculated || marks.credited.has(cellKey(cell.rowKey, cell.columnCode)))) {
+  // Only a number a methodology fills in: a formula's number is divided above, and a zero is nothing to divide.
+  if (row !== undefined && column?.dataType === 'Calculated' && !isNothing(cell.value)) {
     return (
       <Text size="xs" c="dimmed" p="sm" data-permit-calculated-note="">
         {t('permits.history.calculatedNotSplit')}

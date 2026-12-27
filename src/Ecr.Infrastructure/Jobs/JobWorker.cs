@@ -750,6 +750,8 @@ public sealed partial class JobWorker(
             return;
         }
 
+        // The clean-up is long statements as well: the stop must not wait for one.
+        using var interrupted = new OffThreadCancellation(jobId, logger, stopping);
         var outside = Interlocked.Increment(ref cleanupsOutsidePlaces) <= options.MaxConcurrency;
         try
         {
@@ -758,10 +760,10 @@ public sealed partial class JobWorker(
                 releasePlace();
             }
 
-            await cleanupGate.WaitAsync(stopping).ConfigureAwait(false);
+            await cleanupGate.WaitAsync(interrupted.Token).ConfigureAwait(false);
             try
             {
-                await RunAfterSettleAsync(jobId, work, stopping).ConfigureAwait(false);
+                await RunAfterSettleAsync(jobId, work, interrupted.Token).ConfigureAwait(false);
             }
             finally
             {
@@ -844,7 +846,9 @@ public sealed partial class JobWorker(
         }
 
         var lease = new LeaseWatch();
-        using var jobCancel = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+
+        using var interrupted = new OffThreadCancellation(claim.JobId, logger, stopping);
+        var jobCancel = interrupted.Source;
         using var renewStop = new CancellationTokenSource();
         var renew = RenewLoopAsync(claim, lease, jobCancel, renewStop.Token);
 

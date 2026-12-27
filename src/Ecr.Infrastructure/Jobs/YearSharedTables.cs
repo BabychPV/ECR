@@ -7,6 +7,10 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>Tables kept once a year: a value of theirs without a month is one cell for all months.</summary>
+/// <remarks>
+/// The rule in SQL. In memory <c>MonthColumnRouter.AppliesToTable</c> says the same, and the marks of an edit ask there (<c>SharedMonthColumns</c>):
+/// a change of one belongs into the other.
+/// </remarks>
 internal static class YearSharedTables
 {
     /// <summary>The tables as a query, to be joined or narrowed by the caller.</summary>

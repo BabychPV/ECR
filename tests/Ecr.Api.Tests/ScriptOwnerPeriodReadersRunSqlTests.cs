@@ -1074,10 +1074,14 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         private readonly TestClock _clock;
         private readonly Queue<object?> _formulas = [];
 
-        public Harness(string connectionString, DateTime now, bool running = false)
+        public Harness(string connectionString, DateTime now, bool running = false, bool allMonthColumns = false)
         {
             var configuration = new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Ecr"] = connectionString })
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:Ecr"] = connectionString,
+                    [MonthColumnRouter.EnabledKey] = allMonthColumns ? "true" : null,
+                })
                 .Build();
 
             var scheduler = Substitute.For<IBackgroundJobScheduler>();

@@ -3,11 +3,11 @@ import { Alert, Button, Group, NumberInput, Select, Skeleton, Stack, Switch, Tex
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
-import type { UnitRef } from '@/api/types';
 import { LookupTargetSelect } from '@/features/registries/LookupTargetSelect';
 import { lookupTargetsQuery } from '@/features/registries/lookupTargets';
 import { lookupTargetSelectData, useUnlistedTarget } from '@/features/registries/lookupTargetOptions';
 import { formatMonthName } from '@/shared/format';
+import { hasTotal } from '@/features/grid/totalTypes';
 import { t } from '@/shared/i18n';
 import { DialogFooter } from '@/shared/ui/FormModal';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -22,6 +22,7 @@ import {
 import { ColumnResultField } from './ColumnResultField';
 import { dataTypeLabel } from './enumLabels';
 import { emptyStyleDraft, styleDraftOf, type StyleDefDto } from './style';
+import { useUnitOptions } from './useUnitOptions';
 
 /**
  * ⛔ The registry-lookup / cell-style directive, PR B1 — the `D-132` budget gate
@@ -83,21 +84,7 @@ export function ColumnEditor({
   // ⛔ R-07: there was nowhere to set the column unit — the form did not show it, and
   // `unitId` was only carried back from the server. The same key and freshness
   // window as in `CalculationResultsPanel`: the unit catalog rarely changes.
-  const units = useQuery({
-    queryKey: queryKeys.units.all(),
-    queryFn: () => apiFetch<UnitRef[]>('/api/v1/units'),
-    staleTime: 60 * 60 * 1000,
-    enabled: takesUnit,
-  });
-
-  const unitOptions = useMemo(
-    () =>
-      (units.data ?? []).map((unit) => ({
-        value: String(unit.id),
-        label: `${unit.code} (${unit.dimensionCode})`,
-      })),
-    [units.data],
-  );
+  const { units, unitOptions } = useUnitOptions(takesUnit);
 
   // ⛔ The registry-lookup directive, PR A3: a `Lookup` column was configured with
   // a raw numeric `RegistryDefId` — the template author had to know the identifier
@@ -225,6 +212,16 @@ export function ColumnEditor({
         checked={draft.isHidden}
         onChange={(event) => onChange({ ...draft, isHidden: event.currentTarget.checked })}
       />
+
+      {hasTotal(draft.dataType) && (
+        <Switch
+          label={t('columns.showTotal')}
+          description={t('columns.showTotalHint')}
+          disabled={disabled}
+          checked={draft.showTotal}
+          onChange={(event) => onChange({ ...draft, showTotal: event.currentTarget.checked })}
+        />
+      )}
 
       <TextInput
         label={t('columns.displayFormat')}

@@ -108,6 +108,32 @@ public sealed partial class CalcSubjectRunSqlTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Acceptance", "AC-3")]
+    public async Task A_stream_marked_as_a_shadow_after_the_check_of_the_service_is_not_approved()
+    {
+        var compared = await ArrangeAsync();
+        var f = await ArrangeAsync();
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209803);
+
+        // The service has seen an ordinary stream; the mark is saved before the approval is written.
+        await using var db = f.Builder.CreateContext();
+        await db.CalcSubjects.Where(s => s.Id == f.SubjectId).ExecuteUpdateAsync(s => s.SetProperty(x => x.ShadowOfId, (int?)compared.SubjectId));
+        var outcome = await Store(db).ApproveAsync(f.SubjectId, 209803, 7, Now, default);
+
+        Assert.Equal(
+            CalcSubjectPeriodStatus.Open,
+            await db.CalcSubjectPeriods.Where(p => p.CalcSubjectId == f.SubjectId && p.PeriodKey == 209803).Select(p => p.Status).SingleAsync());
+        Assert.Equal(CalcSubjectApproveOutcome.Shadow, outcome);
+
+        // Without the mark the same month is approved.
+        await db.CalcSubjects.Where(s => s.Id == f.SubjectId).ExecuteUpdateAsync(s => s.SetProperty(x => x.ShadowOfId, (int?)null));
+        await ApproveAsync(f, 209803);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Acceptance", "AC-3")]
     public async Task Погодження_між_перевіркою_й_записом_не_дає_замінити_числа()
     {
         var f = await ArrangeAsync();

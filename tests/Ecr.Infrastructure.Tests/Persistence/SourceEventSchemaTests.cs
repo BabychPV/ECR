@@ -2,6 +2,7 @@
 using System.Data.Common;
 using System.Globalization;
 using Ecr.Application.Common;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Units;
@@ -316,6 +317,65 @@ public sealed class SourceEventSchemaTests(SqlServerFixture sql)
             var item = Assert.Single(usage.Items);
             Assert.Equal((UsageKinds.FieldMap, fieldId, "event:$name"), (item.Kind, item.Id, item.Label));
         }
+    }
+
+    /// <summary>Months left out of a map are left out of its page and of its count. An event without a row in the table is of the months it ran in, in the
+    /// time zone of the project, and one that touches a month left out is left out; a running one lasts until it was last seen.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "pc2-role-months")]
+    public async Task Months_left_out_are_neither_listed_nor_counted()
+    {
+        var arranged = await ArrangeAsync();
+        var mapId = await SavedMapIdAsync(arranged);
+        await using var db = sql.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE p SET p.TimeZoneId = N'Asia/Atyrau' FROM doc.Project p JOIN doc.Document d ON d.ProjectId = p.Id WHERE d.Id = {arranged.DocumentId}");
+        foreach (var (id, month) in new[] { ("ev-1", 209801), ("ev-2", 209802) })
+        {
+            db.SourceEventLinks.Add(SourceEventLink.FirstSeenWritten(
+                mapId, new SourceEventObservation(id, null, Now, Now.AddMinutes(15), null),
+                new SourceEventRowRef(month, arranged.TableInstanceId, $"EF-{id}"), keptManualJson: null, unmappedJson: null, Now));
+        }
+
+        // UTC; the project is five hours ahead.
+        var seen = new DateTime(2098, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        foreach (var (id, start, end) in new (string, DateTime, DateTime?)[]
+                 {
+                     ("january", At(1, 15, 9), At(1, 15, 10)),
+                     ("to the edge", At(1, 31, 18), At(1, 31, 19)),
+                     ("january here, february there", At(1, 31, 19, 30), At(1, 31, 20)),
+                     ("over the edge", At(1, 20, 9), At(2, 3, 9)),
+                     ("still running", At(1, 20, 9), null),
+                     ("over all", At(1, 5, 9), new DateTime(2099, 1, 5, 9, 0, 0, DateTimeKind.Utc)),
+                     ("year after", new DateTime(2098, 12, 31, 19, 0, 0, DateTimeKind.Utc), new DateTime(2099, 1, 2, 9, 0, 0, DateTimeKind.Utc)),
+                 })
+        {
+            db.SourceEventLinks.Add(SourceEventLink.FirstSeenUnwritten(
+                mapId, new SourceEventObservation(id, null, start, end, null),
+                end is null ? SourceEventLinkStatus.Open : SourceEventLinkStatus.PeriodNotOpen, seen));
+        }
+
+        await db.SaveChangesAsync();
+
+        async Task<string> ReadAsync(int map, int first = 209802, int last = 209812)
+        {
+            var filter = new SourceEventLinkFilter([mapId], [], null, null, null)
+            {
+                HiddenMonths = [new SourceEventHiddenMonths([map], first, last)],
+            };
+            var page = await new SourceEventMapStore(db).ReadLinksAsync(filter, cursor: null, limit: 10, CancellationToken.None);
+            return $"{page.TotalCount}: {string.Join(", ", page.Rows.Select(r => r.Link.SourceEventId).Order(StringComparer.Ordinal))}";
+        }
+
+        Assert.Equal("4: ev-1, january, to the edge, year after", await ReadAsync(mapId));
+        Assert.StartsWith("9: ", await ReadAsync(mapId + 1), StringComparison.Ordinal);
+
+        // One role ends in December and the next one begins in January: the span between them has no month.
+        Assert.StartsWith("9: ", await ReadAsync(mapId, 209813, 209900), StringComparison.Ordinal);
+
+        static DateTime At(int month, int day, int hour, int minute = 0) => new(2098, month, day, hour, minute, 0, DateTimeKind.Utc);
     }
 
     private async Task<int> SavedMapIdAsync(Arranged arranged)

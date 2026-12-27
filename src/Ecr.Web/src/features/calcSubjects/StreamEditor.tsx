@@ -33,6 +33,7 @@ import {
   createCalcSubjectStream,
   getCalcSubjectPipeline,
   getCalcSubjectStream,
+  listCalcSubjects,
   previewSourceView,
   streamKeys,
   updateCalcSubjectStream,
@@ -134,6 +135,7 @@ function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel
     queryFn: () => apiFetch<MethodologyDto[]>('/api/v1/methodologies'),
   });
   const projects = useQuery(projectsQuery);
+  const subjects = useQuery({ queryKey: queryKeys.calcSubjects.list(), queryFn: listCalcSubjects });
 
   const views = (sources.data ?? []).filter((s) => s.dataSourceId === draft.dataSourceId && s.kind === 'TemplateView');
   const view = views.find((s) => s.id === draft.sourceEntityId);
@@ -142,6 +144,14 @@ function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel
     value: String(m.id),
     label: `${m.code} — ${localized(m.nameL10n)}`,
   }));
+  // A shadow has no shadow, and a stream is not its own: neither is offered. The chosen one stays readable when the list has it no more.
+  const shadowOf = draft.shadowOfId ?? null;
+  const shadowOptions = (subjects.data?.items ?? [])
+    .filter((s) => s.id !== draft.id && (s.shadowOfCode ?? null) === null)
+    .map((s) => ({ value: String(s.id), label: `${s.code} — ${s.name}` }));
+  if (shadowOf !== null && !shadowOptions.some((o) => o.value === String(shadowOf))) {
+    shadowOptions.push({ value: String(shadowOf), label: draft.shadowOfCode ?? `#${String(shadowOf)}` });
+  }
   const projectOptions = (projects.data?.items ?? []).map((p) => ({
     value: String(p.id),
     label: p.code,
@@ -226,6 +236,18 @@ function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel
             onChange={(v) => patch({ grain: v ?? 'Event' })}
           />
         </Group>
+        <Select
+          label={t('extcalc.ed.shadowOf')}
+          description={t('extcalc.ed.shadowOfHint')}
+          placeholder={t('extcalc.ed.shadowOfNone')}
+          searchable
+          clearable
+          data-testid="extcalc-shadow-of"
+          data={shadowOptions}
+          value={shadowOf === null ? null : String(shadowOf)}
+          error={errorOf('shadowOfId')}
+          onChange={(v) => patch({ shadowOfId: v === null ? null : Number(v) })}
+        />
         <Switch label={t('extcalc.ed.active')} checked={draft.isActive} onChange={(e) => patch({ isActive: e.currentTarget.checked })} />
       </Section>
 

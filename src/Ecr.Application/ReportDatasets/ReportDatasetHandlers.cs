@@ -196,10 +196,15 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         Dictionary<string, DatasetCalcSubject>? calcSubjects = null;
+        IReadOnlyDictionary<string, string>? shadows = null;
         if (calcCodes.Count > 0)
         {
             var details = await store.CalcSubjectDetailsAsync(calcCodes, ct).ConfigureAwait(false);
             calcSubjects = details.ToDictionary(d => d.Subject.Code, d => d.Subject, StringComparer.OrdinalIgnoreCase);
+
+            // F198: a code that cannot be read may be a shadow; then the answer names the calculation to choose.
+            var unknown = calcCodes.Where(c => !calcSubjects.ContainsKey(c)).ToList();
+            shadows = unknown.Count == 0 ? null : await store.ShadowsAsync(unknown, ct).ConfigureAwait(false);
         }
 
         for (var i = 0; i < (spec.Sources?.Count ?? 0); i++)
@@ -298,7 +303,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
         }
 
         var published = datasetId is { } id ? await store.GetPublishedAsync(id, ct).ConfigureAwait(false) : null;
-        return ReportDatasetValidator.Validate(spec, published?.Spec, schemas, Limits, joinSchemas, calcSubjects);
+        return ReportDatasetValidator.Validate(spec, published?.Spec, schemas, Limits, joinSchemas, calcSubjects, shadows);
 
         async Task<DatasetSourceSchema> Cached(ReportDatasetJoinKind? kind, string code, string? table)
         {

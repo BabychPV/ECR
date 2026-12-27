@@ -212,7 +212,7 @@ public sealed class UnitOfWork(
             var revision = entry.Property(r => r.DataRevision);
             if (revision.CurrentValue > revision.OriginalValue)
             {
-                now ??= _clock.UtcNow;
+                now ??= JournalOrder.OfRegistry(_clock.UtcNow);
                 entry.Entity.MarkDataChanged(now.Value);
             }
         }
@@ -250,9 +250,10 @@ public sealed class UnitOfWork(
         changed.Clear();
 
         var now = _clock.UtcNow;
+        var changedAt = JournalOrder.OfRegistry(now);
         await db.RegistryDefs
             .Where(d => ids.Contains(d.Id))
-            .ExecuteUpdateAsync(s => s.SetProperty(d => d.DataChangedAt, (DateTime?)now), ct)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.DataChangedAt, (DateTime?)changedAt), ct)
             .ConfigureAwait(false);
 
         // fx-registry-change-month-without-run: the months without a run that these registries make out of date are marked by a job; the
@@ -290,8 +291,8 @@ public sealed class UnitOfWork(
             }
 
             var property = entry.Property(d => d.DataChangedAt);
-            property.CurrentValue = now;
-            property.OriginalValue = now;
+            property.CurrentValue = changedAt;
+            property.OriginalValue = changedAt;
             property.IsModified = false;
         }
     }

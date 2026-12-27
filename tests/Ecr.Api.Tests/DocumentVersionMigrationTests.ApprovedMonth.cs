@@ -408,7 +408,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    private static ApprovalState StateOf(YearScenario y, int sheetDefId, int period, bool approved, long? copyId = null)
+    internal static ApprovalState StateOf(YearScenario y, int sheetDefId, int period, bool approved, long? copyId = null)
     {
         var at = new DateTime(2026, 11, 18, 1, 0, 0, DateTimeKind.Utc);
         var state = new ApprovalState(y.Doc.DocumentId, sheetDefId, period, copyId);

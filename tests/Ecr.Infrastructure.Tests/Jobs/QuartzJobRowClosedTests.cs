@@ -100,6 +100,36 @@ public sealed class QuartzJobRowClosedTests(SqlServerFixture sql)
         Assert.Equal(state, await StateAsync(jobId));
     }
 
+    /// <summary>
+    /// The scheduler starts a job after the service has paused it to stop: a trigger that had fired already. The running jobs are told to stop once,
+    /// so nothing of this one runs, and its row does not change: it is stored, or its open row is, for the next process.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-stop-job-started-after-signal")]
+    public async Task A_job_started_while_the_service_stops_does_not_run_and_keeps_its_row()
+    {
+        var ran = false;
+        var (jobId, provider) = Build(new TimeoutException(), _ => { }, whileRunning: () => ran = true);
+        await using var _ = provider;
+        await using (var db = sql.CreateContext())
+        {
+            await new JobProgressStore(db).QueueAsync(
+                jobId, typeof(IFormulaRecalculationJob).FullName!, new DateTime(2026, 9, 21, 0, 0, 0, DateTimeKind.Utc), CancellationToken.None);
+        }
+
+        var scheduler = Substitute.For<IScheduler>();
+        scheduler.Context.Returns(new SchedulerContext());
+        var factory = Substitute.For<ISchedulerFactory>();
+        factory.GetScheduler(Arg.Any<CancellationToken>()).Returns(scheduler);
+        await new QuartzJobScheduler(factory).StandbyAsync(CancellationToken.None);
+
+        await ExecuteAsync(provider, jobId, attempt: 0, scheduler);
+
+        Assert.False(ran, "The job runs although nobody will tell it to stop.");
+        Assert.Equal("Queued", await StateAsync(jobId));
+    }
+
     private (string JobId, ServiceProvider Provider) Build(
         Exception ending, Action<IServiceCollection> more, Action? whileRunning = null)
     {

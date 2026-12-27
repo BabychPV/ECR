@@ -31,7 +31,7 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    private static readonly DateTime CollectionTo = new(2099, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+    internal static readonly DateTime CollectionTo = new(2099, 11, 1, 0, 0, 0, DateTimeKind.Utc);
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -230,7 +230,7 @@ public sealed partial class DocumentVersionMigrationTests
         return tasks;
     }
 
-    private static async Task<decimal?> SingleNumberAsync(EcrDbContext db, int periodKey, long rowId, int columnId)
+    internal static async Task<decimal?> SingleNumberAsync(EcrDbContext db, int periodKey, long rowId, int columnId)
     {
         var cells = await db.CellValues.AsNoTracking()
             .Where(c => c.PeriodKeyValue == periodKey && c.TableRowId == rowId && c.ColumnDefId == columnId)

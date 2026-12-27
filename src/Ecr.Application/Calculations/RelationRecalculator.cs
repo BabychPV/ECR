@@ -38,7 +38,14 @@ public sealed record RelationRunInput(
     TemplateVersionSnapshot Snapshot, int TemplateVersionId, PeriodKey PeriodKey,
     IReadOnlyList<TableInstanceRef> Instances,
     IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> RowIdsByInstance,
-    IReadOnlyDictionary<CellAddress, CellRecord> Pending);
+    IReadOnlyDictionary<CellAddress, CellRecord> Pending)
+{
+    /// <summary>F216: what the cells of approved sheets would be today. They are not written, so only a target that is not written either reads them.</summary>
+    public IReadOnlyDictionary<CellAddress, CellRecord> PendingApproved { get; init; } = new Dictionary<CellAddress, CellRecord>();
+
+    /// <summary>Whether a column of a table is of an approved sheet and is not written; <c>null</c> - none is.</summary>
+    public Func<int, int, bool>? Keeps { get; init; }
+}
 
 /// <summary>Запис Rollup у комірку приймача (рівень комірки, готовий для <c>byInstance</c> перерахунку).</summary>
 /// <param name="TargetInstanceId">Екземпляр таблиці-приймача.</param>
@@ -137,6 +144,10 @@ public sealed partial class RelationRecalculator(
             .ConfigureAwait(false);
 
         var rowsByTable = new Dictionary<int, List<RelationRow>>();
+        var rowsOfToday = new Dictionary<int, List<RelationRow>>();
+        IReadOnlyDictionary<CellAddress, CellRecord>? today = input.PendingApproved.Count == 0
+            ? null
+            : input.Pending.Concat(input.PendingApproved).ToDictionary(p => p.Key, p => p.Value);
         var stored = new Dictionary<CellAddress, CellValueData>();
         var instanceOfRow = new Dictionary<(int TableDefId, string RowKey), (long InstanceId, long RowId)>();
 
@@ -159,26 +170,45 @@ public sealed partial class RelationRecalculator(
             }
 
             // Значення ПІСЛЯ формул документа: ще не записані результати перекривають збережені.
-            IReadOnlyList<CellRecord> effective = cells.Where(c => !input.Pending.ContainsKey(c.Address))
-                .Concat(input.Pending.Values.Where(p => rowIdSet.Contains(p.Address.TableRowId)))
-                .ToList();
-            effective = defaultSet.Complete(effective, instance.TableDefId, rowIds, input.PeriodKey);
-
-            if (!rowsByTable.TryGetValue(instance.TableDefId, out var list))
+            void AddRows(Dictionary<int, List<RelationRow>> into, IReadOnlyDictionary<CellAddress, CellRecord> pending)
             {
-                rowsByTable[instance.TableDefId] = list = [];
+                IReadOnlyList<CellRecord> effective = cells.Where(c => !pending.ContainsKey(c.Address))
+                    .Concat(pending.Values.Where(p => rowIdSet.Contains(p.Address.TableRowId)))
+                    .ToList();
+                effective = defaultSet.Complete(effective, instance.TableDefId, rowIds, input.PeriodKey);
+
+                if (!into.TryGetValue(instance.TableDefId, out var list))
+                {
+                    into[instance.TableDefId] = list = [];
+                }
+
+                list.AddRange(RelationCheckRunner.BuildRows(input.Snapshot, effective, rowIds));
             }
 
-            list.AddRange(RelationCheckRunner.BuildRows(input.Snapshot, effective, rowIds));
+            AddRows(rowsByTable, input.Pending);
+            if (today is not null)
+            {
+                AddRows(rowsOfToday, today);
+            }
+
             foreach (var (rowKey, rowId) in rowIds)
             {
                 instanceOfRow[(instance.TableDefId, rowKey)] = (instance.TableInstanceId, rowId);
             }
         }
 
-        var writes = ComputeRollups(
-            relations,
-            rowsByTable.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<RelationRow>)kv.Value));
+        IReadOnlyList<RelationWrite> Rollups(IReadOnlyList<RollupRelation> of, Dictionary<int, List<RelationRow>> rows)
+            => ComputeRollups(of, rows.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<RelationRow>)kv.Value));
+
+        bool IsKept(RollupRelation relation)
+            => input.Keeps is { } keeps
+               && columns.Exists(c => c.TableDefId == relation.TargetTableDefId
+                                      && string.Equals(c.Code, relation.Rollup.TargetColumn, StringComparison.Ordinal)
+                                      && keeps(c.TableDefId, c.Id));
+
+        var writes = today is null
+            ? Rollups(relations, rowsByTable)
+            : [.. Rollups([.. relations.Where(r => !IsKept(r))], rowsByTable), .. Rollups([.. relations.Where(IsKept)], rowsOfToday)];
 
         var result = new Dictionary<CellAddress, RelationCellWrite>();
         foreach (var relationWrite in writes)

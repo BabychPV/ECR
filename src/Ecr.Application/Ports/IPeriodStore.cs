@@ -351,7 +351,8 @@ public interface IPeriodStore
 /// <summary>✎ D-575: стан періоду для перерахунку формул.</summary>
 /// <param name="State">Ефективний стан (з винятком документа), як <see cref="IPeriodStore.FindPeriodStateAsync"/>.</param>
 /// <param name="AwaitingOpen">Період активного проєкту ще не відкрито (<c>Scheduled</c>): формули не обчислюються.</param>
-public sealed record PeriodEvaluationState(Ecr.Domain.Enums.PeriodState State, bool AwaitingOpen);
+/// <param name="HasApprovedSheet">Some sheet of the document is approved in the period: only then the recalculation asks which.</param>
+public sealed record PeriodEvaluationState(Ecr.Domain.Enums.PeriodState State, bool AwaitingOpen, bool HasApprovedSheet = false);
 
 /// <summary>Стан одного періоду.</summary>
 /// <param name="PeriodKey">Ключ періоду (R-A6).</param>

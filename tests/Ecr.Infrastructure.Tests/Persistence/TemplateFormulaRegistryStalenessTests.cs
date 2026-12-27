@@ -133,6 +133,23 @@ public sealed partial class TemplateFormulaRegistryStalenessTests(SqlServerFixtu
     }
 
     /// <summary>
+    /// H16: the run of the very sheet that reads the registry has calculated the formula: the month is neither marked nor offered. It was
+    /// still offered, because only a run of the whole document counted for the list.
+    /// </summary>
+    [Fact]
+    public async Task Run_of_the_sheet_itself_ends_the_mark_and_the_offer()
+    {
+        var registry = await RegistryAsync();
+        var document = await MonthAsync(registry, MonthKind.Open);
+        await EditAsync(registry);
+
+        await RunOfSheetAsync(document, document.SheetDefId);
+
+        Assert.False(await StaleAsync(document));
+        Assert.Empty(await ImpactAsync(registry));
+    }
+
+    /// <summary>
     /// A full run that took over older results of an approved sheet calculated the formula all the same: the month leaves the list, or it
     /// would be offered for ever.
     /// </summary>
@@ -300,6 +317,19 @@ public sealed partial class TemplateFormulaRegistryStalenessTests(SqlServerFixtu
         run.MakeCurrent();
         db.CalculationRuns.Add(run);
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>A run of one sheet as the calculation leaves it: its scope, and the month as a whole still as old as before.</summary>
+    private async Task RunOfSheetAsync(TestDocument document, int sheetDefId)
+    {
+        await RunAsync(document, wholeProject: false);
+        var profile = $$"""{"modules":[],"inputsScope":"sheet:{{sheetDefId}}"}""";
+        await using var db = _builder.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE calc.CalculationRun SET ModulesProfileJson = {profile}, FullAsOfUtc = DATEADD(HOUR, -1, StartedAt)
+             WHERE DocumentId = {document.DocumentId} AND Status = {CalculationRun.CurrentStatus}
+            """);
     }
 
     private async Task<IReadOnlyList<long>> ImpactAsync(RegistryDef registry)

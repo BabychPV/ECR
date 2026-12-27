@@ -199,6 +199,12 @@ public sealed class DiffTemplateVersionsHandler(
                     column.Ordinal.ToString(CultureInfo.InvariantCulture),
                     other.Ordinal.ToString(CultureInfo.InvariantCulture)));
             }
+
+            if (column.ShowsTotal != other.ShowsTotal)
+            {
+                changes.Add(Change(
+                    path, "Presentation", ChangeClass.Presentation, TotalText(column), TotalText(other)));
+            }
         }
 
         foreach (var code in toColumns.Keys.Where(c => !fromColumns.ContainsKey(c)))
@@ -207,6 +213,8 @@ public sealed class DiffTemplateVersionsHandler(
                 $"{tablePath}.{code}", "Added", classifier.ClassifyAddition(nameof(ColumnDef)), null, code));
         }
     }
+
+    private static string TotalText(ColumnDef column) => column.ShowsTotal ? "total shown" : "no total";
 
     private void CompareRows(
         string tablePath, TableDef from, TableDef to, bool hasDocuments, List<TemplateChangeDto> changes)

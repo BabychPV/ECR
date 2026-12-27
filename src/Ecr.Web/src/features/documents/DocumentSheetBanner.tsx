@@ -6,6 +6,7 @@ import { periodLabel } from '@/features/workflow/SheetActions';
 import { isEventOfSheet, useWorkflowHistory, type WorkflowEvent } from '@/features/workflow/api';
 import { formatDate } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
+import type { InputClosedMark } from './sheetCopies/sheetGroups';
 import { DocumentLockBanner } from './DocumentLockBanner';
 import type { DocumentLock } from './documentLock';
 
@@ -30,7 +31,7 @@ interface DocumentSheetBannerProps {
    * ✎ recalc-window (human decision 12.12): a draft was recalculated in a month CLOSED for input (GET /documents/{id} →
    * sheets[].recalculatedAfterInputClosed): numbers of the closed month shifted — the mark is the trace. Disappears when the sheet is submitted.
    */
-  readonly recalculatedAfterInputClosed?: boolean;
+  readonly inputClosedMark?: InputClosedMark | null;
   /** Acceptance 08.11 (i1): the closed-period action for `DocumentLockBanner`. */
   readonly periodAction?: JSX.Element | null;
   /** ✎ LAND-YEAR L7a: "year" document — wider banner reasons are named "Year YYYY" (`DocumentLockBanner`). */
@@ -74,9 +75,11 @@ interface DocumentSheetBannerProps {
 export function DocumentSheetBanner(props: DocumentSheetBannerProps): JSX.Element | null {
   const banner = <SheetBannerBody {...props} />;
   // The draft mark — in the "chips" part (status row), next to any banner or without one.
-  if (props.recalculatedAfterInputClosed !== true || props.part === 'alerts') return banner;
+  const mark = props.inputClosedMark ?? null;
+  if (mark === null || props.part === 'alerts') return banner;
 
-  const warn = badgeLook('warning');
+  const { tone, text, hint } = inputClosedWords(mark);
+  const warn = badgeLook(tone);
   return (
     <>
       {banner}
@@ -87,14 +90,35 @@ export function DocumentSheetBanner(props: DocumentSheetBannerProps): JSX.Elemen
         c={warn.text}
         bg={warn.bg}
         styles={{ root: { textTransform: 'none', letterSpacing: 'normal', fontWeight: 700 } }}
-        title={t('sheet.recalculatedAfterInputClosedHint')}
-        data-recalculated-after-input-closed=""
+        title={hint}
+        data-recalculated-after-input-closed={mark.kind ?? ''}
       >
-        {t('sheet.recalculatedAfterInputClosed')}
-        <VisuallyHidden>{`: ${t('sheet.recalculatedAfterInputClosedHint')}`}</VisuallyHidden>
+        {text}
+        <VisuallyHidden>{`: ${hint}`}</VisuallyHidden>
       </Badge>
     </>
   );
+}
+
+/** A number of the closed month itself changed: check it. Only figures of the year kept in it changed: information, the cause is named when it is one other month. */
+function inputClosedWords(mark: InputClosedMark): { tone: 'warning' | 'info'; text: string; hint: string } {
+  const month = periodLabel(mark.periodKey);
+  if (mark.kind === 'yearTotal') {
+    return {
+      tone: 'info',
+      text:
+        mark.causePeriodKey === null
+          ? t('sheet.inputClosedYearTotalOther')
+          : t('sheet.inputClosedYearTotal', { cause: periodLabel(mark.causePeriodKey) }),
+      hint: t('sheet.inputClosedYearTotalHint', { month }),
+    };
+  }
+
+  return {
+    tone: 'warning',
+    text: mark.kind === 'month' ? t('sheet.inputClosedMonth', { month }) : t('sheet.recalculatedAfterInputClosed'),
+    hint: t('sheet.recalculatedAfterInputClosedHint'),
+  };
 }
 
 function SheetBannerBody({

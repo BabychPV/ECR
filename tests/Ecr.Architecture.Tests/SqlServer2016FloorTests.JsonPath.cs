@@ -7,20 +7,6 @@ namespace Ecr.Architecture.Tests;
 /// <summary>The path of a JSON function is a string literal: an expression or a variable is allowed from SQL Server 2017 on (error 13610).</summary>
 public sealed partial class SqlServer2016FloorTests
 {
-    /// <summary>
-    /// Places that still give a variable: batch 22; SQL Server 2016 by the documentation, not run there. The count is exact: a new place is
-    /// red, and so is a repaired one that is still listed.
-    /// </summary>
-    private static readonly Dictionary<string, int> KnownVariablePaths = new(StringComparer.Ordinal)
-    {
-        ["src/Ecr.Infrastructure/Jobs/DbJobQueue.cs: JSON_QUERY path @mergePath"] = 2,
-        ["src/Ecr.Infrastructure/Jobs/DbJobQueue.cs: JSON_MODIFY path @mergePath"] = 1,
-        ["src/Ecr.Infrastructure/Jobs/DbJobQueue.cs: JSON_VALUE path @sincePath"] = 2,
-        ["src/Ecr.Infrastructure/Jobs/DbJobQueue.cs: JSON_MODIFY path @sincePath"] = 5,
-        ["src/Ecr.Infrastructure/Jobs/DbJobQueue.cs: JSON_VALUE path @requeuedPath"] = 1,
-        ["src/Ecr.Infrastructure/Jobs/DbJobQueue.cs: JSON_MODIFY path @requeuedPath"] = 1,
-    };
-
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
@@ -52,13 +38,9 @@ public sealed partial class SqlServer2016FloorTests
         }
 
         Assert.True(calls >= 100, $"Only {calls} JSON paths found under src: does the search still read the scripts?");
-        var wrong = found.GroupBy(f => f.Key, StringComparer.Ordinal)
-            .Where(g => g.Count() > KnownVariablePaths.GetValueOrDefault(g.Key))
+        Assert.Empty(found.GroupBy(f => f.Key, StringComparer.Ordinal)
             .Select(g => $"{g.Key} (lines {string.Join(", ", g.Select(f => f.Line))})")
-            .Concat(KnownVariablePaths
-                .Where(k => found.Count(f => f.Key == k.Key) < k.Value)
-                .Select(k => $"{k.Key}: listed {k.Value} times, found {found.Count(f => f.Key == k.Key)}: take the repaired place off the list"));
-        Assert.Empty(wrong.Order(StringComparer.Ordinal));
+            .Order(StringComparer.Ordinal));
     }
 
     [Theory]

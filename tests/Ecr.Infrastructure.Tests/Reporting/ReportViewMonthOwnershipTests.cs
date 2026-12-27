@@ -721,7 +721,9 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         // The server keeps the answer of each lookup in a worktable, eight pages a row, beside the two of the approval. A straight line too:
         // ReportViewLandShapeTests has the test with 300 rows.
         var fixedRowLimit = 6 * shown;
-        var worktableLimit = 12 * shown;
+        // F257: ten pages a row before the row above came by its key, two pages a row and three for its worktable with it. The three do not grow: measured
+        // 86, 326, 646 and 1 286 pages for 20, 80, 160 and 320 rows (four a row and six); only with these 40 rows the server takes the dearer plan, 483.
+        var worktableLimit = (12 * shown) + 3;
 
         foreach (var (name, on, off) in new[] { ("8 columns", onEight, offEight), ("SELECT *", onStar, offStar) })
         {

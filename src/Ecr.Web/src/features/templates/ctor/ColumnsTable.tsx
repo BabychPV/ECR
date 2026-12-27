@@ -5,6 +5,7 @@ import { columnOffersFormula } from '@/features/templates/column';
 import { ReorderCell, ReorderableRows } from '@/features/templates/ReorderControls';
 import { dataTypeLabel } from '@/features/templates/enumLabels';
 import { localized } from '@/shared/i18n/localized';
+import { hasTotal } from '@/features/grid/totalTypes';
 import { t } from '@/shared/i18n';
 import { groupPath } from './columnGroupPath';
 import type { TemplateTable } from './ctorModel';
@@ -151,6 +152,11 @@ export function ColumnsTable({
                   {column.isHidden && (
                     <Badge ml="xs" size="xs" variant="outline">
                       {t('version.hidden')}
+                    </Badge>
+                  )}
+                  {hasTotal(column.dataType) && column.showTotal === false && (
+                    <Badge ml="xs" size="xs" variant="outline">
+                      {t('columns.noTotal')}
                     </Badge>
                   )}
                 </Table.Td>

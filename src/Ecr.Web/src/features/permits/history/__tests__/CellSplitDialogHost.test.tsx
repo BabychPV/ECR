@@ -50,7 +50,7 @@ describe('CellSplitDialogHost', () => {
   it('«Keep mine» saves over what is stored now, though the slice came after the history', async () => {
     const months = seaWaterRow().splitMonths;
     const theirs = seaWaterRow({
-      splitMonths: [{ ...months[0]!, cells: [{ columnCode: 'Feb', total: '20', parts: ['5', '15'], isSplit: true }] }],
+      splitMonths: [{ ...months[0]!, cells: [{ columnCode: 'Feb', total: '20', parts: ['5', '15'], isSplit: true, isCalculated: false }] }],
     });
     getPermitHistory.mockResolvedValueOnce(historyOf(seaWaterRow())).mockResolvedValue(historyOf(theirs));
     saveCellSplits

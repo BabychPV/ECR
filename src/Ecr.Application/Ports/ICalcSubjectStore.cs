@@ -423,11 +423,14 @@ public sealed record CalcSubjectInfo(
     /// <summary>✎ integ-calc-pi-1: потік — сутність джерела; <c>null</c> — суб'єкт із запитом на кожен прогін (як раніше).</summary>
     public int? SourceEntityId { get; init; }
 
-    /// <summary>
-    /// ✎ integ-calc-streams-live (review #1118 MED): shadow stream <c>X_PI</c> next to the subject <c>X</c>
-    /// (<see cref="Domain.Entities.Calculations.CalcSubject.ShadowSuffix"/>) — is not approved and does not go into reports.
-    /// </summary>
-    public bool IsShadow { get; init; }
+    /// <summary>F198: the calculation this one is a shadow of (<see cref="Domain.Entities.Calculations.CalcSubject.ShadowOfId"/>).</summary>
+    public int? ShadowOfId { get; init; }
+
+    /// <summary>The code of <see cref="ShadowOfId"/>.</summary>
+    public string? ShadowOfCode { get; init; }
+
+    /// <summary>A shadow is not approved and does not go into the reports.</summary>
+    public bool IsShadow => ShadowOfId is not null;
 }
 
 /// <summary>
@@ -915,6 +918,9 @@ public enum CalcSubjectApproveOutcome
 
     /// <summary>✎ sync-months-outside-project: the month is in no linked project and its source changed; nothing was approved.</summary>
     OutsideProjects,
+
+    /// <summary>F198: the stream was marked as a shadow of another calculation in the meantime; nothing was approved.</summary>
+    Shadow,
 }
 
 /// <summary>

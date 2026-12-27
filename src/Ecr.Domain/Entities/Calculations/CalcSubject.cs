@@ -74,13 +74,11 @@ public sealed class CalcSubject : Entity<int>
     }
 
     /// <summary>
-    /// ✎ integ-calc-streams-live (огляд #1118 MED): суфікс коду ТІНЬОВОГО потоку. <c>X_PI</c> — тінь суб'єкта <c>X</c>, доки
-    /// суб'єкт <c>X</c> існує (до й після перемикання): рахується з PI паралельно для звірки паритету і НЕ потрапляє в звітні
-    /// вʼюхи (<c>rpt.v_FlaringResults</c>, <c>rpt.v_CalcSubjectRow</c>, <c>rpt.cs_*</c>), експорт, звітні набори й погодження.
-    /// Ознака виводиться з кодів, без окремої колонки (без міграції): той самий предикат у SQL —
-    /// <c>EXISTS (SELECT 1 FROM calc.CalcSubject b WHERE s.Code = b.Code + N'_PI')</c>.
+    /// F198: the calculation this stream repeats only to compare the numbers; <c>null</c> - an ordinary calculation. A shadow is calculated, but
+    /// it is not in the reports, the exports and the sources of datasets, and its months are not approved. Nothing else says it: the code says
+    /// nothing.
     /// </summary>
-    public const string ShadowSuffix = "_PI";
+    public int? ShadowOfId { get; private set; }
 
     /// <summary>Код (FLERT_INT_SG…).</summary>
     public string Code { get; private set; } = null!;
@@ -208,6 +206,19 @@ public sealed class CalcSubject : Entity<int>
         SourceProjectId = sourceProjectId;
         IsActive = isActive;
         EnsureQuery();
+    }
+
+    /// <summary>Marks the stream as a shadow of another calculation; <c>null</c> - an ordinary stream.</summary>
+    /// <param name="calcSubjectId">The calculation it is compared with.</param>
+    /// <exception cref="ArgumentException">The stream itself.</exception>
+    public void SetShadowOf(int? calcSubjectId)
+    {
+        if (calcSubjectId is { } id && id == Id)
+        {
+            throw new ArgumentException("A stream is not its own shadow.", nameof(calcSubjectId));
+        }
+
+        ShadowOfId = calcSubjectId;
     }
 
     /// <summary>Налаштовує потік; <c>null</c> — суб'єкт знову читає джерело запитом.</summary>

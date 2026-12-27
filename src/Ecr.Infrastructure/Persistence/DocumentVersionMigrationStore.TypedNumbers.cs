@@ -51,7 +51,9 @@ public sealed partial class DocumentVersionMigrationStore
     /// The cells with a typed number that no certain entry has replaced by a later number, and that the load may not know as typed: the entry is in doubt, or
     /// a later one says that the cell was emptied. This cell holds a number, so another one was emptied; the load cannot see that. A number the project has
     /// left behind on another version can no longer be lost: the cell has to hold something. Also a typed number in a cell that the new version connects
-    /// to a source (<c>@bindings</c>): there only the mark of a manual value holds a number.
+    /// to a source (<c>@bindings</c>): there only the mark of a manual value holds a number. The move sets it itself (F190), but leaves a submitted or
+    /// approved month as it is: only those are counted. In a table kept once a year - by the layout of the target (<c>@yearTarget</c>) or on a server that
+    /// keeps every table with months in columns so (<c>@allVersions</c>) - any month of the year counts for a column all months share.
     /// </summary>
     /// <remarks>
     /// The last entry of a column is the one with the highest <c>Id</c>, as in <c>IntegrationCellPatcher.ManualCellsSql</c>. The index of the journal is
@@ -127,6 +129,14 @@ public sealed partial class DocumentVersionMigrationStore
                                 WHERE r.PeriodKey = o.PeriodKey AND r.Id = o.RowId AND r.IsDeleted = 0
                                   AND (o.InDoubt = 1 OR o.EmptiedId > o.LastId
                                        OR (EXISTS (SELECT 1 FROM @bound AS b
+                                                     JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId AND i.SheetCopyId IS NULL
+                                                     JOIN cfg.TableDef AS td ON td.Id = i.TableDefId
+                                                     JOIN wf.ApprovalState AS a ON a.DocumentId = i.DocumentId AND a.SheetDefId = td.SheetDefId
+                                                                               AND a.SheetCopyId IS NULL AND a.Status IN (1, 2)
+                                                                               AND (a.PeriodKey = i.PeriodKey
+                                                                                    OR ((@yearTarget = 1 OR (@allVersions = 1 AND td.LayoutKind = 0)) -- TableLayoutKind.MonthsInColumns
+                                                                                        AND b.MonthNumber IS NULL AND a.PeriodKey / 100 = i.PeriodKey / 100
+                                                                                        AND NOT EXISTS (SELECT 1 FROM cfg.ColumnDef AS own WHERE own.Id = b.SourceId AND own.IsMonthColumn = 1)))
                                                     WHERE b.SourceId = o.SourceId AND b.RowKey = r.RowKey
                                                       AND (b.MonthNumber IS NULL OR b.MonthNumber = o.PeriodKey % 100))
                                            AND NOT EXISTS (SELECT 1 FROM @place AS m
@@ -169,13 +179,14 @@ public sealed partial class DocumentVersionMigrationStore
                 join t in db.TableDefs.AsNoTracking() on b.TableDefId equals t.Id
                 join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
                 where b.IsActive && m.IsActive && (s.TemplateVersionId == sourceVersionId || s.TemplateVersionId == targetVersionId)
-                select new CellBindingOfVersion(s.TemplateVersionId, b.ColumnDefId, b.RowKey))
+                select new CellBindingOfVersion(s.TemplateVersionId, b.ColumnDefId, b.RowKey, b.Id, b.TableDefId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, long>> CountTypedNumbersInDoubtAsync(
-        int projectId, int fromPeriodKey, IReadOnlyCollection<TypedNumberEntry> entries, IReadOnlyCollection<NewlyBoundCell> bound, CancellationToken ct)
+        int projectId, int fromPeriodKey, IReadOnlyCollection<TypedNumberEntry> entries, IReadOnlyCollection<NewlyBoundCell> bound, bool yearTarget,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entries);
         ArgumentNullException.ThrowIfNull(bound);
@@ -197,6 +208,8 @@ public sealed partial class DocumentVersionMigrationStore
                 {
                     Value = JsonSerializer.Serialize(bound.Select(b => new { s = b.SourceColumnId, r = b.RowKey, m = b.Month })),
                 },
+                new SqlParameter("@yearTarget", yearTarget),
+                new SqlParameter("@allVersions", monthRouter?.AllVersions ?? false),
                 TemplateParameter(),
                 PrimaryParameter())
             .ToListAsync(ct)

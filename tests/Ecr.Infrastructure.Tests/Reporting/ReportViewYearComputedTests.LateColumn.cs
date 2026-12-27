@@ -169,7 +169,7 @@ public sealed partial class ReportViewYearComputedTests
     [Theory]
     [Trait("Requirement", "area-f-late-column")]
     [InlineData("rpt.v_DocumentCells", 2)]
-    [InlineData("rpt.v_DocumentCellsByPermit", 2)]
+    [InlineData("rpt.v_DocumentNumbersByPermit", 2)]
     [InlineData("rpt.fn_LateYearCells", 0)]
     [InlineData("rpt.fn_LateYearValues", 0)]
     public async Task The_parts_of_late_columns_do_not_make_the_list_of_archived_months_again(string name, int expected)

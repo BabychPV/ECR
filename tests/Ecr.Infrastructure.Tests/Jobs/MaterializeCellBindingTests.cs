@@ -326,7 +326,7 @@ public sealed partial class MaterializeCellBindingTests(SqlServerFixture sql)
             .Returns<Task<IntegrationWriteResult>>(_ => throw new InvalidOperationException("розбір упав"));
         var trigger = Substitute.For<ICalculationTrigger>();
         trigger
-            .RequestManyAsync(Arg.Any<IReadOnlyCollection<CalculationTarget>>(), Arg.Is(CascadeOrigins.System), Arg.Any<CancellationToken>())
+            .RequestManyAsync(Arg.Any<IReadOnlyCollection<CalculationTarget>>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Is(CascadeOrigins.System), Arg.Any<CancellationToken>())
             .Returns<Task<IReadOnlyDictionary<CalculationTarget, string>>>(_ => throw new OperationCanceledException());
 
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
@@ -344,7 +344,7 @@ public sealed partial class MaterializeCellBindingTests(SqlServerFixture sql)
 
         // Записаний перший екземпляр однаково поставлено на перерахунок — одним викликом, без скасування.
         await trigger.Received(1).RequestManyAsync(
-            Arg.Is<IReadOnlyCollection<CalculationTarget>>(t => t.Count == 1), Arg.Is(CascadeOrigins.System), CancellationToken.None);
+            Arg.Is<IReadOnlyCollection<CalculationTarget>>(t => t.Count == 1), Arg.Any<IReadOnlyCollection<int>>(), Arg.Is(CascadeOrigins.System), CancellationToken.None);
     }
 
     private async Task<(CommandTallySnapshot Seen, int PatcherCalls, int SourceValues, int BindingTargets)> MeasureAsync(int documents)

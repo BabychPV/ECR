@@ -251,7 +251,13 @@ public sealed partial class AuditReader(
             },
             log).ConfigureAwait(false);
 
-        return filter with { VisibleColumnIds = [.. visible.Where(present.Contains)] };
+        return filter with
+        {
+            VisibleColumnIds = [.. visible.Where(present.Contains)],
+            MonthColumns = filter.MonthColumns is { } months
+                ? [.. months.Select(m => m with { ColumnDefIds = [.. m.ColumnDefIds.Where(present.Contains)] })]
+                : null,
+        };
     }
 
     /// <summary>Reads a log page from an already prepared command.</summary>
@@ -460,6 +466,17 @@ public sealed partial class AuditReader(
         return WithVisiblePrelude(where, WithArchiveProbe(hot, archive));
     }
 
+    /// <summary>The columns the reader sees with their months, when they differ (<see cref="CellChangeFilter.MonthColumns"/>).</summary>
+    internal const string MonthSetName = "@monthSet";
+
+    private const string MonthSetPrelude =
+        "DECLARE " + MonthSetName + " TABLE (Id int NOT NULL, PeriodFrom int NOT NULL, PeriodTo int NOT NULL, PRIMARY KEY (Id, PeriodFrom));\n"
+        + "INSERT INTO " + MonthSetName + " (Id, PeriodFrom, PeriodTo)\n"
+        + "SELECT DISTINCT CAST(c.[value] AS int), s.f, s.t\n"
+        + "  FROM OPENJSON(@monthColumns) WITH (s nvarchar(max) AS JSON, c nvarchar(max) AS JSON) AS g\n"
+        + " CROSS APPLY OPENJSON(g.s) WITH (f int, t int) AS s\n"
+        + " CROSS APPLY OPENJSON(g.c) AS c;\n";
+
     /// <summary>The name of the visible columns table variable referenced by the condition from <see cref="BuildCellChangeWhere"/>.</summary>
     internal const string VisibleSetName = "@visibleSet";
 
@@ -470,7 +487,8 @@ public sealed partial class AuditReader(
     /// <param name="where">The condition from <see cref="BuildCellChangeWhere"/>.</param>
     /// <param name="sql">The full batch text.</param>
     internal static string WithVisiblePrelude(string where, string sql)
-        => where.Contains(VisibleSetName, StringComparison.Ordinal)
+        => where.Contains(MonthSetName, StringComparison.Ordinal) ? MonthSetPrelude + sql
+            : where.Contains(VisibleSetName, StringComparison.Ordinal)
             ? "DECLARE " + VisibleSetName + " TABLE (Id int NOT NULL PRIMARY KEY);\n"
               + "INSERT INTO " + VisibleSetName + " (Id) SELECT DISTINCT CAST([value] AS int) FROM OPENJSON(@visibleColumns);\n"
               + sql
@@ -539,6 +557,11 @@ public sealed partial class AuditReader(
             owners.SelectMany(o => o.ColumnDefIds.Select(c =>
                 "{\"p\":" + o.PeriodKey.ToString(CultureInfo.InvariantCulture)
                 + ",\"c\":" + c.ToString(CultureInfo.InvariantCulture) + "}"))) + "]";
+
+    /// <summary>Months and their columns as <c>[{"s":[{"f":…,"t":…}],"c":[…]}]</c> (parameter <c>@monthColumns</c>).</summary>
+    private static string MonthColumnsJson(IReadOnlyList<CellChangeMonthColumns> months)
+        => System.Text.Json.JsonSerializer.Serialize(
+            months.Select(m => new { s = m.Spans.Select(s => new { f = s.From, t = s.To }), c = m.ColumnDefIds }));
 
     /// <summary>
     /// WHERE over <c>aud.CellChange</c> by the filter: the window, an optional cursor and narrowings.
@@ -680,6 +703,15 @@ public sealed partial class AuditReader(
             if (visible.Count == 0)
             {
                 where.Append("\n                   AND 1 = 0");
+            }
+            else if (filter.MonthColumns is { } months)
+            {
+                // The columns differ by month: the pair decides, and the union in VisibleColumnIds opens nothing. One parse per batch
+                // into a table variable with a key, as for @visibleSet.
+                where.Append(
+                    "\n                   AND EXISTS (SELECT 1 FROM " + MonthSetName + " AS seen WHERE seen.Id = ColumnDefId"
+                    + " AND PeriodKey BETWEEN seen.PeriodFrom AND seen.PeriodTo)");
+                command.Parameters.Add("@monthColumns", SqlDbType.NVarChar, -1).Value = MonthColumnsJson(months);
             }
             else
             {

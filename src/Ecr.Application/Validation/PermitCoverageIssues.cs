@@ -37,6 +37,9 @@ public static class PermitCoverageIssues
     /// <summary>Rule code of feature (j) j3: a month shared by two permits of the row holds one value (blocks Submit).</summary>
     public const string SplitRuleCode = "PERMIT-SPLIT";
 
+    /// <summary>Rule code of F200: the parts of a calculated number no longer give it (Warning).</summary>
+    public const string PartsRuleCode = "PERMIT-PARTS";
+
     /// <summary>Runs the check over the period's original instances and the header.</summary>
     /// <param name="permitTargets">Permit-type Lookup targets; <c>null</c> — the rule is off.</param>
     /// <param name="registries">Registry entries.</param>
@@ -336,6 +339,11 @@ public static class PermitCoverageIssues
             var permits = string.Join(" / ", inMonth.Select(s => entries.TryGetValue(s.EntryId, out var e)
                 ? (e.DisplayL10n.Get("en") is { Length: > 0 } shown ? shown : e.Code.ToString())
                 : "…"));
+            AddOutOfDateParts(
+                messages, table, periodKey, unit, rowCells,
+                [.. parts.Where(p => p.PeriodKeyValue == monthKey && p.TableDefId == table.Id && p.SheetCopyId == instance.SheetCopyId
+                                     && string.Equals(p.RowKey, rowKey, StringComparison.Ordinal))],
+                inMonth.Count, NameOf(entries, inMonth[^1].EntryId), rowKey, language);
             foreach (var cell in Permits.History.PermitHistoryReader.DataCellsInUnit(
                          table, periodKey, rowCells, new HashSet<int> { column.Id }, unit))
             {
@@ -343,7 +351,7 @@ public static class PermitCoverageIssues
                     .Where(p => p.PeriodKeyValue == monthKey && p.TableDefId == table.Id && p.SheetCopyId == instance.SheetCopyId
                                 && string.Equals(p.RowKey, rowKey, StringComparison.Ordinal) && p.ColumnDefId == cell.Id)
                     .ToList();
-                if (Permits.History.PermitHistoryReader.IsSplit(cellParts, inMonth.Count))
+                if (HasItsParts(cell, rowCells, cellParts, inMonth.Count))
                 {
                     continue;
                 }
@@ -457,6 +465,11 @@ public static class PermitCoverageIssues
                     var permits = string.Join(" / ", inMonth.Select(s => entries.TryGetValue(s.EntryId, out var e)
                         ? (e.DisplayL10n.Get("en") is { Length: > 0 } shown ? shown : e.Code.ToString())
                         : "…"));
+                    AddOutOfDateParts(
+                        messages, table, periodKey, unit, byColumn,
+                        [.. parts.Where(p => p.PeriodKeyValue == monthKey && p.TableDefId == table.Id && p.SheetCopyId == instance.SheetCopyId
+                                             && string.Equals(p.RowKey, rowKey, StringComparison.Ordinal))],
+                        inMonth.Count, NameOf(entries, inMonth[^1].EntryId), rowKey, language);
                     foreach (var cell in Permits.History.PermitHistoryReader.DataCellsInUnit(
                                  table, periodKey, byColumn, new HashSet<int>(), unit))
                     {
@@ -464,7 +477,7 @@ public static class PermitCoverageIssues
                             .Where(p => p.PeriodKeyValue == monthKey && p.TableDefId == table.Id && p.SheetCopyId == instance.SheetCopyId
                                         && string.Equals(p.RowKey, rowKey, StringComparison.Ordinal) && p.ColumnDefId == cell.Id)
                             .ToList();
-                        if (Permits.History.PermitHistoryReader.IsSplit(cellParts, inMonth.Count))
+                        if (HasItsParts(cell, byColumn, cellParts, inMonth.Count))
                         {
                             continue;
                         }
@@ -492,6 +505,63 @@ public static class PermitCoverageIssues
 
         return messages;
     }
+
+    /// <summary>
+    /// F200: parts of a calculated number that no longer give it - a Warning at the cell, never a stop: the report counts the number whole to the
+    /// permit of the last day until it is divided again.
+    /// </summary>
+    private static void AddOutOfDateParts(
+        List<ValidationMessage> messages, TableDef table, PeriodKey periodKey, Permits.History.PermitSplitUnit unit,
+        IReadOnlyDictionary<int, CellValueData> rowCells, List<Domain.Entities.Documents.CellPermitPart> rowParts, int partCount, string lastPermit,
+        string rowKey, string language)
+    {
+        if (rowParts.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var cell in Permits.History.PermitHistoryReader.NumericColumnsInUnit(table, periodKey, unit))
+        {
+            var parts = rowParts.Where(p => p.ColumnDefId == cell.Id && p.ValueNumeric is not null).ToList();
+            var number = rowCells.GetValueOrDefault(cell.Id);
+            if (parts.Count == 0
+                || !Permits.History.PermitHistoryReader.IsCalculated(cell, rowCells)
+                || Permits.History.PermitHistoryReader.IsDivided(parts, partCount, number))
+            {
+                continue;
+            }
+
+            var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["month"] = unit.Label,
+                ["column"] = MessageNames.Text(cell.HeaderL10n, language, cell.Code),
+                ["entered"] = Permits.History.PermitHistoryReader.Shown(parts.Sum(p => p.ValueNumeric)),
+                ["calculated"] = Permits.History.PermitHistoryReader.Shown(number?.ValueNumeric),
+                ["permit"] = lastPermit,
+            };
+            messages.Add(new ValidationMessage(
+                ValidationSeverity.Warning,
+                PartsRuleCode,
+                ValidationMessageTemplates.Render(ValidationMessageTemplates.PermitPartsOutOfDate, language, parameters),
+                table.Id,
+                rowKey,
+                cell.Code,
+                BlocksSave: false,
+                MessageKey: ValidationMessageTemplates.PermitPartsOutOfDate,
+                Params: parameters));
+        }
+    }
+
+    /// <summary>The rule of the history page: the parts of a formula's number, also of a manual one in its place, must give it.</summary>
+    private static bool HasItsParts(
+        ColumnDef cell, IReadOnlyDictionary<int, CellValueData> rowCells, List<Domain.Entities.Documents.CellPermitPart> cellParts, int partCount)
+        => Permits.History.PermitHistoryReader.IsCalculated(cell, rowCells)
+            ? Permits.History.PermitHistoryReader.IsDivided(cellParts, partCount, rowCells.GetValueOrDefault(cell.Id))
+            : Permits.History.PermitHistoryReader.IsSplit(cellParts, partCount);
+
+    private static string NameOf(Dictionary<long, RegistryEntry> entries, long entryId)
+        => !entries.TryGetValue(entryId, out var entry) ? "…"
+            : entry.DisplayL10n.Get("en") is { Length: > 0 } shown ? shown : entry.Code.ToString();
 
     private static ValidationMessage PartialMessage(
         int tableDefId, string? rowKey, ColumnDef permitColumn, ColumnDef at, RegistryEntry entry, DateOnly month,

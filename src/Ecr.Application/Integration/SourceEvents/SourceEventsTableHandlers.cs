@@ -147,6 +147,7 @@ public sealed class ListSourceEventsHandler(
 
         var maps = await store.ListMapsAsync(filter.SourceEntityId, ct).ConfigureAwait(false);
         var visible = new List<int>();
+        var hiddenMonths = new List<(int Map, int From, int To)>();
         foreach (var map in maps.OrderBy(m => m.Id))
         {
             if (filter.MapId is { } only && only != map.Id)
@@ -162,10 +163,16 @@ public sealed class ListSourceEventsHandler(
             var read = await access.CanReadDocumentAsync(profile, map.DocumentId, ct).ConfigureAwait(false);
             // ⛔ L1-09: видимості документа мало — заборона/звуження на таблицю мапінгу (S6) теж закриває події
             // (ключ рядка, час, первинний елемент — дані самої таблиці). Невидима таблиця = мапінгу немає.
-            if (read.IsAllowed
-                && (await access.ReadScopeAsync(profile, map.DocumentId, ct).ConfigureAwait(false)).CanReadTable(map.TableDefId))
+            // The table is asked in the month of each row, as the table itself is shown: a map is there when one month is.
+            if (read.IsAllowed)
             {
-                visible.Add(map.Id);
+                var spans = (await access.ReadScopeAsync(profile, map.DocumentId, ct).ConfigureAwait(false)).MonthSpans();
+                var hidden = spans.Where(s => !s.Scope.CanReadTable(map.TableDefId)).ToList();
+                if (hidden.Count < spans.Count)
+                {
+                    visible.Add(map.Id);
+                    hiddenMonths.AddRange(hidden.Select(s => (map.Id, s.From, s.To)));
+                }
             }
         }
 
@@ -183,7 +190,14 @@ public sealed class ListSourceEventsHandler(
         var statuses = filter.Statuses?.Where(Enum.IsDefined).Distinct().ToList() ?? [];
         var result = await store
             .ReadLinksAsync(
-                new SourceEventLinkFilter(visible, statuses, filter.FromUtc, filter.ToUtc, filter.PeriodKey),
+                new SourceEventLinkFilter(visible, statuses, filter.FromUtc, filter.ToUtc, filter.PeriodKey)
+                {
+                    HiddenMonths =
+                    [
+                        .. hiddenMonths.GroupBy(h => (h.From, h.To))
+                            .Select(g => new SourceEventHiddenMonths([.. g.Select(h => h.Map)], g.Key.From, g.Key.To)),
+                    ],
+                },
                 page.Cursor,
                 page.Limit,
                 ct)
@@ -193,7 +207,11 @@ public sealed class ListSourceEventsHandler(
         var rows = result.Rows.Take(page.Limit).ToList();
 
         return new PagedResult<SourceEventRowDto>(
-            [.. rows.Select(ToDto)],
+            [
+                .. rows.Where(r => !hiddenMonths.Exists(h =>
+                        h.Map == r.Link.SourceEventMapId && r.Link.PeriodKey >= h.From && r.Link.PeriodKey <= h.To))
+                    .Select(ToDto),
+            ],
             hasMore ? store.NextCursor(rows[^1].Link) : null,
             result.TotalCount);
 

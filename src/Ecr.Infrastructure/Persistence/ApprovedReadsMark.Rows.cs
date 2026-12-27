@@ -3,6 +3,7 @@ using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
@@ -29,7 +30,8 @@ internal static partial class ApprovedReadsMark
     /// <param name="TableCode">Table.</param>
     /// <param name="RowId">The lowest id of these rows, the one of the moment if they were there; 0 - older than any approval.</param>
     /// <param name="At">When the first of them changed.</param>
-    internal sealed record RowsChanged(DateTime Since, int PeriodKey, string TableCode, long RowId, DateTime At);
+    /// <param name="Was">They were there at the moment. A row added since is <c>false</c>, except in a month that was not compared.</param>
+    internal sealed record RowsChanged(DateTime Since, int PeriodKey, string TableCode, long RowId, DateTime At, bool Was);
 
     /// <summary>
     /// The months are counted from the index alone. The records of the months with the fewest, up to <see cref="RowRecords"/> together, are looked up
@@ -80,7 +82,7 @@ internal static partial class ApprovedReadsMark
               FROM @s AS s
               JOIN @w AS w ON w.ChangedAt > s.Since)
         SELECT f.Since AS Since, f.PeriodKey AS PeriodKey, t.Code AS TableCode,
-               MIN(CASE WHEN f.Was = 1 THEN f.FirstId ELSE f.LastId END) AS RowId, MIN(f.At) AS At
+               MIN(CASE WHEN f.Was = 1 THEN f.FirstId ELSE f.LastId END) AS RowId, MIN(f.At) AS At, CAST(f.Was AS bit) AS Was
           FROM (SELECT e.Since, e.PeriodKey, e.TableDefId, e.Was, e.FirstId, e.LastId, e.At
                   FROM ends AS e
                  WHERE e.R = 1 AND (e.Was <> e.IsNow OR (e.Was = 1 AND e.FirstId <> e.LastId))
@@ -103,13 +105,29 @@ internal static partial class ApprovedReadsMark
         => $"{alias}.Origin NOT IN ({CellChangeOrigins.NotInputOriginsSql}, "
            + string.Join(", ", OutOfDateMarks.Origins.Where(o => o != CellChangeOrigins.VersionMigration).Select(o => $"N'{o}'")) + ")";
 
-    /// <summary>The approvals of the target months in the yearly versions, by sheet and month: those with a mark of their rows.</summary>
+    /// <summary>The approvals of the target months for the tables that keep their rows once a year.</summary>
+    /// <param name="YearSheets">Sheets of the yearly versions: every table of theirs.</param>
+    /// <param name="RoutedTables">F180: tables that <c>Collection:MonthColumnRouting</c> keeps so in the other versions.</param>
+    /// <param name="Approvals">Approvals by sheet and month.</param>
+    private sealed record RowApprovals(
+        HashSet<int> YearSheets, HashSet<int> RoutedTables, Dictionary<(int SheetDefId, int PeriodKey), SheetMonthApproval> Approvals)
+    {
+        public static RowApprovals None { get; } = new([], [], []);
+
+        /// <summary>The approval that the rows of the table are held against; <c>null</c> - every row counts.</summary>
+        public SheetMonthApproval? Of(TableDef table, int periodKey)
+            => YearSheets.Contains(table.SheetDefId) || RoutedTables.Contains(table.Id)
+                ? Approvals.GetValueOrDefault((table.SheetDefId, periodKey))
+                : null;
+    }
+
+    /// <summary>The approvals of the target months whose rows are kept once a year, by sheet and month: those with a mark of their rows.</summary>
     /// <remarks>
-    /// Only there: a year keeps its rows once, so a row added in June is recorded in January too. With a table per month the record of January
-    /// is a row of January, and an approved March that sums it would have another number today.
+    /// Only there: a year keeps its rows once, so a row added in June is recorded in January too. With a table per month, unless the
+    /// setting keeps it once, the record of January is a row of January, and an approved March that sums it would have another number today.
     /// </remarks>
-    private static async Task<Dictionary<(int SheetDefId, int PeriodKey), SheetMonthApproval>> YearApprovalsAsync(
-        EcrDbContext db, long documentId, List<Target> targets, CancellationToken ct)
+    private static async Task<RowApprovals> YearApprovalsAsync(
+        EcrDbContext db, long documentId, List<Target> targets, IMonthColumnRouter? router, CancellationToken ct)
     {
         var versions = targets.Select(t => t.TemplateVersionId).Distinct().ToList();
         var sheets = await db.SheetDefs
@@ -119,12 +137,25 @@ internal static partial class ApprovedReadsMark
             .Select(s => s.Id)
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return sheets.Count == 0
-            ? []
-            : (await SheetMonthApprovals
-                    .OfOriginalsAsync(db, documentId, sheets, [.. targets.Select(t => t.PeriodKey).Distinct()], ct)
+        var routed = (await SharedMonthColumns.RoutedAsync(router, [documentId], ct).ConfigureAwait(false)).Contains(documentId)
+            ? await db.TableDefs
+                .AsNoTracking()
+                .Where(t => !t.IsDeleted && t.LayoutKind == TableLayoutKind.MonthsInColumns && !sheets.Contains(t.SheetDefId)
+                            && db.SheetDefs.Any(s => s.Id == t.SheetDefId && versions.Contains(s.TemplateVersionId)))
+                .Select(t => new { t.Id, t.SheetDefId })
+                .ToListAsync(ct)
+                .ConfigureAwait(false)
+            : [];
+        return sheets.Count == 0 && routed.Count == 0
+            ? RowApprovals.None
+            : new RowApprovals(
+                [.. sheets],
+                [.. routed.Select(t => t.Id)],
+                (await SheetMonthApprovals
+                    .OfOriginalsAsync(
+                        db, documentId, [.. sheets.Union(routed.Select(t => t.SheetDefId))], [.. targets.Select(t => t.PeriodKey).Distinct()], ct)
                     .ConfigureAwait(false))
-                .ToDictionary(a => (a.SheetDefId, a.PeriodKey));
+                .ToDictionary(a => (a.SheetDefId, a.PeriodKey)));
     }
 
     private static readonly IReadOnlyDictionary<int, long> NoMirrors = new Dictionary<int, long>();
@@ -135,26 +166,26 @@ internal static partial class ApprovedReadsMark
     /// back under another id counts by the old one.
     /// </summary>
     private static bool ShowsOtherRows(
-        RowsChanged change, int sheetDefId, int periodKey, Dictionary<(int SheetDefId, int PeriodKey), SheetMonthApproval> approvals)
+        RowsChanged change, TableDef table, int periodKey, RowApprovals approvals)
     {
-        var approval = approvals.GetValueOrDefault((sheetDefId, periodKey));
-        return approval is null || !LateRowRule.IsLate(approval, new RowOfYear(sheetDefId, null, change.RowId, NoMirrors));
+        var approval = approvals.Of(table, periodKey);
+        return approval is null || !LateRowRule.IsLate(approval, new RowOfYear(table.SheetDefId, null, change.RowId, NoMirrors));
     }
 
     /// <summary>
     /// The row mark that a value is held against: it may be in a row that the approved month does not have, whichever month it is typed for.
-    /// <c>null</c> - every value counts.
+    /// <c>null</c> - every value counts, as does a computed one where only the setting keeps the rows once: it stays in its own month.
     /// </summary>
     private static long? RowMarkOf(
-        VersionReads version, int columnDefId, int periodKey, Dictionary<(int SheetDefId, int PeriodKey), SheetMonthApproval> approvals)
+        VersionReads version, int columnDefId, int periodKey, RowApprovals approvals)
         => version.Columns.Find(c => c.Id == columnDefId) is { } column
            && version.Tables.Find(t => t.Id == column.TableDefId) is { } table
-            ? approvals.GetValueOrDefault((table.SheetDefId, periodKey))?.RowMark
+           && (!column.IsComputed || !approvals.RoutedTables.Contains(table.Id))
+            ? approvals.Of(table, periodKey)?.RowMark
             : null;
 
     /// <summary>
-    /// The columns that approvals of the document do not have (<see cref="LateColumnRule"/>). As with the rows only where one value serves the whole
-    /// year: with a table per month the value of January is another cell.
+    /// The columns that approvals of the document do not have (<see cref="LateColumnRule"/>).
     /// </summary>
     private static async Task<LateColumns> LateColumnsAsync(EcrDbContext db, long documentId, List<Target> targets, CancellationToken ct)
         => new(await LateColumnReader
@@ -170,14 +201,29 @@ internal static partial class ApprovedReadsMark
     private sealed class LateColumns(IReadOnlyList<LateColumnReader.LateColumnOfApproval> pairs)
     {
         private readonly HashSet<(int PeriodKey, int SheetDefId, int ColumnDefId)> own =
+            [.. pairs.Where(p => p.IsOncePerYear).Select(p => (p.PeriodKey, p.SheetDefId, p.ColumnDefId))];
+
+        /// <summary>The same with the columns of which every month keeps its own value.</summary>
+        private readonly HashSet<(int PeriodKey, int SheetDefId, int ColumnDefId)> ownOfAnyKind =
             [.. pairs.Select(p => (p.PeriodKey, p.SheetDefId, p.ColumnDefId))];
 
         /// <summary>The latest known approval without the column.</summary>
         private readonly Dictionary<int, DateTime> newerThan = pairs
-            .Where(p => p.ApprovedAt is not null)
+            .Where(p => p.IsOncePerYear && p.ApprovedAt is not null)
             .GroupBy(p => p.ColumnDefId)
             .ToDictionary(p => p.Key, p => p.Max(x => x.ApprovedAt!.Value));
 
+        /// <summary>
+        /// For what a formula reads: a formula names its column, so an approval without the column was made without the formula, whichever month it reads.
+        /// Where every month keeps its own value only the pair of the approval itself says so. Its moment does not: another month may have had the column
+        /// before.
+        /// </summary>
+        public bool IsOlderThanRead(Target target, int columnDefId)
+            => (target.SheetCopyId is null && ownOfAnyKind.Contains((target.PeriodKey, target.SheetDefId, columnDefId))) || IsOlder(target, columnDefId);
+
+        /// <summary>
+        /// For what a script reads. As with the rows only where one value serves the whole year: with a table per month the value of January is another cell.
+        /// </summary>
         public bool IsOlder(Target target, int columnDefId)
             => (target.SheetCopyId is null && own.Contains((target.PeriodKey, target.SheetDefId, columnDefId)))
                || (target.NumbersAt is { } at && newerThan.TryGetValue(columnDefId, out var approved) && at <= approved);
@@ -204,7 +250,7 @@ internal static partial class ApprovedReadsMark
     /// </remarks>
     private static async Task<DateTime?> RowsReadAsync(
         EcrDbContext db, ScriptRuntimeStore runtime, IReadOnlyList<MethodologyEdge> edges, VersionReads version, Target target,
-        List<RowsChanged> rows, Dictionary<(int SheetDefId, int PeriodKey), SheetMonthApproval> approvals,
+        List<RowsChanged> rows, RowApprovals approvals,
         Dictionary<(int Version, int Sheet, int Month, int Table), bool> known, CancellationToken ct)
     {
         DateTime? first = null;
@@ -214,7 +260,7 @@ internal static partial class ApprovedReadsMark
             var table = version.Tables.Find(t => t.Code == change.TableCode);
             if (table is null || (change.PeriodKey == target.PeriodKey && table.SheetDefId == target.SheetDefId)
                 || (change.PeriodKey > target.PeriodKey && !target.OtherMonths)
-                || !ShowsOtherRows(change, table.SheetDefId, target.PeriodKey, approvals))
+                || !ShowsOtherRows(change, table, target.PeriodKey, approvals))
             {
                 continue;
             }

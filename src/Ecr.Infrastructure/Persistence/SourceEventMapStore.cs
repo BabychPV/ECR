@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Text;
+using Ecr.Application.Integration.SourceEvents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
+using Ecr.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -180,6 +182,29 @@ public sealed class SourceEventMapStore(EcrDbContext db) : ISourceEventMapStore
             query = query.Where(x => x.Link.PeriodKey == period);
         }
 
+        // ⛔ An event without a row in the table has no month of its own: it is of every month it ran in, in the
+        // time zone of its project (until it was last seen while it has no end), and one month left out leaves it out.
+        var zones = filter.HiddenMonths.Count == 0 ? [] : await ZonesAsync(filter.MapIds, ct).ConfigureAwait(false);
+        foreach (var hidden in filter.HiddenMonths)
+        {
+            var (maps, first, last) = (hidden.MapIds.ToList(), hidden.From, hidden.To);
+            query = query.Where(x => x.Link.PeriodKey == null || x.Link.PeriodKey < first || x.Link.PeriodKey > last
+                                     || !maps.Contains(x.Link.SourceEventMapId));
+            foreach (var zone in zones.Where(z => maps.Contains(z.MapId)).GroupBy(z => z.TimeZoneId, StringComparer.Ordinal))
+            {
+                var mapsOfZone = zone.Select(z => z.MapId).ToList();
+                var (startUtc, endUtc) = SourceEventPeriods.MonthsUtc(hidden.From, hidden.To, SiteTimeZone.Create(zone.Key).ToTimeZoneInfo());
+                if (endUtc <= startUtc)
+                {
+                    continue; // a span between December and January has no month
+                }
+
+                query = query.Where(x => x.Link.PeriodKey != null || !mapsOfZone.Contains(x.Link.SourceEventMapId)
+                                         || x.Link.StartUtc >= endUtc
+                                         || (x.Link.StartUtc < startUtc && (x.Link.EndUtc ?? x.Link.LastSeenAt) <= startUtc));
+            }
+        }
+
         var total = await query.CountAsync(ct).ConfigureAwait(false);
 
         // ⚠ Новіші за початком події першими; Id — розв'язка рівних початків, щоб курсор був однозначним.
@@ -195,6 +220,17 @@ public sealed class SourceEventMapStore(EcrDbContext db) : ISourceEventMapStore
         return new SourceEventLinkPage(
             [.. rows.Select(x => new SourceEventLinkRow(x.Link, x.DocumentId, x.BusinessKey, x.ProjectId, x.TimeZoneId))],
             total);
+    }
+
+    /// <summary>The time zone of the project of each map: one query for a reader with months left out.</summary>
+    private async Task<List<(int MapId, string TimeZoneId)>> ZonesAsync(IReadOnlyCollection<int> mapIds, CancellationToken ct)
+    {
+        var rows = await (from m in db.SourceEventMaps.AsNoTracking()
+                          join d in db.Documents.AsNoTracking() on m.DocumentId equals d.Id
+                          join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                          where mapIds.Contains(m.Id)
+                          select new { m.Id, p.TimeZoneId }).ToListAsync(ct).ConfigureAwait(false);
+        return [.. rows.Select(r => (r.Id, r.TimeZoneId))];
     }
 
     /// <inheritdoc />

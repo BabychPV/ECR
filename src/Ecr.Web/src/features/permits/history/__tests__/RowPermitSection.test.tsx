@@ -45,6 +45,8 @@ const slice = {
   columns: [
     { code: 'Permit', dataType: 'Lookup', lookupRegistryDefId: 90, header: 'Permit', unitSymbol: null },
     { code: 'Feb', dataType: 'Decimal', lookupRegistryDefId: null, header: 'Feb', unitSymbol: 'thousand m³' },
+    { code: 'Total', dataType: 'Calculated', lookupRegistryDefId: null, header: 'Total', unitSymbol: null },
+    { code: 'Sum', dataType: 'Formula', lookupRegistryDefId: null, header: 'Sum', unitSymbol: null },
   ],
   rows: [{ rowKey: 'R1', label: 'Sea Water Intake', rowVersion: 'AAAB', cells: {} }],
 };
@@ -221,7 +223,23 @@ describe('RowPermitSection (j1)', () => {
     });
   });
 
-  it('a calculated cell of a row with history says it is not split', () => {
+  it('F200: a calculated number of a shared month - whose it is now, and the button that divides it, also in a read-only column', () => {
+    const month = seaWaterRow().splitMonths[0]!;
+    const cell = { columnCode: 'Feb', total: '12.4', parts: [null, null], isSplit: false, isCalculated: true };
+    show({ columnCode: 'Feb', value: '12.4', isCalculated: true, isReadOnly: true }, [seaWaterRow({ splitMonths: [{ ...month, columnCodes: [], cells: [cell] }] })]);
+
+    expect(document.querySelector('[data-permit-split-info]')?.textContent).toContain('permits.divide.why');
+    fireEvent.click(screen.getByRole('button', { name: 'permits.divide.open' }));
+    expect(cellSplitRequest()).toMatchObject({ rowKey: 'R1', columnCode: 'Feb' });
+  });
+
+  it.each([['Total', '0.0000'], ['Sum', '3']])('no such note for a zero or a formula (%s, %s)', (columnCode, value) => {
+    show({ columnCode, isCalculated: true, value });
+
+    expect(document.querySelector('[data-permit-calculated-note]')).toBeNull();
+  });
+
+  it('a number of a methodology in a row with history says it stays whole', () => {
     show({ columnCode: 'Total', isCalculated: true, value: '3' });
 
     expect(document.querySelector('[data-permit-calculated-note]')?.textContent).toBe('permits.history.calculatedNotSplit');

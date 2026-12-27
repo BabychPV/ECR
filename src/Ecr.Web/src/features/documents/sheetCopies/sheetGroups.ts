@@ -45,6 +45,25 @@ export function recalculatedAfterInputClosedOf(
   return sheets.some((s) => s.code === group.stateKey && s.recalculatedAfterInputClosed === true);
 }
 
+/** What the recalculation did to a month closed for input: a number of its own, or only figures of the year kept in it. */
+export interface InputClosedMark {
+  readonly periodKey: number;
+  /** `month`, `yearTotal`, or `null`: an entry written before the kind was kept. */
+  readonly kind: string | null;
+  /** The one other month that moved the figures of the year; `null`: not one, or not known. */
+  readonly causePeriodKey: number | null;
+}
+
+/** The marks of all closed months of the year of the card (`sheets[].inputClosedMarks`), by the same STATE KEY. */
+export function inputClosedMarksOf(
+  group: Pick<SheetGroup, 'stateKey'>,
+  sheets: readonly { code: string; inputClosedMarks?: readonly { periodKey: number; kind?: string | null; causePeriodKey?: number | null }[] | null }[],
+): readonly InputClosedMark[] {
+  return (sheets.find((s) => s.code === group.stateKey)?.inputClosedMarks ?? []).map((mark) => ({
+    periodKey: mark.periodKey, kind: mark.kind ?? null, causePeriodKey: mark.causePeriodKey ?? null,
+  }));
+}
+
 export function recalculatedAfterSubmissionOf(
   group: Pick<SheetGroup, 'stateKey'>,
   sheets: readonly { code: string; recalculatedAfterSubmission?: boolean | null }[],

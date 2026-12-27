@@ -122,8 +122,9 @@ public sealed partial class ReportViewWorkflowModeTests : IAsyncLifetime
             var columns = await ColumnsAsync(view);
             Assert.True(columns.Count > 3, $"rpt.{view}: вʼюхи немає");
 
-            // F161: the columns of the fixed row were added later, so they stand behind these; none of them may stand further in front.
-            static bool OfRow(string name) => name.TrimStart('_') is "RowParentKey" or "RowMonth" or "RowKind" || name.TrimStart('_').StartsWith("RowName", StringComparison.Ordinal);
+            // F161, F170: the columns of the fixed row and the names of the sheet and of the column were added later, so they stand behind these; none of them may stand further in front.
+            static bool OfRow(string name) => name.TrimStart('_') is "RowParentKey" or "RowMonth" or "RowKind" or "ColumnMonth" or "ColumnKind"
+                || name.TrimStart('_').StartsWith("RowName", StringComparison.Ordinal) || name.TrimStart('_').StartsWith("SheetName", StringComparison.Ordinal);
             columns = columns.Take(columns.Count - columns.AsEnumerable().Reverse().TakeWhile(c => OfRow(c.Name)).Count()).ToList();
             Assert.DoesNotContain(columns, c => OfRow(c.Name));
             if (kind == "versioned")

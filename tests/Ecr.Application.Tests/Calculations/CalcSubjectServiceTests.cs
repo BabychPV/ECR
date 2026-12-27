@@ -99,12 +99,28 @@ public sealed class CalcSubjectServiceTests
     public async Task Погодження_тіньового_потоку_409_і_нічого_не_пише()
     {
         var (service, store, _) = Create(Everything());
-        store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject with { Code = Subject.Code + "_PI", IsShadow = true });
+        store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject with { Code = "STREAM_CHECK", ShadowOfId = 2, ShadowOfCode = Subject.Code });
 
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => service.ApproveAsync(1, 209803, default));
 
         Assert.Equal(CalcSubjectService.ShadowNotApprovableKey, refused.Details!["messageKey"]);
+        Assert.Equal(Subject.Code, refused.Details!["shadowOf"]);
         await store.DidNotReceiveWithAnyArgs().ApproveAsync(default, default, default, default, default);
+    }
+
+    /// <summary>F198: the mark was saved between the check of the service and the approval: the same answer, with the calculation to approve.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "CALC-PI-AC-4")]
+    public async Task A_stream_marked_as_a_shadow_in_the_meantime_is_refused_as_a_shadow()
+    {
+        var (service, store, _) = Create(Everything());
+        store.FindAsync(1, Arg.Any<CancellationToken>()).Returns(Subject, Subject with { ShadowOfId = 2, ShadowOfCode = "COMPARED" });
+        store.ApproveAsync(1, 209803, UserId, Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(CalcSubjectApproveOutcome.Shadow);
+
+        var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => service.ApproveAsync(1, 209803, default));
+
+        Assert.Equal((CalcSubjectService.ShadowNotApprovableKey, "COMPARED"), (refused.Details!["messageKey"], refused.Details["shadowOf"]));
     }
 
     [Fact]

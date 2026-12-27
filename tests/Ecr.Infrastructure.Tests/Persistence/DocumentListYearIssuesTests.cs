@@ -160,6 +160,34 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
     }
 
     /// <summary>
+    /// A wrong gas composition read by a month is one warning, as in the list of issues, whatever the number of the tables that read it, also in
+    /// a row with another problem; the ones that are not named are one warning together.
+    /// </summary>
+    [Fact]
+    public async Task Wrong_composition_is_one_warning_of_a_month_in_all_its_tables()
+    {
+        const string kind = "CompositionSum";
+        var f = await ArrangeAsync(203005, yearLayout: false);
+        await using var db = f.Builder.CreateContext();
+        var second = new TableDef(
+            f.Document.SheetDefId, EcrCode.Create("T_SECOND"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Second" }), 2,
+            TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        db.TableDefs.Add(second);
+        await db.SaveChangesAsync();
+        Check(db, f, f.Period, T0, [Finding(f, EmptyRequiredCell, "R1")]);
+        var run = await PurgeKit.AddRunAsync(db, f, "Running", T0);
+        db.CalculationIssues.AddRange(
+            Read(f.Document.TableDefId, "R1", "11", "95"), Read(f.Document.TableDefId, "R2", "12", "0"), Read(f.Document.TableDefId, "R3", "*", null),
+            Read(second.Id, "R1", "11", "95"), Read(second.Id, "R4", "*", null));
+        await db.SaveChangesAsync();
+
+        Assert.Equal((1, 3), await RowAsync(f, new PeriodKeyFilter(f.Period)));
+
+        CalculationIssue Read(int table, string row, string composition, string? sum)
+            => new(f.Document.DocumentId, f.Period, table, null, row, 1, f.MethodologyId, run, T0, kind, composition, sum, 1);
+    }
+
+    /// <summary>
     /// A row added after the approval of the first month has no result of the year: one warning per column, the same in the list of issues,
     /// the row of the document and the summary. A row older than the approval, another month and a returned month give none.
     /// </summary>
@@ -289,6 +317,48 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
         db.ApprovalStates.Add(state);
         await db.SaveChangesAsync();
         Assert.Equal(yearLayout ? (0, 1) : (2, 1), await RowAsync(f, year: period / 100));
+    }
+
+    /// <summary>
+    /// F82: a number shared by the year is found by the check of each month, and it is one number: a month counts it, the year counts it once, also
+    /// when a month is submitted. The same from the saved counts and from the findings.
+    /// Mutations: add the shared ones of the months up - 6 errors; take them off and don't add them once - 2.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Number_shared_by_the_year_is_counted_once_in_the_year(bool withCounts)
+    {
+        const int first = 202601;
+        const int second = 202602;
+        var f = await ArrangeAsync(first, yearLayout: true);
+        await f.Builder.AddPeriodAsync(f.Document, new PeriodKey(second));
+        await using var db = f.Builder.CreateContext();
+        var mark = new Dictionary<string, string> { ["sharedByYear"] = "1" };
+        var store = new ValidationResultStore(db);
+        foreach (var month in new[] { first, second })
+        {
+            List<ValidationMessage> findings =
+            [
+                Finding(f, Cap, $"OWN{month}"), Finding(f, UnitLimitIssues.RuleCode, "ALWAYS1") with { Params = mark },
+                Finding(f, UnitLimitIssues.RuleCode, "ALWAYS2") with { Params = mark },
+                Finding(f, UnitLimitIssues.RuleCode, "ALWAYS3", ValidationSeverity.Warning) with { Params = mark },
+            ];
+            var counts = CheckIssueCounts.Of(findings, new Dictionary<int, int> { [f.Document.TableDefId] = f.Document.SheetDefId });
+            await store.SaveAsync(
+                new ValidationSummary(f.Document.DocumentId, month, T0, 3, 1, 0, JsonSerializer.Serialize(findings)) { IssueCounts = withCounts ? counts : null },
+                CancellationToken.None);
+        }
+
+        await db.SaveChangesAsync();
+        Assert.Equal((3, 1), await RowAsync(f, new PeriodKeyFilter(first)));
+        Assert.Equal((4, 1), await RowAsync(f, year: 2026));
+
+        var state = new ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, first);
+        state.Submit(1, T0);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+        Assert.Equal((3, 1), await RowAsync(f, year: 2026));
     }
 
     [Fact]

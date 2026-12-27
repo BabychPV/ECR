@@ -15,7 +15,7 @@ import type {
 import { locksDataActions, type DocumentLock } from '@/features/documents/documentLock';
 import { recalcBlockOf, serverEligibility } from './recalcAvailability';
 import { calcStatusKey, calcStatusQuery, refreshRuns } from '@/features/documents/calcStatus/useDocumentCalcStatus';
-import { onlyOtherMonths } from '@/features/documents/calcStatus/calcStatusModel';
+import { onlyOtherMonths, OwedKind } from '@/features/documents/calcStatus/calcStatusModel';
 import { useJobFollowed } from '@/features/documents/calcStatus/followedJobs';
 import { calculationIssuesKey, calculationIssuesYearKey, getCalculationIssues } from '@/features/calculationIssues/api';
 import { issueWarningCount } from './issueWarning';
@@ -508,6 +508,12 @@ interface MonthState {
   readonly unapprovedSource: number | null;
 }
 
+/**
+ * A job whose end the button waits for. Not a cascade from a source and not a calculation that is owed without a job (F199): the server refuses
+ * these with words of its own (what waits, since when, what a person can do), and a disabled button would hide them.
+ */
+const isOwnCalculation = (job: { readonly kind: string }): boolean => job.kind !== 'cascade' && job.kind !== OwedKind;
+
 /** The results of the month itself are old: the recalculation of this sheet helps. */
 function isOwnResultsOld(finding: { readonly messageKey?: string | null } | null | undefined): boolean {
   return finding?.messageKey === 'err.ECR-SUB-4221.staleMethodologyResults';
@@ -894,6 +900,7 @@ export function useSheetActions({
     // a question, not a refusal, so instead of a toast - a dialog with the list.
     onError: (error, at) => {
       closeSubmitConfirm();
+      refreshMonthsOnConflict(error);
       // ✎ submitted-months AC-3: another window submitted this month earlier - an understandable word instead of "only a draft…", and the states
       // (submission target, summary, slices) are reread by themselves, without F5.
       if (isSubmitWrongState(error)) {
@@ -1650,19 +1657,19 @@ export function useSheetActions({
   // IN ADVANCE, and when the chip delivers "no jobs", it enables itself - without a reload.
   const ownRecalcPending =
     recalcRunning ||
-    (Array.isArray(calcStatus.data?.activeJobs) && calcStatus.data.activeJobs.some((job) => job.kind !== 'cascade'));
+    (Array.isArray(calcStatus.data?.activeJobs) && calcStatus.data.activeJobs.some(isOwnCalculation));
   // ✎ doc-head-a2 (defect 2): briefly next to the button - "Wait: recalculating 3 of 12" from the job step (`calc-status`), in the queue -
   // the position; no step yet - "Wait: recalculating". The same obstacle as `ownRecalcPending` (the server refusal `ownRecalculationPending`).
   const ownJob = Array.isArray(calcStatus.data?.activeJobs)
-    ? (calcStatus.data.activeJobs.find((job) => job.kind !== 'cascade' && job.state === 'Running') ??
-      calcStatus.data.activeJobs.find((job) => job.kind !== 'cascade'))
+    ? (calcStatus.data.activeJobs.find((job) => isOwnCalculation(job) && job.state === 'Running') ??
+      calcStatus.data.activeJobs.find(isOwnCalculation))
     : undefined;
   // The newest values of the source are on their way: the server refuses with `sourceRefreshPending` until they are written.
   const sourceRefreshing = refreshRuns(calcStatus.data?.sourceRefresh);
   const refreshReason = sourceRefreshing ? t('err.ECR-SUB-4221.sourceRefreshPending') : null;
   // F80: the month of the button is ready, and only other months are left. The server refuses all the same (its rule is the whole year), so
   // the reason is named: without it the person waits for a month that has been calculated.
-  const ownJobs = Array.isArray(calcStatus.data?.activeJobs) ? calcStatus.data.activeJobs.filter((job) => job.kind !== 'cascade') : [];
+  const ownJobs = Array.isArray(calcStatus.data?.activeJobs) ? calcStatus.data.activeJobs.filter(isOwnCalculation) : [];
   // F80: the formulas of the last edit run, and `calc-status` does not know the job yet, but the server already refuses. Apart from
   // `ownRecalcPending`: their end is not the end of a calculation, nothing is asked again because of it.
   const formulasRun = useJobFollowed(documentId);

@@ -12,11 +12,12 @@ internal static class NarrowedReader
     /// <param name="from">First month.</param>
     /// <param name="to">Last month.</param>
     /// <param name="permission">Right of the reader.</param>
-    public static AccessProfile Of(int from, int to, string permission = "Document.View")
+    /// <param name="sheets">Codes of the only sheets of the role; <c>null</c> - all.</param>
+    public static AccessProfile Of(int from, int to, string permission = "Document.View", IReadOnlySet<string>? sheets = null)
     {
         var basis = new AccessBuilder { UserId = 9 }.Permission(permission).Build();
         var layer = new NarrowedAccess(
-            null, new PeriodKey(from), new PeriodKey(to),
+            sheets, new PeriodKey(from), new PeriodKey(to),
             new Dictionary<string, GrantLevel> { [$"{ResourceKind.Project}:{AccessBuilder.ProjectId}"] = GrantLevel.Read },
             new HashSet<string>(), new HashSet<int> { 5 }, new HashSet<string>());
 
@@ -40,4 +41,34 @@ internal static class NarrowedReader
             },
         };
     }
+
+    /// <summary>The basis with a second role that closes one resource in one month and gives nothing.</summary>
+    /// <param name="basis">Rights without that role.</param>
+    /// <param name="month">Month.</param>
+    /// <param name="resource">Resource, as <c>Sheet:5</c>.</param>
+    public static AccessProfile ClosedIn(AccessProfile basis, int month, string resource)
+        => new()
+        {
+            OwnerScopedProjectIds = basis.OwnerScopedProjectIds,
+            CacheKey = basis.CacheKey,
+            UserId = basis.UserId,
+            SecurityStamp = basis.SecurityStamp,
+            Permissions = basis.Permissions,
+            Grants = basis.Grants,
+            Denies = basis.Denies,
+            RoleIds = basis.RoleIds,
+            Scoped = new Dictionary<int, ScopedProjectAccess>
+            {
+                [AccessBuilder.ProjectId] = new(
+                    new Dictionary<string, GrantLevel>(), new HashSet<string>(), new HashSet<int>(), new HashSet<string>())
+                {
+                    Narrowed =
+                    [
+                        new NarrowedAccess(
+                            null, new PeriodKey(month), new PeriodKey(month), new Dictionary<string, GrantLevel>(),
+                            new HashSet<string> { resource }, new HashSet<int> { 5 }, new HashSet<string>()),
+                    ],
+                },
+            },
+        };
 }

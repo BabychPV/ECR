@@ -29,7 +29,7 @@ export function seaWaterRow(overrides: Partial<RowPermitHistory> = {}): RowPermi
           { partNo: 1, registryEntryId: 11, permit: 'KZ04TST00000004', dayFrom: '2026-02-01', dayTo: '2026-02-14' },
           { partNo: 2, registryEntryId: 12, permit: 'KZ05TST00000005', dayFrom: '2026-02-15', dayTo: '2026-02-28' },
         ],
-        cells: [{ columnCode: 'Feb', total: '12.4', parts: [null, null], isSplit: false }],
+        cells: [{ columnCode: 'Feb', total: '12.4', parts: [null, null], isSplit: false, isCalculated: false }],
       },
     ],
     ...overrides,

@@ -1,3 +1,4 @@
+import { hasTotal } from './totalTypes';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { cellKey } from './permissions';
 import { numberLocale } from '@/shared/format';
@@ -48,28 +49,17 @@ export interface TotalsView {
   readonly note?: () => string | null;
 }
 
-/**
- * Column types that are summed.
- *
- * ⚠ These are the same four types as `isNumericColumn` (`cellValue.ts`): what
- * is summed is drawn as a number. Before `U-05` this list was
- * WIDER by exactly `Int` — and this divergence gave a totals row
- * in which the sum of an integer column was presented differently from the neighbouring one.
- *
- * ⛔ Narrower than "everything that is a number" by exactly `Lookup`: its cell holds
- * a `ValueRegistryEntryId` (`edits.coerce`) — a number whose sum means
- * nothing, yet looks like a measurement.
- */
-const TotalableColumnTypes: ReadonlySet<string> = new Set([
-  'Decimal',
-  'Int',
-  'Formula',
-  'Calculated',
-]);
-
 /** Whether this column is summed. */
 export function isTotalableColumn(column: ColumnDto): boolean {
-  return TotalableColumnTypes.has(column.dataType);
+  return hasTotal(column.dataType);
+}
+
+/**
+ * F193: whether the page shows the total under the column. The template can switch it off where a sum means nothing (density, temperature).
+ * A selected range keeps its sum: that one the person asked for, so it goes by `isTotalableColumn`.
+ */
+export function showsTotal(column: ColumnDto): boolean {
+  return isTotalableColumn(column) && column.showTotal !== false;
 }
 
 /** Minimal form of an unsaved edit needed by the total. */
@@ -184,7 +174,7 @@ export function columnTotals(
   const base = baseTotalsOf(slice);
 
   for (const column of slice.columns) {
-    if (!isTotalableColumn(column)) continue;
+    if (!showsTotal(column)) continue;
 
     // ⚠ `P2`: a column without any unsaved edit/confirmation gives the same sum
     // as the raw slice, so it is computed ONCE per slice (`baseTotalsOf`), not on every
@@ -328,7 +318,7 @@ export function* baseTotalsSteps(slice: TableSliceDto): Steps<void> {
   const base = baseTotalsOf(slice);
 
   for (const column of slice.columns) {
-    if (isTotalableColumn(column) && !base.has(column.code)) base.set(column.code, yield* columnSteps(slice, column, NoOverlay));
+    if (showsTotal(column) && !base.has(column.code)) base.set(column.code, yield* columnSteps(slice, column, NoOverlay));
   }
 }
 
@@ -403,7 +393,8 @@ export function totalsRow(
   const row: GridTotalsRow = { __rowKey: TotalsRowKey };
 
   for (const column of slice.columns) {
-    row[column.code] = totals.get(column.code)?.sum ?? '';
+    // The server's sums are complete: a switched off one is left out here.
+    row[column.code] = (showsTotal(column) ? totals.get(column.code)?.sum : undefined) ?? '';
   }
 
   if (labelProp !== null) {

@@ -216,7 +216,7 @@ public sealed class WaitingIssues(
         }
 
         // Whoever sees only some periods of the document hears nothing of the cells and sheets of the others.
-        var visible = (await DocumentVisibility.VisiblePeriodsAsync(access, profile, documentId, all, ct).ConfigureAwait(false)).ToHashSet();
+        var visible = (await DocumentVisibility.VisiblePeriodsAsync(access, profile, documents, documentId, all, ct).ConfigureAwait(false)).ToHashSet();
         var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
         var found = new Found([], rows, facts, scope);
         var issues = WaitingValueIssue.Of(

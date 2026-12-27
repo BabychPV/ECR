@@ -50,7 +50,7 @@ function airRow(rowKey: string, total: string | null, extra: Partial<ReturnType<
     rowKey,
     columnCode: 'PermitNo',
     permitSource: 'header',
-    splitMonths: [{ ...month, columnCodes: total === null ? [] : ['Feb'], cells: [{ columnCode: 'Feb', total, parts: [null, null], isSplit: false }] }],
+    splitMonths: [{ ...month, columnCodes: total === null ? [] : ['Feb'], cells: [{ columnCode: 'Feb', total, parts: [null, null], isSplit: false, isCalculated: false }] }],
     ...extra,
   });
 }
@@ -62,7 +62,7 @@ const history: DocumentPermitHistory = {
     airRow('SO2', '7.3'),
     airRow('NO2', '26.7'),
     // A calculated row (server lists nothing to split) — never a line (F13 p220 j7).
-    airRow('SUM', null, { splitMonths: [{ ...seaWaterRow().splitMonths[0]!, columnCodes: [], cells: [{ columnCode: 'Feb', total: '34', parts: [null, null], isSplit: false }] }] }),
+    airRow('SUM', null, { splitMonths: [{ ...seaWaterRow().splitMonths[0]!, columnCodes: [], cells: [{ columnCode: 'Feb', total: '34', parts: [null, null], isSplit: false, isCalculated: false }] }] }),
     // A row with its own permit column — not the header's business.
     seaWaterRow(),
   ],
@@ -145,10 +145,10 @@ describe('HeaderSplitBanner (jh2/jh3)', () => {
       ...history,
       rows: [
         airRow('NO2', '26.7', { splitMonths: [{ ...month, columnCodes: ['Feb', 'FebB'], cells: [
-          { columnCode: 'Feb', total: '26.7', parts: [null, null], isSplit: false },
-          { columnCode: 'FebB', total: '3', parts: [null, null], isSplit: false },
+          { columnCode: 'Feb', total: '26.7', parts: [null, null], isSplit: false, isCalculated: false },
+          { columnCode: 'FebB', total: '3', parts: [null, null], isSplit: false, isCalculated: false },
         ] }] }),
-        airRow('SO2', null, { splitMonths: [{ ...month, columnCodes: [], cells: [{ columnCode: 'Feb', total: '7.3', parts: ['3', '4.3'], isSplit: true }] }] }),
+        airRow('SO2', null, { splitMonths: [{ ...month, columnCodes: [], cells: [{ columnCode: 'Feb', total: '7.3', parts: ['3', '4.3'], isSplit: true, isCalculated: false }] }] }),
       ],
     });
     wrap(<HeaderSplitBanner documentId={3} periodKey={202602} tables={tables} readOnly={false} />, queries);

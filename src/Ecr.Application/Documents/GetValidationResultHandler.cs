@@ -2,6 +2,7 @@ using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Application.Validation;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Documents;
@@ -99,7 +100,7 @@ public sealed class GetValidationResultHandler(
                 var versionId = instances[0].TemplateVersionId;
                 var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
                 live = await Issues.SheetMonthState.LiveStaleMessagesAsync(
-                        new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow),
+                        new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow, documents),
                         snapshot, versionId, instances.Select(i => i.TableDefId).ToHashSet(), documentId, periodKey.Value, ct,
                         year?.Bindings, year?.Freshness ?? new Dictionary<int, CalculationFreshness> { [periodKey.Value] = freshness }, year: year?.Sheets)
                     .ConfigureAwait(false);
@@ -114,7 +115,7 @@ public sealed class GetValidationResultHandler(
             ? await Issues.SheetMonthState.LiveGatesAsync(
                 sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct,
                 token => RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, periodKey, token),
-                SourceDocumentNames.For(access, profile), DocumentSheetVisibility.SeesMonthOf(access, profile, documentId)).ConfigureAwait(false)
+                SourceDocumentNames.For(access, profile), NamedMonths.For(access, profile, documents)).ConfigureAwait(false)
             : null;
         return Issues.SheetMonthState.Reconcile(
             stored, live, Issues.SheetMonthState.ValidationCache(validatedAt, freshness), revealChangedAt: !narrowed, gates);
@@ -201,7 +202,7 @@ public sealed class GetValidationResultHandler(
             .RequireInAnyProjectAsync(access, currentUser, Permission, ct)
             .ConfigureAwait(false);
         await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
-        months = await DocumentVisibility.VisiblePeriodsAsync(access, profile, documentId, months, ct).ConfigureAwait(false);
+        months = await DocumentVisibility.VisiblePeriodsAsync(access, profile, documents, documentId, months, ct).ConfigureAwait(false);
 
         // The limits of each month ask for the version of that month: one query for all of them.
         if (monthRouter is not null)
@@ -239,8 +240,53 @@ public sealed class GetValidationResultHandler(
             }
         }
 
+        messages = await SharedOnceAsync(documentId, messages, ct).ConfigureAwait(false);
         return new StoredYearValidationResult(
             [.. messages.OrderBy(m => m.PeriodKey)], runs.Max(r => r.Stored.RunAt), [.. runs.Select(r => r.Period).Order()]);
+    }
+
+    /// <summary>
+    /// F82: a number shared by the year is found by the check of each month, and it is one number: the newest finding stays, with the first month
+    /// whose sheet is not submitted - the page shows no findings of a submitted one.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="messages">Findings of all months, the newest check first.</param>
+    /// <param name="ct">Cancellation.</param>
+    private async Task<List<PeriodValidationMessage>> SharedOnceAsync(
+        long documentId, List<PeriodValidationMessage> messages, CancellationToken ct)
+    {
+        var shared = messages
+            .Where(m => UnitLimitIssues.SharedSheetOf(m.Message) is not null)
+            .GroupBy(m => (m.Message.TableDefId, m.Message.RowKey, m.Message.ColumnCode))
+            .Where(g => g.Skip(1).Any())
+            .Select(g => g.ToList())
+            .ToList();
+        if (shared.Count == 0)
+        {
+            return messages;
+        }
+
+        // One command, only when such a number is wrong in more than one month.
+        var months = shared.SelectMany(g => g).Select(m => m.PeriodKey).Distinct().ToList();
+        var submitted = workflow is null
+            ? []
+            : (await workflow.GetSheetsForPeriodsAsync(documentId, months, ct).ConfigureAwait(false))
+                .SelectMany(m => m.Value
+                    .Where(s => s.SheetCopyId is null && s.Status is DocumentStatus.Submitted or DocumentStatus.Approved)
+                    .Select(s => (m.Key, s.SheetDefId)))
+                .ToHashSet();
+
+        var dropped = new HashSet<PeriodValidationMessage>(ReferenceEqualityComparer.Instance);
+        var kept = new List<PeriodValidationMessage>(shared.Count);
+        foreach (var found in shared)
+        {
+            var sheet = UnitLimitIssues.SharedSheetOf(found[0].Message)!.Value;
+            var open = found.FindAll(m => !submitted.Contains((m.PeriodKey, sheet)));
+            kept.Add(found[0] with { PeriodKey = (open.Count == 0 ? found : open).Min(m => m.PeriodKey) });
+            dropped.UnionWith(found);
+        }
+
+        return [.. messages.Where(m => !dropped.Contains(m)), .. kept];
     }
 
     /// <summary>

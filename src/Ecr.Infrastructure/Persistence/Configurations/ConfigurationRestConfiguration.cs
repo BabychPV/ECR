@@ -575,6 +575,7 @@ public sealed class UnitConfiguration : IEntityTypeConfiguration<Unit>
         {
             t.HasCheckConstraint("CK_Unit_Factor", "FactorToBase <> 0");
             t.HasCheckConstraint("CK_Unit_Base", "IsBase = 0 OR (FactorToBase = 1 AND OffsetToBase = 0)");
+            t.HasCheckConstraint("CK_Unit_Limits", "MinValue < MaxValue");
         });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Code).HasMaxLength(64).IsRequired();
@@ -583,6 +584,10 @@ public sealed class UnitConfiguration : IEntityTypeConfiguration<Unit>
         // у звіті, і зрізана 13-та цифра стає розбіжністю в тоннах (D-30).
         builder.Property(x => x.FactorToBase).HasPrecision(38, 18);
         builder.Property(x => x.OffsetToBase).HasPrecision(38, 18);
+
+        // As the numbers they are compared with (doc.CellValue.ValueNumeric).
+        builder.Property(x => x.MinValue).HasPrecision(34, 16);
+        builder.Property(x => x.MaxValue).HasPrecision(34, 16);
         builder.Property(x => x.DisplayFormat).HasMaxLength(50);
 
         // DEFAULT-и з іменами за 02a-db-schema.md: безіменне обмеження

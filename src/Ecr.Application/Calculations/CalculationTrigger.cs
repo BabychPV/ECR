@@ -85,9 +85,15 @@ public sealed class CalculationTrigger(
     /// з рядка стану. Наступне читання — лише для пар, що пройшли попереднє (як поштучно: закритий період далі не читається).
     /// Сторож рівності зі старим поштучним шляхом — <c>CalculationTriggerBatchTests</c>.
     /// </remarks>
-    public async Task<IReadOnlyDictionary<CalculationTarget, string>> RequestManyAsync(
+    public Task<IReadOnlyDictionary<CalculationTarget, string>> RequestManyAsync(
         IReadOnlyCollection<CalculationTarget> targets, CascadeOrigins origins, CancellationToken ct)
+        => RequestManyAsync(targets, [], origins, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<CalculationTarget, string>> RequestManyAsync(
+        IReadOnlyCollection<CalculationTarget> targets, IReadOnlyCollection<int> sourceMonths, CascadeOrigins origins, CancellationToken ct)
     {
+        var months = CarriedMonths(sourceMonths);
         var queued = new Dictionary<CalculationTarget, string>();
         var pending = await FilterRecalculableAsync(targets, ct).ConfigureAwait(false);
 
@@ -95,7 +101,7 @@ public sealed class CalculationTrigger(
         if (jobs.EnqueuesInBatch && pending.Count > 0)
         {
             var jobIds = await jobs.EnqueueCoalescedManyAsync<IRecalculationJob>(
-                    [.. pending.Select(t => (AutoTargetOf(t.DocumentId, t.PeriodKey), SubmittedPayload(t.DocumentId, t.PeriodKey, origins: origins)))],
+                    [.. pending.Select(t => (AutoTargetOf(t.DocumentId, t.PeriodKey), SubmittedPayload(t.DocumentId, t.PeriodKey, sourceMonths: months, origins: origins)))],
                     ct, createdByUserId: null)
                 .ConfigureAwait(false);
             for (var i = 0; i < pending.Count; i++)
@@ -109,7 +115,7 @@ public sealed class CalculationTrigger(
         foreach (var target in pending)
         {
             queued[target] = await EnqueueSubmittedAsync(
-                    AutoTargetOf(target.DocumentId, target.PeriodKey), target.DocumentId, target.PeriodKey, ct, origins: origins)
+                    AutoTargetOf(target.DocumentId, target.PeriodKey), target.DocumentId, target.PeriodKey, ct, sourceMonths: months, origins: origins)
                 .ConfigureAwait(false);
         }
 
@@ -374,13 +380,16 @@ public sealed class CalculationTrigger(
             return null;
         }
 
-        // ✎ PERF-06b (D-572, live Quartz): і Quartz зливає місяці об'єднанням (QuartzSourceMonths) — не лише черга в базі.
-        int[]? months = jobs.MergesSourceMonths && sourceMonths.Count > 0 ? [.. sourceMonths.Distinct().Order()] : null;
         return await EnqueueSubmittedAsync(
-                AutoTargetOf(documentId, periodKey), documentId, periodKey, ct, sourceMonths: months,
+                AutoTargetOf(documentId, periodKey), documentId, periodKey, ct, sourceMonths: CarriedMonths(sourceMonths),
                 origins: personEdit ? CascadeOrigins.PersonEdit : CascadeOrigins.System)
             .ConfigureAwait(false);
     }
+
+    /// <summary>The months as the payload has them; <c>null</c> - not known, or the queue does not carry them: the whole year.</summary>
+    private int[]? CarriedMonths(IReadOnlyCollection<int> sourceMonths)
+        // ✎ PERF-06b (D-572, live Quartz): і Quartz зливає місяці об'єднанням (QuartzSourceMonths) — не лише черга в базі.
+        => jobs.MergesSourceMonths && sourceMonths.Count > 0 ? [.. sourceMonths.Distinct().Order()] : null;
 
     /// <inheritdoc />
     /// <remarks>
@@ -816,7 +825,7 @@ public sealed class CalculationTrigger(
 
     /// <summary>
     /// Правило «рахувати нічого» над прочитаними даними — одне для поштучного (<see cref="AllApprovedAsync"/>) і пакетного
-    /// (<see cref="RequestManyAsync"/>) шляху.
+    /// (<see cref="RequestManyAsync(IReadOnlyCollection{CalculationTarget}, CascadeOrigins, CancellationToken)"/>) шляху.
     /// </summary>
     private static bool AllApproved(
         IReadOnlyList<Domain.Entities.Workflow.ApprovalState> sheets,

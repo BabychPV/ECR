@@ -8,6 +8,8 @@ using Ecr.Infrastructure.Startup;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Quartz;
 
 namespace Ecr.Infrastructure;
@@ -120,6 +122,9 @@ public static class DependencyInjection
                         errorNumbersToAdd: [SqlStallClassifier.JobTargetNotLockedNumber]);
                 }
             }));
+
+        // First of all: whatever starts after it stamps by the clock of the database (DatabaseClock, registered below).
+        services.AddHostedService<DatabaseClockRefresher>();
 
         // F-13. Читач архіву, від якого залежать і NormalizedCellStore, і
         // RowStore (фолбек «гаряча схема порожня → перевір arc.*»); Scoped,
@@ -447,6 +452,7 @@ public static class DependencyInjection
             sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>(),
             sp.GetRequiredService<CacheLifetimes>()));
         services.AddSingleton<IAccessProfileInvalidator>(sp => sp.GetRequiredService<Caching.AccessProfileCache>());
+        services.AddSingleton<Caching.MonthMoveMemory>();
         services.AddSingleton<IRegistryEntryCache>(_ => new Caching.RegistryEntryCache(TimeProvider.System));
         // ⛔ V-06: назовні — обгортка, що підставляє профіль суб'єкта під час
         // симуляції. `SimulationService` отримує САМУ службу: обгортці він
@@ -560,6 +566,12 @@ public static class DependencyInjection
             // жоден статус про це не сказав би.
             options.WaitForJobsToComplete = true;
         });
+
+        // The wait above has no limit of its own: the stop ends with the limit of the host, whatever a job does.
+        var quartzService = services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(QuartzHostedService));
+        services[services.IndexOf(quartzService)] = ServiceDescriptor.Singleton<IHostedService>(sp => new Jobs.QuartzStopWithinLimit(
+            ActivatorUtilities.CreateInstance<QuartzHostedService>(sp), sp.GetRequiredService<ISchedulerFactory>(),
+            sp.GetRequiredService<ILogger<Jobs.QuartzStopWithinLimit>>()));
 
         // ⚠ Місток Quartz → IBackgroundJob. Transient, бо Quartz створює
         // екземпляр на кожен запуск; свій scope задача відкриває сама.
@@ -959,7 +971,10 @@ public static class DependencyInjection
         services.AddSingleton<Domain.Services.PeriodStateCalculator>();
 
         services.AddSingleton<ISqlCapabilities>(_ => new SqlCapabilitiesProbe());
-        services.AddSingleton<IClock, SystemClock>();
+
+        // The moments that programs on different machines compare with each other follow the clock of the database.
+        services.AddSingleton(_ => new DatabaseClock(new SystemClock()));
+        services.AddSingleton<IClock>(sp => sp.GetRequiredService<DatabaseClock>());
 
         // ⚠ IExternalDataSink НЕ реєструється: його не існує (D-44).
         return services;

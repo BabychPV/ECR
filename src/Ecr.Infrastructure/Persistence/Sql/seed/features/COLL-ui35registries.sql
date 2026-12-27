@@ -111,7 +111,8 @@ SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
     (N'registries.list.usedIn', N'en', N'Used in', N'In templates'),
     (N'registries.list.usedIn', N'ru', N'Где используется', N'В шаблонах'),
     (N'registries.list.usedIn', N'kz', N'Қайда қолданылады', N'Үлгілерде'),
-    (N'registries.usageTotal', N'en', N'{total} references', N'{total} references of all kinds'),
+    (N'registries.usageTotal', N'en', N'{total} references', N'References of all kinds: {total}'),
+    (N'registries.usageTotal', N'en', N'{total} references of all kinds', N'References of all kinds: {total}'), -- F177: it said "1 references"
     (N'registries.usageTotal', N'ru', N'Ссылок: {total}', N'Ссылок всех видов: {total}'),
     (N'registries.usageTotal', N'kz', N'Сілтемелер: {total}', N'Барлық түрдегі сілтемелер: {total}')
        ) AS v ([Key], Lang, OldVal, NewVal)

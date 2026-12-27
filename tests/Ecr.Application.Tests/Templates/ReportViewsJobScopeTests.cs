@@ -13,6 +13,7 @@ using Ecr.Infrastructure.Reporting;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Xunit;
 
@@ -108,6 +109,46 @@ public sealed class ReportViewsJobScopeTests(SqlServerFixture sql)
         Assert.Equal("too wide", failure.Message);
         await generator.Received(1).GenerateStableViewsAsync(templateId, version, Arg.Any<CancellationToken>());
         await datasets.Received(1).GenerateAsync(null, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>A view that was made but had to leave something out says so in the log of the job, by the name of the view.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_warning_of_a_view_that_was_made_is_in_the_log()
+    {
+        var (templateId, version) = await ArrangeDraftAsync($"W{_tag}", "1");
+        await PublishAsync(version, new ReportViewStatus(), Substitute.For<IBackgroundJobScheduler>());
+        var datasets = Substitute.For<IReportDatasetViewGenerator>();
+        datasets.GenerateRegistryViewsAsync(null, Arg.Any<CancellationToken>())
+            .Returns(Made(new DatasetViewResult("reg_ONE", "Unchanged", "3 names left out"), new DatasetViewResult("reg_TWO", "Created", null)));
+        datasets.GenerateHeaderViewsAsync(null, Arg.Any<CancellationToken>()).Returns(Made(new DatasetViewResult("hdr_ONE", "Altered", "4 names left out")));
+        datasets.GenerateAsync(null, Arg.Any<CancellationToken>()).Returns(Made());
+        var log = new Lines();
+
+        await using var db = sql.CreateContext();
+        await new ReportViewsJob(db, Substitute.For<IReportViewGenerator>(), new ReportViewStatus(), datasets, log)
+            .ExecuteAsync(new ReportViewsTask(templateId), Substitute.For<IJobProgress>(), CancellationToken.None);
+
+        Assert.Collection(
+            log.All,
+            line => Assert.True(line.Contains("reg_ONE", StringComparison.Ordinal) && line.Contains("3 names left out", StringComparison.Ordinal), line),
+            line => Assert.True(line.Contains("hdr_ONE", StringComparison.Ordinal) && line.Contains("4 names left out", StringComparison.Ordinal), line));
+    }
+
+    private static Task<IReadOnlyList<DatasetViewResult>> Made(params DatasetViewResult[] views) => Task.FromResult<IReadOnlyList<DatasetViewResult>>(views);
+
+    private sealed class Lines : ILogger<ReportViewsJob>
+    {
+        public List<string> All { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => All.Add(formatter(state, exception));
     }
 
     // ── підготовка ───────────────────────────────────────────────────────────

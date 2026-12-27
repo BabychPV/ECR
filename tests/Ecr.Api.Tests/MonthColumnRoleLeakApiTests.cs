@@ -313,11 +313,14 @@ public sealed class MonthColumnRoleLeakApiTests(SqlServerFixture sql)
             Assert.True(full.Contains(Digits(secrets[alias]), StringComparison.Ordinal), $"admin {alias}: {full}");
         }
 
-        // До Q-17 (і з вимкненим прапором) межі «без періоду» для ролі, звуженої періодом, порожні: compare лишається
-        // на безпечному боці й не віддає їй нічого. Прапор НЕ повинен цього міняти ні в який бік.
+        // The comparison of a month shows a role the columns the grid of that month shows it, no more and no fewer. With the switch off
+        // the grid of October shows all columns kept in October's table.
+        var grid = await scoped.GetStringAsync(new Uri(
+            $"/api/v1/documents/{s.Doc.DocumentId}/tables/{s.Doc.TableInstanceId}", UriKind.Relative)).ConfigureAwait(true);
         foreach (var alias in aliases)
         {
-            Assert.DoesNotContain(Digits(secrets[alias]), narrow, StringComparison.Ordinal);
+            Assert.True(grid.Contains(Digits(secrets[alias]), StringComparison.Ordinal), $"grid {alias}: {grid}");
+            Assert.True(narrow.Contains(Digits(secrets[alias]), StringComparison.Ordinal), $"role {alias}: {narrow}");
         }
     }
 

@@ -29,7 +29,7 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 /// calculated May cell is credited to A instead of B.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class DocumentCellsByPermitViewTests(SqlServerFixture sql)
+public sealed partial class DocumentCellsByPermitViewTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
     private const int Period = 202601;
@@ -174,55 +174,20 @@ public sealed class DocumentCellsByPermitViewTests(SqlServerFixture sql)
 
         Assert.Equal(Expected(archived: false), await ReadAsync());
 
-        var instances = $"SELECT i.Id FROM doc.TableInstance AS i WHERE i.DocumentId = {kit.DocumentId}";
-        var archivedInstances = $"SELECT i.Id FROM arc.TableInstance AS i WHERE i.DocumentId = {kit.DocumentId}";
         try
         {
             // Копія в архів тими самими Id (як крок 1 arc.usp_ArchiveYear): екземпляр в ОБОХ схемах — рядки рівно раз, гарячі.
-            await QueryAsync($"""
-                INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
-                SELECT i.PeriodKey, i.Id, i.DocumentId, i.TableDefId, i.CreatedAt, i.ModifiedAt, i.SheetCopyId
-                  FROM doc.TableInstance AS i WHERE i.DocumentId = {kit.DocumentId};
-                INSERT INTO arc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, ModifiedAt, IsOrphaned)
-                SELECT r.PeriodKey, r.Id, r.TableInstanceId, r.RowKey, r.RowDefId, r.Ordinal, r.IsDeleted, r.ModifiedAt, r.IsOrphaned
-                  FROM doc.TableRow AS r WHERE r.TableInstanceId IN ({instances});
-                INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric, ValueDate,
-                                           ValueBool, ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
-                SELECT c.PeriodKey, c.TableRowId, c.ColumnDefId, c.TableDefId, c.ValueString, c.ValueNumeric, c.ValueDate,
-                       c.ValueBool, c.ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
-                  FROM doc.CellValue AS c
-                 WHERE c.TableRowId IN (SELECT r.Id FROM doc.TableRow AS r WHERE r.TableInstanceId IN ({instances}));
-                INSERT INTO arc.CellPermitPart (PeriodKey, Id, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo,
-                                                RegistryEntryId, DayFrom, DayTo, ValueNumeric)
-                SELECT q.PeriodKey, q.Id, q.DocumentId, q.TableDefId, q.SheetCopyId, q.RowKey, q.ColumnDefId, q.PartNo,
-                       q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric
-                  FROM doc.CellPermitPart AS q WHERE q.DocumentId = {kit.DocumentId};
-                SELECT 1;
-                """);
+            await CopyToArchiveAsync(kit);
             Assert.Equal(Expected(archived: false), await ReadAsync());
 
             // Гарячих рядків більше немає (як після TRUNCATE партицій) — ті самі рядки з архіву.
-            await QueryAsync($"""
-                DELETE FROM doc.CellPermitPart WHERE DocumentId = {kit.DocumentId};
-                DELETE c FROM doc.CellValue AS c
-                 WHERE c.TableRowId IN (SELECT r.Id FROM doc.TableRow AS r WHERE r.TableInstanceId IN ({instances}));
-                DELETE FROM doc.TableRow WHERE TableInstanceId IN ({instances});
-                DELETE FROM doc.TableInstance WHERE DocumentId = {kit.DocumentId};
-                SELECT 1;
-                """);
+            await RemoveLiveAsync(kit);
             Assert.Equal(Expected(archived: true), await ReadAsync());
         }
         finally
         {
             // Архівні рядки цього тесту не мають лишатися тестам архіву/повернення (ті рахують партицію цілком).
-            await QueryAsync($"""
-                DELETE FROM arc.CellPermitPart WHERE DocumentId = {kit.DocumentId};
-                DELETE c FROM arc.CellValue AS c
-                 WHERE c.TableRowId IN (SELECT r.Id FROM arc.TableRow AS r WHERE r.TableInstanceId IN ({archivedInstances}));
-                DELETE FROM arc.TableRow WHERE TableInstanceId IN ({archivedInstances});
-                DELETE FROM arc.TableInstance WHERE DocumentId = {kit.DocumentId};
-                SELECT 1;
-                """);
+            await RemoveArchivedAsync(kit);
         }
     }
 
@@ -633,6 +598,51 @@ public sealed class DocumentCellsByPermitViewTests(SqlServerFixture sql)
         Assert.Equal([$"2|A{tag}|4", $"3|B{tag}|12"], await RowsAsync($"Me{tag}", DatasetJoinKey.AsOfPeriodEnd));
     }
 
+    /// <summary>The document's tables, rows, cells and parts also in the archive, under the same keys: the state in the middle of a transfer.</summary>
+    private Task<List<object?[]>> CopyToArchiveAsync(Kit kit)
+        => QueryAsync($"""
+            INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
+            SELECT i.PeriodKey, i.Id, i.DocumentId, i.TableDefId, i.CreatedAt, i.ModifiedAt, i.SheetCopyId
+              FROM doc.TableInstance AS i WHERE i.DocumentId = {kit.DocumentId};
+            INSERT INTO arc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, ModifiedAt, IsOrphaned)
+            SELECT r.PeriodKey, r.Id, r.TableInstanceId, r.RowKey, r.RowDefId, r.Ordinal, r.IsDeleted, r.ModifiedAt, r.IsOrphaned
+              FROM doc.TableRow AS r WHERE r.TableInstanceId IN (SELECT i.Id FROM doc.TableInstance AS i WHERE i.DocumentId = {kit.DocumentId});
+            INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric, ValueDate,
+                                       ValueBool, ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
+            SELECT c.PeriodKey, c.TableRowId, c.ColumnDefId, c.TableDefId, c.ValueString, c.ValueNumeric, c.ValueDate,
+                   c.ValueBool, c.ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
+              FROM doc.CellValue AS c
+             WHERE c.TableRowId IN (SELECT r.Id FROM doc.TableRow AS r WHERE r.TableInstanceId IN (SELECT i.Id FROM doc.TableInstance AS i WHERE i.DocumentId = {kit.DocumentId}));
+            INSERT INTO arc.CellPermitPart (PeriodKey, Id, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo,
+                                            RegistryEntryId, DayFrom, DayTo, ValueNumeric)
+            SELECT q.PeriodKey, q.Id, q.DocumentId, q.TableDefId, q.SheetCopyId, q.RowKey, q.ColumnDefId, q.PartNo,
+                   q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric
+              FROM doc.CellPermitPart AS q WHERE q.DocumentId = {kit.DocumentId};
+            SELECT 1;
+            """);
+
+    /// <summary>The live copy goes, as after the partition is emptied.</summary>
+    private Task<List<object?[]>> RemoveLiveAsync(Kit kit)
+        => QueryAsync($"""
+            DELETE FROM doc.CellPermitPart WHERE DocumentId = {kit.DocumentId};
+            DELETE c FROM doc.CellValue AS c
+             WHERE c.TableRowId IN (SELECT r.Id FROM doc.TableRow AS r WHERE r.TableInstanceId IN (SELECT i.Id FROM doc.TableInstance AS i WHERE i.DocumentId = {kit.DocumentId}));
+            DELETE FROM doc.TableRow WHERE TableInstanceId IN (SELECT i.Id FROM doc.TableInstance AS i WHERE i.DocumentId = {kit.DocumentId});
+            DELETE FROM doc.TableInstance WHERE DocumentId = {kit.DocumentId};
+            SELECT 1;
+            """);
+
+    /// <summary>Nothing of the document stays in the archive for the tests that count a whole partition.</summary>
+    private Task<List<object?[]>> RemoveArchivedAsync(Kit kit)
+        => QueryAsync($"""
+            DELETE FROM arc.CellPermitPart WHERE DocumentId = {kit.DocumentId};
+            DELETE c FROM arc.CellValue AS c
+             WHERE c.TableRowId IN (SELECT r.Id FROM arc.TableRow AS r WHERE r.TableInstanceId IN (SELECT i.Id FROM arc.TableInstance AS i WHERE i.DocumentId = {kit.DocumentId}));
+            DELETE FROM arc.TableRow WHERE TableInstanceId IN (SELECT i.Id FROM arc.TableInstance AS i WHERE i.DocumentId = {kit.DocumentId});
+            DELETE FROM arc.TableInstance WHERE DocumentId = {kit.DocumentId};
+            SELECT 1;
+            """);
+
     private sealed record Kit(
         long DocumentId, int T, int H, Dictionary<string, int> Col, int HeaderField, long A, long B, int UserId);
 
@@ -692,6 +702,10 @@ public sealed class DocumentCellsByPermitViewTests(SqlServerFixture sql)
         }
 
         cols["Q"] = new ColumnDef(t.Id, EcrCode.Create("Q"), Name("Q"), 20, CellDataType.Decimal);   // C-10: колонка БЕЗ місяця
+        // F171: numbers of template formulas, one of no month and one of March.
+        cols["CALC"] = new ColumnDef(t.Id, EcrCode.Create("CALC"), Name("CALC"), 40, CellDataType.Formula);
+        cols["CF_M03"] = new ColumnDef(t.Id, EcrCode.Create("CF_M03"), Name("CF_M03"), 41, CellDataType.Formula);
+        cols["CF_M03"].SetMonth(true, 3);
         cols["H.M02"] = Month(h.Id, 2, 1);
         cols["H.M03"] = Month(h.Id, 3, 2);
         db.ColumnDefs.AddRange(cols.Values);

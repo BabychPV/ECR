@@ -233,6 +233,11 @@ public sealed record StructureChangeView(
 /// перевіряє межі кожного місяця; місяць із вужчими межами йде парами <paramref name="OwnerPeriodColumns"/>). Діє лише
 /// разом із <paramref name="PeriodKey"/>; <c>null</c> або порожньо — як без нього.
 /// </param>
+/// <param name="MonthColumns">
+/// The columns the reader sees, month by month, when they are not the same in every month: a change is found only by its own month and
+/// column, a month outside every span has none. <paramref name="VisibleColumnIds"/> is then the union of all of them and does not
+/// open anything by itself. <c>null</c> - the same columns in every month.
+/// </param>
 public sealed record CellChangeFilter(
     DateTime From,
     DateTime To,
@@ -250,7 +255,8 @@ public sealed record CellChangeFilter(
     IReadOnlyList<int>? ColumnLineage = null,
     IReadOnlyList<CellChangeOwnerColumns>? OwnerPeriodColumns = null,
     IReadOnlyList<int>? OtherPeriodKeys = null,
-    string? AuthorKey = null)
+    string? AuthorKey = null,
+    IReadOnlyList<CellChangeMonthColumns>? MonthColumns = null)
 {
     /// <summary>The filter addresses EXACTLY ONE cell — document, row and column.</summary>
     /// <remarks>
@@ -278,6 +284,18 @@ public sealed record CellChangeFilter(
 /// <param name="PeriodKey">Owner period (key of <c>aud.CellChange.PeriodKey</c>).</param>
 /// <param name="ColumnDefIds">Columns of this owner.</param>
 public sealed record CellChangeOwnerColumns(int PeriodKey, IReadOnlyList<int> ColumnDefIds);
+
+/// <summary>Months with the same visible columns (<see cref="CellChangeFilter.MonthColumns"/>).</summary>
+/// <param name="Spans">First and last month of each span, both included.</param>
+/// <param name="ColumnDefIds">Columns the reader sees in them.</param>
+public sealed record CellChangeMonthColumns(IReadOnlyList<(int From, int To)> Spans, IReadOnlyList<int> ColumnDefIds)
+{
+    /// <summary>Whether a change of this month and column may be shown.</summary>
+    /// <param name="periodKey">Month of the change.</param>
+    /// <param name="columnDefId">Its column.</param>
+    public bool Holds(int periodKey, int columnDefId)
+        => Spans.Any(s => periodKey >= s.From && periodKey <= s.To) && ColumnDefIds.Contains(columnDefId);
+}
 
 /// <summary>Filter of the general journal of structural changes (<c>BE-16</c>).</summary>
 /// <remarks>

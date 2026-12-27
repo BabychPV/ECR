@@ -7,84 +7,199 @@ namespace Ecr.Infrastructure.Persistence;
 /// The part of a source fingerprint that covers the numbers of a month kept outside the instance of that month. In a yearly layout with
 /// a column per month the source reader (<see cref="SourceDocumentCompositionReader.OwnerFirst"/>) takes March from the instance of March
 /// and, where that has no number, from another one: a year that was moved as one document has all its months in the first instance. The
-/// fingerprint of March covered only the instance of March, so a change of such a number woke nobody (H04).
+/// fingerprint of March covered only the instance of March, so a change of such a number woke nobody (H04). With a page for each month the
+/// pages have all month columns too, and the reader takes the first number it finds, so January's may be the one of March as well (F104). The
+/// same goes for the results of the calculation of January for March.
 /// </summary>
 internal sealed partial class DocumentSourceIssues
 {
     /// <summary>Marker of this part; it is always the last one.</summary>
-    internal const string MonthCopiesMarker = "|M:";
+    internal const string MonthCopiesMarker = "|N:";
+
+    /// <summary>The part as it was before F104: only the first instance of the year, another hash.</summary>
+    private const string FormerMonthCopiesMarker = "|M:";
+
+    /// <summary>
+    /// The pages of the year whose numbers count, by table: every page, of a yearly layout only the first instance of the table. One seek for a
+    /// page of a document, not one for each of its tables.
+    /// </summary>
+    private static readonly string Pages = string.Create(
+        System.Globalization.CultureInfo.InvariantCulture,
+        $"""
+        SELECT f.D, f.Y, f.T, f.Routed, f.PeriodKey, f.Id
+          FROM (SELECT y.D, y.Y, mt.T, mt.Routed, a.PeriodKey, a.Id, MIN(a.PeriodKey) OVER (PARTITION BY y.D, y.Y, mt.T) AS FirstKey
+                  FROM ({AskedYears}) AS y
+                 INNER LOOP JOIN doc.Document AS d ON d.Id = y.D
+                 INNER LOOP JOIN doc.Project AS p ON p.Id = d.ProjectId AND p.PeriodKind = {(byte)PeriodKind.Monthly}
+                 CROSS JOIN {MonthNumbers} AS every (N)
+                 INNER LOOP JOIN doc.TableInstance AS a WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                       ON a.PeriodKey = y.Y * 100 + every.N AND a.DocumentId = y.D AND a.SheetCopyId IS NULL
+                 INNER HASH JOIN
+                       (SELECT t.D, t.T, CASE WHEN EXISTS ({YearLayoutTable}) THEN 1 ELSE 0 END AS Routed FROM t WHERE EXISTS ({MonthColumnsTable})) AS mt
+                       ON mt.D = a.DocumentId AND mt.T = a.TableDefId) AS f
+         WHERE f.Routed = 0 OR f.PeriodKey = f.FirstKey
+        """);
+
+    /// <summary>
+    /// The live rows of <see cref="Pages"/>. The instances of a page are created together, so their ids follow each other: every unbroken run of ids is
+    /// one seek. The cells are read the same way by the ids of the rows. An id that stands alone is a seek of its own, as before.
+    /// </summary>
+    private static readonly string PageRows = string.Create(
+        System.Globalization.CultureInfo.InvariantCulture,
+        $"""
+        SELECT r.PeriodKey, r.Id, r.TableInstanceId, r.RowKey
+          FROM (SELECT g.PeriodKey, MIN(g.Id) AS Lo, MAX(g.Id) AS Hi
+                  FROM (SELECT i.PeriodKey, i.Id, i.Id - DENSE_RANK() OVER (PARTITION BY i.PeriodKey ORDER BY i.Id) AS Grp
+                          FROM ({Pages}) AS i) AS g
+                 GROUP BY g.PeriodKey, g.Grp) AS b
+         INNER LOOP JOIN doc.TableRow AS r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
+               ON r.PeriodKey = b.PeriodKey AND r.TableInstanceId BETWEEN b.Lo AND b.Hi AND r.IsDeleted = 0
+        """);
 
     /// <summary>
     /// Follows <see cref="SourceFingerprintSql"/> as one more part of the same statement: one row for each asked period of a source with
     /// month columns in a monthly project, without such numbers too, so that a state without the part is known to be an older one.
     /// </summary>
     /// <remarks>
-    /// Read are the cells of the first instance of the year only: that is where the numbers of a moved year are, and the grid writes
-    /// each month to its own instance. A number counts only while the month itself has none for the same row and column.
+    /// With a page for each month every page of the year is read, and only its numbers of other months count. In a yearly layout only the first
+    /// instance is: that is where the numbers of a moved year are, and the grid writes each month to its own instance. There a number counts only
+    /// while the month itself has none for the same row and column, and the results are left out: each month calculates its own.
+    /// One hash for each number and one sum: the sum of a month does not depend on the order, and its text says the page (a result: with a
+    /// minus), the row and the column, so numbers that change places show.
+    /// The price (F244): the pages are read as runs of rows, and what is joined to them by a hash, not by a seek for each row or result. A source of
+    /// 20 tables with 300 rows on each of twelve pages: 304,117 -> 16,585 pages, with results 2,037,829 -> 327,861. The callers ask for all twelve
+    /// months, so the hashes are most of the time that is left. <c>ISNULL</c> has them calculated once: SUM of a value that may be null counts its
+    /// nulls too and calculated each hash twice. <c>HASH GROUP</c>: the server expects a few numbers and would sort all of them outside the memory.
+    /// The memory (F253): the first side of a hash join is kept in memory, so the results come last in every join of their part.
+    /// <c>DISABLE_OPTIMIZED_NESTED_LOOP</c>: no sort of the results before they are looked up. <c>MAX_GRANT_PERCENT</c>: a full edition works in
+    /// batches from 131,072 results on and gave each hash its share of the whole estimate, 625 MB for 14 used; one percent leaves it the least
+    /// its hashes need, 30 MB (14 without batches). <c>MAXDOP 1</c>: each thread takes that least again, 176 MB for six; a recalculation reads
+    /// with one thread anyway, but <see cref="RecalcQueryHintInterceptor"/> leaves alone a statement that has hints of its own. All of them exist
+    /// from SQL Server 2016 SP1 on. <c>DISALLOW_BATCH_MODE</c> would be an error before 2019.
     /// </remarks>
     internal static readonly string MonthCopiesSql = string.Create(
         System.Globalization.CultureInfo.InvariantCulture,
         $"""
         UNION ALL
-        SELECT s.D, s.P, CONCAT(N'{MonthCopiesMarker}', ISNULL(m.Cnt, 0), N':', m.A, N':', m.B)
+        SELECT s.D, s.P, CONCAT(N'{MonthCopiesMarker}', ISNULL(m.Cnt, 0), N':', m.H)
           FROM s
           JOIN (SELECT DISTINCT y.D, y.Y
-                  FROM (SELECT DISTINCT s.D, s.P / 100 AS Y FROM s) AS y
+                  FROM ({AskedYears}) AS y
                   JOIN doc.Document AS d ON d.Id = y.D
                   JOIN doc.Project AS p ON p.Id = d.ProjectId AND p.PeriodKind = {(byte)PeriodKind.Monthly}
-                 WHERE EXISTS (SELECT 1 FROM t WHERE t.D = y.D AND EXISTS ({YearLayoutTable}))) AS routed
+                 WHERE EXISTS (SELECT 1 FROM t WHERE t.D = y.D AND EXISTS ({MonthColumnsTable}))) AS routed
                ON routed.D = s.D AND routed.Y = s.P / 100
           LEFT HASH JOIN
                (SELECT x.D, x.Y, x.MonthNumber, COUNT_BIG(*) AS Cnt,
-                       SUM(CAST(CAST(SUBSTRING(h.H, 1, 8) AS bigint) AS decimal(38, 0))) AS A,
-                       SUM(CAST(CAST(SUBSTRING(h.H, 9, 8) AS bigint) AS decimal(38, 0))) AS B
-                  FROM (SELECT y.D, y.Y, t.T, r.RowKey, c.ColumnDefId, cd.MonthNumber, c.ValueNumeric
-                          FROM (SELECT DISTINCT s.D, s.P / 100 AS Y FROM s) AS y
-                         INNER LOOP JOIN doc.Document AS d ON d.Id = y.D
-                         INNER LOOP JOIN doc.Project AS p ON p.Id = d.ProjectId AND p.PeriodKind = {(byte)PeriodKind.Monthly}
-                         INNER LOOP JOIN t ON t.D = y.D AND EXISTS ({YearLayoutTable})
-                         CROSS APPLY (SELECT TOP (1) i.PeriodKey, i.Id
-                                        FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS n (N)
-                                       INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId, TableDefId)))
-                                             ON i.PeriodKey = y.Y * 100 + n.N AND i.DocumentId = y.D AND i.TableDefId = t.T
-                                       WHERE i.SheetCopyId IS NULL
-                                       ORDER BY n.N) AS a
-                         INNER LOOP JOIN doc.TableRow AS r WITH (FORCESEEK, INDEX (IX_TableRow_Live))
-                               ON r.PeriodKey = a.PeriodKey AND r.TableInstanceId = a.Id AND r.IsDeleted = 0
-                         INNER LOOP JOIN doc.CellValue AS c WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))
-                               ON c.PeriodKey = a.PeriodKey AND c.TableRowId = r.Id AND c.ValueNumeric IS NOT NULL AND c.IsEmpty = 0
-                         INNER LOOP JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId AND cd.IsMonthColumn = 1 AND cd.IsDeleted = 0
-                                                            AND cd.MonthNumber <> a.PeriodKey % 100
-                         WHERE NOT EXISTS (SELECT 1
+                       SUM(ISNULL(CAST(CAST(SUBSTRING(HASHBYTES('SHA2_256', CAST(x.Page AS binary(4)) + CAST(x.ColumnDefId AS binary(4))
+                                                                     + CAST(x.Number AS binary(20)) + CAST(x.RowKey AS varbinary(400))), 1, 8)
+                                     AS bigint) AS decimal(38, 0)), 0)) AS H
+                  FROM (SELECT v.D, v.Y, v.PeriodKey AS Page, v.RowKey, v.ColumnDefId, v.MonthNumber, v.ValueNumeric AS Number
+                          FROM (SELECT o.D, o.Y, o.T, o.Routed, o.PeriodKey, o.RowKey, o.ColumnDefId, o.ValueNumeric, cd.MonthNumber
+                                  FROM ({AskedColumns}) AS cd
+                                 INNER HASH JOIN
+                                       (SELECT pr.D, pr.Y, pr.T, pr.Routed, pr.PeriodKey, pr.RowKey, n.ColumnDefId, n.ValueNumeric
+                                          FROM (SELECT pg.D, pg.Y, pg.T, pg.Routed, r.PeriodKey, r.Id, r.RowKey
+                                                  FROM ({Pages}) AS pg
+                                                 INNER HASH JOIN ({PageRows}) AS r ON r.PeriodKey = pg.PeriodKey AND r.TableInstanceId = pg.Id) AS pr
+                                         INNER HASH JOIN
+                                               (SELECT c.PeriodKey, c.TableRowId, c.ColumnDefId, c.ValueNumeric
+                                                  FROM (SELECT g.PeriodKey, MIN(g.Id) AS Lo, MAX(g.Id) AS Hi
+                                                          FROM (SELECT w.PeriodKey, w.Id, w.Id - DENSE_RANK() OVER (PARTITION BY w.PeriodKey ORDER BY w.Id) AS Grp
+                                                                  FROM ({PageRows}) AS w) AS g
+                                                         GROUP BY g.PeriodKey, g.Grp) AS b
+                                                 INNER LOOP JOIN doc.CellValue AS c WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))
+                                                       ON c.PeriodKey = b.PeriodKey AND c.TableRowId BETWEEN b.Lo AND b.Hi
+                                                      AND c.ValueNumeric IS NOT NULL AND c.IsEmpty = 0) AS n
+                                               ON n.PeriodKey = pr.PeriodKey AND n.TableRowId = pr.Id) AS o
+                                       ON o.ColumnDefId = cd.Id AND cd.MonthNumber <> o.PeriodKey % 100) AS v
+                         -- CASE, not OR: the numbers of a page for each month pass by without a look at the rest.
+                         WHERE 1 = CASE WHEN v.Routed = 0 THEN 1
+                                        WHEN EXISTS (SELECT 1
                                              FROM doc.TableInstance AS oi WITH (FORCESEEK)
                                             INNER LOOP JOIN doc.TableRow AS o WITH (FORCESEEK)
-                                                  ON o.PeriodKey = oi.PeriodKey AND o.TableInstanceId = oi.Id AND o.RowKey = r.RowKey AND o.IsDeleted = 0
+                                                  ON o.PeriodKey = oi.PeriodKey AND o.TableInstanceId = oi.Id AND o.RowKey = v.RowKey AND o.IsDeleted = 0
                                             INNER LOOP JOIN doc.CellValue AS oc WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId, ColumnDefId)))
-                                                  ON oc.PeriodKey = o.PeriodKey AND oc.TableRowId = o.Id AND oc.ColumnDefId = c.ColumnDefId
-                                            WHERE oi.PeriodKey = y.Y * 100 + cd.MonthNumber AND oi.DocumentId = y.D AND oi.TableDefId = t.T
-                                              AND oi.SheetCopyId IS NULL AND oc.ValueNumeric IS NOT NULL AND oc.IsEmpty = 0)) AS x
-                 CROSS APPLY (SELECT HASHBYTES('SHA2_256', CONCAT(x.T, N'|', x.RowKey, N'|', x.ColumnDefId, N'|',
-                                                                  CONVERT(nvarchar(80), x.ValueNumeric))) AS H) AS h
+                                                  ON oc.PeriodKey = o.PeriodKey AND oc.TableRowId = o.Id AND oc.ColumnDefId = v.ColumnDefId
+                                            WHERE oi.PeriodKey = v.Y * 100 + v.MonthNumber AND oi.DocumentId = v.D AND oi.TableDefId = v.T
+                                              AND oi.SheetCopyId IS NULL AND oc.ValueNumeric IS NOT NULL AND oc.IsEmpty = 0) THEN 0
+                                        ELSE 1 END
+                        UNION ALL
+                        SELECT res.D, res.Y, -res.PeriodKey, res.SourceRowKey, cd.Id, cd.MonthNumber, res.[Value]
+                          FROM ({AskedColumns}) AS cd
+                         INNER HASH JOIN
+                               ((SELECT def.TableDefId, def.RowKey
+                                  FROM ({AskedTables}) AS mt
+                                 INNER LOOP JOIN cfg.RowDef AS def WITH (FORCESEEK) ON def.TableDefId = mt.T
+                                 WHERE def.IsDeleted = 0 AND def.CalculationRole <> 0) AS rd
+                         INNER HASH JOIN
+                               (({Pages}) AS pg
+                         INNER HASH JOIN
+                               (SELECT y.D, y.Y, own.PeriodKey, own.TableInstanceId, own.SourceRowKey, own.OutputCode, own.[Value]
+                                  FROM ({AskedYears}) AS y
+                                 INNER LOOP JOIN doc.Document AS d ON d.Id = y.D
+                                 INNER LOOP JOIN doc.Project AS p ON p.Id = d.ProjectId AND p.PeriodKind = {(byte)PeriodKind.Monthly}
+                                 CROSS JOIN {MonthNumbers} AS n (N)
+                                 INNER LOOP JOIN calc.CalculationRun AS cr WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey)))
+                                       ON cr.Status = N'Current' AND cr.ProjectId = d.ProjectId AND cr.PeriodKey = y.Y * 100 + n.N
+                                      AND (cr.DocumentId = y.D
+                                           OR (cr.DocumentId IS NULL
+                                               AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                                                WHERE own.Status = N'Current' AND own.ProjectId = d.ProjectId AND own.PeriodKey = y.Y * 100 + n.N
+                                                                  AND own.DocumentId = y.D)))
+                                 INNER LOOP JOIN calc.CalculationResult AS own WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                                       ON own.PeriodKey = cr.PeriodKey AND own.DocumentId = y.D AND own.CalculationRunId = cr.Id) AS res
+                               ON pg.PeriodKey = res.PeriodKey AND pg.Id = res.TableInstanceId AND pg.D = res.D AND pg.Routed = 0)
+                               ON rd.TableDefId = pg.T AND rd.RowKey = res.SourceRowKey)
+                               ON cd.TableDefId = pg.T AND cd.Code = res.OutputCode AND cd.MonthNumber <> res.PeriodKey % 100) AS x
                  GROUP BY x.D, x.Y, x.MonthNumber) AS m
                ON m.D = s.D AND m.Y = s.P / 100 AND m.MonthNumber = s.P % 100
+        OPTION (HASH GROUP, MAXDOP 1, MAX_GRANT_PERCENT = 1, USE HINT ('DISABLE_OPTIMIZED_NESTED_LOOP'))
         """);
 
     /// <summary>The whole statement of the fingerprints. Stands after <see cref="MonthCopiesSql"/>: fields are set in the order of the file.</summary>
     private static readonly string FingerprintsSql = SourceFingerprintSql + "\n" + MonthCopiesSql;
 
-    /// <summary>Whether table <c>t.T</c> has a yearly layout with month columns.</summary>
+    /// <summary>The sources with the years of their asked months, each once. A row number, not DISTINCT: under HASH GROUP that is one hash more, a megabyte.</summary>
+    private const string AskedYears =
+        "SELECT f.D, f.Y FROM (SELECT s.D, s.P / 100 AS Y, ROW_NUMBER() OVER (PARTITION BY s.D, s.P / 100 ORDER BY s.P) AS N FROM s) AS f WHERE f.N = 1";
+
+    /// <summary>The asked tables, each once; the same way as <see cref="AskedYears"/>.</summary>
+    private const string AskedTables =
+        "SELECT f.T FROM (SELECT t.T, ROW_NUMBER() OVER (PARTITION BY t.T ORDER BY t.D) AS N FROM t) AS f WHERE f.N = 1";
+
+    /// <summary>The month columns of the asked tables, of the asked months only: no other number is kept or hashed.</summary>
+    private const string AskedColumns =
+        $"""
+        SELECT mc.Id, mc.TableDefId, mc.Code, mc.MonthNumber
+          FROM ({AskedTables}) AS mt
+         INNER LOOP JOIN cfg.ColumnDef AS mc WITH (FORCESEEK) ON mc.TableDefId = mt.T
+         WHERE mc.IsMonthColumn = 1 AND mc.IsDeleted = 0 AND mc.MonthNumber IN (SELECT s.P % 100 FROM s)
+        """;
+
+    /// <summary>The months of a year.</summary>
+    private const string MonthNumbers = "(VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12))";
+
+    /// <summary>Whether table <c>t.T</c> has month columns.</summary>
+    private const string MonthColumnsTable =
+        """
+        SELECT 1
+          FROM cfg.ColumnDef AS mc WITH (FORCESEEK)
+         WHERE mc.TableDefId = t.T AND mc.IsMonthColumn = 1 AND mc.IsDeleted = 0 AND mc.MonthNumber IS NOT NULL
+        """;
+
+    /// <summary>Whether table <c>t.T</c> belongs to a template version with a yearly layout.</summary>
     private const string YearLayoutTable =
         """
         SELECT 1
           FROM cfg.TableDef AS td WITH (FORCESEEK)
          INNER LOOP JOIN cfg.SheetDef AS sd WITH (FORCESEEK) ON sd.Id = td.SheetDefId
          INNER LOOP JOIN cfg.TemplateVersion AS tv WITH (FORCESEEK) ON tv.Id = sd.TemplateVersionId AND tv.Layout = 1 -- YearWithMonthColumns
-         WHERE td.Id = t.T AND EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc WITH (FORCESEEK)
-                                        WHERE mc.TableDefId = td.Id AND mc.IsMonthColumn = 1 AND mc.IsDeleted = 0 AND mc.MonthNumber IS NOT NULL)
+         WHERE td.Id = t.T
         """;
 
     /// <summary>
-    /// Whether a recorded state is the present one. A state recorded before the part of the month copies existed is compared without
+    /// Whether a recorded state is the present one. A state recorded before the part of the month copies existed, or with the former one, is compared without
     /// it: nothing tells what those numbers were, and an approved month must not be marked because of an update of the program.
     /// </summary>
     /// <param name="was">The recorded state.</param>
@@ -94,7 +209,15 @@ internal sealed partial class DocumentSourceIssues
         ArgumentNullException.ThrowIfNull(was);
         ArgumentNullException.ThrowIfNull(now);
 
-        var part = was.Contains(MonthCopiesMarker, StringComparison.Ordinal) ? -1 : now.IndexOf(MonthCopiesMarker, StringComparison.Ordinal);
-        return part < 0 ? string.Equals(was, now, StringComparison.Ordinal) : was.AsSpan().SequenceEqual(now.AsSpan(0, part));
+        return was.Contains(MonthCopiesMarker, StringComparison.Ordinal)
+            ? string.Equals(was, now, StringComparison.Ordinal)
+            : Without(was).SequenceEqual(Without(now));
+
+        static ReadOnlySpan<char> Without(string state)
+        {
+            var part = state.IndexOf(MonthCopiesMarker, StringComparison.Ordinal);
+            part = part < 0 ? state.IndexOf(FormerMonthCopiesMarker, StringComparison.Ordinal) : part;
+            return part < 0 ? state : state.AsSpan(0, part);
+        }
     }
 }

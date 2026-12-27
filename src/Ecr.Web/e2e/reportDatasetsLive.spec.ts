@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { animationsFinished } from './axeRule';
 
 /**
  * ✎ D-595 (звітні набори) проти РЕАЛЬНОГО сервера стенда (`tools/e2e-stand.ps1`, workflow `e2e-stand`,
@@ -48,6 +49,8 @@ async function preference(page: Page, key: 'theme' | 'language', value: string |
 }
 
 async function axe(page: Page, scopeSelector: string): Promise<string[]> {
+  // F168: the page fades in; a contrast read in the middle of it is not the contrast a person sees.
+  await animationsFinished(page);
   await page.addScriptTag({ path: 'node_modules/axe-core/axe.min.js' });
 
   return page.evaluate(async (selector) => {

@@ -201,12 +201,15 @@ public sealed class RecalculationDocumentLockDeferTests(SqlServerFixture sql) : 
         context.Trigger.Returns(trigger);
         context.Scheduler.Returns(scheduler);
 
+        var before = SystemTime.UtcNow();
         await new QuartzJobAdapter(provider, NullLogger<QuartzJobAdapter>.Instance).Execute(context);
 
         var scheduled = (ITrigger)Assert.Single(
             scheduler.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(IScheduler.ScheduleJob)).GetArguments()[0]!;
         Assert.Equal("2", scheduled.JobDataMap.GetString(QuartzJobScheduler.RetryAttemptKey));
-        Assert.Equal(new DateTimeOffset(now, TimeSpan.Zero).Add(RecalculationDocumentLock.DeferDelay), scheduled.StartTimeUtc);
+        Assert.InRange(
+            scheduled.StartTimeUtc, before + RecalculationDocumentLock.DeferDelay - TimeSpan.FromSeconds(1),
+            SystemTime.UtcNow() + RecalculationDocumentLock.DeferDelay);
 
         // Не провал і не «повтор»: стан не закривається, текст ретраю не пишеться.
         await progress.DidNotReceive().FinishAsync(

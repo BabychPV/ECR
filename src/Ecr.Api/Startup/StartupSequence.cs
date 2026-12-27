@@ -264,7 +264,7 @@ public static partial class StartupSequence
             var swept = await new Infrastructure.Jobs.AbandonedWorkSweeper(
                     db, progress, lost: scope.ServiceProvider.GetService<Infrastructure.Jobs.LostRecalculations>())
                 .SweepAsync(
-                    "Застосунок перезапущено: задача не завершилася до зупинки процесу.",
+                    Ecr.Application.Errors.StoredMessage.Encode("jobs.applicationRestarted"),
                     clock.UtcNow,
                     purge: false,
                     CancellationToken.None,

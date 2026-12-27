@@ -173,7 +173,7 @@ public sealed partial class RowWindowFetchJobTests(SqlServerFixture sql, ITestOu
         Assert.Single(await ValuesAsync(stand));
 
         // Перерахунок — після запису, один раз (другий прогін нічого не записав).
-        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202601), Arg.Any<CancellationToken>());
+        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202601), Arg.Is<IReadOnlyCollection<int>>(m => m.Count == 1 && m.Contains(SourceDocumentChangeHook.OtherMonths)), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public sealed partial class RowWindowFetchJobTests(SqlServerFixture sql, ITestOu
             [(RowWindowValueStatus.NoData, false), (RowWindowValueStatus.Fetched, true)],
             values.OrderBy(v => v.Id).Select(v => (v.Status, v.IsCurrent)));
         Assert.Equal(7m, (await CellsAsync(stand, "R1"))[stand.VolumeColumn].Numeric);
-        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202601), Arg.Any<CancellationToken>());
+        await trigger.Received(1).RequestAsync(stand.DocumentId, new PeriodKey(202601), Arg.Is<IReadOnlyCollection<int>>(m => m.Count == 1 && m.Contains(SourceDocumentChangeHook.OtherMonths)), Arg.Any<CancellationToken>());
     }
 
     [Fact]

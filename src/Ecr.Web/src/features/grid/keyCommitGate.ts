@@ -28,7 +28,7 @@
  * typing speed is not delayed - the window opens only after Enter/Tab.
  */
 
-import { cellSplitRequest } from '@/features/permits/history/splitRequest';
+import { cellSplitRequest, splitAskedIn } from '@/features/permits/history/splitRequest';
 import { acceptsOutsidePaste, ModalSelector } from './bodyPaste';
 import { gridShortcut } from './shortcutKey';
 import { isContainerRendered } from './containerRendered';
@@ -47,6 +47,8 @@ export const OpenSettleMs = 200;
 export const MaxHoldMs = 1500;
 /** The grid draws a field on the next frame or two; with this many gone by it will not come. Counted in frames: a hidden page has none. */
 const MaxHoldFrames = 60;
+/** F255: the window for a shared month may still be loading; no key goes to the cells behind it for that long. Then its part of the page is lost. */
+const MaxWindowLoadMs = 15_000;
 /** Step for checking the end of the transition while the window is open. */
 const PollMs = 4;
 
@@ -268,6 +270,8 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
   let focusSeen = false;
   let editRequested = false;
   let editorSeen = false;
+  /** The message about what was typed behind the window has been given in this hold. */
+  let behindWindowSaid = false;
   // A1-03: how many arrow/Tab transitions are still without `focuscell`.
   let navPending = 0;
   // A1-03: when a character outside the editor started opening the editor (its field, which receives focus first,
@@ -480,15 +484,28 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
     }
   };
 
+  /** An editor was asked for and none has come. */
+  const openedNothing = (): boolean => holding === 'open' && editRequested && !editorSeen && editorClosed();
+
+  /** The split of a shared month comes instead of the field. */
+  const windowComes = (): boolean => openedNothing() && cellSplitRequest() !== null;
+
+  /** What was typed is not for the cell behind the window; the person hears about a lost character. */
+  const dropBehindWindow = (): void => {
+    if (queue.length === 0) return;
+    if (typedWaits() && !behindWindowSaid) {
+      behindWindowSaid = true;
+      onTypedLost('late');
+    }
+    queue = [];
+  };
+
   const release = (): void => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
     // A window of the page has opened instead of the field (the split of a shared month): these keys are not for the cell behind it.
     // ⛔ F86: asked for is enough. Its part of the page may load for longer than the keys wait, and an arrow and a digit then wrote into the next cell.
-    if (holding === 'open' && editRequested && !editorSeen && editorClosed() && queue.length > 0 && (cellSplitRequest() !== null || doc.querySelector(ModalSelector) !== null)) {
-      if (typedWaits()) onTypedLost('late');
-      queue = [];
-    }
+    if (windowComes() || (openedNothing() && doc.querySelector(ModalSelector) !== null)) dropBehindWindow();
     holding = null;
     staleSteps = 0;
     if (drawingLate() === 'field') {
@@ -588,6 +605,18 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
   const settled = (): boolean => {
     const elapsed = Date.now() - startedAt;
     if (drawingLate() !== null && frames < MaxHoldFrames) return false;
+    // F255: the page still asks whether this month is shared. The time for the field or the window begins with the answer.
+    if (holding === 'open' && editRequested && splitAskedIn(container)) {
+      startedAt = Date.now();
+      frames = 0;
+
+      return false;
+    }
+    // F255: the window has been asked for. The keys typed until now are dropped at once: it may be closed again before they are let go.
+    if (windowComes()) {
+      dropBehindWindow();
+      if (doc.querySelector(ModalSelector) === null && elapsed < MaxWindowLoadMs) return false;
+    }
 
     // Until the stale step has come, no key: the grid closes any open editor when its step is refused. It may never come (another section
     // of the grid took the focus).
@@ -644,6 +673,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
     focusSeen = false;
     editRequested = false;
     editorSeen = false;
+    behindWindowSaid = false;
     deadlineSeen = false;
     frames = 0;
     frame ??= requestAnimationFrame(countFrame);
@@ -875,7 +905,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
   /**
    * ⛔ F65: a double click opens an editor too, and there was no window for it: what was typed between the drawing of the field and its
    * focus went to the grid, which ignores it, and the Enter after it saved the old text again.
-   * The wait for a shared month (`useEditAfterMarks`, up to 2 s) is inside this window for its first `MaxHoldMs`.
+   * The wait for a shared month (`useEditAfterMarks`, up to 2 s) is inside this window, and its time begins after it (F255).
    */
   const onSetEdit = (): void => {
     if (holding === null) hold('open');

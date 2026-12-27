@@ -3,7 +3,7 @@ import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query'
 import { apiFetch, EcrApiError } from '@/api/client';
 import { jittered } from '@/shared/polling/pollBackoff';
 import { lastSavedAtOf } from '../issues/savedEdits';
-import type { DocumentCalcStatus } from './calcStatusModel';
+import { namedJobs, type DocumentCalcStatus } from './calcStatusModel';
 
 /** The pace after the first fast part (`FastAwaitAfterSaveMs`): waiting for the job of an edit, and any job that waits or runs - every 3 s. */
 export const CalcStatusPollMs = 3_000;
@@ -139,10 +139,11 @@ export function calcStatusPollMs(
   if (!localActive && data?.activeJobs.length && data.activeJobs.every((job) => followedAutoRuns.has(job.jobId))) return false;
   if (localActive || refreshRuns(data?.sourceRefresh)) return CalcStatusActivePollMs;
   const sinceSave = savedAt === null ? Number.POSITIVE_INFINITY : now - savedAt;
-  const runs = (data?.activeJobs.length ?? 0) > 0;
+  const runs = namedJobs(data?.activeJobs).length > 0;
   const awaiting = sinceSave < AwaitRecalcAfterSaveMs && jobSeenFor !== savedAt && data?.calculatedAt !== null;
   if (runs || awaiting) return sinceSave < FastAwaitAfterSaveMs ? CalcStatusActivePollMs : CalcStatusPollMs;
-  return data?.resultsStale === true ? CalcStatusStalePollMs : false;
+  // Owed without a job (F199): at the slow pace, it may wait for hours.
+  return data?.resultsStale === true || (data?.activeJobs.length ?? 0) > 0 ? CalcStatusStalePollMs : false;
 }
 
 /** The newest values of the source are on their way (a failure is the end of it, not a run). */
@@ -219,7 +220,7 @@ export function useCalcStatusAnswer(
       if (isGone(state.state.error)) return false;
       const data = validCalcStatus(state.state.data);
       const savedAt = lastSavedAtOf(documentId);
-      if (savedAt !== null && (data?.activeJobs.length ?? 0) > 0) jobSeenAfterSave.set(documentId, savedAt);
+      if (savedAt !== null && namedJobs(data?.activeJobs).length > 0) jobSeenAfterSave.set(documentId, savedAt);
 
       const pace = calcStatusPollMs(data, localActive, savedAt, Date.now(), jobSeenAfterSaveOf(documentId));
       // Everybody who shows the state gets the same spread (one answer - one number), so their questions still are one request.

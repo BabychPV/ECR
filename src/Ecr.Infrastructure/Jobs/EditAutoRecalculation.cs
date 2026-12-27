@@ -50,7 +50,9 @@ public sealed partial class EditAutoRecalculation(
     // періоди правки, як доти.
     ITemplateLayoutRegistry? layouts = null,
     // fx-common-column-freshness: what the methodologies read, already loaded for the marks of the same edit.
-    ReaderMonthMarks? readerMonths = null)
+    ReaderMonthMarks? readerMonths = null,
+    // F180: with the setting a version with a page per month keeps columns once a year too.
+    IMonthColumnRouter? router = null)
 {
     /// <summary>Ключ аварійного вимикача.</summary>
     public const string EnabledKey = "Calculations:AutoRecalcAfterEdit:Enabled";
@@ -272,27 +274,14 @@ public sealed partial class EditAutoRecalculation(
         IReadOnlyDictionary<int, IReadOnlySet<int>>? changedColumns, CancellationToken ct)
     {
         var result = keys.ToHashSet();
-        foreach (var (year, names) in await YearlyNamesAsync(keys, templateVersionIds, changedColumns, ct).ConfigureAwait(false))
+        foreach (var (year, names) in await YearlyNamesAsync(documentId, keys, templateVersionIds, changedColumns, ct).ConfigureAwait(false))
         {
             if (names.IsEmpty || (await ReadersAsync(documentId, year, ct).ConfigureAwait(false)).Of(names).Count == 0)
             {
                 continue;
             }
 
-            var from = year * 100;
-            var to = (year + 1) * 100;
-            foreach (var month in await db.TableInstances
-                         .AsNoTracking()
-                         .Where(i => i.DocumentId == documentId && i.PeriodKeyValue > from && i.PeriodKeyValue < to)
-                         .Select(i => i.PeriodKeyValue)
-                         .Distinct()
-                         .OrderBy(k => k)
-                         .Take(100)
-                         .ToListAsync(ct)
-                         .ConfigureAwait(false))
-            {
-                result.Add(month);
-            }
+            result.UnionWith((await MonthsOfDocument.ReadAsync(db, documentId, year, ct).ConfigureAwait(false)).Select(m => m.PeriodKey));
         }
 
         return result.Count == keys.Count ? keys : [.. result.Order()];
@@ -302,31 +291,40 @@ public sealed partial class EditAutoRecalculation(
         => readerMonths?.ReadersAsync(documentId, year, ct) ?? MethodologyReaders.LoadAsync(db, documentId, year, ct);
 
     /// <summary>
-    /// What an edit changed for the OTHER months of each year (year layout only): common columns by code and ✎ огляд M6 - month columns
+    /// What an edit changed for the OTHER months of each year (columns kept once a year, <see cref="SharedMonthColumns"/>): common columns by code and ✎ огляд M6 - month columns
     /// by the name a script reads them under (link of the template or the usual code).
     /// </summary>
+    /// <param name="documentId">Document.</param>
     /// <param name="keys">Months written.</param>
     /// <param name="templateVersionIds">Template versions.</param>
     /// <param name="changedColumns">Changed columns by month.</param>
     /// <param name="ct">Cancellation token.</param>
     private async Task<Dictionary<int, ChangedNames>> YearlyNamesAsync(
-        List<int> keys, IReadOnlySet<int>? templateVersionIds, IReadOnlyDictionary<int, IReadOnlySet<int>>? changedColumns,
+        long documentId, List<int> keys, IReadOnlySet<int>? templateVersionIds, IReadOnlyDictionary<int, IReadOnlySet<int>>? changedColumns,
         CancellationToken ct)
     {
         var yearly = new Dictionary<int, ChangedNames>();
-        if (layouts is not { HasAny: true } || metadata is null || changedColumns is null || templateVersionIds is null)
+        if (!SharedMonthColumns.Any(layouts, router) || metadata is null || changedColumns is null || templateVersionIds is null)
         {
             return yearly;
         }
 
-        foreach (var versionId in templateVersionIds.Where(layouts.IsYearVersion))
+        var routed = (await SharedMonthColumns.RoutedAsync(router, [documentId], ct).ConfigureAwait(false)).Contains(documentId);
+        foreach (var versionId in templateVersionIds)
         {
+            var ofYear = layouts?.IsYearVersion(versionId) == true;
+            if (!ofYear && !routed)
+            {
+                continue;
+            }
+
             var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
             foreach (var key in keys)
             {
                 foreach (var columnId in changedColumns.GetValueOrDefault(key) ?? new HashSet<int>())
                 {
-                    if (!snapshot.ColumnsById.TryGetValue(columnId, out var column))
+                    if (!snapshot.ColumnsById.TryGetValue(columnId, out var column)
+                        || !SharedMonthColumns.IsShared(router, ofYear, routed, snapshot, column))
                     {
                         continue;
                     }

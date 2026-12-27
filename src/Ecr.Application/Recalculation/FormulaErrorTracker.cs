@@ -53,7 +53,8 @@ public sealed record FormulaErrorCell(
 /// читають, лежать у <see cref="Blocked"/>; контекст бачить читання такої комірки
 /// (<see cref="SliceEvaluationContext.BlockedRead"/>), і ціль не перераховується.
 /// </summary>
-internal sealed class FormulaErrorTracker
+/// <param name="outcomes">Where the outcomes go; <c>null</c> - a set of its own.</param>
+internal sealed class FormulaErrorTracker(Dictionary<CellAddress, FormulaCellOutcome>? outcomes = null)
 {
     /// <summary>Скільки входів помилки зберігається (JSON у <c>calc.FormulaError.InputsJson</c>).</summary>
     public const int MaxInputs = 20;
@@ -62,7 +63,7 @@ internal sealed class FormulaErrorTracker
     public Dictionary<CellKey, FormulaErrorSource> Blocked { get; } = [];
 
     /// <summary>Підсумок кожної обчисленої цілі поточного періоду.</summary>
-    public Dictionary<CellAddress, FormulaCellOutcome> Outcomes { get; } = [];
+    public Dictionary<CellAddress, FormulaCellOutcome> Outcomes { get; } = outcomes ?? [];
 
     /// <summary>Засіває збережений стан (поточний період — <paramref name="offset"/> 0, сусідній — його зсув).</summary>
     /// <param name="rows">Збережені рядки стану.</param>

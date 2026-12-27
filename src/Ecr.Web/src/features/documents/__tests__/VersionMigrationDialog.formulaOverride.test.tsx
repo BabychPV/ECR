@@ -18,6 +18,12 @@ let lostFormulaOverrides: number | null = null;
 /** ✎ V-7: позначки на поданих/затверджених аркушах — відмова `lockedOverridesLost` (рішення PO 11.11). */
 let lockedOverridesLost: number | null = null;
 
+/** The report says that some of the sheets are in months this person does not see. */
+let moreSheets = false;
+
+/** Submitted or approved sheets the move would change, as the server lists them. */
+let affected: { readonly count: number; readonly listed: number } | null = null;
+
 /** F183: the preview names a column whose typed numbers the next load may replace. */
 let typedInDoubt = false;
 
@@ -39,14 +45,26 @@ function report(): Record<string, unknown> {
     lockedOverrideItems:
       lockedOverridesLost === null
         ? null
-        : [{ documentId: 42, sheetCode: 'S1', periodKey: 202601, status: 'Approved', affected: true }],
+        : moreSheets
+          ? []
+          : [{ documentId: 42, sheetCode: 'S1', periodKey: 202601, status: 'Approved', affected: true }],
+    ...(affected === null
+      ? {}
+      : {
+          canApply: false,
+          refusals: ['lockedMonthsChange'],
+          lockedSheetsAffected: affected.count,
+          lockedSheetItems: Array.from({ length: affected.listed }, (_, i) => ({
+            documentId: i, sheetCode: 'S1', periodKey: 202601, status: 'Approved', affected: true,
+          })),
+        }),
     transferredValues: 10,
     lostValues: 0,
     guardedValues: 0,
     lockedSheets: 0,
     lockedSheetItemsTruncated: false,
     lostFormulaOverrides,
-    warnings: typedInDoubt ? [{ code: 'typedNumbersNotRecognised', messageKey: 'documents.migrateWarnTypedNotRecognised' }] : null,
+    warnings: moreSheets ? [{ code: 'moreLockedSheets', messageKey: 'documents.migrateWarnMoreLockedSheets' }] : typedInDoubt ? [{ code: 'typedNumbersNotRecognised', messageKey: 'documents.migrateWarnTypedNotRecognised' }] : null,
     items: typedInDoubt
       ? [{ path: 'S1.T1.C8', kind: 'TypedNotRecognised', changeClass: 'Presentation', values: 5, newValue: '→ S1.T1.C9' }]
       : lostFormulaOverrides === null
@@ -97,7 +115,7 @@ async function openAndDryRun(): Promise<void> {
   fireEvent.click(select);
   fireEvent.click(await screen.findByRole('option', { name: '2.0' }));
   fireEvent.click(screen.getByTestId('migrate-dry-run'));
-  if (lockedOverridesLost === null) {
+  if (lockedOverridesLost === null && affected === null) {
     await screen.findByText('⟦documents.migrateCanApply⟧');
   } else {
     await waitFor(() => expect(document.querySelector('[data-migrate-refused]')).not.toBeNull());
@@ -109,6 +127,8 @@ afterEach(() => {
   lostFormulaOverrides = null;
   lockedOverridesLost = null;
   typedInDoubt = false;
+  moreSheets = false;
+  affected = null;
 });
 
 describe('VersionMigrationDialog: ручні значення замість формул, що не переїдуть (D-461)', () => {
@@ -166,10 +186,37 @@ describe('VersionMigrationDialog: ручні значення замість ф�
     expect(itemKindText('YearTotalFormula')).toBe('⟦documents.migrateKindYearTotalFormula⟧');
   });
 
+  it('F82: a version that starts to stop wrong numbers is named', () => {
+    expect(itemKindText('UnitLimitsEnforced')).toBe('⟦documents.migrateKindUnitLimitsEnforced⟧');
+  });
+
   it('months-by-data: the note and the conflict have their own texts', () => {
     expect(itemKindText('TakenByCode')).toBe('⟦documents.migrateKindTakenByCode⟧');
     expect(itemKindText('MonthLinkConflict')).toBe('⟦documents.migrateKindMonthLinkConflict⟧');
     expect(refusalText('monthLinkConflict')).toBe('⟦documents.migrateRefusalMonthLinkConflict⟧');
+  });
+
+  it.each([true, false])('the report says when its list of sheets is not complete: %s', async (told) => {
+    lockedOverridesLost = 5;
+    moreSheets = told;
+    await openAndDryRun();
+
+    expect(document.querySelector('[data-migrate-warn-more-locked]')?.textContent).toBe(
+      told ? '⟦documents.migrateWarnMoreLockedSheets⟧' : undefined,
+    );
+  });
+
+  it.each([
+    [200, 200, false, '⟦documents.migrateMoreLockedSheets (count=150)⟧'],
+    [230, 200, false, '⟦documents.migrateMoreLockedSheets (count=180)⟧'],
+    [2, 2, false, undefined],
+    [2, 1, true, '⟦documents.migrateMoreLockedSheets (count=1)⟧'],
+  ])('a shortened list says how many sheets are left out: %s, %s listed', async (count, listed, hidden, text) => {
+    affected = { count, listed };
+    moreSheets = hidden;
+    await openAndDryRun();
+
+    expect(document.querySelector('[data-migrate-more-locked]')?.textContent).toBe(text);
   });
 
   it('V-7: refusalText знає причину lockedOverridesLost', () => {

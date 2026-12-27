@@ -54,6 +54,8 @@ public sealed class SqlQueryDateTimeKindTests
                 "SYSUTCDATETIME() лише повертається в SQL параметром того самого переносу, у відповідь не йде",
             [("src/Ecr.Infrastructure/Persistence/FullCalculation.cs", "RunMoment")] =
                 "IQueryable composed into the impact list of a registry: the moment is only compared in SQL, never read",
+            [("src/Ecr.Infrastructure/Persistence/FullCalculation.cs", "RunRecord")] =
+                "no column of it is a moment (id, scope, numbers as JSON, a bit): changedAt is the parameter of its method Calculated",
             [("src/Ecr.Infrastructure/Persistence/ApprovedNumbersMoment.cs", "ApprovalMoment")] =
                 "IQueryable composed into the approvals of ApprovedReadsMark: the moment is only compared with those of the journal, and what goes "
                 + "out gets its Kind in DocumentCalcStatusStore.ApprovedReadsChangedAsync",

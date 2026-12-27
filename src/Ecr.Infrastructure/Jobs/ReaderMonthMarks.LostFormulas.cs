@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,6 +19,10 @@ namespace Ecr.Infrastructure.Jobs;
 /// document with formulas only has none. The mark (<see cref="CellChangeOrigins.FormulasNotWorkedOut"/>) needs no run and no methodology.
 /// It is taken away by a run that starts later, and only by a run: the job of the next edit works out the rows of its own edit, not those
 /// that were lost. That job asks for the run (<see cref="EditAutoRecalculation.OnLostFormulasAsync"/>).
+/// <para>
+/// F216: a calculation of one sheet alone leaves the same behind. The formulas of the other sheets that read its new numbers are not worked out
+/// (<see cref="OnSheetCalculatedAloneAsync"/>).
+/// </para>
 /// </remarks>
 public sealed partial class ReaderMonthMarks
 {
@@ -74,23 +79,83 @@ public sealed partial class ReaderMonthMarks
         long documentId, int year, List<(int PeriodKey, int ColumnDefId)> edited, List<(int PeriodKey, CrossPeriodSource Source)> sources,
         CancellationToken ct)
     {
-        var (from, to) = ((year * 100) + 1, (year * 100) + 99);
-        var months = await db.TableInstances
-            .AsNoTracking()
-            .Where(i => i.DocumentId == documentId && i.PeriodKeyValue >= from && i.PeriodKeyValue <= to)
-            .Select(i => i.PeriodKeyValue)
-            .Distinct()
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        if (months.Count == 0)
+        var sheets = await SheetsBehindAsync(documentId, year, edited, sources, alone: null, ct).ConfigureAwait(false);
+        if (sheets.Count == 0)
         {
             return;
         }
 
-        var lost = await LostTablesAsync([.. months], edited, sources, ct).ConfigureAwait(false);
-        if (lost.Count == 0)
+        sheets.ExceptWith(await MarkedFormulasAsync(documentId, (year * 100) + 1, (year * 100) + 99, ct).ConfigureAwait(false));
+        await MarkBehindAsync(documentId, sheets, at: null, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// F216: one sheet was calculated alone and its formulas have other numbers now. The sheets whose formulas read them, directly or through others, hold
+    /// what they read before: they are marked, until a run that calculates them. Call it in the transaction of the numbers, if they have one.
+    /// </summary>
+    /// <remarks>
+    /// Another month is marked only if it comes later and the run is a step of a year. The numbers a month reads of a later one, and after a run of one month
+    /// of any other, are worked out by the job that <see cref="CrossPeriodFanOut"/> asks for. That job is no run and would leave the mark there for good.
+    /// The sheet itself is not marked: it has its numbers, and in a later month it is calculated by its own step of the year. An approved sheet is marked
+    /// as well: its number stays, and the run of the document that ends the mark says whether it would be another one today. One question for a month
+    /// of the run, however many cells it wrote; none if no number changed.
+    /// </remarks>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month of the run.</param>
+    /// <param name="sheetDefId">The sheet.</param>
+    /// <param name="columnDefIds">Columns of formulas with other numbers.</param>
+    /// <param name="laterMonths">Nobody asks for the later months that read the numbers (<see cref="RecalculationJob.WakesLaterReaders"/> is false).</param>
+    /// <param name="year">The year in memory the run is a step of; <c>null</c> - it has a start of its own.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task OnSheetCalculatedAloneAsync(
+        long documentId, int periodKey, int sheetDefId, IReadOnlyCollection<int> columnDefIds, bool laterMonths, YearInMemory? year, CancellationToken ct)
+    {
+        if (metadata is null || columnDefIds.Count == 0)
         {
             return;
+        }
+
+        var sheets = await SheetsBehindAsync(
+                documentId, periodKey / 100, [.. columnDefIds.Select(c => (periodKey, c))], sources: [], sheetDefId, ct)
+            .ConfigureAwait(false);
+        sheets.RemoveWhere(s => s.PeriodKey < periodKey || (s.PeriodKey > periodKey && !laterMonths));
+
+        // A month of a year in memory that has not had its turn: its run started before now, so the mark has to be older (YearInMemory).
+        foreach (var part in sheets.GroupBy(s => year?.Done.Contains(s.PeriodKey) == false).ToList())
+        {
+            await MarkBehindAsync(documentId, [.. part], at: part.Key ? year?.Before : null, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task MarkBehindAsync(long documentId, HashSet<SheetOfMonth> sheets, DateTime? at, CancellationToken ct)
+    {
+        if (sheets.Count > 0)
+        {
+            await OutOfDateMarks
+                .MarkAsync(
+                    db, clock, projectId: 0, // Asked only for an origin that needs a run.
+                    [.. sheets.Select(s => new OutOfDateMarks.SheetMonth(documentId, s.PeriodKey, s.SheetDefId))],
+                    CellChangeOrigins.FormulasNotWorkedOut, ct, at: at)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The sheets with a formula that <see cref="LostTablesAsync"/> finds, by month.</summary>
+    private async Task<HashSet<SheetOfMonth>> SheetsBehindAsync(
+        long documentId, int year, List<(int PeriodKey, int ColumnDefId)> edited, List<(int PeriodKey, CrossPeriodSource Source)> sources,
+        int? alone, CancellationToken ct)
+    {
+        var months = await MonthsOfDocument.ReadAsync(db, documentId, year, ct).ConfigureAwait(false);
+        if (months.Count == 0)
+        {
+            return [];
+        }
+
+        var versionOf = months.GroupBy(m => m.PeriodKey).ToDictionary(g => g.Key, g => g.Max(m => m.TemplateVersionId));
+        var lost = await LostTablesAsync(documentId, versionOf, edited, sources, alone, ct).ConfigureAwait(false);
+        if (lost.Count == 0)
+        {
+            return [];
         }
 
         var tables = lost.Select(l => l.TableDefId).ToHashSet();
@@ -99,17 +164,7 @@ public sealed partial class ReaderMonthMarks
             .Where(t => tables.Contains(t.Id))
             .ToDictionaryAsync(t => t.Id, t => t.SheetDefId, ct)
             .ConfigureAwait(false);
-        var sheets = lost.Where(l => sheetOf.ContainsKey(l.TableDefId)).Select(l => new SheetOfMonth(l.PeriodKey, sheetOf[l.TableDefId])).ToHashSet();
-        sheets.ExceptWith(await MarkedFormulasAsync(documentId, from, to, ct).ConfigureAwait(false));
-        if (sheets.Count > 0)
-        {
-            await OutOfDateMarks
-                .MarkAsync(
-                    db, clock, projectId: 0, // Asked only for an origin that needs a run.
-                    [.. sheets.Select(s => new OutOfDateMarks.SheetMonth(documentId, s.PeriodKey, s.SheetDefId))],
-                    CellChangeOrigins.FormulasNotWorkedOut, ct)
-                .ConfigureAwait(false);
-        }
+        return [.. lost.Where(l => sheetOf.ContainsKey(l.TableDefId)).Select(l => new SheetOfMonth(l.PeriodKey, sheetOf[l.TableDefId]))];
     }
 
     /// <summary>
@@ -134,67 +189,158 @@ public sealed partial class ReaderMonthMarks
                 documentId, from, to, CellChangeOrigins.FormulasNotWorkedOut, typeof(IRecalculationJob).FullName!))
             .ToListAsync(ct);
 
-    /// <summary>The tables with a formula that is calculated from the edit, directly or through others, by month.</summary>
-    private async Task<HashSet<(int PeriodKey, int TableDefId)>> LostTablesAsync(
-        HashSet<int> months, List<(int PeriodKey, int ColumnDefId)> edited, List<(int PeriodKey, CrossPeriodSource Source)> sources,
-        CancellationToken ct)
+    /// <summary>What the formulas of a template version read.</summary>
+    private sealed record Graph(TemplateVersionSnapshot Snapshot, bool OfYear, List<Edge> Edges)
     {
-        var tables = new HashSet<(int, int)>();
+        public ILookup<int, int> ColumnsOfTable { get; } = ReaderMonthMarks.ColumnsOfTable(Snapshot);
+
+        public ILookup<int?, Edge> OfColumn { get; } = Edges.ToLookup(e => e.ReadColumnDefId);
+
+        public ILookup<int, Edge> OfTable { get; } = Edges.Where(e => e.ReadColumnDefId is null).ToLookup(e => e.ReadTableDefId);
+    }
+
+    /// <summary>The tables with a formula that is calculated from the edit, directly or through others, by month.</summary>
+    /// <remarks>
+    /// F-c, F184: after a move "from month" the months of a year stand on two versions. Each month is calculated by the formulas of its own one, whichever
+    /// version the column it reads is of, and its mark names a table that it has.
+    /// </remarks>
+    /// <param name="documentId">Document.</param>
+    /// <param name="versionOf">Template version of each month that has tables.</param>
+    /// <param name="edited">Edited cells: month they are kept under, column.</param>
+    /// <param name="sources">Months that were put off, each with a column of another month it is calculated from.</param>
+    /// <param name="alone">
+    /// The sheet that was calculated alone: the columns are its formulas with a new number, not cells typed by a person, and the way does not go on through
+    /// it. Another month is behind only if it reads one of them itself: what it reads of a sheet that is behind here is asked when that sheet is calculated,
+    /// and its number may stay as it is. <c>null</c> - an edit.
+    /// </param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<HashSet<(int PeriodKey, int TableDefId)>> LostTablesAsync(
+        long documentId, Dictionary<int, int> versionOf, List<(int PeriodKey, int ColumnDefId)> edited,
+        List<(int PeriodKey, CrossPeriodSource Source)> sources, int? alone, CancellationToken ct)
+    {
+        var months = versionOf.Keys.ToHashSet();
         var columns = edited.Select(e => e.ColumnDefId).Concat(sources.Select(s => s.Source.ColumnDefId)).ToHashSet();
         var versions = await VersionsOfAsync(new EditPass([]), columns, ct).ConfigureAwait(false);
-        foreach (var ofVersion in versions.ToLookup(v => v.Value, v => v.Key))
+        var graphs = new SortedDictionary<int, Graph>();
+        foreach (var id in versions.Values.Union(versionOf.Values).Order().ToList())
         {
-            var snapshot = await metadata!.GetAsync(ofVersion.Key, ct).ConfigureAwait(false);
-            var edges = await EdgesAsync(ofVersion.Key, ct).ConfigureAwait(false);
-            var columnsOfTable = ColumnsOfTable(snapshot);
-            var ofColumn = edges.ToLookup(e => e.ReadColumnDefId);
-            var ofTable = edges.Where(e => e.ReadColumnDefId is null).ToLookup(e => e.ReadTableDefId);
-            var ofYearVersion = layouts?.IsYearVersion(ofVersion.Key) == true;
-            var written = new HashSet<(int Month, int ColumnDefId)>();
-            var next = new Queue<(int Month, int ColumnDefId)>(edited.Where(e => ofVersion.Contains(e.ColumnDefId)));
-            foreach (var reader in sources.Where(s => ofVersion.Contains(s.Source.ColumnDefId)).ToLookup(s => s.PeriodKey, s => s.Source))
+            graphs[id] = new Graph(
+                await metadata!.GetAsync(id, ct).ConfigureAwait(false), layouts?.IsYearVersion(id) == true, await EdgesAsync(id, ct).ConfigureAwait(false));
+        }
+
+        // Asked only for a document that stands, or whose edit was made, on two versions.
+        var renames = await VersionCounterpart
+            .RenamesAsync(graphs.Count > 1 ? new ColumnRenameMap(db) : null, documentId, ct)
+            .ConfigureAwait(false);
+        var counterparts = new Dictionary<(int From, int TableDefId, int To), VersionCounterpart?>();
+
+        var calculated = graphs.Values
+            .SelectMany(g => g.Snapshot.Sheets).Where(s => s.Id == alone).SelectMany(s => s.Tables).Select(t => t.Id).ToHashSet();
+
+        // F180: an edited column that is kept once a year is read by the formulas of every month, as CrossPeriodReaders.ReadsRoutedInput says it.
+        var routed = (await SharedMonthColumns.RoutedAsync(router, [documentId], ct).ConfigureAwait(false)).Contains(documentId);
+        var tables = new HashSet<(int, int)>();
+        var written = new HashSet<(int Month, int ColumnDefId)>();
+        var next = new Queue<(int Month, int Version, int ColumnDefId, bool Typed)>(
+            edited.Where(e => versions.ContainsKey(e.ColumnDefId)).Select(e => (e.PeriodKey, versions[e.ColumnDefId], e.ColumnDefId, true)));
+        foreach (var reader in sources.Where(s => versions.ContainsKey(s.Source.ColumnDefId)).ToLookup(s => s.PeriodKey, s => s.Source))
+        {
+            foreach (var ofVersion in reader.ToLookup(s => versionOf.GetValueOrDefault(reader.Key, versions[s.ColumnDefId])))
             {
-                foreach (var columnId in WrittenFrom(reader, reader.Key % 100, edges, snapshot))
+                var there = ofVersion
+                    .Select(s => In(versions[s.ColumnDefId], s.ColumnDefId, ofVersion.Key) is { } at
+                        ? s with { TableDefId = at.TableDefId, ColumnDefId = at.ColumnDefId }
+                        : (CrossPeriodSource?)null)
+                    .OfType<CrossPeriodSource>()
+                    .ToList();
+                foreach (var columnId in WrittenFrom(there, reader.Key % 100, graphs[ofVersion.Key].Edges, graphs[ofVersion.Key].Snapshot))
                 {
-                    Write(reader.Key, columnId);
+                    Write(reader.Key, ofVersion.Key, columnId);
                 }
             }
+        }
 
-            while (next.TryDequeue(out var read))
+        while (next.TryDequeue(out var read))
+        {
+            foreach (var (version, graph) in graphs)
             {
-                var wholeTable = snapshot.ColumnsById.TryGetValue(read.ColumnDefId, out var column) ? ofTable[column.TableDefId] : [];
-                foreach (var edge in ofColumn[read.ColumnDefId].Concat(wholeTable))
+                if (In(read.Version, read.ColumnDefId, version) is not { } at)
                 {
-                    foreach (var month in ofYearVersion ? [read.Month] : MonthsOf(edge, read.Month, months))
+                    continue;
+                }
+
+                var ofEveryMonth = alone is null && read.Typed && !graph.OfYear
+                    && SharedMonthColumns.IsShared(router, ofYearVersion: false, routed, graph.Snapshot, graph.Snapshot.ColumnsById[at.ColumnDefId]);
+                foreach (var edge in graph.OfColumn[at.ColumnDefId].Concat(graph.OfTable[at.TableDefId]))
+                {
+                    HashSet<int> readers = graph.OfYear ? [read.Month]
+                        : ofEveryMonth && edge is { Kind: SameCell, PeriodOffset: null or 0 } ? months
+                        : ofEveryMonth ? [.. months.Where(m => CrossPeriodReaders.ReadsKeptOncePerYear(edge.Kind, edge.PeriodOffset, m % 100, read.Month % 100))]
+                        : MonthsOf(edge, read.Month, months);
+                    foreach (var month in readers)
                     {
-                        foreach (var columnId in WrittenBy(edge, columnsOfTable))
+                        if (alone is not null && !read.Typed && month != read.Month)
                         {
-                            Write(month, columnId);
+                            continue;
+                        }
+
+                        // A month that has no table of its own is taken for one of the version that was edited.
+                        if (versionOf.GetValueOrDefault(month, read.Version) != version)
+                        {
+                            continue;
+                        }
+
+                        foreach (var columnId in WrittenBy(edge, graph.ColumnsOfTable))
+                        {
+                            Write(month, version, columnId);
                         }
                     }
-                }
-            }
-
-            void Write(int month, int columnId)
-            {
-                if (!snapshot.ColumnsById.TryGetValue(columnId, out var column))
-                {
-                    return;
-                }
-
-                // A year page keeps a month column under its own month and everything else under the first one.
-                var kept = !ofYearVersion ? month
-                    : column is { IsMonthColumn: true, MonthNumber: { } number } ? (month / 100 * 100) + number
-                    : months.Min();
-                if (written.Add((kept, columnId)))
-                {
-                    tables.Add((kept, column.TableDefId));
-                    next.Enqueue((kept, columnId));
                 }
             }
         }
 
         return tables;
+
+        void Write(int month, int version, int columnId)
+        {
+            var graph = graphs[version];
+            if (!graph.Snapshot.ColumnsById.TryGetValue(columnId, out var column) || calculated.Contains(column.TableDefId))
+            {
+                return;
+            }
+
+            // A year page keeps a month column under its own month and everything else under the first one.
+            var kept = !graph.OfYear ? month
+                : column is { IsMonthColumn: true, MonthNumber: { } number } ? (month / 100 * 100) + number
+                : months.Min();
+            if (written.Add((kept, columnId)))
+            {
+                tables.Add((kept, column.TableDefId));
+                next.Enqueue((kept, version, columnId, false));
+            }
+        }
+
+        // The same column in another version, with its table; null - it has none there.
+        (int TableDefId, int ColumnDefId)? In(int from, int columnId, int to)
+        {
+            if (!graphs[from].Snapshot.ColumnsById.TryGetValue(columnId, out var column))
+            {
+                return null;
+            }
+
+            if (from == to)
+            {
+                return (column.TableDefId, columnId);
+            }
+
+            var key = (from, column.TableDefId, to);
+            if (!counterparts.TryGetValue(key, out var counterpart))
+            {
+                counterparts[key] = counterpart = VersionCounterpart.Of(graphs[from].Snapshot, column.TableDefId, graphs[to].Snapshot, renames);
+            }
+
+            return counterpart is not null && counterpart.Columns.TryGetValue(columnId, out var other) ? (counterpart.TableDefId, other) : null;
+        }
     }
 
     /// <summary>The months whose formulas read the month <paramref name="read"/> through the edge (the rule of <see cref="CrossPeriodReaders"/>).</summary>

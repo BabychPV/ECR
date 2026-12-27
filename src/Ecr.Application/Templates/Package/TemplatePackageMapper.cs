@@ -400,7 +400,8 @@ public static class TemplatePackageMapper
                 c.IsBusinessKey,
                 c.IsScopeField,
                 c.IsIndexed,
-                StyleCode(c.StyleId, owner));
+                StyleCode(c.StyleId, owner),
+                c.ShowsTotal ? null : false);
         }
 
         private TemplatePackageRowDto Row(string where, RowDef r, Dictionary<int, string> rows)
@@ -431,7 +432,8 @@ public static class TemplatePackageMapper
                     : new SortedDictionary<string, int>(r.ExportAliases.ToDictionary(), StringComparer.Ordinal),
                 r.CalculationRole == Domain.Enums.RowCalculationRole.None ? null : r.CalculationRole,
                 r.CalculationTarget,
-                r.MonthNumber);
+                r.MonthNumber,
+                Unit(r.UnitId, owner));
         }
 
         private List<TemplatePackageFormulaDto> Formulas(

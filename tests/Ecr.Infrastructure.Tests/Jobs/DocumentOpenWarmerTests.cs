@@ -289,7 +289,8 @@ public sealed class DocumentOpenWarmerTests : IDisposable
         var where = $"{call.GetMethodInfo().DeclaringType?.Name}.{call.GetMethodInfo().Name}";
         switch (arg)
         {
-            case int id when id != FirstEditWarmer.NoId && id != FirstEditWarmer.NoPeriod.Value:
+            // The year of the period that does not exist is no real one either.
+            case int id when id != FirstEditWarmer.NoId && id != FirstEditWarmer.NoPeriod.Value && id != FirstEditWarmer.NoPeriod.Value / 100:
                 Assert.Fail($"{where}: справжній ідентифікатор {id}");
                 break;
             case long id when id != FirstEditWarmer.NoId:

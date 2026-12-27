@@ -405,20 +405,44 @@ public sealed class RegistryImpactStore(
 
         // A recalculation makes its run current even in a document without methodologies, so a recalculated month leaves the list. The moment
         // is that of the mark (FullCalculation): a run of one sheet did not calculate the others, and older results a full run took over
-        // for an approved sheet are results of methodologies, not of formulas.
-        var full = FullCalculation.Moments(db);
-        var byFormula = await (
+        // for an approved sheet are results of methodologies, not of formulas. A sheet that a run after the change did calculate leaves the list, as it
+        // loses its mark (StaleFormulaRegistries.NotCalculatedSince): what the runs have recorded is read below, once for a run.
+        // The current run of the month is looked for once, for both questions: is the month calculated since the change, and did a run after the change
+        // calculate a part of it. DocumentId is null when the month has no run of its own.
+        var runs = FullCalculation.Moments(db);
+        var readers = await (
                 from read in FormulaReaders(db, [registryDefId])
                 join month in months on new { Id = read.DocumentId, read.PeriodKey } equals new { month.Id, month.PeriodKey }
-                where anyRun || !full.Any(run => run.ProjectId == month.ProjectId && run.PeriodKey == month.PeriodKey
-                                                 && (run.DocumentId == month.Id || run.DocumentId == null)
-                                                 && run.Since >= changedAt)
                 join table in db.TableDefs.AsNoTracking() on read.TableDefId equals table.Id
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
-                select new { month.Id, month.BusinessKey, month.ProjectId, month.PeriodKey, month.State, Sheet = sheet.Code, Table = table.Code })
+                join own in runs
+                    on new { Project = (int?)month.ProjectId, Document = (long?)month.Id, Period = (int?)month.PeriodKey }
+                    equals new { Project = own.ProjectId, Document = own.DocumentId, Period = own.PeriodKey } into ofMonth
+                from last in ofMonth.DefaultIfEmpty()
+                where anyRun || ((last!.DocumentId == null || last!.Since < changedAt)
+                                 && !runs.Any(run => run.ProjectId == month.ProjectId && run.PeriodKey == month.PeriodKey
+                                                     && run.DocumentId == null && run.Since >= changedAt))
+                select new
+                {
+                    month.Id, month.BusinessKey, month.ProjectId, month.PeriodKey, month.State, Sheet = sheet.Code, Table = table.Code,
+                    table.SheetDefId, IsCopy = read.SheetCopyId != null,
+                    PartialRunId = last!.StartedAt >= changedAt ? (long?)last!.Id : null,
+                })
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        // No such run - no command.
+        var records = (await IdPortions
+                .ReadAsync(
+                    readers.Select(r => r.PartialRunId).OfType<long>().Distinct().Order(),
+                    ids => FullCalculation.Records(db).Where(r => ids.Contains(r.RunId)), ct)
+                .ConfigureAwait(false))
+            .ToDictionary(r => r.RunId);
+        var byFormula = readers
+            .Where(r => r.PartialRunId is not { } id || !records.TryGetValue(id, out var run) || !run.Calculated(r.SheetDefId, r.IsCopy, changedAt))
+            .Select(r => new { r.Id, r.BusinessKey, r.ProjectId, r.PeriodKey, r.State, r.Sheet, r.Table })
+            .Distinct();
 
         return
         [

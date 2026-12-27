@@ -122,20 +122,31 @@ public static class DocumentVisibility
     /// </summary>
     /// <param name="access">Служба рішень доступу.</param>
     /// <param name="profile">Профіль користувача.</param>
+    /// <param name="documents">Where the sheets of the document are read; <c>null</c> - factories of tests.</param>
     /// <param name="documentId">Документ, видимість якого вже перевірено.</param>
     /// <param name="periodKeys">Періоди.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="read">Limits of the reader in the document and its sheets when the caller has read them already.</param>
     /// <returns>Видимі періоди в порядку вхідних.</returns>
     /// <remarks>⚠ Профіль без звуженої ролі заступника чи супервізора — вхідні періоди без жодного звернення.</remarks>
     public static async Task<IReadOnlyList<int>> VisiblePeriodsAsync(
-        IAccessDecisionService access, AccessProfile profile, long documentId, IReadOnlyList<int> periodKeys,
-        CancellationToken ct)
+        IAccessDecisionService access, AccessProfile profile, IDocumentStore? documents, long documentId, IReadOnlyList<int> periodKeys,
+        CancellationToken ct, (DocumentReadScope? Scope, IReadOnlyCollection<int>? Sheets) read = default)
     {
         ArgumentNullException.ThrowIfNull(access);
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(periodKeys);
 
-        if (periodKeys.Count == 0 || !profile.ProjectsSeenWithinScope().Any())
+        if (periodKeys.Count == 0 || !DocumentSheetVisibility.HasRestrictions(profile))
+        {
+            return periodKeys;
+        }
+
+        // The rule of every answer that names months: the month is told when its grid shows the reader something.
+        var scope = read.Scope ?? await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        var sheets = read.Sheets is { Count: > 0 } ? read.Sheets : await NamedMonths.SheetsAsync(documents, documentId, ct).ConfigureAwait(false);
+        periodKeys = [.. periodKeys.Where(p => NamedMonths.MonthOfSheets(scope, p, sheets))];
+        if (!profile.ProjectsSeenWithinScope().Any())
         {
             return periodKeys;
         }

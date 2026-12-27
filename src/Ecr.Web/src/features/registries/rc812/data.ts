@@ -3,6 +3,7 @@ import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { RegistryDefDto, RegistryDefinitionDto, UnitRef } from '@/api/types';
 import { getRegistryRows, type RegistryRow } from '@/features/registries/rows/api';
+import type { ListPart } from '@/shared/ui/listPart';
 
 /**
  * Reads for the registry data editor (`FR-8.12`).
@@ -89,16 +90,33 @@ export function lookupLabel(row: Pick<RegistryRow, 'code' | 'display'>): string 
 /** How many pages of 500 the `Lookup` matching scans before giving up. */
 const LookupResolvePages = 10;
 
+/** The target entry of a pasted text. */
+export interface LookupHit {
+  readonly id: string;
+  readonly display: string;
+}
+
+/** The search read only a part of the entries with this text, and the part does not settle which one is meant. */
+export interface LookupCut {
+  readonly part: ListPart;
+}
+
+/** `null` — all entries were read, and none or several fit (or the request was refused). */
+export type LookupMatch = LookupHit | LookupCut | null;
+
 /**
  * Matching pasted text to a `Lookup` target entry — by code or name, case-
  * insensitive (§8.4 "Paste from Excel"). Several matches or none — `null`: the target must not be guessed,
  * because the cell stores an id, and a guessed one would read as entered by the person.
+ *
+ * When the search was cut, only an equal code is a match: a code is unique in its registry, while an entry with the same name (or with
+ * this text as its code) may be among those not read. Otherwise the answer is `LookupCut`, not "no match".
  */
 export async function resolveLookup(
   targetCode: string,
   text: string,
   asOf: string | null,
-): Promise<{ id: string; display: string } | null> {
+): Promise<LookupMatch> {
   const wanted = text.trim().toLocaleLowerCase();
   if (wanted === '') return null;
 
@@ -107,13 +125,16 @@ export async function resolveLookup(
   // the largest page and a cursor walk (the API has no exact code filter).
   const items: RegistryRow[] = [];
   let cursor: string | null = null;
+  let total: number | null = null;
   for (let pages = 0; pages < LookupResolvePages; pages += 1) {
     const page = await getRegistryRows(targetCode, { ...(asOf ? { asOf } : {}), q: text.trim(), cursor, limit: 500 });
     items.push(...page.items);
     cursor = page.nextCursor ?? null;
+    total = page.totalCount ?? null;
     if (cursor === null) break;
   }
   const byCode = items.filter((row) => row.code.toLocaleLowerCase() === wanted);
+  if (cursor !== null && byCode.length !== 1) return { part: { shown: items.length, total } };
   const matches = byCode.length > 0 ? byCode : items.filter((row) => row.display.toLocaleLowerCase() === wanted);
   const only = matches.length === 1 ? matches[0] : undefined;
 
@@ -130,18 +151,18 @@ export const LookupPasteConcurrency = 4;
  * ⚠ A request refusal (403 on the target, network) — `null`, like "not found": the paste does not break off
  * halfway silently, and the person sees the counter of unmatched cells.
  *
- * @returns A function "target, text → entry or `null`" over the already resolved pairs.
+ * @returns A function "target, text → `LookupMatch`" over the already resolved pairs.
  */
 export async function resolveLookups(
   requests: readonly { readonly target: string; readonly text: string }[],
   asOf: string | null,
   concurrency: number = LookupPasteConcurrency,
-): Promise<(target: string, text: string) => { id: string; display: string } | null> {
+): Promise<(target: string, text: string) => LookupMatch> {
   const keyOf = (target: string, text: string): string => `${target}\u0000${text.trim().toLocaleLowerCase()}`;
   const pending = new Map<string, { target: string; text: string }>();
   for (const request of requests) pending.set(keyOf(request.target, request.text), request);
 
-  const found = new Map<string, { id: string; display: string } | null>();
+  const found = new Map<string, LookupMatch>();
   const queue = [...pending.entries()];
   const worker = async (): Promise<void> => {
     for (let next = queue.shift(); next !== undefined; next = queue.shift()) {

@@ -35,7 +35,7 @@ public sealed partial class FileNumbersApiTests
         var (cleared, spaces, empty, blankInFile, spacesInFile) = (s.RowKeys[0], s.RowKeys[1], s.RowKeys[3], s.RowKeys[4], s.RowKeys[5]);
         string[] rows = [cleared, spaces, empty, blankInFile, spacesInFile];
         var user = await UserAsync(s.Doc).ConfigureAwait(true);
-        using var app = new EcrApiFactory(sql);
+        using var app = WithoutRecalculation();
         using var client = await SignInAsync(app, user).ConfigureAwait(true);
 
         await PatchAsync(app, client, s, column, seen: null, [.. rows.Select(r => (r, (string?)Typed, false))]).ConfigureAwait(true);
@@ -73,6 +73,7 @@ public sealed partial class FileNumbersApiTests
 
         await AssertFilesAsync(app, client, s, grid).ConfigureAwait(true);
         Assert.Empty(await ReportedAsync(s, column).ConfigureAwait(true));
+        Assert.Empty(await RecalculationsAsync(s).ConfigureAwait(true));
     }
 
     private async Task<string> AddTextColumnAsync(Scenario s)

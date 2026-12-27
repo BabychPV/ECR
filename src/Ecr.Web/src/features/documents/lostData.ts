@@ -28,6 +28,14 @@ export function lostDataLines(error: unknown): readonly LostDataRow[] | null {
   }));
 }
 
+/** Edits of others that disappear too, but whose months or sheets the server does not show this person; `0` — none. */
+export function lostDataHidden(error: unknown): number {
+  if (lostDataLines(error) === null) return 0;
+  const hidden = (error as EcrApiError).problem.extensions2?.['hiddenEdits'];
+
+  return typeof hidden === 'number' ? hidden : 0;
+}
+
 function text(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }

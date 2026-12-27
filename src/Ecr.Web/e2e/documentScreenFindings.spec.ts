@@ -118,3 +118,24 @@ for (const [key, world] of Object.entries({ boilers: { ...boilers, header: contr
     expect.soft(broken).toEqual([]);
   });
 }
+
+for (const language of ['en', 'ru', 'kz'] as const) {
+  test(`${language}: the mark of a closed month says what happened in it`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await openDocument(page, { ...boilers, closedMarks: [{ periodKey: 202603, kind: 'month', causePeriodKey: null }, { periodKey: 202604, kind: 'yearTotal', causePeriodKey: 202609 }, { periodKey: 202606, kind: 'yearTotal', causePeriodKey: null }] }, language);
+    for (const month of [3, 4, 5, 6]) {
+      await page.locator(`[data-action-month="${String(202600 + month)}"]:visible`).first().click();
+      for (const width of [1366, 1600]) {
+        await page.setViewportSize({ width, height: width === 1366 ? 768 : 900 });
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: info.outputPath(`mark-${language}-${String(month)}-${String(width)}.png`) });
+        const mark = page.locator('[data-recalculated-after-input-closed]:visible');
+        await expect.soft(mark, `month ${String(month)}`).toHaveCount(month === 5 ? 0 : 1);
+        await expect.soft(page.getByTestId('document-head-sheet'), `month ${String(month)}, ${String(width)}`).toBeVisible();
+        if (month === 5) continue;
+        await expect.soft(mark).toHaveAttribute('data-recalculated-after-input-closed', month === 3 ? 'month' : 'yearTotal');
+        console.log(language, month, width, await mark.innerText(), await mark.evaluate(whole));
+      }
+    }
+  });
+}

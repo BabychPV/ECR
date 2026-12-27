@@ -22,6 +22,9 @@ public static class UsageKinds
     /// <summary>A field of the document header in a template version.</summary>
     public const string TemplateHeaderField = "templateHeaderField";
 
+    /// <summary>A row of a template table: the unit of its numbers.</summary>
+    public const string TemplateRow = "templateRow";
+
     /// <summary>Поле довідника.</summary>
     public const string RegistryField = "registryField";
 

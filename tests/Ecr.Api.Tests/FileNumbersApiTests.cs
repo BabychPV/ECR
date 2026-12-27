@@ -18,6 +18,7 @@ using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
@@ -150,7 +151,7 @@ public sealed partial class FileNumbersApiTests(SqlServerFixture sql)
     {
         var s = await ArrangeAsync(year).ConfigureAwait(true);
         var user = await UserAsync(s.Doc).ConfigureAwait(true);
-        using var app = new EcrApiFactory(sql);
+        using var app = WithoutRecalculation();
         using var client = await SignInAsync(app, user).ConfigureAwait(true);
         var file = await ExportAsync(app, client, s, "xlsx").ConfigureAwait(true);
         var edited = (Row: s.RowKeys[1], Column: s.Codes["M3"]);
@@ -184,6 +185,7 @@ public sealed partial class FileNumbersApiTests(SqlServerFixture sql)
         grid.Remove(edited);
         after.Remove(edited);
         AssertSame("grid after the import", grid, after);
+        Assert.Empty(await RecalculationsAsync(s).ConfigureAwait(true));
     }
 
     /// <summary>
@@ -551,6 +553,22 @@ public sealed partial class FileNumbersApiTests(SqlServerFixture sql)
         Assert.True(
             response.StatusCode == HttpStatusCode.OK,
             $"apply: {response.StatusCode} {await response.Content.ReadAsStringAsync().ConfigureAwait(false)}\n{app.ErrorsText}");
+    }
+
+    /// <summary>
+    /// A host that does not calculate after an edit. The numbers of <see cref="ArrangeAsync"/> are written down, no methodology gives them: the
+    /// recalculation an edit queues makes a run without them the current one, at any moment between the grid and the last file.
+    /// </summary>
+    private EcrApiFactory WithoutRecalculation()
+        => new(sql) { Settings = new Dictionary<string, string> { [EditAutoRecalculation.EnabledKey] = "false" } };
+
+    /// <summary>The calculations by methodologies queued for the document, whatever became of them. The job of the formulas runs always and makes no run.</summary>
+    private async Task<List<string>> RecalculationsAsync(Scenario s)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        return await db.Database.SqlQuery<string>(
+                $"SELECT CONCAT(JobCode, N' ', [State]) AS Value FROM itg.JobProgress WHERE DocumentId = {s.Doc.DocumentId} AND JobCode LIKE N'%.IRecalculationJob'")
+            .ToListAsync().ConfigureAwait(false);
     }
 
     /// <summary>Everything the document stores in cells, all months.</summary>

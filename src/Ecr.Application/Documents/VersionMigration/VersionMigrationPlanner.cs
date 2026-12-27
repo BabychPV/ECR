@@ -447,6 +447,7 @@ public static partial class VersionMigrationPlanner
         }
 
         items.AddRange(ConflictItems(links));
+        items.AddRange(EnforcedUnitLimits(source, target));
 
         var lookupOutcome = new LookupOutcome();
         var headerFields = CompareHeader(items, source, target, headerValues, lookup, lookupOutcome);
@@ -821,6 +822,7 @@ public static partial class VersionMigrationPlanner
             PresentationDiff(items, path, nameof(ColumnDef.Ordinal), column.Ordinal, other.Ordinal);
             PresentationDiff(items, path, nameof(ColumnDef.DisplayFormat), column.DisplayFormat, other.DisplayFormat);
             PresentationDiff(items, path, nameof(ColumnDef.IsHidden), column.IsHidden, other.IsHidden);
+            PresentationDiff(items, path, nameof(ColumnDef.ShowTotal), column.ShowsTotal, other.ShowsTotal);
         }
 
         NoteTakenByCode(items, tablePath, targetLinks, takenByCode);
@@ -923,6 +925,17 @@ public static partial class VersionMigrationPlanner
 
             PresentationDiff(items, path, nameof(RowDef.LabelL10n), row.LabelL10n, other.LabelL10n);
             PresentationDiff(items, path, nameof(RowDef.Ordinal), row.Ordinal, other.Ordinal);
+
+            // F82: a first unit only says what the numbers were already in; another unit instead of one makes them other numbers.
+            if (row.UnitId is null && other.UnitId is not null)
+            {
+                items.Add(new(path, VersionMigrationResolvedRelabel.Kind, ChangeClass.Safe, Count(valuesByRow, row.Id),
+                    nameof(RowDef.UnitId), null, Text(other.UnitId)));
+            }
+            else
+            {
+                Guarded(items, path, Count(valuesByRow, row.Id), nameof(RowDef.UnitId), row.UnitId, other.UnitId);
+            }
 
             // WW-02: рядок став «лише читання» — людина більше не редагує його, а введене лишається: зміна
             // тлумачення, тому Guarded зі значеннями рядка (як і IsRequired). Зняття «лише читання» лише

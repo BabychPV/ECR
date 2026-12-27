@@ -46,7 +46,7 @@ public sealed partial class CalcSubjectService(
     /// </summary>
     public const string CompositionStaleKey = "err.ECR-CALC-0409.calcSubjectCompositionStale";
 
-    /// <summary>✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік <c>X_PI</c> не погоджується — він лише для звірки.</summary>
+    /// <summary>A shadow of another calculation is not approved (409).</summary>
     public const string ShadowNotApprovableKey = "err.ECR-CALC-0409.calcSubjectShadowNotApprovable";
 
     /// <summary>Стеля рядків результатів у відповіді.</summary>
@@ -197,15 +197,7 @@ public sealed partial class CalcSubjectService(
         var subject = await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? throw RunCalcSubjectHandler.NotFound(subjectId);
         if (subject.IsShadow)
         {
-            throw new BusinessRuleException(
-                ErrorCodes.MethodologyConflict,
-                $"Розрахунок {subject.Code} — тіньовий потік PI для звірки паритету: його періоди не погоджуються.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = ShadowNotApprovableKey,
-                    ["code"] = subject.Code,
-                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
-                });
+            throw ShadowNotApprovable(subject, periodKey);
         }
 
         // ✎ project-window (етап 4d, §7.5): місяць «без проєкту» під новими правилами потоків не погоджується (наявний
@@ -236,6 +228,8 @@ public sealed partial class CalcSubjectService(
                 throw OutdatedRefusal(subject, periodKey, ApproveOutsideProjectsKey, "it belongs to no linked project and its source changed");
             case CalcSubjectApproveOutcome.AlreadyApproved:
                 throw RunCalcSubjectHandler.Approved(subject, periodKey);
+            case CalcSubjectApproveOutcome.Shadow:
+                throw ShadowNotApprovable(await store.FindAsync(subjectId, ct).ConfigureAwait(false) ?? subject, periodKey);
             case CalcSubjectApproveOutcome.NotCalculated:
                 throw new BusinessRuleException(
                     ErrorCodes.MethodologyConflict,
@@ -253,6 +247,18 @@ public sealed partial class CalcSubjectService(
         var stamp = (await store.CompositionStampsAsync(subjectId, [periodKey], ct).ConfigureAwait(false)).GetValueOrDefault(periodKey);
         return Dto(period, stamp);
     }
+
+    private static BusinessRuleException ShadowNotApprovable(CalcSubjectInfo subject, int periodKey)
+        => new(
+            ErrorCodes.MethodologyConflict,
+            $"Calculation {subject.Code} is a shadow of {subject.ShadowOfCode}: its periods are not approved.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = ShadowNotApprovableKey,
+                ["code"] = subject.Code,
+                ["shadowOf"] = subject.ShadowOfCode,
+                ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+            });
 
     /// <summary>✎ sync-months-outside-project: key — the last run failed: the earlier numbers are not approved.</summary>
     public const string ApproveLastRunFailedKey = "err.ECR-CALC-0409.calcSubjectApproveLastRunFailed";
@@ -283,7 +289,7 @@ public sealed partial class CalcSubjectService(
     }
 
     private static CalcSubjectDto Dto(CalcSubjectInfo s)
-        => new(s.Id, s.Code, s.Name, s.DataSourceCode, s.MethodologyId, s.MethodologyCode, s.Grain.ToString(), s.IsActive);
+        => new(s.Id, s.Code, s.Name, s.DataSourceCode, s.MethodologyId, s.MethodologyCode, s.Grain.ToString(), s.IsActive) { ShadowOfCode = s.ShadowOfCode };
 
     /// <summary>Стан періоду; <c>CompositionChanged</c> — пораховано на іншому складі, ніж поточний (AC-4).</summary>
     internal static CalcSubjectPeriodDto Dto(CalcSubjectPeriodInfo p, string? currentStamp)
@@ -375,7 +381,11 @@ public sealed record CalcSubjectListDto(IReadOnlyList<CalcSubjectDto> Items, boo
 /// <param name="Grain">Зернистість: Event, Day, Month.</param>
 /// <param name="IsActive">Активний.</param>
 public sealed record CalcSubjectDto(
-    int Id, string Code, string Name, string DataSourceCode, int? MethodologyId, string MethodologyCode, string Grain, bool IsActive);
+    int Id, string Code, string Name, string DataSourceCode, int? MethodologyId, string MethodologyCode, string Grain, bool IsActive)
+{
+    /// <summary>The code of the calculation this one is a shadow of: it only compares the numbers; none - an ordinary calculation.</summary>
+    public string? ShadowOfCode { get; init; }
+}
 
 /// <summary>Стан суб'єкта за період.</summary>
 /// <param name="PeriodKey">Період РРРРММ.</param>

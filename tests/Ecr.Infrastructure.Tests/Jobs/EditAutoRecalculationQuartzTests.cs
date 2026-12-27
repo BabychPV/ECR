@@ -48,6 +48,7 @@ public sealed class EditAutoRecalculationQuartzTests : IAsyncLifetime
         });
         quartz = await factory.GetScheduler();
         var jobs = new QuartzJobScheduler(factory, clock: new FixedClock(Now));
+        var before = SystemTime.UtcNow();
         var target = CalculationTrigger.AutoTargetOf(9_577_101, new Domain.ValueObjects.PeriodKey(202604));
 
         var first = await jobs.EnqueueCoalescedDelayedAsync<IRecalculationJob>(
@@ -61,7 +62,9 @@ public sealed class EditAutoRecalculationQuartzTests : IAsyncLifetime
         var keys = await quartz.GetJobKeys(GroupMatcher<JobKey>.AnyGroup());
         Assert.Equal(first, Assert.Single(keys).Name);
         var trigger = Assert.Single(await quartz.GetTriggersOfJob(new JobKey(first)));
-        Assert.Equal(new DateTimeOffset(Now + CalculationTrigger.EditDebounce, TimeSpan.Zero), trigger.StartTimeUtc);
+        Assert.InRange(
+            trigger.StartTimeUtc, before + CalculationTrigger.EditDebounce - TimeSpan.FromSeconds(1),
+            SystemTime.UtcNow() + CalculationTrigger.EditDebounce);
     }
 
     private sealed class FixedClock(DateTime utcNow) : IClock

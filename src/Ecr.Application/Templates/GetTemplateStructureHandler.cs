@@ -188,6 +188,7 @@ public sealed class GetTemplateStructureHandler(
             column.IsMonthColumn,
             column.MonthNumber)
         {
+            ShowTotal = column.ShowsTotal,
             FormulaId = formula?.Id,
             AllowManualOverride = formula?.AllowManualOverride == true,
             LookupRegistryDefId = column.LookupRegistryDefId,
@@ -220,6 +221,7 @@ public sealed class GetTemplateStructureHandler(
             CalculationRole = row.CalculationRole,
             CalculationTarget = row.CalculationTarget,
             MonthNumber = row.MonthNumber,
+            UnitId = row.UnitId,
         };
     }
 }

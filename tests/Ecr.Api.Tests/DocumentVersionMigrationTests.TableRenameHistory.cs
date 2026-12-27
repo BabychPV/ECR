@@ -177,7 +177,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// Журнал до переносу — на Id СТАРОЇ версії: правка C2 першого рядка (→ 42) і «додано рядок» другого рядка таблиці OLD.
     /// </summary>
     /// <returns>Ключі першого (правка) і другого (додано) рядків.</returns>
-    private async Task<(string RowKey, string AddedRowKey)> AuditBeforeTransferAsync(Scenario s, DateTime at)
+    internal async Task<(string RowKey, string AddedRowKey)> AuditBeforeTransferAsync(Scenario s, DateTime at)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var keys = await db.TableRows.AsNoTracking()

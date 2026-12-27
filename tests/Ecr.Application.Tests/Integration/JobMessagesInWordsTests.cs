@@ -20,6 +20,7 @@ public sealed partial class JobMessagesInWordsTests
     [InlineData("kz", "periodKey", "202612", "Желтоқсан 2026")]
     [InlineData("en", "period", "2026-12", "December 2026")]
     [InlineData("en", "periods", "202612,202701", "December 2026, January 2027")]
+    [InlineData("en", "periods", "202612,202701,2027…", "December 2026, January 2027, …")]
     [InlineData("en", "period", "2026", "2026")]
     public async Task A_month_is_named_in_the_language_of_the_reader(string language, string name, string value, string expected)
     {

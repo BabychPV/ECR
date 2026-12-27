@@ -7,6 +7,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'jobs.abandoned', N'kz', N'Тапсырма тасталды: оны орындаған немесе кезекте ұстаған процесс тоқтады — тірілік белгісі келуін тоқтатты.'),
     (N'jobs.workerRestarted', N'ru', N'Исполнитель перезапущен: задача не завершилась до остановки процесса.'),
     (N'jobs.workerRestarted', N'kz', N'Орындаушы қайта іске қосылды: тапсырма процесс тоқтағанға дейін аяқталмады.'),
+    (N'jobs.applicationRestarted', N'ru', N'Приложение было перезапущено до завершения этой задачи. Пересчёт и обновление представлений отчётов начнутся снова сами, в новой задаче. Любую другую задачу запустите ещё раз, если её результат всё ещё нужен.'),
+    (N'jobs.applicationRestarted', N'kz', N'Қолданба осы тапсырма аяқталғанға дейін қайта іске қосылды. Қайта есептеу және есеп көріністерін жаңарту жаңа тапсырмада өзі қайта басталады. Басқа тапсырманың нәтижесі әлі керек болса, оны қайта іске қосыңыз.'),
     (N'jobs.notResolvable', N'ru', N'Задача «{jobCode}» не создаётся из контейнера служб.'),
     (N'jobs.notResolvable', N'kz', N'«{jobCode}» тапсырмасы қызметтер контейнерінен жасалмайды.'),
     (N'jobs.notRegistered', N'ru', N'Задача «{jobCode}» не зарегистрирована.'),
@@ -23,6 +25,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'jobs.abandoned', N'en', N'The job was abandoned: the process that ran it or held it in the queue stopped, and its heartbeat ceased.', 1),
     (N'jobs.workerRestarted', N'en', N'The worker was restarted: the job did not finish before the process stopped.', 1),
+    (N'jobs.applicationRestarted', N'en', N'The application was restarted before this job ended. A recalculation and an update of the report views start again by themselves, in a new job. Start any other job again if you still need its result.', 1),
     (N'jobs.notResolvable', N'en', N'The job "{jobCode}" cannot be created from the service container.', 1),
     (N'jobs.notRegistered', N'en', N'The job "{jobCode}" is not registered.', 1),
     (N'integrationAudit.sourceEventReconcileRemoved', N'en', N'Full event reconciliation: event "{event}" (map {map}) is no longer in the source; row "{row}" of period {period} was removed together with its link. Run {run}.', 1)

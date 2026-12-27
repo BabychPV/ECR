@@ -81,7 +81,21 @@ public interface ICalculationTrigger
     }
 
     /// <summary>
-    /// The pairs <see cref="RequestManyAsync"/> would enqueue, without enqueueing: the period is open (or closed inside the project
+    /// F104: the same, by a writer that says which months of the pages it has changed. Without them the readers of a source document are asked for
+    /// the whole year.
+    /// </summary>
+    /// <param name="targets">Pairs; duplicates are merged.</param>
+    /// <param name="sourceMonths">Months 1-12 a number was taken from; 0 - the months a page holds, enough for a writer that takes nothing away.</param>
+    /// <param name="origins">What caused the recalculation.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Enqueued jobs by pair; pairs without a job are absent.</returns>
+    /// <remarks>The default implementation (test fakes) drops the months: the whole year.</remarks>
+    public Task<IReadOnlyDictionary<CalculationTarget, string>> RequestManyAsync(
+        IReadOnlyCollection<CalculationTarget> targets, IReadOnlyCollection<int> sourceMonths, CascadeOrigins origins, CancellationToken ct)
+        => RequestManyAsync(targets, origins, ct);
+
+    /// <summary>
+    /// The pairs <see cref="RequestManyAsync(IReadOnlyCollection{CalculationTarget}, CascadeOrigins, CancellationToken)"/> would enqueue, without enqueueing: the period is open (or closed inside the project
     /// window), the project is not archived and not every sheet of the document is approved. Same batched reads.
     /// </summary>
     /// <param name="targets">Pairs; duplicates are merged.</param>
@@ -302,7 +316,7 @@ public interface ICalculationTrigger
     }
 }
 
-/// <summary>✎ integ-calc-trigger-batch: пара «документ × період» пакетної постановки (<see cref="ICalculationTrigger.RequestManyAsync"/>).</summary>
+/// <summary>✎ integ-calc-trigger-batch: пара «документ × період» пакетної постановки (<see cref="ICalculationTrigger.RequestManyAsync(IReadOnlyCollection{CalculationTarget}, CascadeOrigins, CancellationToken)"/>).</summary>
 /// <param name="DocumentId">Документ.</param>
 /// <param name="PeriodKey">Період.</param>
 public readonly record struct CalculationTarget(long DocumentId, PeriodKey PeriodKey);

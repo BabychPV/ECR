@@ -63,6 +63,9 @@ export interface RowDraft {
   /** The month the row belongs to in a year table that holds its months in rows; `null` - as the row above, or every month. */
   readonly monthNumber: number | null;
 
+  /** The unit of the numbers of the row, for its cells in columns without a unit; `null` - none. */
+  readonly unitId: number | null;
+
   /** `false` — `labelL10n` here only in the interface language, not all (see the type comment). */
   readonly hasFullLabel: boolean;
 }
@@ -80,6 +83,7 @@ export function emptyRowDraft(nextOrdinal: number): RowDraft {
     isCalculated: false,
     calculationTarget: '',
     monthNumber: null,
+    unitId: null,
     hasFullLabel: true,
   };
 }
@@ -104,6 +108,7 @@ export function rowDraftOf(row: TemplateRowDto, full?: RowDefDto): RowDraft {
       isCalculated: isCalculated(full.calculationRole),
       calculationTarget: full.calculationTarget ?? '',
       monthNumber: full.monthNumber ?? null,
+      unitId: full.unitId ?? null,
       hasFullLabel: true,
     };
   }
@@ -119,6 +124,7 @@ export function rowDraftOf(row: TemplateRowDto, full?: RowDefDto): RowDraft {
     isCalculated: isCalculated(row.calculationRole),
     calculationTarget: row.calculationTarget ?? '',
     monthNumber: row.monthNumber ?? null,
+    unitId: row.unitId ?? null,
     hasFullLabel: false,
   };
 }
@@ -152,5 +158,7 @@ export function rowBody(draft: RowDraft): SaveRowDefRequest {
     ...(draft.isCalculated ? { calculationTarget: draft.calculationTarget.trim() } : {}),
     // Zero removes the month, an absent field would keep it.
     monthNumber: draft.monthNumber ?? 0,
+    // The same for the unit.
+    unitId: draft.unitId ?? 0,
   };
 }

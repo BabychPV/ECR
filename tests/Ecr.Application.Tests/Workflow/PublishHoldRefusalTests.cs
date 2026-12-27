@@ -42,7 +42,7 @@ public sealed class PublishHoldRefusalTests
     [Trait("Card", "integ-recalc-self-heal")]
     public async Task Failing_publish_names_the_way_out_of_the_reader(bool? may, string key)
     {
-        var refusal = await FindAsync(Failing, may is { } answer ? _ => Task.FromResult(answer) : null);
+        var refusal = await FindAsync(Failing, may is { } answer ? _ => Task.FromResult(answer) : null, months: SeesAll);
 
         Assert.Equal(key, refusal["messageKey"]);
         Assert.Equal(
@@ -55,8 +55,10 @@ public sealed class PublishHoldRefusalTests
     public async Task Source_document_and_a_publish_without_a_list_have_their_own_texts()
     {
         var failing = Failing with { SourceDocument = "P1 / SRC", SourceDocumentId = 9 };
-        var source = await FindAsync(failing, _ => Task.FromResult(true), (id, _) => Task.FromResult(id == 9));
-        Assert.Equal((SourceCascadePendingCheck.PublishSourceFailingMessageKey, "P1 / SRC"), (source["messageKey"], source["sourceDocument"]));
+        var source = await FindAsync(failing, _ => Task.FromResult(true), (id, _) => Task.FromResult(id == 9), SeesAll);
+        Assert.Equal(
+            (SourceCascadePendingCheck.PublishSourceFailingMessageKey, "P1 / SRC", "2026-02, 2026-03"),
+            (source["messageKey"], source["sourceDocument"], source["months"]));
 
         var undivided = await FindAsync(Failing with { PeriodKeys = [] }, _ => Task.FromResult(true));
         Assert.Equal(SourceCascadePendingCheck.PublishNotPreparedMessageKey, undivided["messageKey"]);
@@ -71,11 +73,34 @@ public sealed class PublishHoldRefusalTests
     {
         var refusal = await FindAsync(
             Failing with { SourceDocument = "P1 / SRC", SourceDocumentId = 9 }, _ => Task.FromResult(true),
-            may is { } answer ? (_, _) => Task.FromResult(answer) : null);
+            may is { } answer ? (_, _) => Task.FromResult(answer) : null, SeesAll);
 
         Assert.Equal(SourceCascadePendingCheck.PublishSourceFailingHiddenMessageKey, refusal["messageKey"]);
         Assert.False(refusal.ContainsKey("sourceDocument"));
+        Assert.False(refusal.ContainsKey("months"));
         Assert.DoesNotContain(refusal.Values, v => v is string text && text.Contains("SRC", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Months are a statement about a document: they are named when the reader sees them, of the document and of its source; the other
+    /// texts are whole sentences without them.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "err.ECR-SUB-4221.publishFailingHidden")]
+    [InlineData(true, "err.ECR-SUB-4221.publishSourceFailingHidden")]
+    [Trait("Requirement", "fx-named-months-by-right")]
+    public async Task Months_are_named_with_the_right_to_see_them(bool ofSource, string key)
+    {
+        var refusal = await FindAsync(
+            ofSource ? Failing with { SourceDocument = "P1 / SRC", SourceDocumentId = 9 } : Failing, _ => Task.FromResult(true));
+
+        Assert.Equal((key, "5"), (refusal["messageKey"], refusal["attempts"]));
+        Assert.False(refusal.ContainsKey("months"));
+        var texts = Texts();
+        foreach (var language in new[] { "en", "ru", "kz" })
+        {
+            Assert.Equal("attempts,methodology,minutes", Names(texts[(key, language)]));
+        }
     }
 
     /// <summary>«Validate» and Issues show the same refusal and count it anew every time.</summary>
@@ -84,7 +109,7 @@ public sealed class PublishHoldRefusalTests
     public async Task Validate_shows_the_same_refusal()
     {
         var gates = await SheetMonthState.LiveGatesAsync(
-            null, Gate(Failing), DocumentId, Period, CancellationToken.None, _ => Task.FromResult(true));
+            null, Gate(Failing), DocumentId, Period, CancellationToken.None, _ => Task.FromResult(true), seesMonth: SeesAll);
 
         var message = Assert.Single(gates!);
         Assert.Equal(SourceCascadePendingCheck.PublishFailingMessageKey, message.MessageKey);
@@ -118,6 +143,7 @@ public sealed class PublishHoldRefusalTests
                      {
                          SourceCascadePendingCheck.PublishFailingMessageKey, SourceCascadePendingCheck.PublishFailingNoRightMessageKey,
                          SourceCascadePendingCheck.PublishSourceFailingMessageKey, SourceCascadePendingCheck.PublishSourceFailingHiddenMessageKey,
+                         SourceCascadePendingCheck.PublishFailingHiddenMessageKey, SourceCascadePendingCheck.PublishSourceFailingMonthsHiddenMessageKey,
                      })
             {
                 Assert.Contains(Of("workflow.recalculateWholeDocument", language), Of(key, language), StringComparison.Ordinal);
@@ -185,7 +211,7 @@ public sealed class PublishHoldRefusalTests
 
         var refusal = (await SourceCascadePendingCheck.FindAsync(
             gate, DocumentId, Period, "Submit", CancellationToken.None, _ => Task.FromResult(mayRecalculate),
-            seesMonth: (month, _) => Task.FromResult(month != hiddenMonth)))!.Details!;
+            seesMonth: (document, month, _) => Task.FromResult(document == DocumentId && month != hiddenMonth)))!.Details!;
 
         var named = hiddenMonth == 0;
         Assert.Equal(
@@ -228,7 +254,7 @@ public sealed class PublishHoldRefusalTests
     private static string Names(string text)
         => string.Join(',', Regex.Matches(text, "\\{(\\w+)\\}", RegexOptions.None, TimeSpan.FromSeconds(1)).Select(m => m.Groups[1].Value).Order(StringComparer.Ordinal));
 
-    /// <summary>The rows of the seed, as they are written there.</summary>
+    /// <summary>The rows of the seed, as they are written there; of a changed text the new one.</summary>
     private static Dictionary<(string Key, string Language), string> Texts()
     {
         var assembly = typeof(EcrDbContext).Assembly;
@@ -237,7 +263,7 @@ public sealed class PublishHoldRefusalTests
         {
             using var reader = new StreamReader(assembly.GetManifestResourceStream(name)!);
             foreach (Match row in Regex.Matches(
-                         reader.ReadToEnd(), @"\(N'(?<key>[\w.\-]+)',\s*N'(?<lang>en|ru|kz)',\s*N'(?<text>(?:[^']|'')*)'",
+                         reader.ReadToEnd(), @"\(N'(?<key>[\w.\-]+)',\s*N'(?<lang>en|ru|kz)',\s*N'(?<text>(?:[^']|'')*)'(?:,\s*N'(?<text>(?:[^']|'')*)')?",
                          RegexOptions.None, TimeSpan.FromSeconds(30)))
             {
                 texts[(row.Groups["key"].Value, row.Groups["lang"].Value)] = row.Groups["text"].Value.Replace("''", "'", StringComparison.Ordinal);
@@ -248,8 +274,11 @@ public sealed class PublishHoldRefusalTests
     }
 
     private static async Task<IReadOnlyDictionary<string, object?>> FindAsync(
-        PublishHold hold, Func<CancellationToken, Task<bool>>? may, Func<long, CancellationToken, Task<bool>>? see = null)
-        => (await SourceCascadePendingCheck.FindAsync(Gate(hold), DocumentId, Period, "Submit", CancellationToken.None, may, see))!.Details!;
+        PublishHold hold, Func<CancellationToken, Task<bool>>? may, Func<long, CancellationToken, Task<bool>>? see = null,
+        Func<long, int, CancellationToken, Task<bool>>? months = null)
+        => (await SourceCascadePendingCheck.FindAsync(Gate(hold), DocumentId, Period, "Submit", CancellationToken.None, may, see, months))!.Details!;
+
+    private static Task<bool> SeesAll(long documentId, int month, CancellationToken ct) => Task.FromResult(true);
 
     private static ISourceCascadePendingGate Gate(PublishHold hold)
     {

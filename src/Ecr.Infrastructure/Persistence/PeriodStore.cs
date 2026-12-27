@@ -246,6 +246,9 @@ public sealed class PeriodStore(
                                                                             && x.PeriodKeyValue == periodKey
                                                                             && x.ClosedAt == null
                                                                             && x.OpenUntil > now),
+                    HasApprovedSheet = db.ApprovalStates.Any(s => s.DocumentId == documentId
+                                                                  && s.PeriodKey == periodKey
+                                                                  && s.Status == Ecr.Domain.Enums.DocumentStatus.Approved),
                     Period = db.Periods
                         .AsNoTracking()
                         .Where(p => p.ProjectId == document.ProjectId && p.PeriodKeyValue == periodKey)
@@ -366,6 +369,8 @@ public sealed class PeriodStore(
         public string TimeZoneId { get; init; } = null!;
 
         public bool DocumentReopened { get; init; }
+
+        public bool HasApprovedSheet { get; init; }
 
         public Period? Period { get; init; }
 
@@ -522,7 +527,8 @@ public sealed class PeriodStore(
         var state = Ecr.Domain.Services.DocumentPeriodReopenRule.Apply(effective, row.DocumentReopened);
 
         // ✎ D-575: «ще не відкрито» — лише в активному проєкті (у чернетці Scheduled — усі періоди за побудовою).
-        return new PeriodEvaluationState(state, active && state == Ecr.Domain.Enums.PeriodState.Scheduled);
+        return new PeriodEvaluationState(
+            state, active && state == Ecr.Domain.Enums.PeriodState.Scheduled, row.HasApprovedSheet);
     }
 
     /// <inheritdoc />

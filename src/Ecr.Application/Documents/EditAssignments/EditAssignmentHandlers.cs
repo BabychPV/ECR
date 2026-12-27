@@ -57,12 +57,24 @@ public sealed class ListEditAssignmentsHandler(
         IReadOnlyList<DocumentReadScope> otherScopes = all.Any(a => a.SheetCode is not null && !currentCodes.Contains(a.SheetCode))
             ? await OtherVersionScopesAsync(profile, document, templateVersionId, ct).ConfigureAwait(false)
             : [];
-        bool CanSeeSheet(string code)
-            => scope.CanReadSheetCode(code)
-               || (!currentCodes.Contains(code) && otherScopes.Any(o => o.CanReadSheetCode(code)));
+
+        // A task of a month follows the limits of that month, with a sheet or without: limits without a period don't know a role that is
+        // limited to months.
+        bool CanSee(string? code, int? month)
+            => code is null
+                ? month is not { } period || DocumentSheetVisibility.SeesMonth(scope, period, sheetCodes: null)
+                : EditAssignmentAccess.CanReadSheetIn(scope, code, month)
+                  || (!currentCodes.Contains(code) && otherScopes.Any(o => EditAssignmentAccess.CanReadSheetIn(o, code, month)));
+
+        // A task of a month without a year: the month is asked in the years the limits speak of (the first and the last span lie outside them).
+        var limitYears = scope.MonthSpans().Skip(1).SkipLast(1).Select(s => s.From / 100).Distinct().ToList();
+        bool CanSeeTask(EditAssignment task)
+            => task.PeriodKeyValue is null && task.MonthNumber is { } number && limitYears.Count > 0
+                ? limitYears.Exists(year => CanSee(task.SheetCode, (year * 100) + number))
+                : CanSee(task.SheetCode, task.PeriodKeyValue);
 
         var visible = all
-            .Where(a => a.SheetCode is null || CanSeeSheet(a.SheetCode))
+            .Where(CanSeeTask)
             .OrderBy(a => a.PeriodKeyValue ?? 0).ThenBy(a => a.MonthNumber ?? 0).ThenBy(a => a.SliceKey, StringComparer.Ordinal)
             .ToList();
 

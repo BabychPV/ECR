@@ -447,7 +447,9 @@ internal sealed class ScriptRowRun(
                     $"registry date {date:yyyy-MM-dd} outside the document period {binding.Period.Start:yyyy-MM-dd}…{binding.Period.End:yyyy-MM-dd}"));
         }
 
-        if ((runtime.DatedRegistries?.Get(date) ?? binding.Registries) is { } snapshot)
+        // The registries of the period are watched already; those of the date of the row are not.
+        var ofDate = runtime.DatedRegistries?.Get(date);
+        if ((ofDate is null ? binding.Registries : binding.WatchRegistries?.Invoke(ofDate) ?? ofDate) is { } snapshot)
         {
             context.UseRegistriesAsOf(date, snapshot);
         }

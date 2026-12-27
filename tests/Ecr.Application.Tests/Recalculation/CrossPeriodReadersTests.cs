@@ -330,16 +330,38 @@ public sealed class CrossPeriodReadersTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage2)]
     [Trait("Requirement", "Q-17")]
-    public void Q17_інша_колонка_і_міжперіодна_залежність_нового_правила_не_вмикають()
+    public void Q17_інша_колонка_нового_правила_не_вмикає()
     {
-        // Залежність-комірка на ІНШУ колонку і міжперіодне ребро на ту саму: ні те, ні інше правила власності не торкається.
         var otherColumn = CrossPeriodReaders.ReaderSequences(
             [CellEdge(10, column: March + 1)], [], [(WaterReport, March, (int?)11)], sourceSequence: 11, Year);
-        var crossPeriod = CrossPeriodReaders.ReaderSequences(
-            [Edge(10, CrossPeriod, -1)], [], [(WaterReport, March, (int?)11)], sourceSequence: 11, Year);
 
         Assert.Empty(otherColumn);
-        Assert.Empty(crossPeriod);
+    }
+
+    /// <summary>
+    /// The page of every month shows the value one month keeps for the year, so an offset or a fixed month gives it in every month: also in the month of the
+    /// edit, whose own pass doesn't follow such a formula. Before the first month there is another year.
+    /// </summary>
+    [Theory]
+    [InlineData(CrossPeriod, -1, 1, 2)]
+    [InlineData(CrossPeriod, -1, 6, 2)]
+    [InlineData(CrossPeriod, -3, 6, 4)]
+    [InlineData(CrossPeriod, 1, 6, 1)]
+    [InlineData(Absolute, 3, 6, 1)]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Requirement", "offset-reads-column-of-year")]
+    public void A_column_kept_once_a_year_is_read_through_another_month_by_every_month(byte kind, int offset, int source, int first)
+    {
+        FormulaDependency[] edges = [Edge(10, kind, offset)];
+        var owner = new CrossPeriodSource(source, WaterReport, March, OwnerInput: true);
+
+        var readers = CrossPeriodReaders.ReaderSequences(edges, [], [(WaterReport, March, (int?)null)], source, Year);
+
+        Assert.Equal(Year.Where(m => m >= first).ToArray(), readers.ToArray());
+        Assert.Equal(readers.ToArray(), Year.Where(m => Has(edges, owner, m)).ToArray());
+        Assert.Equal([(WaterReport, March, (int?)null)], CrossPeriodReaders.ReadsRoutedInput(edges, [(WaterReport, March, (int?)null)]));
+        Assert.Empty(CrossPeriodReaders.ReaderSequences(
+            [Edge(10, kind, offset, column: March + 1)], [], [(WaterReport, March, (int?)null)], source, Year));
     }
 
     [Fact]

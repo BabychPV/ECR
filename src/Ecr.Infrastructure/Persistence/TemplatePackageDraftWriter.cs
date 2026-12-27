@@ -159,6 +159,11 @@ public sealed class TemplatePackageDraftWriter(
                     column.SetPresentation(c.DefaultValue, c.DisplayFormat, null);
                     column.SetWidth(c.WidthPx);
                     column.SetHidden(c.IsHidden);
+                    if (c.ShowTotal is { } showTotal)
+                    {
+                        column.SetShowTotal(showTotal);
+                    }
+
                     column.SetRequired(c.IsRequired);
                     column.SetReadOnly(c.IsReadOnly);
                     Set(column, nameof(ColumnDef.IsBusinessKey), c.IsBusinessKey);
@@ -177,6 +182,7 @@ public sealed class TemplatePackageDraftWriter(
                     row.SetCalculationRole(r.CalculationRole ?? Domain.Enums.RowCalculationRole.None);
                     row.SetCalculationTarget(r.CalculationTarget);
                     row.SetMonthNumber(r.MonthNumber is 0 ? null : r.MonthNumber);
+                    row.SetUnit(r.Unit is null ? null : Unit(r.Unit));
                     table.AddRow(row);
                 }
             }
