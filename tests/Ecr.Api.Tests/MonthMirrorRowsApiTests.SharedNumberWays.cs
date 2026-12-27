@@ -7,6 +7,7 @@ using Ecr.Domain.Entities.Security;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -230,6 +231,7 @@ public sealed partial class MonthMirrorRowsApiTests
             CultureInfo.InvariantCulture,
             $"total: {Text(total)}; total * factor: {Text(factor)}; cfg.TemplateVersion: versions={versions} pages={versionPages}");
         output.WriteLine("SHARED-PRICE " + seen);
+        output.WriteLine($"none:\n{factor[0].Table}\none:\n{factor[1].Table}");
 
         // What the one command more may cost: SharedReadChangesReaderTests allows the same for a question with no records. Its six table variables
         // alone take 1,360 pages of the catalogue of tempdb, whatever the document holds.
@@ -248,13 +250,13 @@ public sealed partial class MonthMirrorRowsApiTests
         Assert.True(factor.All(p => p.Commands <= factor[0].Commands + Questions), $"Approved months ask more than two commands. {seen}");
         Assert.True(factor[2].Commands <= factor[1].Commands, $"Eleven months ask more than one month does. {seen}");
         Assert.True(total.All(p => p.Pages <= total[0].Pages + (11 * eachMonth)), $"A total reads more with approved months. {seen}");
-        Assert.True(factor[1].Pages <= factor[0].Pages + OneQuestion, $"The questions of an approved month read more than their limit. {seen}");
+        Assert.True(factor[1].Pages <= factor[0].Pages + OneQuestion, $"The questions of an approved month read more than their limit. {seen}\n--- none:\n{factor[0].Table}\n--- one:\n{factor[1].Table}");
 
         // What the ten months cost a total is not a price of the questions.
         var ownMonths = total[2].Pages - total[1].Pages;
         Assert.True(factor[2].Pages <= factor[1].Pages + ownMonths + (10 * eachMonth), $"The question is asked for each month again. {seen}");
 
-        static string Text(List<(int Commands, long Pages)> price)
+        static string Text(List<(int Commands, long Pages, string Table)> price)
             => string.Create(
                 CultureInfo.InvariantCulture,
                 $"none/1/11 approved: commands={price[0].Commands}/{price[1].Commands}/{price[2].Commands} "
@@ -284,9 +286,9 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>The cheapest of three calculations with no, one and eleven approved months; October changes each time, so the number is written.</summary>
-    private async Task<List<(int Commands, long Pages)>> PriceOfCalculationAsync(bool factor)
+    private async Task<List<(int Commands, long Pages, string Table)>> PriceOfCalculationAsync(bool factor)
     {
-        var prices = new List<(int Commands, long Pages)>();
+        var prices = new List<(int Commands, long Pages, string Table)>();
         await OnYearlyPageAsync(
             [],
             async (s, app, client, page) =>
@@ -304,16 +306,17 @@ public sealed partial class MonthMirrorRowsApiTests
                         await ApproveNowAsync(s, month).ConfigureAwait(false);
                     }
 
-                    var seen = new List<(int Commands, long Pages)>();
+                    var seen = new List<(int Commands, long Pages, string Table)>();
                     for (var i = 0; i < 3; i++)
                     {
                         seen.Add(await RunAsync().ConfigureAwait(false));
                     }
 
-                    prices.Add((seen.Min(p => p.Commands), seen.Min(p => p.Pages)));
+                    var cheapest = seen.MinBy(p => p.Pages);
+                    prices.Add((seen.Min(p => p.Commands), cheapest.Pages, cheapest.Table));
                 }
 
-                async Task<(int, long)> RunAsync()
+                async Task<(int, long, string)> RunAsync()
                 {
                     october++;
                     var column = s.ColumnIds["M10"];
@@ -323,12 +326,14 @@ public sealed partial class MonthMirrorRowsApiTests
                     Assert.Equal(1, await db.Database.ExecuteSqlAsync(
                         $"UPDATE doc.CellValue SET ValueNumeric = {october} WHERE PeriodKey = {Oct} AND ColumnDefId = {column}").ConfigureAwait(false));
 
+                    using var table = new CommandPages(sql.ConnectionString, ((SqlConnection)db.Database.GetDbConnection()).ServerProcessId);
                     var before = await SessionPagesAsync(db).ConfigureAwait(false);
                     var commands = await MeasureAsync(() => scope.ServiceProvider.GetRequiredService<RecalculationService>()
                         .RecalculateAllAsync(s.Doc.DocumentId, new PeriodKey(Jan), CancellationToken.None)).ConfigureAwait(false);
-                    var pages = await SessionPagesAsync(db).ConfigureAwait(false) - before;
+                    var after = await SessionPagesAsync(db).ConfigureAwait(false);
+                    var found = table.Format(after);
                     Assert.Equal((5m + october) * (factor ? 2 : 1), await SharedAsync(client, page).ConfigureAwait(false));
-                    return (commands.Total, pages);
+                    return (commands.Total, after - before, found);
                 }
             },
             beforeStart: async s =>
