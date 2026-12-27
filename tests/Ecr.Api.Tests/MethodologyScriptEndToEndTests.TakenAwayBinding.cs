@@ -87,7 +87,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         string view;
         await using (var db = s.Builder.CreateContext())
         {
-            await new ReportViewGenerator(db).GenerateAsync(s.Document.TemplateVersionId, CancellationToken.None).ConfigureAwait(false);
+            await DocumentVersionMigrationTests.GenerateViewsAsync(new ReportViewGenerator(db), s.Document.TemplateVersionId).ConfigureAwait(false);
             var template = await db.Templates.Where(t => t.Id == s.Document.TemplateId).Select(t => t.Code).SingleAsync().ConfigureAwait(false);
             view = $"v_{template}_{s.Document.SheetCode}_{s.TableCode}";
         }
