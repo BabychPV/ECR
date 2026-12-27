@@ -363,9 +363,25 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
     /// of these tables — they do not exist: the document and project are not archived, only
     /// table data (<c>12-archive-tables.sql</c>).
     /// </remarks>
-    public async Task<IReadOnlyList<TableInstanceRef>> ReadArchivedTableInstancesAsync(
+    public Task<IReadOnlyList<TableInstanceRef>> ReadArchivedTableInstancesAsync(
         long documentId, PeriodKey periodKey, CancellationToken ct)
-        => await db.Database
+        => ReadArchivedTableInstancesOfPeriodsAsync(documentId, [periodKey.Value], ct);
+
+    /// <summary>The same for several months in one read, in the order: month, original before the copies, id.</summary>
+    /// <remarks>
+    /// The command takes the months as a range, and those between that are not asked for are left out here: joined to a list, the archive
+    /// could be read again for each month of it (F100). The asked months are those of one year.
+    /// </remarks>
+    internal async Task<IReadOnlyList<TableInstanceRef>> ReadArchivedTableInstancesOfPeriodsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        if (periodKeys.Count == 0)
+        {
+            return [];
+        }
+
+        var (from, to) = (periodKeys.Min(), periodKeys.Max());
+        var found = await db.Database
             .SqlQuery<TableInstanceRef>($"""
                 SELECT t.Id AS TableInstanceId, t.DocumentId, t.TableDefId,
                        -- ✎ B74 P2: версія шкали ШАБЛОНУ документа напряму; NULL TemplateId — основний шаблон (як досі).
@@ -378,11 +394,14 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
                        CAST(NULL AS bit) AS HasApprovedSheet
                 FROM arc.TableInstance t
                 JOIN doc.Document d ON d.Id = t.DocumentId
-                WHERE t.DocumentId = {documentId} AND t.PeriodKey = {periodKey.Value}
-                ORDER BY t.SheetCopyId, t.Id
+                WHERE t.DocumentId = {documentId} AND t.PeriodKey BETWEEN {from} AND {to}
+                ORDER BY t.PeriodKey, t.SheetCopyId, t.Id
                 """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        return [.. found.Where(t => periodKeys.Contains(t.PeriodKey))];
+    }
 
     /// <summary>
     /// ✎ P6b (project-window §7a #5): table instances from the archive by identifiers — for
@@ -481,29 +500,65 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
             .ConfigureAwait(false);
     }
 
-    /// <summary>Keys and row identifiers from the archive for one table instance.</summary>
+    /// <summary>The live rows of archived tables, each table with its month, in the order of their ids.</summary>
+    /// <param name="tables">Tables and their months; one the archive does not hold has no rows in the answer.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ A shared point for <see cref="ReadArchivedRowVersionsAsync"/> below:
-    /// the same row list with a default value in place of a field that does not exist
-    /// in <c>arc.TableRow</c>. <see cref="ReadArchivedOrphanFlagsAsync"/> reads
-    /// its own column and therefore has its own query (audit D4).
+    /// One command, however many tables and months (F116): a year of a document was read in 996 of them. The list is one parameter, so it
+    /// has no limit to be cut at.
+    /// <para>
+    /// ⛔ The join and the way into the table are named: one pass over the compressed columns of the asked months (the range leaves the parts
+    /// with other months out). Left to the server, it expects a few rows and reads the archive again for each table, or looks up every row.
+    /// A single table has a command of its own, with the way in left to the server as before: a page needs no pass over the month.
+    /// </para>
     /// </remarks>
-    public async Task<IReadOnlyList<(string RowKey, long Id)>> ReadArchivedRowIdsAsync(
-        long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
+    internal async Task<ILookup<(int PeriodKey, long TableInstanceId), ArchivedRow>> ReadArchivedRowsAsync(
+        IEnumerable<(int PeriodKey, long TableInstanceId)> tables, CancellationToken ct)
     {
-        var rows = await db.Database
-            .SqlQuery<ArchivedRowIdentity>($"""
-                SELECT r.RowKey, r.Id
+        var asked = tables.Distinct().ToList();
+        List<ArchivedRow> rows;
+        switch (asked.Count)
+        {
+            case 0:
+                rows = [];
+                break;
+            case 1:
+                rows = await RowsOfTableAsync(asked[0].TableInstanceId, asked[0].PeriodKey, ct).ConfigureAwait(false);
+                break;
+            default:
+                var (from, to) = (asked.Min(a => a.PeriodKey), asked.Max(a => a.PeriodKey));
+                var json = System.Text.Json.JsonSerializer.Serialize(asked.Select(a => new { p = a.PeriodKey, i = a.TableInstanceId }));
+                rows = await db.Database
+                    .SqlQuery<ArchivedRow>($"""
+                        SELECT r.PeriodKey, r.TableInstanceId, r.Id, r.RowKey, r.IsOrphaned
+                        FROM OPENJSON({json}) WITH (p int '$.p', i bigint '$.i') AS asked
+                        INNER HASH JOIN arc.TableRow AS r WITH (INDEX(1))
+                          ON r.PeriodKey = asked.p AND r.TableInstanceId = asked.i
+                        WHERE r.PeriodKey BETWEEN {from} AND {to} AND r.IsDeleted = 0
+                        """)
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false);
+                break;
+        }
+
+        return rows.OrderBy(r => r.Id).ToLookup(r => (r.PeriodKey, r.TableInstanceId));
+    }
+
+    private Task<List<ArchivedRow>> RowsOfTableAsync(long tableInstanceId, int periodKey, CancellationToken ct)
+        => db.Database
+            .SqlQuery<ArchivedRow>($"""
+                SELECT r.PeriodKey, r.TableInstanceId, r.Id, r.RowKey, r.IsOrphaned
                 FROM arc.TableRow r
-                WHERE r.TableInstanceId = {tableInstanceId} AND r.PeriodKey = {periodKey.Value}
+                WHERE r.TableInstanceId = {tableInstanceId} AND r.PeriodKey = {periodKey}
                   AND r.IsDeleted = 0
                 ORDER BY r.Id
                 """)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+            .ToListAsync(ct);
 
-        return [.. rows.Select(r => (r.RowKey, r.Id))];
-    }
+    /// <summary>Keys and row identifiers from the archive for one table instance.</summary>
+    public async Task<IReadOnlyList<(string RowKey, long Id)>> ReadArchivedRowIdsAsync(
+        long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
+        => [.. (await RowsOfTableAsync(tableInstanceId, periodKey.Value, ct).ConfigureAwait(false)).Select(r => (r.RowKey, r.Id))];
 
     /// <summary>Row versions from the archive — always an empty string.</summary>
     /// <remarks>
@@ -534,20 +589,7 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
     /// </remarks>
     public async Task<IReadOnlyList<(long Id, bool IsOrphaned)>> ReadArchivedOrphanFlagsAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
-    {
-        var rows = await db.Database
-            .SqlQuery<ArchivedRowOrphanFlag>($"""
-                SELECT r.Id, r.IsOrphaned
-                FROM arc.TableRow r
-                WHERE r.TableInstanceId = {tableInstanceId} AND r.PeriodKey = {periodKey.Value}
-                  AND r.IsDeleted = 0
-                ORDER BY r.Id
-                """)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        return [.. rows.Select(r => (r.Id, r.IsOrphaned))];
-    }
+        => [.. (await RowsOfTableAsync(tableInstanceId, periodKey.Value, ct).ConfigureAwait(false)).Select(r => (r.Id, r.IsOrphaned))];
 
     /// <summary>Brings a cell of the hot schema (<see cref="HotAsync"/>) to the contract shape.</summary>
     private static CellRecord Map(ArchivedCell cell)
@@ -580,13 +622,10 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
         int? ValueUnitId,
         bool IsCalculated,
         bool IsEmpty);
-
-    /// <summary>The key and row identifier — the projection shape of the archive <c>arc.TableRow</c>.</summary>
-    private sealed record ArchivedRowIdentity(string RowKey, long Id);
-
-    /// <summary>The row identifier and the orphan flag — a projection of <c>arc.TableRow</c>.</summary>
-    private sealed record ArchivedRowOrphanFlag(long Id, bool IsOrphaned);
 }
+
+/// <summary>A row of an archived table. It has no version: the archive does not keep one, and nobody edits there.</summary>
+internal sealed record ArchivedRow(int PeriodKey, long TableInstanceId, long Id, string RowKey, bool IsOrphaned);
 
 /// <summary>A row as a person knows it: the code of its table and its key.</summary>
 internal sealed record LabelRow(long RowId, string TableCode, string RowKey);
