@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/PermitBindingService.cs
+using System.Data;
 using System.Globalization;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
@@ -10,6 +11,7 @@ using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Expressions.Evaluation;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -760,45 +762,42 @@ public sealed partial class PermitBindingService(
         => AuditReader.WithArchiveFallbackAsync(
             withArchive => QueryOriginsAsync(documentId, periodKey, instanceId, withArchive, ct), log);
 
+    /// <summary>
+    /// The statement of <see cref="LastOriginsAsync"/>. From the rows of the table into the journal by <c>IX_CellChange_Cell</c>, whatever the statistics
+    /// say: the journal holds the changes of every table and document, and those of others must not be read to find the few of these rows (I07).
+    /// </summary>
+    internal static string LastOriginsSql(bool withArchive)
+    {
+        static string Of(string journal) => $"""
+            SELECT c.Id, c.ChangedAt, c.TableRowId, c.ColumnDefId, c.Origin
+              FROM doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId)))
+             INNER LOOP JOIN {journal} AS c WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId)))
+                ON c.DocumentId = @document AND c.TableRowId = r.Id
+             WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance AND c.PeriodKey = @period
+            """;
+
+        var records = withArchive ? $"{Of("aud.CellChange")}\nUNION ALL\n{Of("arc.AuditCellChange")}" : Of("aud.CellChange");
+        return $"""
+            SELECT x.TableRowId, x.ColumnCode, x.Origin
+              FROM (SELECT u.TableRowId, d.Code AS ColumnCode, u.Origin,
+                           ROW_NUMBER() OVER (PARTITION BY u.TableRowId, d.Code ORDER BY u.ChangedAt DESC, u.Id DESC) AS Rn
+                      FROM ({records}) AS u
+                      JOIN cfg.ColumnDef AS d ON d.Id = u.ColumnDefId) AS x
+             WHERE x.Rn = 1
+            """;
+    }
+
     private async Task<Dictionary<(long RowId, string ColumnCode), string>> QueryOriginsAsync(
         long documentId, PeriodKey periodKey, long instanceId, bool withArchive, CancellationToken ct)
     {
-        var pk = periodKey.Value;
-        var query = withArchive
-            ? db.Database.SqlQuery<OriginRow>($"""
-                SELECT x.TableRowId AS TableRowId, x.ColumnCode AS ColumnCode, x.Origin AS Origin
-                FROM (
-                    SELECT u.TableRowId, d.Code AS ColumnCode, u.Origin,
-                           ROW_NUMBER() OVER (PARTITION BY u.TableRowId, d.Code ORDER BY u.ChangedAt DESC, u.Id DESC) AS Rn
-                    FROM (
-                        SELECT c.Id, c.ChangedAt, c.TableRowId, c.ColumnDefId, c.Origin
-                        FROM aud.CellChange c
-                        WHERE c.DocumentId = {documentId} AND c.PeriodKey = {pk}
-                          AND c.TableRowId IN (SELECT r.Id FROM doc.TableRow r WHERE r.PeriodKey = {pk} AND r.TableInstanceId = {instanceId})
-                        UNION ALL
-                        SELECT a.Id, a.ChangedAt, a.TableRowId, a.ColumnDefId, a.Origin
-                        FROM arc.AuditCellChange a
-                        WHERE a.DocumentId = {documentId} AND a.PeriodKey = {pk}
-                          AND a.TableRowId IN (SELECT r.Id FROM doc.TableRow r WHERE r.PeriodKey = {pk} AND r.TableInstanceId = {instanceId})
-                    ) u
-                    JOIN cfg.ColumnDef d ON d.Id = u.ColumnDefId
-                ) x
-                WHERE x.Rn = 1
-                """)
-            : db.Database.SqlQuery<OriginRow>($"""
-                SELECT x.TableRowId AS TableRowId, x.ColumnCode AS ColumnCode, x.Origin AS Origin
-                FROM (
-                    SELECT c.TableRowId, d.Code AS ColumnCode, c.Origin,
-                           ROW_NUMBER() OVER (PARTITION BY c.TableRowId, d.Code ORDER BY c.ChangedAt DESC, c.Id DESC) AS Rn
-                    FROM aud.CellChange c
-                    JOIN cfg.ColumnDef d ON d.Id = c.ColumnDefId
-                    WHERE c.DocumentId = {documentId} AND c.PeriodKey = {pk}
-                      AND c.TableRowId IN (SELECT r.Id FROM doc.TableRow r WHERE r.PeriodKey = {pk} AND r.TableInstanceId = {instanceId})
-                ) x
-                WHERE x.Rn = 1
-                """);
-
-        var rows = await query.ToListAsync(ct).ConfigureAwait(false);
+        var rows = await db.Database
+            .SqlQueryRaw<OriginRow>(
+                LastOriginsSql(withArchive),
+                new SqlParameter("@document", SqlDbType.BigInt) { Value = documentId },
+                new SqlParameter("@period", SqlDbType.Int) { Value = periodKey.Value },
+                new SqlParameter("@instance", SqlDbType.BigInt) { Value = instanceId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
         return rows.ToDictionary(r => (r.TableRowId, r.ColumnCode), r => r.Origin);
     }
 
