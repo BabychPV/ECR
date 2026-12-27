@@ -131,6 +131,9 @@ public sealed class DocumentValidateBudget(IConfiguration configuration)
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, RateLimiter> _limiters = new(StringComparer.Ordinal);
 
+    /// <summary>How many users it keeps now.</summary>
+    public int Count => _limiters.Count;
+
     /// <summary>Ключ розділу: користувач із заявки; анонім — один закритий розділ.</summary>
     /// <param name="httpContext">Запит.</param>
     public static string PartitionKeyOf(HttpContext httpContext)

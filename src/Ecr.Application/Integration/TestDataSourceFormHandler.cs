@@ -46,6 +46,9 @@ public sealed class SourceTargetLockout
 
     private readonly ConcurrentDictionary<string, (int Failures, DateTime? Until)> targets = new(StringComparer.Ordinal);
 
+    /// <summary>How many targets it keeps now.</summary>
+    public int Count => targets.Count;
+
     /// <summary>Чи ціль зараз на паузі.</summary>
     public bool IsPaused(string target, DateTime utcNow)
         => targets.TryGetValue(target, out var state) && state.Until is { } until && until > utcNow;
