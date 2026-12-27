@@ -172,18 +172,41 @@ public sealed partial class ReaderMonthMarks
     /// may have read the values of before this edit, and the mark that is older than its start goes with it. Nor a mark older than the submission
     /// of the sheet: the submission has calculated it, so the approval has to see the new loss.
     /// </summary>
+    /// <remarks>
+    /// A submission that is not committed yet shows only by its lock of the sheet or of a copy, which it holds from before its reading to its end. The locks
+    /// are looked at first and the states in the next statement: a submission that ends between the two is seen by one of them. Nobody waits. An approval or
+    /// a return holds the lock too: one mark too many then. Price: one look at a lock for a marked sheet and each of its copies.
+    /// </remarks>
     private Task<List<SheetOfMonth>> MarkedFormulasAsync(long documentId, int from, int to, CancellationToken ct)
         => db.Database
             .SqlQuery<SheetOfMonth>(FormattableStringFactory.Create(
                 $$"""
-                SELECT DISTINCT found.PeriodKey AS PeriodKey, t.SheetDefId AS SheetDefId
-                  FROM (SELECT m.PeriodKey, m.TableDefId, m.ChangedAt
-                          FROM {{LostFormulas()}}) AS found
-                  JOIN cfg.TableDef AS t ON t.Id = found.TableDefId
-                 WHERE NOT EXISTS (SELECT 1 FROM itg.JobProgress AS w
+                SET NOCOUNT ON;
+                DECLARE @found TABLE (PeriodKey int NOT NULL, SheetDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL, IsHeld bit NOT NULL,
+                                      PRIMARY KEY (PeriodKey, SheetDefId));
+                INSERT INTO @found (PeriodKey, SheetDefId, ChangedAt, IsHeld)
+                SELECT f.PeriodKey, f.SheetDefId, f.ChangedAt,
+                       CASE WHEN EXISTS (
+                            SELECT 1
+                              FROM (SELECT CAST(NULL AS bigint) AS CopyId
+                                     UNION ALL
+                                    SELECT c.Id FROM doc.DocumentSheet AS c
+                                     WHERE c.DocumentId = {0} AND c.SheetDefId = f.SheetDefId AND c.CopyOfId IS NOT NULL) AS o
+                             WHERE APPLOCK_TEST(N'public', {{SheetEditGate.ResourceSql("{0}", "f.SheetDefId", "f.PeriodKey", "o.CopyId")}},
+                                                N'Shared', N'Session') = 0) THEN 1 ELSE 0 END
+                  FROM (SELECT m.PeriodKey, t.SheetDefId, MAX(m.ChangedAt) AS ChangedAt
+                          FROM (SELECT m.PeriodKey, m.TableDefId, m.ChangedAt
+                                  FROM {{LostFormulas()}}) AS m
+                          JOIN cfg.TableDef AS t ON t.Id = m.TableDefId
+                         GROUP BY m.PeriodKey, t.SheetDefId) AS f;
+
+                SELECT found.PeriodKey AS PeriodKey, found.SheetDefId AS SheetDefId
+                  FROM @found AS found
+                 WHERE found.IsHeld = 0
+                   AND NOT EXISTS (SELECT 1 FROM itg.JobProgress AS w
                                     WHERE w.State = 'Running' AND w.JobCode = {4} AND (w.DocumentId = {0} OR w.DocumentId IS NULL))
                    AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS st
-                                    WHERE st.DocumentId = {0} AND st.PeriodKey = found.PeriodKey AND st.SheetDefId = t.SheetDefId
+                                    WHERE st.DocumentId = {0} AND st.PeriodKey = found.PeriodKey AND st.SheetDefId = found.SheetDefId
                                       AND st.SubmittedAt > found.ChangedAt)
                 """,
                 documentId, from, to, CellChangeOrigins.FormulasNotWorkedOut, typeof(IRecalculationJob).FullName!))
