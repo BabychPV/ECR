@@ -6,6 +6,7 @@ using Ecr.Application.Security;
 using Ecr.Application.Templates;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
@@ -55,7 +56,11 @@ public sealed class PublishMixedUnitsTests(SqlServerFixture sql)
         var names = sheet == Waste.Sheet ? Waste : Fuel;
         var versionId = await DraftAsync(names, chosen, chosenDefault, first, second);
 
+        var before = await PreviewAsync(versionId);
         var answer = await PublishAsync(versionId);
+
+        // The dialog says before the press what the answer says after it.
+        Assert.Equal(answer.GetProperty("MixedUnits").GetRawText(), before.GetProperty("MixedUnits").GetRawText());
 
         await using var db = Context();
         Assert.Equal(TemplateVersionStatus.Published, (await db.TemplateVersions.AsNoTracking().SingleAsync(v => v.Id == versionId)).Status);
@@ -83,14 +88,37 @@ public sealed class PublishMixedUnitsTests(SqlServerFixture sql)
 
     private static string En(JsonElement text) => text.GetProperty("Values").GetProperty("en").GetString()!;
 
-    private async Task<JsonElement> PublishAsync(int versionId)
+    private static (IAccessDecisionService Access, ICurrentUser User) Publisher()
     {
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(Actor);
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(Actor, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = Actor }.Permission(PublishTemplateVersionHandler.Permission).Build());
+        return (access, user);
+    }
 
+    private async Task<JsonElement> PreviewAsync(int versionId)
+    {
+        var (access, user) = Publisher();
+        var columns = Substitute.For<ITemplateConnectionStore>();
+        columns.ListUnconnectedColumnsAsync(versionId, Arg.Any<CancellationToken>()).Returns([]);
+        await using var db = Context();
+        var handler = new GetTemplateConnectionsHandler(
+            new TemplateOutputConnector(
+                columns, new CalculationBindingStore(db), Substitute.For<IMethodologyStore>(), MonthColumnCodes.Default, new TestClock(Now)),
+            new TemplateVersionStore(db),
+            new RealFormulaEngine(),
+            new UnitCatalog(db),
+            access,
+            user);
+
+        return JsonSerializer.SerializeToElement(await handler.HandleAsync(versionId, CancellationToken.None));
+    }
+
+    private async Task<JsonElement> PublishAsync(int versionId)
+    {
+        var (access, user) = Publisher();
         await using var db = Context();
         using var memory = new MemoryCache(new MemoryCacheOptions());
         var handler = new PublishTemplateVersionHandler(
