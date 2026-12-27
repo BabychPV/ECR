@@ -5,6 +5,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.External;
 using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Xunit;
@@ -161,6 +162,95 @@ public sealed partial class EntityFieldMapUnitDimensionTests
         {
             await RemoveMapsAsync(entityId).ConfigureAwait(true);
         }
+    }
+
+    /// <summary>What the finding tells the administrator to do: remove the binding and bind the cell again. Nothing else is needed.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_binding_without_the_unit_of_its_cell_is_put_right_by_removing_it_and_binding_again()
+    {
+        var units = await UnitsAsync().ConfigureAwait(true);
+        var (chain, rowKeys) = await ChainWithRowUnitAsync(units.MassOther).ConfigureAwait(true);
+        await OpenTwoMonthsAsync(chain).ConfigureAwait(true);
+        var entityId = await SourceEntityAsync().ConfigureAwait(true);
+        var month = chain.ColumnDefIds[^1];
+
+        try
+        {
+            int bindingId;
+            await using (var db = NewDb())
+            {
+                var map = Map(entityId, "Old_wrong", month, null, null, null);
+                db.EntityFieldMaps.Add(map);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                var old = CellSourceBinding.Create(
+                    map.Id, chain.TableDefId, month, rowKeys[0], AggregationKind.Avg, isStep: false,
+                    Ecr.Domain.ValueObjects.CellWindowSpec.CalendarMonth, allowManualOverride: true, createdByUserId: 1,
+                    new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc));
+                db.CellSourceBindings.Add(old);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                bindingId = old.Id;
+            }
+
+            using var app = new EcrApiFactory(sql);
+            using var queueing = app.WithWebHostBuilder(b => b.UseSetting("Jobs:Queue:Mode", "Database"));
+            using var client = await ManagerAsync(app, chain.ProjectId, queueing.CreateClient).ConfigureAwait(true);
+
+            using var removed = await client.DeleteAsync(new Uri($"/api/v1/cell-bindings/{bindingId}", UriKind.Relative)).ConfigureAwait(true);
+            Assert.True(removed.StatusCode == HttpStatusCode.NoContent, $"{removed.StatusCode}: {app.ErrorsText}");
+
+            using var bound = await client.PostAsJsonAsync(
+                new Uri("/api/v1/cell-bindings", UriKind.Relative),
+                new
+                {
+                    rowKey = rowKeys[0],
+                    columnDefIds = new[] { month },
+                    sourceEntityId = entityId,
+                    sourceField = "Old_wrong",
+                    aggregation = "Avg",
+                    isStep = false,
+                    dryRun = false,
+                }).ConfigureAwait(true);
+            Assert.True(bound.StatusCode == HttpStatusCode.Created, $"{bound.StatusCode}: {app.ErrorsText}");
+
+            await using var after = NewDb();
+            var stored = await after.EntityFieldMaps.AsNoTracking().SingleAsync(m => m.SourceEntityId == entityId).ConfigureAwait(true);
+            Assert.Equal(((int?)units.MassOther, (int?)units.MassOther), (stored.SourceUnitId, stored.TargetUnitId));
+            Assert.Equal([202601], await QueuedMonthsAsync(entityId, chain.ProjectId).ConfigureAwait(true));
+
+            await RunConsistencyCheckAsync().ConfigureAwait(true);
+            Assert.False((await FindingsAsync().ConfigureAwait(true)).ContainsKey(stored.Id));
+        }
+        finally
+        {
+            await RemoveMapsAsync(entityId).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>The finding names the buttons as they stand on the screen and says what becomes of the numbers.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData("en", "What happens to the numbers", "open months")]
+    [InlineData("ru", "Что будет с числами", "открытые месяцы")]
+    [InlineData("kz", "Сандар:", "ашық айлар")]
+    public async Task The_finding_names_the_buttons_of_the_repair_and_what_becomes_of_the_numbers(string language, string numbers, string months)
+    {
+        var text = await UiTextAsync("consistency.finding.SOURCE_UNIT_NOT_OF_CELL", language).ConfigureAwait(true);
+
+        Assert.Contains(await UiTextAsync("piBinding.legacy.open", language).ConfigureAwait(true), text, StringComparison.Ordinal);
+        Assert.Contains(await UiTextAsync("piBinding.remove", language).ConfigureAwait(true), text, StringComparison.Ordinal);
+        Assert.Contains(numbers, text, StringComparison.Ordinal);
+        Assert.Contains(months, text, StringComparison.Ordinal);
+    }
+
+    private async Task<string> UiTextAsync(string key, string language)
+    {
+        await using var db = NewDb();
+        return await db.Database
+            .SqlQuery<string>($"SELECT Value FROM sys_ecr.UiString WHERE [Key] = {key} AND LanguageCode = {language}")
+            .SingleAsync().ConfigureAwait(false);
     }
 
     /// <summary>A table whose rows have a unit, except the second one, and whose columns have none; the last column is a month column.</summary>
