@@ -112,11 +112,12 @@ public sealed partial class DocumentCellsByPermitViewTests
             SELECT p.ProjectId, m.PeriodKey, m.No, m.F, m.T, p.State, p.ComputedOpenAt, p.ComputedGraceAt, p.ComputedCloseAt, p.StateChangedAt
               FROM doc.Period AS p CROSS JOIN (VALUES ({Period + 1}, 2, '20260201', '20260228'), ({Period + 2}, 3, '20260301', '20260331')) AS m (PeriodKey, No, F, T)
              WHERE p.ProjectId = @project AND p.PeriodKey = {Period};
-            UPDATE v SET Layout = 1 FROM cfg.TemplateVersion AS v JOIN cfg.SheetDef AS s ON s.TemplateVersionId = v.Id
-              JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id WHERE t.Id = {kit.T};
+            DECLARE @version int = (SELECT s.TemplateVersionId FROM cfg.SheetDef AS s JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id WHERE t.Id = {kit.T});
+            UPDATE cfg.TemplateVersion SET Layout = 1, Status = 0 WHERE Id = @version;  -- a published version takes no new rows
             UPDATE cfg.TableDef SET LayoutKind = 3 WHERE Id = {kit.T};
             INSERT INTO cfg.RowDef (TableDefId, RowKey, Ordinal, LabelL10n, RowKind, MonthNumber)
             VALUES ({kit.T}, N'R1', 1, N'{"{}"}', 1, 3), ({kit.T}, N'R2', 2, N'{"{}"}', 1, NULL), ({kit.T}, N'R3', 3, N'{"{}"}', 1, 2);
+            UPDATE cfg.TemplateVersion SET Status = 1 WHERE Id = @version;
             """);
         Assert.Equal([$"R1|{b}", $"R2|{a}", $"R3|{b}"], await OwnersAsync());
 

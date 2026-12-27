@@ -77,8 +77,10 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
     /// for each shown row and read all rows of the archive each time: a million pages and more than a minute for a thousand rows.
     /// </summary>
     /// <remarks>
-    /// The hint takes the hash join away, so that every version of the server shows it. Measured on 2019 with a similar archive: 750,000 rows
-    /// for 250 shown and 12 million for 1,000; worked out once 90,012 for both.
+    /// The report of one document is measured with the joins the server chooses. A report of the whole month is measured without the hash join, so that every
+    /// version of the server shows what the TOP is for: one that expects many rows keeps the year it has worked out. For one document it expects a single
+    /// row and keeps nothing: with the hint a server of 2019 went through the year 100 times for 100 rows, though its own choice is a hash join and one time.
+    /// Measured on 2019 and 2025: 3,118 rows for each of the two documents, 37,225 for the month, which is every row once; without the TOP 480,000.
     /// </remarks>
     [Fact]
     [Trait("Requirement", "F249")]
@@ -86,13 +88,15 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
     {
         await world.ExpectAsync(fewRows: false);
 
-        var (few, takenForFew) = await world.RowsTakenAsync("HUNDRED", "LOOP JOIN", "[br]");
-        var (many, takenForMany) = await world.RowsTakenAsync("THOUSAND", "LOOP JOIN", "[br]");
+        var (few, takenForFew) = await world.RowsTakenAsync("HUNDRED", alias: "[br]");
+        var (many, takenForMany) = await world.RowsTakenAsync("THOUSAND", alias: "[br]");
+        var (month, takenForMonth) = await world.RowsTakenAsync(null, "LOOP JOIN", "[br]");
 
-        output.WriteLine($"{takenForFew} rows of the archive for {few} shown, {takenForMany} for {many}");
-        Assert.Equal((100, 1000), (few, many));
+        output.WriteLine($"{takenForFew} rows of the archive for {few} shown, {takenForMany} for {many}, {takenForMonth} for {month} of a month without the hash join");
+        Assert.Equal((100, 1000, 2000), (few, many, month));
         Assert.True(takenForFew > 0, "The step that reads the rows of the year was not found in the plan.");
         Assert.Equal(takenForFew, takenForMany);
+        Assert.InRange(takenForMonth, 1, await world.RowsKeptAsync());
     }
 }
 
@@ -169,18 +173,19 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
     }
 
     /// <summary>One report of January: the shown rows, and the rows that the steps of its plan read of the three tables.</summary>
-    /// <param name="document">Document.</param>
+    /// <param name="document">Document; none: the hundred documents that stand beside.</param>
     /// <param name="hint">A further hint for the query.</param>
     /// <param name="alias">Only the steps that read a table under this name.</param>
-    internal async Task<(int Shown, long Taken)> RowsTakenAsync(string document, string? hint = null, string? alias = null)
+    internal async Task<(int Shown, long Taken)> RowsTakenAsync(string? document, string? hint = null, string? alias = null)
     {
         await using var connection = await OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandTimeout = 300;
         command.CommandText =
-            "SET STATISTICS XML ON; SELECT * FROM rpt.v_DocumentCellsByPermit WHERE DocumentKey = @document AND PeriodKey = 202601 "
+            "SET STATISTICS XML ON; SELECT * FROM rpt.v_DocumentCellsByPermit WHERE "
+            + (document is null ? "DocumentKey LIKE N'OTHER%'" : "DocumentKey = @document") + " AND PeriodKey = 202601 "
             + (hint is null ? "OPTION (RECOMPILE);" : $"OPTION (RECOMPILE, {hint});");
-        command.Parameters.AddWithValue("@document", document);
+        command.Parameters.AddWithValue("@document", (object?)document ?? DBNull.Value);
         var (shown, taken) = (0, 0L);
         await using var reader = await command.ExecuteReaderAsync();
         do

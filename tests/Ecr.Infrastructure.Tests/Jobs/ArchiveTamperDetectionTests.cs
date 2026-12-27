@@ -258,12 +258,16 @@ public sealed class ArchiveTamperDetectionTests(SqlServerFixture sql)
             await RestoreAsync(doc.ProjectId);
         }
 
+        // Of this document: the archive takes a month as a whole, and with it the parts other tests of the month have named and left in doc.*.
         async Task<int> NamesAsync()
         {
             await using var connection = new SqlConnection(sql.ConnectionString);
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
-            command.CommandText = $"SELECT COUNT(*) FROM arc.ArchiveRowHash WHERE Kind = 12 AND PeriodKey = {Period};";
+            command.CommandText = $"""
+                SELECT (SELECT COUNT(*) FROM arc.ArchiveRowHash WHERE Kind = 12 AND PeriodKey = {Period})
+                     - (SELECT COUNT(*) FROM arc.CellPermitPart WHERE PeriodKey = {Period} AND DocumentId <> {doc.DocumentId} AND MethodologyId IS NOT NULL);
+                """;
             return (int)(await command.ExecuteScalarAsync())!;
         }
     }
