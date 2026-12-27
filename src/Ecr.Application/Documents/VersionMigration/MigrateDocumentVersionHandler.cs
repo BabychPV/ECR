@@ -2311,7 +2311,9 @@ public sealed class MigrateDocumentVersionHandler(
             plan.GuardedOverwrites.Count > MaxGuardedOverwriteItems,
             LookupRemapReport: lookup.Input is null && lookup.NotApplied.Count == 0
                 ? null
-                : [.. plan.LookupReport.Concat(lookup.NotApplied).OrderBy(i => i.Target.Code, StringComparer.Ordinal)],
+                : VersionMigrationItemNames.LookupReportFor(
+                    [.. plan.LookupReport.Concat(lookup.NotApplied).OrderBy(i => i.Target.Code, StringComparer.Ordinal)], from, to,
+                    id => reader is null || Registries.RegistryAccess.IsDeniedIn(reader, id, projectId)),
             LookupRemapped: lookup.Input is null && lookup.NotApplied.Count == 0 ? null : plan.LookupRemappedValues,
             LockedDocumentCount: lockedDocumentCount,
             LostFormulaOverrides: lostOverrides.Count == 0 ? null : lostOverrides.Count,

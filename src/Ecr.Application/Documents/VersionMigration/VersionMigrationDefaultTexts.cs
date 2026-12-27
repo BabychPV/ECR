@@ -10,6 +10,7 @@ namespace Ecr.Application.Documents.VersionMigration;
 /// <summary>
 /// Changed default values for a person, in the language of the reader. Those of a row are "column: was → becomes" of each changed column: the plan
 /// has them as they are stored, one JSON text of codes. That of a column keeps its two values: an entry of a registry by its name, a unit by its symbol.
+/// A default whose column isn't found here is not told at all: the stored text may be the code of an entry the reader may not see.
 /// </summary>
 public static class VersionMigrationDefaultTexts
 {
@@ -75,10 +76,9 @@ public static class VersionMigrationDefaultTexts
                 return item;
             }
 
-            // Never the stored text of a row: it has the codes of every registry.
-            if (rows.TryGetValue(item.Path, out var row))
+            if (rows.TryGetValue(item.Path, out var row) && row.Count > 0)
             {
-                return item with { Field = RowDefaultsField, OldValue = null, NewValue = row.Count > 0 ? Text(row) : null };
+                return item with { Field = RowDefaultsField, OldValue = null, NewValue = Text(row) };
             }
 
             return columns.TryGetValue(item.Path, out var pair)
@@ -87,7 +87,7 @@ public static class VersionMigrationDefaultTexts
                     OldValue = string.IsNullOrWhiteSpace(item.OldValue) ? item.OldValue : Value(pair.From, item.OldValue),
                     NewValue = string.IsNullOrWhiteSpace(item.NewValue) ? item.NewValue : Value(pair.To, item.NewValue),
                 }
-                : item;
+                : item with { Field = null, OldValue = null, NewValue = null };
         }
 
         string Text(List<Change> row)
@@ -99,7 +99,7 @@ public static class VersionMigrationDefaultTexts
 
         string Value(ColumnDef? column, string? value)
         {
-            if (string.IsNullOrWhiteSpace(value))
+            if (column is null || string.IsNullOrWhiteSpace(value))
             {
                 return Nothing;
             }
@@ -119,7 +119,10 @@ public static class VersionMigrationDefaultTexts
         }
     }
 
-    /// <summary>The column of the old and of the new version for each path of a column: a paired one has both, an added one only the new.</summary>
+    /// <summary>
+    /// The column of the old and of the new version for each path of a column: a paired one has both, an added one only the new. The path of an added
+    /// table stands for the column whose default the planner shows (<see cref="VersionMigrationPlanner.ShownDefault"/>).
+    /// </summary>
     private static Dictionary<string, (ColumnDef? From, ColumnDef? To)> ColumnsOf(
         HashSet<string> paths, TemplateVersionSnapshot from, TemplateVersionSnapshot to, VersionMigrationPlan plan)
     {
@@ -153,6 +156,18 @@ public static class VersionMigrationDefaultTexts
                     {
                         result.TryAdd(path, (source, next));
                     }
+                }
+            }
+        }
+
+        var paired = plan.Tables.Values.ToHashSet();
+        foreach (var sheet in to.Sheets.Where(s => !s.IsDeleted))
+        {
+            foreach (var table in sheet.Tables.Where(t => !t.IsDeleted && !paired.Contains(t.Id) && paths.Contains($"{sheet.Code}.{t.Code}")))
+            {
+                if (VersionMigrationPlanner.ShownDefault(table) is { } shown)
+                {
+                    result.TryAdd($"{sheet.Code}.{table.Code}", (null, shown.Column));
                 }
             }
         }
@@ -191,7 +206,8 @@ public static class VersionMigrationDefaultTexts
 
     /// <summary>
     /// The columns whose default in this row was changed. Without a value of its own a row has the default of its column, and an empty value
-    /// takes that one away, so what the cell shows is compared. A column with a new code is one line, not two.
+    /// takes that one away, so what the cell shows is compared. A column with a new code is one line, not two. A value left under the code of a
+    /// deleted column is shown in no cell: it counts as none.
     /// </summary>
     private static List<Change> ChangesOf(TableDef from, TableDef to, RowDef row, RowDef next, Dictionary<int, int> targetColumnOf)
     {
@@ -226,8 +242,8 @@ public static class VersionMigrationDefaultTexts
 
         void Add(ColumnDef? source, ColumnDef? target, string code)
         {
-            var own = row.CellDefaults.GetValueOrDefault(source?.Code ?? code);
-            var ownNext = next.CellDefaults.GetValueOrDefault(target?.Code ?? code);
+            var own = source is null ? null : row.CellDefaults.GetValueOrDefault(source.Code);
+            var ownNext = target is null ? null : next.CellDefaults.GetValueOrDefault(target.Code);
             var renamed = source is not null && target is not null && !string.Equals(source.Code, target.Code, StringComparison.Ordinal);
             if (seen.Add(target?.Code ?? code) && (renamed || !string.Equals(own, ownNext, StringComparison.Ordinal)))
             {

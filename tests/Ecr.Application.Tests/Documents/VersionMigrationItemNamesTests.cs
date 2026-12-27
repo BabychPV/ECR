@@ -80,6 +80,32 @@ public sealed class VersionMigrationItemNamesTests
         await _registries.DidNotReceive().FindDefinitionByIdAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>The map of a header field: the ids of the entries of a registry the reader may not see are left out, the numbers stay.</summary>
+    [Theory]
+    [InlineData(0, 2, false, 1, null)]
+    [InlineData(5, 0, true, 1, null)]
+    [InlineData(6, 2, false, 0, 1)]
+    public void The_entries_of_a_hidden_registry_are_only_counted(int hidden, int unmapped, bool truncated, int notUsable, int? notUsableTotal)
+    {
+        var item = new LookupRemapReportItem(
+            new VersionMigrationLookupTarget("header", "PLACE"), Applied: true, MappedValues: 3, UnmappedValues: 7, MappedEntries: 1, UnmappedEntries: 2,
+            UnmappedEntryIds: [101, 102], UnmappedTruncated: false, TargetNotUsable: [new LookupRemapNotUsable(201, "inactive")]);
+
+        var seen = Assert.Single(VersionMigrationItemNames.LookupReportFor([item], Version(1, 5), Version(2, 6), id => id == hidden));
+
+        Assert.Equal((unmapped, truncated, notUsable, notUsableTotal), (
+            seen.UnmappedEntryIds.Count, seen.UnmappedTruncated, seen.TargetNotUsable.Count, seen.TargetNotUsablePart?.Total));
+        Assert.Equal((3L, 7L, 1, 2), (seen.MappedValues, seen.UnmappedValues, seen.MappedEntries, seen.UnmappedEntries));
+
+        static TemplateVersionSnapshot Version(int id, int registry)
+        {
+            var field = new HeaderFieldDef(
+                id, EcrCode.Create("PLACE"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Place" }), 0, CellDataType.Lookup);
+            field.SetLookup(registry);
+            return new TemplateBuilder { TemplateVersionId = id }.Build() with { HeaderFields = [field] };
+        }
+    }
+
     private Task<IReadOnlyList<VersionMigrationItem>> NamedAsync(string language, params VersionMigrationItem[] items)
         => VersionMigrationItemNames.ResolveAsync(items, _units, _registries, _ => false, language, CancellationToken.None);
 

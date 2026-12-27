@@ -81,6 +81,42 @@ public static class VersionMigrationItemNames
         string? Name(string field, string? value) => value is null ? null : named.GetValueOrDefault((field, value), value);
     }
 
+    /// <summary>
+    /// The report of the maps of header fields for one reader: without the ids of the entries of a registry he may not see. The numbers stay, and the
+    /// report says that the list is not whole.
+    /// </summary>
+    /// <param name="report">Report by header field.</param>
+    /// <param name="from">Source version.</param>
+    /// <param name="to">Target version.</param>
+    /// <param name="isHidden">Whether the reader may not see the registry with this id.</param>
+    public static IReadOnlyList<LookupRemapReportItem> LookupReportFor(
+        IReadOnlyList<LookupRemapReportItem> report, TemplateVersionSnapshot from, TemplateVersionSnapshot to, Func<int, bool> isHidden)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        ArgumentNullException.ThrowIfNull(isHidden);
+
+        return [.. report.Select(Seen)];
+
+        LookupRemapReportItem Seen(LookupRemapReportItem item)
+        {
+            if (item.UnmappedEntryIds.Count > 0 && IsHiddenIn(from, item.Target.Code))
+            {
+                item = item with { UnmappedEntryIds = [], UnmappedTruncated = true };
+            }
+
+            return item.TargetNotUsable.Count > 0 && IsHiddenIn(to, item.Target.Code)
+                ? item with { TargetNotUsable = [], TargetNotUsablePart = new(0, item.TargetNotUsablePart?.Total ?? item.TargetNotUsable.Count) }
+                : item;
+        }
+
+        // A field that isn't found has no registry to ask about: its entries are not told.
+        bool IsHiddenIn(TemplateVersionSnapshot version, string code)
+            => version.HeaderFields.FirstOrDefault(f => !f.IsDeleted && string.Equals(f.Code, code, StringComparison.Ordinal))
+                ?.LookupRegistryDefId is not { } registry || isHidden(registry);
+    }
+
     private static List<string> ValuesOf(IReadOnlyList<VersionMigrationItem> items, string field)
         => [.. items.Where(i => i.Field == field).SelectMany(i => new[] { i.OldValue, i.NewValue }).OfType<string>().Distinct(StringComparer.Ordinal)];
 
