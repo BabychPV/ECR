@@ -302,6 +302,65 @@ public sealed class AuditCellFiltersTests(SqlServerFixture sql)
     }
 
     /// <summary>Адреса журналу з обов'язковим вікном і довільним хвостом фільтрів.</summary>
+    /// <summary>
+    /// Versions 1 = B, 2 = A, 3 = A and B; the project started on 2, moved to 1 with A renamed to B, back to 2, where A was typed, and on to 3. Whether the
+    /// entry belongs to A or to B of today is not certain: the history of A does not list it and has to say so. A column no rename concerns says nothing.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183L1")]
+    public async Task The_history_of_a_cell_says_that_an_entry_before_the_moves_may_be_missing()
+    {
+        using var app = new EcrApiFactory(sql);
+        var (firstB, secondA) = (0, 0);
+        var arranged = await ArrangeAsync(app, ["Security.ViewAudit", "Document.View"], async (db, templateId) =>
+        {
+            firstB = await FormerColumnAsync(db, templateId, "0.1.0.0", 2);
+            secondA = await FormerColumnAsync(db, templateId, "0.2.0.0", 1);
+        });
+        await using (var db = Context())
+        {
+            var projectId = await db.Documents.Where(d => d.Id == arranged.DocumentId).Select(d => d.ProjectId).SingleAsync();
+            db.ColumnRenames.Add(new ColumnRename(secondA, firstB));
+            db.ColumnRenameProjects.Add(new ColumnRenameProject(secondA, firstB, projectId));
+            await db.SaveChangesAsync();
+        }
+
+        await WriteChangeAsync(arranged.DocumentId, "R1", secondA, author: 1, UserEdit, late: false);
+
+        Assert.Equal((0, true), await HistoryAsync(C(1)));
+        Assert.Equal((0, false), await HistoryAsync(C(3)));
+
+        async Task<(int Entries, bool MayMiss)> HistoryAsync(int columnId)
+        {
+            var response = await arranged.Client.GetAsync(
+                new Uri(Url($"documentId={arranged.DocumentId}&rowKey=R1&columnDefId={columnId}"), UriKind.Relative));
+            Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {app.ErrorsText}");
+            var page = await response.Content.ReadFromJsonAsync<JsonElement>();
+            return (page.GetProperty("items").GetArrayLength(), page.TryGetProperty("mayMissEntries", out var said) && said.GetBoolean());
+        }
+    }
+
+    /// <summary>A former version of the template with the table of the document and one of its columns.</summary>
+    private async Task<int> FormerColumnAsync(EcrDbContext db, int templateId, string number, int column)
+    {
+        var version = new TemplateVersion(templateId, number, 1, DateTime.UtcNow);
+        db.TemplateVersions.Add(version);
+        await db.SaveChangesAsync();
+        var sheet = new SheetDef(version.Id, EcrCode.Create($"AUDSH_{_tag}"), Text("Sheet"), 1);
+        db.SheetDefs.Add(sheet);
+        await db.SaveChangesAsync();
+        var table = new TableDef(
+            sheet.Id, EcrCode.Create($"AUDTB_{_tag}"), Text("Table"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        db.TableDefs.Add(table);
+        await db.SaveChangesAsync();
+        var former = new ColumnDef(table.Id, EcrCode.Create($"AUDC{column}_{_tag}"), Text($"Col {column}"), column, CellDataType.Decimal);
+        db.ColumnDefs.Add(former);
+        await db.SaveChangesAsync();
+        return former.Id;
+    }
+
     private static string Url(string filters)
         => Url(filters, DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddMinutes(1));
 
@@ -371,13 +430,18 @@ public sealed class AuditCellFiltersTests(SqlServerFixture sql)
     /// <c>CanReadDocumentAsync</c> на кожному запиті з <c>documentId</c>
     /// (Q-177). Без нього кожен тест тут отримував би 403 і доводив би не те.
     /// </remarks>
-    private async Task<Arrangement> ArrangeAsync(EcrApiFactory app, string[] permissions)
+    private async Task<Arrangement> ArrangeAsync(
+        EcrApiFactory app, string[] permissions, Func<EcrDbContext, int, Task>? formerVersions = null)
     {
         await using var db = Context();
 
         var template = new Template(EcrCode.Create($"AUD_{_tag}"), Text("Template"), 1, DateTime.UtcNow);
         db.Templates.Add(template);
         await db.SaveChangesAsync().ConfigureAwait(false);
+        if (formerVersions is not null)
+        {
+            await formerVersions(db, template.Id).ConfigureAwait(false);
+        }
 
         var version = new TemplateVersion(template.Id, "1.0.0.0", 1, DateTime.UtcNow);
         db.TemplateVersions.Add(version);
