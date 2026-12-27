@@ -17,6 +17,12 @@ public interface IPermitTypeStore
     /// <param name="ct">Токен скасування.</param>
     public Task<PermitTypeDef?> FindByCodeAsync(string code, CancellationToken ct);
 
+    /// <summary>Whether the stored type is another one than the one that was read: changed, published or gone since.</summary>
+    /// <param name="id">Type.</param>
+    /// <param name="rowVersion">Its version when it was read.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<bool> HasChangedAsync(int id, byte[] rowVersion, CancellationToken ct);
+
     /// <summary>
     /// Усі типи, впорядковані за кодом, короткими знімками (без відстеження). ⚠ Текст чернетки не читається, якщо він
     /// більший за <c>PermitTypeLimits.ListDraftSummaryMaxChars</c> (PA2-S-01); повну сутність дає <see cref="FindByCodeAsync"/>.

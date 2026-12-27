@@ -86,6 +86,7 @@ public sealed class PublishPermitTypeHandler(
         }
 
         PermitTypeErrors.RequireRowVersion(type, request.RowVersion);
+        var read = type.RowVersion;
 
         var reader = new PermitTypeReader(registries, permits);
         var header = await registries.FindDefinitionByIdAsync(type.HeaderRegistryDefId, ct).ConfigureAwait(false);
@@ -107,9 +108,15 @@ public sealed class PublishPermitTypeHandler(
         {
             throw PermitTypeErrors.Changed(type.Code, type.RowVersion);
         }
-        catch (BusinessRuleException ex) when (ex.ErrorCode == Ecr.Domain.Errors.ErrorCodes.PermitTypeDuplicate
-                                               && ex.Details?.GetValueOrDefault("concurrent") as string == "true")
+        catch (BusinessRuleException ex) when (ex.ErrorCode == Ecr.Domain.Errors.ErrorCodes.PermitTypeDuplicate)
         {
+            // The other publication may have ended before the codes were looked up: then the check of the handler finds its registry, not the index.
+            if (ex.Details?.GetValueOrDefault("concurrent") as string != "true"
+                && !await permits.HasChangedAsync(type.Id, read, ct).ConfigureAwait(false))
+            {
+                throw;
+            }
+
             // Паралельна публікація (або заведення) випередила нас на коді реєстру `PRM_…`: для публікації це «тип змінили».
             throw PermitTypeErrors.Changed(type.Code, type.RowVersion);
         }

@@ -105,4 +105,30 @@ public sealed class PermitTypeRaceTests(SqlServerFixture sql)
             Assert.Equal("ECR-PRM-4093", failure.ErrorCode);
         }
     }
+
+    /// <summary>The other publication ends between the read of the type and the check of the registry codes: the type has changed, no code is taken.</summary>
+    /// <remarks>Mutation: <c>HasChangedAsync</c> taken out of the condition - 4091 instead of 4093.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_publication_that_ended_after_the_read_is_a_changed_type_and_not_a_taken_code()
+    {
+        var code = $"RQ{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
+        await using var h = await PermitHarness.CreateAsync(sql, PermitHarness.EverythingWithData);
+        var created = await h.Create.HandleAsync(new CreatePermitTypeRequest(code, PermitFixtures.Name(code), "Air"), default);
+        var table = new PermitTypeTableDto(
+            "T", PermitFixtures.Name("T"), 1,
+            [new PermitTypeColumnDto("K", PermitFixtures.Name("K"), "String", null, true, true, null, null, null, null, null, null, null, 1)], []);
+        await using var put = await h.NextRequestAsync();
+        var draft = await put.Replace.HandleAsync(code, new ReplacePermitTypeRequest(created.RowVersion, PermitFixtures.Name(code), "Air", [table], []), default);
+
+        await using var first = await h.NextRequestAsync();
+        await using var second = await h.NextRequestAsync();
+        Assert.NotNull(await second.Permits.FindByCodeAsync(code, default)); // tracked: the second request goes on with what it has read here
+        await first.Publish.HandleAsync(code, new PublishPermitTypeRequest("the first publication", draft.RowVersion), default);
+
+        var failure = await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => second.Publish.HandleAsync(code, new PublishPermitTypeRequest("the second publication", draft.RowVersion), default));
+        Assert.Equal("ECR-PRM-4093", failure.ErrorCode);
+    }
 }
