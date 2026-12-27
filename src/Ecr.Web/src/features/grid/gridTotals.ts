@@ -71,6 +71,14 @@ export function showsTotal(column: ColumnDto): boolean {
   return isTotalableColumn(column) && column.showTotal !== false;
 }
 
+/**
+ * F13: the page of a year shows a row its approved first month does not have. The sums of that month and of the year leave it out until the month is
+ * returned to work; the other months count it. The server decides which rows and columns those are.
+ */
+export function isCounted(row: Pick<RowDto, 'addedAfterApproval'>, column: Pick<ColumnDto, 'leavesLateRowsOut'>): boolean {
+  return row.addedAfterApproval !== true || column.leavesLateRowsOut !== true;
+}
+
 /** Minimal form of an unsaved edit needed by the total. */
 export interface TotalsEdit {
   readonly rowKey: string;
@@ -340,7 +348,7 @@ function addKeyColumns(touched: Set<string>, key: string): void {
 function addendAt(slice: TableSliceDto, rowIndex: number, column: ColumnDto, overlay: TotalsOverlay): string | null {
   const row = slice.rows[rowIndex];
 
-  return row === undefined || !isDataRow(row) ? null : addendOf(valueAt(slice, rowIndex, column, overlay));
+  return row === undefined || !isDataRow(row) || !isCounted(row, column) ? null : addendOf(valueAt(slice, rowIndex, column, overlay));
 }
 
 export function totalOfColumn(slice: TableSliceDto, column: ColumnDto, overlay: TotalsOverlay): ColumnTotal | null {

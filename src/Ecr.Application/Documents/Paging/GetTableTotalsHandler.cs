@@ -65,7 +65,8 @@ public sealed class GetTableTotalsHandler(
             tableInstanceId, period,
             async token =>
             {
-                var page = await LateRows.OfPageAsync(rows, monthRouter, open.Table, open.Instance, token).ConfigureAwait(false);
+                var page = await LateRows
+                    .OfPageAsync(rows, monthRouter, open.Table, open.Instance, open.Snapshot.YearLayout, token).ConfigureAwait(false);
                 var columns = await SumAsync(documentId, open, page, only: null, token).ConfigureAwait(false);
                 var rowsetToken = TableRowOrder.Token(TableRowOrder.Of(page.Shown, open.Table));
                 return (new TableTotalsDto(columns, null, page.Shown.Count, rowsetToken), page.Live);
@@ -125,6 +126,61 @@ public sealed class GetTableTotalsHandler(
     /// <param name="ct">Cancellation.</param>
     /// <returns>Sum and addend count by column code; a column without addends is absent.</returns>
     internal async Task<IReadOnlyDictionary<string, ColumnTotalDto>> SumAsync(
+        long documentId, GetTableSliceHandler.OpenedTable open, PageRows page,
+        IReadOnlyDictionary<string, long>? only, CancellationToken ct)
+    {
+        var all = await SumRowsAsync(documentId, open, page, only, ct).ConfigureAwait(false);
+        var late = page.NotCounted.Count == 0
+            ? []
+            : (only ?? page.Shown).Where(r => page.NotCounted.Contains(r.Value)).ToDictionary(r => r.Key, r => r.Value, StringComparer.Ordinal);
+        if (late.Count == 0)
+        {
+            return all;
+        }
+
+        // F13: the page of a year shows a row its approved first month does not have. It counts in the other months, so not a row but some of
+        // its cells are left out: summed once more over those rows and taken away.
+        var ofLate = await SumRowsAsync(documentId, open, page, late, ct).ConfigureAwait(false);
+        var result = new Dictionary<string, ColumnTotalDto>(all, StringComparer.Ordinal);
+        foreach (var column in open.Table.Columns.Where(c => !c.IsDeleted && LateRows.AreLeftOutOf(c, open.Instance.PeriodKey)))
+        {
+            if (!ofLate.TryGetValue(column.Code, out var minus) || !result.TryGetValue(column.Code, out var total))
+            {
+                continue;
+            }
+
+            if (total.Count == minus.Count)
+            {
+                result.Remove(column.Code);
+            }
+            else
+            {
+                result[column.Code] = new ColumnTotalDto(total.Sum - minus.Sum, total.Count - minus.Count, Without(total, minus));
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>E06 with F13: the totals by unit without those of the late rows; a unit only late rows have is gone.</summary>
+    private static List<UnitTotalDto>? Without(ColumnTotalDto total, ColumnTotalDto late)
+    {
+        if (total.Units is not { } units)
+        {
+            return null;
+        }
+
+        var minus = late.Units ?? [new UnitTotalDto(null, late.Sum, late.Count)];
+        var left = units
+            .Select(u => minus.FirstOrDefault(m => m.UnitId == u.UnitId) is { } m
+                ? u with { Sum = CompactTableSliceDto.Normalize(u.Sum - m.Sum), Count = u.Count - m.Count }
+                : u)
+            .Where(u => u.Count > 0)
+            .ToList();
+        return left.Exists(u => u.UnitId is not null) ? left : null;
+    }
+
+    private async Task<IReadOnlyDictionary<string, ColumnTotalDto>> SumRowsAsync(
         long documentId, GetTableSliceHandler.OpenedTable open, PageRows page,
         IReadOnlyDictionary<string, long>? only, CancellationToken ct)
     {

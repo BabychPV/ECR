@@ -23,6 +23,12 @@ public enum LateRowsOf
 /// <summary>R4: rows and cells of a month without the rows added after its approval.</summary>
 public static class LateRows
 {
+    /// <summary>
+    /// The reason (<c>aud.CellChange.Reason</c>) in the record of a calculated total that leaves the late rows out. A total without it may still
+    /// count them (<see cref="ISharedReadChanges.CountedWithLateRowsAsync"/>). The journal on the screen shows it in the language of the reader.
+    /// </summary>
+    public const string LeftOutReason = "Rows added after approval left out";
+
     /// <summary>Leaves the late rows out of what was read. One command for all instances, none where no late row is possible.</summary>
     /// <param name="rows">Rows.</param>
     /// <param name="view">What the rows are read for.</param>
@@ -120,9 +126,10 @@ public static class LateRows
     /// <param name="router">Month columns; <c>null</c> only in tests.</param>
     /// <param name="table">Table.</param>
     /// <param name="instance">Its instance; a copy of a sheet has rows of its own and no late ones.</param>
+    /// <param name="yearLayout">The page is one of a whole year: it shows the late rows, and its sums leave them out (<see cref="PageRows.NotCounted"/>).</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<PageRows> OfPageAsync(
-        IRowStore rows, IMonthColumnRouter? router, TableDef table, TableInstanceRef instance, CancellationToken ct)
+        IRowStore rows, IMonthColumnRouter? router, TableDef table, TableInstanceRef instance, bool yearLayout, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(table);
@@ -131,13 +138,29 @@ public static class LateRows
         var period = new PeriodKey(instance.PeriodKey);
         var live = await rows.GetRowIdsAsync(instance.TableInstanceId, period, ct).ConfigureAwait(false);
         var cells = await CellsOfPageAsync(rows, table, instance, ct).ConfigureAwait(false);
-        if (router is not { Enabled: true } || instance.SheetCopyId is not null || !router.AppliesToTable(table))
+        if (router is not { Enabled: true } || instance.SheetCopyId is not null || instance.HasApprovedSheet == false || !router.AppliesToTable(table))
         {
             return new PageRows(live, live.Count, new HashSet<long>(), cells);
         }
 
-        var late = await rows.GetLateRowIdsAsync([instance.TableInstanceId], period, LateRowsOf.Page, ct).ConfigureAwait(false);
-        return new PageRows(late.Count == 0 ? live : Without(live, late), live.Count, late, cells);
+        var late = await rows
+            .GetLateRowIdsAsync([instance.TableInstanceId], period, yearLayout ? LateRowsOf.Month : LateRowsOf.Page, ct)
+            .ConfigureAwait(false);
+        return yearLayout
+            ? new PageRows(live, live.Count, new HashSet<long>(), cells) { NotCounted = late }
+            : new PageRows(late.Count == 0 ? live : Without(live, late), live.Count, late, cells);
+    }
+
+    /// <summary>
+    /// F13: whether a sum of the column leaves the late rows out on the page of a year: it is a column of the page's own month, which is approved, or
+    /// of no month. In the columns of the other months the row counts.
+    /// </summary>
+    /// <param name="column">Column.</param>
+    /// <param name="periodKey">Month of the page: the first one of the year.</param>
+    public static bool AreLeftOutOf(ColumnDef column, int periodKey)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        return !column.IsMonthColumn || column.MonthNumber == periodKey % 100;
     }
 
     /// <summary>The late columns of one table as its page shows them. One command, and none where the
@@ -179,7 +202,11 @@ public static class LateRows
 /// <param name="Live">Number of the live rows, the late ones included: what the table itself says.</param>
 /// <param name="Late">Ids of the late rows.</param>
 /// <param name="Columns">Late columns: which cells of the shown rows are empty.</param>
-public sealed record PageRows(IReadOnlyDictionary<string, long> Shown, int Live, IReadOnlySet<long> Late, LateCells Columns);
+public sealed record PageRows(IReadOnlyDictionary<string, long> Shown, int Live, IReadOnlySet<long> Late, LateCells Columns)
+{
+    /// <summary>Late rows the page of a year shows: they are in no sum of their month (<see cref="LateRows.AreLeftOutOf"/>).</summary>
+    public IReadOnlySet<long> NotCounted { get; init; } = new HashSet<long>();
+}
 
 /// <summary>What a month or its page consists of: without the late rows, with the late columns empty.</summary>
 /// <param name="RowIds">Rows by instance.</param>

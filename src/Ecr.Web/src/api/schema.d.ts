@@ -46878,6 +46878,8 @@ export interface components {
             isRequired: boolean;
             /** @default false */
             isRequiredByMethodology: boolean;
+            /** @description The page of a year whose first month is approved: the total leaves out the rows added after that (`RowDto.AddedAfterApproval`). */
+            leavesLateRowsOut?: boolean;
             lookupFilter?: null | string;
             /** Format: int32 */
             lookupRegistryDefId: null | number;
@@ -47010,6 +47012,8 @@ export interface components {
         };
         /** @description ✎ perf-doc93: рядок компактного зрізу. Поле, якого немає, — типове значення RowDto. */
         CompactRowDto: {
+            /** @description bool RowDto.AddedAfterApproval; absent - `false`. */
+            a?: null | boolean;
             /**
              * @description Пари «індекс у IReadOnlyList&lt;string&gt; CompactTableSliceDto.CellColumns, значення» поспіль: `[0, "1.5", 3, null]`.
              *     Присутня пара зі значенням `null` — явна порожнеча, відсутня — «не заповнювали» (R-B4), як і в IReadOnlyDictionary&lt;string, object?&gt; RowDto.Cells.
@@ -54988,6 +54992,8 @@ export interface components {
              *     перерахунок (`RecalculationJobId`); `null` - перегляду немає.
              */
             computedCells?: null | components["schemas"]["ComputedCellDto"][];
+            /** @description F13: new rows that approved months do not take; `null` - every month takes them. */
+            leftOut?: null | components["schemas"]["RowsLeftOutDto"];
             /**
              * @description Адреси `rowKey:columnCode` комірок, записаних за політикою `Warn`
              *     поза вікном доступу (`ФВ-2.16`, `D-239`): у журналі вони
@@ -60385,6 +60391,11 @@ export interface components {
         /** @description Рядок зі значеннями. Ключ у Cells — код колонки. */
         RowDto: {
             /**
+             * @description The page of a year shows a row added after its first month was approved: not counted in the columns that say so
+             *     (`ColumnDto.LeavesLateRowsOut`) until that month is returned to work.
+             */
+            addedAfterApproval?: boolean;
+            /**
              * @description Значення; ключ — код колонки. Присутній ключ зі значенням
              *                 `null` означає <b>явну порожнечу</b>, відсутній ключ — «не заповнювали» (R-B4).
              */
@@ -60435,6 +60446,8 @@ export interface components {
         };
         /** @description Створений рядок динамічної таблиці. */
         RowKeyResponse: {
+            /** @description F13: the approved months that do not take the row; `null` - every month takes it. */
+            leftOut?: null | components["schemas"]["RowsLeftOutDto"];
             /**
              * @description Задача формул нового рядка (колонки `SHEETNAME()`); `null` — задачі немає. Клієнт стежить за нею, як за
              *     `recalculationJobId` PATCH.
@@ -60640,6 +60653,20 @@ export interface components {
             rowKeys: string[];
             /** @description Token the client holds; `null` - none. */
             rowset?: null | string;
+        };
+        /** @description F13: new rows that approved months do not take. They count there only after the month is returned to work. */
+        RowsLeftOutDto: {
+            /** @description There are others, which he may not see. */
+            hiddenMonths: boolean;
+            /** @description The approved months the reader may see, named by the kind of the periods of the project; `null` - he sees none of them. */
+            months: null | string;
+            /** @description The first of the rows, as the table shows them: the number of the row, never a technical key. */
+            rowNames: string[];
+            /**
+             * Format: int32
+             * @description How many rows there are.
+             */
+            rows: number;
         };
         /** @description Запит на прогін перевірки узгодженості. */
         RunConsistencyCheckRequest: {

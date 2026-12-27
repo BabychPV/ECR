@@ -3,8 +3,10 @@ using System.Data;
 using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -324,6 +326,31 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
             OPTION (LOOP JOIN, HASH JOIN);
         """;
 
+    /// <summary>The totals whose last calculation since the row <c>@row</c> was added doesn't say that late rows are left out.</summary>
+    private const string TotalsSql = $"""
+        SET NOCOUNT ON;
+        DECLARE @approved datetime2(3), @added datetime2(3);
+        SELECT @approved = MIN(ISNULL(a.ApprovedAt, '0001-01-01'))
+          FROM wf.ApprovalState AS a
+         WHERE a.DocumentId = @document AND a.PeriodKey = @period AND a.SheetCopyId IS NULL AND a.ApprovedRowMark IS NOT NULL;
+        SELECT TOP (1) @added = r.ChangedAt
+          FROM aud.RowChange AS r WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
+         WHERE r.DocumentId = @document AND r.PeriodKey = @period AND r.ChangedAt >= ISNULL(@approved, '0001-01-01')
+           AND r.TableRowId = @row AND r.Action = 1                                                                        -- 1: Added
+         ORDER BY r.ChangedAt;
+
+        DECLARE @since datetime2(3) = ISNULL(@added, '0001-01-01');
+        SELECT t.TableRowId, t.ColumnDefId
+          FROM OPENJSON(@totals) WITH (TableRowId bigint, ColumnDefId int) AS t
+         OUTER APPLY (SELECT TOP (1) c.Id, c.Reason
+                        FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
+                       WHERE c.DocumentId = @document AND c.TableRowId = t.TableRowId AND c.ColumnDefId = t.ColumnDefId AND c.ChangedAt >= @since
+                         AND c.Origin = N'{CellChangeOrigins.Recalculation}'
+                       ORDER BY c.ChangedAt DESC, c.Id DESC) AS w
+         WHERE (w.Id IS NOT NULL OR @added IS NULL) AND ISNULL(w.Reason, N'') <> N'{LateRows.LeftOutReason}'
+        OPTION (LOOP JOIN);
+        """;
+
     /// <inheritdoc />
     public async Task<SharedReadChanges> FindAsync(SharedReadQuestion question, CancellationToken ct)
     {
@@ -364,6 +391,32 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                 lines.Where(l => l.Kind == FormulaLine).Select(l => l.Id).ToHashSet());
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// One command. The moment of the row costs a few entries of the journal of rows, which is read from the approval on; each total then costs one
+    /// search by its cell in the months of the journal since that moment. The totals are cells the calculation has in memory anyway.
+    /// </remarks>
+    public async Task<IReadOnlySet<CellAddress>> CountedWithLateRowsAsync(
+        long documentId, PeriodKey firstPeriod, long firstLateRow, IReadOnlyCollection<CellAddress> totals, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(totals);
+        if (totals.Count == 0)
+        {
+            return new HashSet<CellAddress>();
+        }
+
+        var cells = await db.Database
+            .SqlQueryRaw<TotalCell>(
+                TotalsSql,
+                new SqlParameter("@document", documentId),
+                new SqlParameter("@period", firstPeriod.Value),
+                new SqlParameter("@row", firstLateRow),
+                Json("@totals", totals.Select(a => new TotalCell(a.TableRowId, a.ColumnDefId))))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return cells.Select(c => new CellAddress(firstPeriod, c.TableRowId, c.ColumnDefId)).ToHashSet();
+    }
+
     private static DateTime WholeMilliseconds(DateTime moment)
         => DateTime.SpecifyKind(moment.AddTicks(-(moment.Ticks % TimeSpan.TicksPerMillisecond)), DateTimeKind.Unspecified);
 
@@ -371,4 +424,6 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
         => new(name, SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(items) };
 
     private sealed record Line(byte Kind, string? RowKey, int Id);
+
+    private sealed record TotalCell(long TableRowId, int ColumnDefId);
 }

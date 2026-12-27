@@ -90,7 +90,8 @@ public sealed record CompactTableSliceDto(
                 row.Style,
                 row.Defaults,
                 row.ParentRowKey,
-                row.UnitId));
+                row.UnitId,
+                row.AddedAfterApproval ? true : null));
         }
 
         // ✎ D3 (all1217): покомірочні мапи — групами «колонка × значення → рядки» за індексами вже наявних списків, а
@@ -228,6 +229,7 @@ public sealed record CompactCellGroupDto(
 /// <param name="Defaults"><see cref="RowDto.Defaults"/>; немає — <c>null</c>.</param>
 /// <param name="ParentRowKey"><see cref="RowDto.ParentRowKey"/>; absent - <c>null</c>.</param>
 /// <param name="UnitId"><see cref="RowDto.UnitId"/>; absent - <c>null</c>.</param>
+/// <param name="AddedAfterApproval"><see cref="RowDto.AddedAfterApproval"/>; absent - <c>false</c>.</param>
 public sealed record CompactRowDto(
     [property: JsonPropertyName("k")] string RowKey,
     [property: JsonPropertyName("v")] string RowVersion,
@@ -239,4 +241,5 @@ public sealed record CompactRowDto(
     [property: JsonPropertyName("s"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CellStyleDto? Style,
     [property: JsonPropertyName("d"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, string>? Defaults,
     [property: JsonPropertyName("p"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ParentRowKey = null,
-    [property: JsonPropertyName("u"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? UnitId = null);
+    [property: JsonPropertyName("u"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? UnitId = null,
+    [property: JsonPropertyName("a"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AddedAfterApproval = null);

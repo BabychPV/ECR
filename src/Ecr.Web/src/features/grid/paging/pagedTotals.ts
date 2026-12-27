@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
-import { addendOf, isTotalableColumn, scaledOf, unitOf, unscale, type ColumnTotal, type TotalsEdit } from '../gridTotals';
+import { addendOf, isCounted, isTotalableColumn, scaledOf, unitOf, unscale, type ColumnTotal, type TotalsEdit } from '../gridTotals';
 import { storedOrDefault } from '../rowDefaults';
 import { columnIndexOf, rowIndexOf } from '../rowIndex';
 import { isDataRow } from '../tableQueryBasics';
@@ -163,7 +163,7 @@ function savedDeltas(slice: TableSliceDto, { column, before, after }: OwnEdit): 
     ? amountsOf(slice, column.code).filter((amount) => shownValue(before, amount) === shownValue(after, amount))
     : [column];
 
-  return moved.flatMap((amount) =>
+  return moved.filter((amount) => isCounted(after, amount)).flatMap((amount) =>
     deltasOf(amount, shownValue(before, amount), shownValue(after, amount), after.rowVersion, unitIn(slice, before, amount), unitIn(slice, after, amount)));
 }
 
@@ -189,12 +189,13 @@ function unsavedDeltas(slice: TableSliceDto, pending: ReadonlyMap<string, Totals
     if (column.dataType === 'Unit') {
       if (known?.covered !== true) return [];
 
-      return amountsOf(slice, column.code).filter((amount) => !values.has(`${rowKey}:${amount.code}`)).flatMap((amount) => {
+      return amountsOf(slice, column.code).filter((amount) => !values.has(`${rowKey}:${amount.code}`) && isCounted(known.row, amount)).flatMap((amount) => {
         const number = shownValue(known.row, amount);
 
         return deltasOf(amount, number, number, NotSaved, unitIn(slice, known.row, amount), unitIn(slice, known.row, amount, edited));
       });
     }
+    if (known !== undefined && !isCounted(known.row, column)) return [];
     // The unit of a row that was never here is not known: with units in the column its edit waits for the save.
     if (known === undefined && (column.unitColumnCode != null || settled.columns[column.code]?.units != null)) return [];
     const units = known === undefined ? ([null, null] as const) : ([unitIn(slice, known.row, column), unitIn(slice, known.row, column, edited)] as const);
