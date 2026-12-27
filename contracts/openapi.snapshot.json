@@ -6425,7 +6425,7 @@
               },
               {
                 "$ref": "#/components/schemas/RegistryMissDto",
-                "description": "The registry search that found nothing (`#N/A`); `null` - another error, not recorded, or the reader may not read that registry or one of the inputs."
+                "description": "The registry search that found nothing (`#N/A`); `null` - another error, not recorded, or the reader may not read that registry or\none of the inputs."
               }
             ]
           },

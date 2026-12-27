@@ -284,7 +284,7 @@ public sealed record TraceTableRead(
 /// <param name="SubstanceEntryId">Речовина, для якої резолвилася константа.</param>
 /// <param name="PeriodOffset">Зсув періоду; ненульовий лише для <c>[Period-1].X</c>.</param>
 /// <param name="ShownOnly">
-/// The step reads it only by month (<c>row.X[m]</c>) or inside <c>a ? b : c</c>. The step shows it; it takes no row of the stored inputs
+/// The step reads it only by month (<c>row.X[m]</c>). The step shows it; it takes no row of the stored inputs
 /// of the run, which would grow by one per row and month.
 /// </param>
 public sealed record TraceInput(

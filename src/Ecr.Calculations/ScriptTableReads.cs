@@ -24,7 +24,7 @@ internal sealed record TableReadShape(
     }
 
     /// <summary>
-    /// Whether a step tells more than its plain inputs: a condition, a read by month or of another table. By the text only, so all steps of one
+    /// Whether a step tells more than its plain inputs: a read by month or of another table. By the text only, so all steps of one
     /// formula are recorded alike.
     /// </summary>
     /// <param name="root">Expression.</param>
@@ -36,7 +36,7 @@ internal sealed record TableReadShape(
         {
             switch (node)
             {
-                case ConditionalNode or FunctionNode { Name: "$agg" or "$month" }:
+                case FunctionNode { Name: "$agg" or "$month" }:
                     return true;
 
                 case BinaryNode binary:

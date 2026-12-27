@@ -66,9 +66,6 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
     private readonly List<StepDependencies> _conditions = [];
     private AstNode? _applies;
 
-    // What the aggregates of the present statement gave: the record of its step asks once more which branch was taken.
-    private readonly Dictionary<(CompiledScript Script, int Index), ExpressionValue> _aggregateValues = [];
-
     /// <summary>
     /// ✎ Борги 27.11 (п. 4): поля рядка, які скрипт справді прочитав за ЦЕЙ прогін рядка (гілки, що виконались; виклики
     /// функцій і бібліотек) — без читань, які робить лише опис кроку для трасування (<see cref="Describe"/>).
@@ -166,7 +163,6 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
         _applies = applies;
         _dependencies.Clear();
         _tableReads.Clear();
-        _aggregateValues.Clear();
     }
 
     /// <summary>Conditions the present statement stands under.</summary>
@@ -739,11 +735,6 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             return ExpressionValue.Error(ExpressionErrors.BadValue);
         }
 
-        if (_describing > 0 && _aggregateValues.TryGetValue((script, index), out var known))
-        {
-            return known;
-        }
-
         var aggregate = script.Aggregates[index];
         var slot = (script, aggregate.TableAlias);
         if (!_aliasRows.TryGetValue(slot, out var rows))
@@ -761,12 +752,6 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
 
         var value = Aggregate(aggregate, slot, rows, budget, out var taken, out var last);
         NoteTableRead(script, index, aggregate, value, taken, last);
-        if (_describing == 0 && _recordsDetail && _currentAlias.Count == 0)
-        {
-            // Not one inside another: it has an answer for every row.
-            _aggregateValues[(script, index)] = value;
-        }
-
         return value;
     }
 
@@ -1039,20 +1024,18 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
     {
         var inputs = new List<TraceInput>();
         var seen = new HashSet<(TraceInputKind, string)>();
-        var pending = new Stack<(AstNode Node, bool Conditional)>();
-        pending.Push((expression, false));
+        var pending = new Stack<AstNode>();
+        pending.Push(expression);
 
-        while (pending.TryPop(out var next))
+        while (pending.TryPop(out var node))
         {
-            var (node, conditional) = next;
             switch (node)
             {
                 case SymbolReferenceNode { Kind: SymbolKind.Argument } symbol:
-                    AddArgument(inputs, seen, symbol.Name, node, shownOnly: conditional);
+                    AddArgument(inputs, seen, symbol.Name, node, shownOnly: false);
                     break;
 
-                case SymbolReferenceNode { Kind: SymbolKind.Formula } symbol
-                    when IsNew(inputs, seen, TraceInputKind.Formula, symbol.Name, conditional):
+                case SymbolReferenceNode { Kind: SymbolKind.Formula } symbol when seen.Add((TraceInputKind.Formula, symbol.Name)):
                     var isConstant = _frames[^1].Script.Constants.ContainsKey(symbol.Name);
                     inputs.Add(new TraceInput(
                         isConstant ? TraceInputKind.Constant : TraceInputKind.Formula,
@@ -1060,37 +1043,24 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
                         Format(Evaluate(node, new EvaluationBudget(Evaluator.MaxEvaluationSteps))),
                         isConstant
                             ? _frames[^1].Script.Constants[symbol.Name].UnitCode
-                            : _varUnits.GetValueOrDefault(symbol.Name),
-                        ShownOnly: conditional));
+                            : _varUnits.GetValueOrDefault(symbol.Name)));
                     break;
 
-                case PeriodPropertyNode period when IsNew(inputs, seen, TraceInputKind.Period, period.Property, conditional):
+                case PeriodPropertyNode period when seen.Add((TraceInputKind.Period, period.Property)):
                     inputs.Add(new TraceInput(
                         TraceInputKind.Period,
                         period.Property,
                         Format(Evaluate(node, new EvaluationBudget(Evaluator.MaxEvaluationSteps))),
-                        null,
-                        ShownOnly: conditional));
+                        null));
                     break;
 
                 case BinaryNode binary:
-                    pending.Push((binary.Right, conditional));
-                    pending.Push((binary.Left, conditional));
+                    pending.Push(binary.Right);
+                    pending.Push(binary.Left);
                     break;
 
                 case UnaryNode unary:
-                    pending.Push((unary.Operand, conditional));
-                    break;
-
-                // What was really read: the condition and the branch taken. No condition is asked again when nobody sees the record.
-                case ConditionalNode choice when !_input.OmitTraceDetail:
-                    if (Evaluate(choice.Condition, new EvaluationBudget(Evaluator.MaxEvaluationSteps))
-                        is { Type: ExpressionValueType.Boolean, Value: bool taken })
-                    {
-                        pending.Push((taken ? choice.WhenTrue : choice.WhenFalse, true));
-                    }
-
-                    pending.Push((choice.Condition, true));
+                    pending.Push(unary.Operand);
                     break;
 
                 case FunctionNode function:
@@ -1098,23 +1068,22 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
                         && function.Arguments[0] is LiteralNode { Value: string field })
                     {
                         var column = function.Name == "$month" ? MonthColumnOf(field, function) : null;
-                        AddArgument(inputs, seen, column ?? field, function, shownOnly: conditional || column is not null);
+                        AddArgument(inputs, seen, column ?? field, function, shownOnly: column is not null);
                     }
                     else if (function.Name == "$lookup" && function.Arguments.Count > 0
                              && function.Arguments[0] is LiteralNode { Value: string map }
-                             && IsNew(inputs, seen, TraceInputKind.Constant, map, conditional))
+                             && seen.Add((TraceInputKind.Constant, map)))
                     {
                         inputs.Add(new TraceInput(
                             TraceInputKind.Constant,
                             map,
                             Format(Evaluate(function, new EvaluationBudget(Evaluator.MaxEvaluationSteps))),
-                            null,
-                            ShownOnly: conditional));
+                            null));
                     }
 
                     for (var i = function.Arguments.Count - 1; i >= 0; i--)
                     {
-                        pending.Push((function.Arguments[i], conditional));
+                        pending.Push(function.Arguments[i]);
                     }
 
                     break;
@@ -1134,37 +1103,20 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             ? _instance.MonthColumn(field, month)
             : null;
 
-    /// <summary>
-    /// Whether the step does not name it yet. An input that stands outside a condition too takes its place there: the plain inputs of a formula
-    /// have one order, whatever its conditions gave.
-    /// </summary>
-    private static bool IsNew(
-        List<TraceInput> inputs, HashSet<(TraceInputKind, string)> seen, TraceInputKind kind, string code, bool shownOnly)
-    {
-        if (seen.Add((kind, code)))
-        {
-            return true;
-        }
-
-        var known = shownOnly
-            ? -1
-            : inputs.FindIndex(i => i.ShownOnly && i.Code == code
-                                    && (i.Kind == kind || (kind == TraceInputKind.Formula && i.Kind == TraceInputKind.Constant)));
-        if (known >= 0)
-        {
-            var input = inputs[known];
-            inputs.RemoveAt(known);
-            inputs.Add(input with { ShownOnly = false });
-        }
-
-        return false;
-    }
-
     private void AddArgument(
         List<TraceInput> inputs, HashSet<(TraceInputKind, string)> seen, string name, AstNode node, bool shownOnly)
     {
-        if (!IsNew(inputs, seen, TraceInputKind.Argument, name, shownOnly))
+        if (!seen.Add((TraceInputKind.Argument, name)))
         {
+            // Read by its code too: it takes its place there, so the plain inputs of a formula have one order whichever month was asked for.
+            var known = shownOnly ? -1 : inputs.FindIndex(i => i.ShownOnly && i.Code == name);
+            if (known >= 0)
+            {
+                var input = inputs[known];
+                inputs.RemoveAt(known);
+                inputs.Add(input with { ShownOnly = false });
+            }
+
             return;
         }
 

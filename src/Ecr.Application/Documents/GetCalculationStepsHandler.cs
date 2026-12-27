@@ -219,7 +219,7 @@ internal static class StepTraceJson
     /// <summary>Крок для читача.</summary>
     /// <param name="step">Записаний крок.</param>
     /// <param name="hideArgumentValues">Не віддавати значення аргументів-комірок (читач з обмеженнями).</param>
-    /// <param name="plainInputsOnly">Leave out the inputs of conditions and those read by month.</param>
+    /// <param name="plainInputsOnly">Leave out the inputs read by month.</param>
     public static CalculationStepDto Describe(CalculationStepRecord step, bool hideArgumentValues, bool plainInputsOnly = false)
     {
         string? error = null;
