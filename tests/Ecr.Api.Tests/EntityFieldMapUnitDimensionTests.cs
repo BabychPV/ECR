@@ -26,7 +26,7 @@ namespace Ecr.Api.Tests;
 /// Інтеграл за часом пропускається: «швидкість × с» → величина — законний перехід між розмірностями.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class EntityFieldMapUnitDimensionTests(SqlServerFixture sql)
+public sealed partial class EntityFieldMapUnitDimensionTests(SqlServerFixture sql)
 {
     private const string Password = "Map-Unit-Probe-2026!";
 
