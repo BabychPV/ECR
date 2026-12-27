@@ -551,7 +551,7 @@ public sealed class GetCalculationIssuesHandler(
                         r.SheetCopyId,
                         r.RowNumber,
                         r.RowKey,
-                        r.Kind,
+                        reason is { ByMonth: true } ? ICalculationIssueStore.InputsByMonth : r.Kind,
                         r.MethodologyCode,
                         r.DetectedAt,
                         reason is null && r.Kind == ICalculationIssueStore.NoMatchingRule

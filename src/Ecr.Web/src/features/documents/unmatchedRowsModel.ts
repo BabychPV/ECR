@@ -11,6 +11,9 @@ export const CategoryRuleRejectedKind = 'CategoryRuleRejected';
 /** Kind of row problem the rule closed, but the formulas lack inputs — no result at all (AN-164). */
 export const MissingInputsKind = 'MissingInputs';
 
+/** The methodology asks for one value, the table keeps one for each month and the period has several: there is nothing to fill in. */
+export const InputsByMonthKind = 'InputsByMonth';
+
 /** B66: the row's methodology output has no result because of an error (`#VALUE`, `#ARG`…) — one problem per row. */
 export const StepErrorKind = 'StepError';
 
@@ -167,6 +170,8 @@ export interface UnmatchedTableGroup {
   readonly rejected: boolean;
   /** AN-164: the rule matched, but the formulas lack inputs (`MissingInputs`); `rejected` is also `true`. */
   readonly missingInputs: boolean;
+  /** An input is kept by month and the period has several months (`InputsByMonth`); `rejected` is also `true`, `missingInputs` is not. */
+  readonly inputsByMonth: boolean;
   /** B66: rows with a methodology step error (`StepError`); the row carries the step and the code. */
   readonly stepError: boolean;
   /**
@@ -219,6 +224,7 @@ export function groupUnmatchedRows(
       methodology: string | null;
       rejected: boolean;
       missingInputs: boolean;
+      inputsByMonth: boolean;
       stepError: boolean;
       inactive: boolean;
       inactiveCount: number;
@@ -235,7 +241,8 @@ export function groupUnmatchedRows(
     // ✎ 10.11: rows rejected by the category rule — a separate group of the same table: the cause and action differ from "without a rule".
     // AN-164: rows without formula inputs — their own group with the same row shape (the rule and the columns that must be filled in).
     const missingInputs = issue.kind === MissingInputsKind;
-    const rejected = missingInputs || issue.kind === CategoryRuleRejectedKind;
+    const inputsByMonth = issue.kind === InputsByMonthKind;
+    const rejected = missingInputs || inputsByMonth || issue.kind === CategoryRuleRejectedKind;
     // B66: step errors and the inactive summary — their own groups of the same table (the cause and action differ).
     const stepError = issue.kind === StepErrorKind;
     const inactive = issue.kind === RowInactiveKind;
@@ -250,6 +257,8 @@ export function groupUnmatchedRows(
         ? `${tableKey}!steps`
         : missingInputs
           ? `${tableKey}!inputs`
+          : inputsByMonth
+          ? `${tableKey}!inputsByMonth`
           : rejected
             ? `${tableKey}!rejected`
             : tableKey;
@@ -261,6 +270,7 @@ export function groupUnmatchedRows(
         methodology: null,
         rejected,
         missingInputs,
+        inputsByMonth,
         stepError,
         inactive,
         inactiveCount: 0,
@@ -347,6 +357,7 @@ export function groupUnmatchedRows(
           .sort((a, b) => a.rowNumber - b.rowNumber),
         rejected: group.rejected,
         missingInputs: group.missingInputs,
+        inputsByMonth: group.inputsByMonth,
         stepError: group.stepError,
         traceOff: [...group.traceOff.values()].sort((a, b) => a.methodologyId - b.methodologyId),
         inactive: group.inactive,

@@ -10,8 +10,10 @@
 - A project of years: the check of a document now asks for the required inputs of all twelve month columns; before, only January was asked. The check may
   list more warnings than before the update.
 - A methodology in a project of quarters no longer takes the value of a single month column for an input: quarter 2 took the column of February. The
-  input is empty now and the missing value is named. `period.Month` of a script is the month the quarter begins in (4 for quarter 2, before 2).
-  Open quarters change at their next calculation, approved ones stay.
+  input is empty now and the missing value is named. In a project of years it took the value of January as the input of the whole year; it is empty now,
+  too. The list of issues says that the methodology asks for one value while the table keeps one for each month, and names the columns: the author of
+  the methodology says how the months are taken, for example as their sum. `period.Month` of a script is the month the quarter begins in (4 for quarter 2, before 2).
+  Open quarters and years change at their next calculation, approved ones stay.
 - Reports: the field "month" of a data set gives the month the quarter begins in (4 for quarter 2, before 2). A report that filters or joins the data set
   by this field in a project of quarters needs the new number; the filters and joins inside a data set do not use it. Projects of months are the same.
 - A new permit in quarter 2 is offered from 1 April (before 1 February), and the marks of a row look at the days of the quarter and name it. The mark

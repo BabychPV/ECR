@@ -118,6 +118,8 @@ function causeTitle(cause: IssueCause): string {
       return t('document.calcIssues.blocked.title');
     case 'missingInputs':
       return t('document.calcIssues.missingInputs.title', { rows: plural('document.unmatchedRows.rows', cause.count) });
+    case 'inputsByMonth':
+      return t('document.calcIssues.inputsByMonth.title', { rows: plural('document.unmatchedRows.rows', cause.count) });
     case 'rejected':
       return t('document.calcIssues.rejected.title', { rows: plural('document.unmatchedRows.rows', cause.count) });
     case 'unmatched':

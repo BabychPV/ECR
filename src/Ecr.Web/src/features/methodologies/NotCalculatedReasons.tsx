@@ -67,7 +67,7 @@ export function NotCalculatedReasons({
     <Stack gap="xs" data-testid="calc-results-not-calculated">
       {count > 0 && <Text size="sm">{t('documents.calculationResultsNotCalculatedHint', { count: String(count) })}</Text>}
       {groups.slice(0, TablesShown).map((group) => {
-        const rows = group.rows.slice(0, RowsShown).map((row) => rowLabel(row, group.rejected));
+        const rows = group.rows.slice(0, RowsShown).map((row) => rowLabel(row, group.rejected && !group.inputsByMonth));
         const rest = group.rows.length - rows.length;
         if (rest > 0) rows.push(t('document.unmatchedRows.more', { count: String(rest) }));
         const allowed = allowedText(group);
