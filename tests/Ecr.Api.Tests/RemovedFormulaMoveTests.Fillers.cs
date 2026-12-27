@@ -74,7 +74,7 @@ public sealed partial class RemovedFormulaMoveTests
         await db.Database.ExecuteSqlAsync(
             $"""
              INSERT INTO cfg.TableRelationDef (Code, SourceTableDefId, TargetTableDefId, RelationKind, MatchJson, MapJson, OnSourceChange, IsActive)
-             SELECT {"P61B_" + s.Tag}, SourceTableDefId, {s.Doc.TableDefId}, RelationKind, MatchJson, MapJson, OnSourceChange, IsActive
+             SELECT {"P61B_" + s.Tag}, {s.TargetTableDefId}, {s.Doc.TableDefId}, RelationKind, MatchJson, MapJson, OnSourceChange, IsActive
                FROM cfg.TableRelationDef WHERE Code = {"P61_" + s.Tag};
              """).ConfigureAwait(true);
         if (formulaStays)

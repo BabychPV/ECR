@@ -72,6 +72,18 @@ public sealed partial class ApprovedMarkForecastTests
                     built = world;
                     await AddYearTotalAsync(world, approveMain: false).ConfigureAwait(false);
                     await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+
+                    // The reader fills a column of April: a number of no month would belong to no approval.
+                    foreach (var version in new[] { world.SourceVersionId, world.TargetVersionId })
+                    {
+                        await InDraftAsync(db, version, async () => await db.Database.ExecuteSqlAsync(
+                            $"""
+                             UPDATE c SET IsMonthColumn = 1, MonthNumber = 4
+                               FROM cfg.ColumnDef AS c JOIN cfg.TableDef AS t ON t.Id = c.TableDefId JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                              WHERE s.TemplateVersionId = {version} AND t.Code = N'TSR' AND c.Code = N'BSR'
+                             """).ConfigureAwait(false)).ConfigureAwait(false);
+                    }
+
                     await InDraftAsync(db, world.TargetVersionId, async () => await db.Database.ExecuteSqlAsync(
                         $"""
                          DELETE d FROM cfg.FormulaDependency AS d JOIN cfg.FormulaDef AS f ON f.Id = d.FormulaDefId WHERE f.TableDefId = {world.S.TargetTableDefId};

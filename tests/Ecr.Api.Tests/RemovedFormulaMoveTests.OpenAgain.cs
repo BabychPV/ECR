@@ -80,21 +80,27 @@ public sealed partial class RemovedFormulaMoveTests
         Assert.Equal((20m, ""), await NumberAsync(db, s).ConfigureAwait(true));
     }
 
-    /// <summary>The column is for typing in the new version: the number stays, a person can correct it, and the preview says so.</summary>
+    /// <summary>The column is for typing in the new version: such a move is refused while the column holds numbers, so nothing becomes of them.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "P61")]
-    public async Task A_number_stays_in_a_column_that_is_for_typing_now_and_the_preview_says_so()
+    public async Task A_move_that_makes_the_column_one_for_typing_is_refused_and_takes_nothing()
     {
         var s = await _moves.ArrangeAsync(DocumentVersionMigrationTests.Target.OnlyLabels, publishTarget: false).ConfigureAwait(true);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         await PublishAsync(db, s, FormulaScope.Column, stays: false, yearLayout: false, toInput: true).ConfigureAwait(true);
 
-        Assert.Equal(("1 01.2026", 42m, 0), await MoveAsync(s, kind: "CalculatedNumberInInput").ConfigureAwait(true));
+        using var app = new EcrApiFactory(sql);
+        using var client = await DocumentVersionMigrationTests.SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        using var refused = await DocumentVersionMigrationTests.PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(true);
+        var body = await refused.Content.ReadAsStringAsync().ConfigureAwait(true);
 
-        await CalculateAsync(s).ConfigureAwait(true);
-        Assert.Equal((42m, ""), await NumberAsync(db, s).ConfigureAwait(true));
+        Assert.True(
+            refused.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity && body.Contains("guardedWithData", StringComparison.Ordinal), body);
+        var (row, column) = (s.Doc.RowIds[0], s.Doc.ColumnDefIds[1]);
+        Assert.Equal(42m, await db.CellValues.AsNoTracking().Where(c => c.TableRowId == row && c.ColumnDefId == column)
+            .Select(c => c.ValueNumeric).SingleAsync().ConfigureAwait(true));
     }
 
     private async Task CalculateAsync(DocumentVersionMigrationTests.Scenario s, params int[] months)
@@ -108,7 +114,7 @@ public sealed partial class RemovedFormulaMoveTests
         }
     }
 
-    /// <summary>The number of the first row, and the reasons of the entries that say it is gone.</summary>
+    /// <summary>The number of the first row, and the reasons of the entries that say it is gone: a move writes no new value, a calculation an empty one.</summary>
     private static async Task<(decimal? Number, string Gone)> NumberAsync(EcrDbContext db, DocumentVersionMigrationTests.Scenario s)
     {
         var (row, column) = (s.Doc.RowIds[0], s.TargetColumns["C2"]);
@@ -118,7 +124,7 @@ public sealed partial class RemovedFormulaMoveTests
         var gone = await db.Database.SqlQuery<string>(
             $"""
              SELECT ISNULL(Reason, N'-') AS Value FROM aud.CellChange
-              WHERE DocumentId = {s.Doc.DocumentId} AND ColumnDefId = {column} AND NewValue IS NULL
+              WHERE DocumentId = {s.Doc.DocumentId} AND ColumnDefId = {column} AND NULLIF(NewValue, N'') IS NULL
              """).ToListAsync().ConfigureAwait(false);
         return (number, string.Join("; ", gone));
     }

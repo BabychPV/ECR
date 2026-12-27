@@ -152,8 +152,10 @@ public sealed partial class RemovedFormulaMoveTests
     private static async Task<(HttpStatusCode Status, string Body)> TypeAsync(
         HttpClient client, DocumentVersionMigrationTests.Scenario s, (int Period, long Instance) opened, string rowKey, string? value, string? reason)
     {
-        var baseVersion = (await SliceAsync(client, s, opened).ConfigureAwait(false)).GetProperty("rows").EnumerateArray()
-            .Single(r => r.GetProperty("rowKey").GetString() == rowKey).GetProperty("rowVersion").GetString();
+        // The page sends the number the person saw: the cell may be kept in another month.
+        var row = (await SliceAsync(client, s, opened).ConfigureAwait(false)).GetProperty("rows").EnumerateArray()
+            .Single(r => r.GetProperty("rowKey").GetString() == rowKey);
+        var (baseVersion, column) = (row.GetProperty("rowVersion").GetString(), $"C2_{s.Tag}");
         using var response = await client.PatchAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Doc.DocumentId}/cells", UriKind.Relative),
             new
@@ -163,7 +165,7 @@ public sealed partial class RemovedFormulaMoveTests
                 origin = "UserEdit",
                 rows = new[]
                 {
-                    new { rowKey, baseVersion, cells = new object[] { new { columnCode = $"C2_{s.Tag}", value, overrideReason = reason } } },
+                    new { rowKey, baseVersion, cells = new object[] { new { columnCode = column, value, overrideReason = reason, expected = SeenCell.Of(row, column) } } },
                 },
             }).ConfigureAwait(false);
         return (response.StatusCode, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
