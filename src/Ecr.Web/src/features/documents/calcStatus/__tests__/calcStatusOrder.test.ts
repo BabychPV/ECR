@@ -20,11 +20,12 @@ describe('order of the answers about the state of the calculation', () => {
   let client: QueryClient;
   let answer: () => Promise<DocumentCalcStatus>;
   const asked = vi.fn();
+  const pass = (ms: number): unknown => vi.setSystemTime(Date.now() + ms);
   const shown = (): DocumentCalcStatus | undefined => client.getQueryData<DocumentCalcStatus>(Key);
   const ask = (): Promise<unknown> => client.fetchQuery({ ...calcStatusQuery(DocumentId, Period), staleTime: 0 });
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 1, 12) });
+    vi.setSystemTime(Date.UTC(2026, 11, 1, 12));
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     asked.mockClear();
     vi.stubGlobal('fetch', async () => {
@@ -50,7 +51,7 @@ describe('order of the answers about the state of the calculation', () => {
 
   it('and does not replace it when it comes after it', async () => {
     client.setQueryData(Key, read(10, true));
-    vi.advanceTimersByTime(1_000);
+    pass(1_000);
     answer = () => Promise.resolve(read(8));
     await ask();
 
@@ -59,7 +60,7 @@ describe('order of the answers about the state of the calculation', () => {
 
   it('the clock of the server was set back: the answer to a question asked after the shown one came is taken', async () => {
     client.setQueryData(Key, read(3_600, true));
-    vi.advanceTimersByTime(1_000);
+    pass(1_000);
     answer = () => Promise.resolve(read(5));
     await ask();
 
@@ -71,7 +72,7 @@ describe('order of the answers about the state of the calculation', () => {
     answer = () => new Promise((resolve) => { open = resolve; });
     const late = ask();
     await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
-    vi.advanceTimersByTime(60_000);
+    pass(60_000);
     client.setQueryData(Key, read(60, true));
     open(read(0));
     await late;
@@ -83,7 +84,7 @@ describe('order of the answers about the state of the calculation', () => {
     client.setQueryData(Key, read(3_600, true));
     const page = new QueryObserver(client, { ...calcStatusQuery(DocumentId, Period), staleTime: Infinity });
     const leave = page.subscribe(() => undefined);
-    vi.advanceTimersByTime(1_000);
+    pass(1_000);
     answer = () => Promise.resolve(read(6));
     setCalcStatusOfEndedJob(client, DocumentId, Period, read(5));
 
