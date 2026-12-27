@@ -51125,7 +51125,7 @@ export interface components {
             latestFrom: null | string;
             /**
              * Format: int32
-             * @description Those of them with 0 &lt; Σ &lt; 90 %: most likely an incomplete composition.
+             * @description Those of them with 0 &lt; Σ below the limit of the sum rule (lowSumBelow): most likely an incomplete composition.
              */
             lowSumVersions: number;
             /** @description Назва. */
