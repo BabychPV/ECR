@@ -2,8 +2,8 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'err.ECR-AUTH-0403.archiveNeedsViewAll', N'ru', N'Архивировать проект {projectId} может только тот, кто видит все его документы (право «Document.ViewAll») или администратор.'),
-    (N'err.ECR-AUTH-0403.archiveNeedsViewAll', N'kz', N'{projectId} жобасын оның барлық құжаттарын көретін адам («Document.ViewAll» құқығы) немесе әкімші ғана мұрағаттай алады.'),
+    (N'err.ECR-AUTH-0403.archiveNeedsViewAll', N'ru', N'Архивировать проект «{projectId}» может только тот, кто видит все его документы (право «Document.ViewAll») или администратор.'),
+    (N'err.ECR-AUTH-0403.archiveNeedsViewAll', N'kz', N'«{projectId}» жобасын оның барлық құжаттарын көретін адам («Document.ViewAll» құқығы) немесе әкімші ғана мұрағаттай алады.'),
     (N'err.ECR-PRD-0409.deleteNotDraftHidden', N'ru', N'Удалить можно только черновик проекта без документов (этот: {status}).'),
     (N'err.ECR-PRD-0409.deleteNotDraftHidden', N'kz', N'Тек құжатсыз жоба нобайын жоюға болады (бұл: {status}).'),
     (N'err.ECR-PRD-0409.deleteHasDocumentsHidden', N'ru', N'Удалить можно только черновик проекта без документов (в этом документы есть).'),
@@ -24,7 +24,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'err.ECR-AUTH-0403.archiveNeedsViewAll', N'en', N'Only someone who sees all documents of project {projectId} (the Document.ViewAll permission) or an administrator can archive it.', 1),
+    (N'err.ECR-AUTH-0403.archiveNeedsViewAll', N'en', N'Only someone who sees all documents of project "{projectId}" (the Document.ViewAll permission) or an administrator can archive it.', 1),
     (N'err.ECR-PRD-0409.deleteNotDraftHidden', N'en', N'Only draft projects without documents can be deleted (this one: {status}).', 1),
     (N'err.ECR-PRD-0409.deleteHasDocumentsHidden', N'en', N'Only draft projects without documents can be deleted (this one has documents).', 1),
     (N'err.ECR-PRD-0409.templateHasDocumentsHidden', N'en', N'The project has documents of template «{templateCode}»: delete or move them first.', 1),

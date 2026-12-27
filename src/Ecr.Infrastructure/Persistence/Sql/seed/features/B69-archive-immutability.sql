@@ -6,8 +6,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-CALC-4221.projectArchived', N'kz', N'Жоба мұрағатта немесе мұрағатталуда: оның деректері қайта есептелмейді.'),
     (N'err.ECR-PRD-4223.projectArchived', N'ru', N'Проект документа в архиве: листы в нём не возвращаются в работу.'),
     (N'err.ECR-PRD-4223.projectArchived', N'kz', N'Құжаттың жобасы мұрағатта: ондағы парақтар жұмысқа қайтарылмайды.'),
-    (N'err.ECR-PRD-0409.openDocumentReopens', N'ru', N'В проекте {projectId} периоды открыты для отдельных документов ({periods}): закройте эти открытия или дождитесь их срока, затем архивируйте.'),
-    (N'err.ECR-PRD-0409.openDocumentReopens', N'kz', N'{projectId} жобасында кезеңдер жекелеген құжаттар үшін ашық ({periods}): бұл ашуларды жабыңыз немесе мерзімін күтіңіз, содан кейін мұрағаттаңыз.')
+    (N'err.ECR-PRD-0409.openDocumentReopens', N'ru', N'В проекте «{projectId}» периоды открыты для отдельных документов ({periods}): закройте эти открытия или дождитесь их срока, затем архивируйте.'),
+    (N'err.ECR-PRD-0409.openDocumentReopens', N'kz', N'«{projectId}» жобасында кезеңдер жекелеген құжаттар үшін ашық ({periods}): бұл ашуларды жабыңыз немесе мерзімін күтіңіз, содан кейін мұрағаттаңыз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -18,7 +18,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'err.ECR-CALC-4221.projectArchived', N'en', N'The project is archived or being archived: its data is not recalculated.', 1),
     (N'err.ECR-PRD-4223.projectArchived', N'en', N'The document''s project is archived: its sheets cannot be returned to work.', 1),
-    (N'err.ECR-PRD-0409.openDocumentReopens', N'en', N'Project {projectId} has periods reopened for individual documents ({periods}): close those reopenings or wait until they expire, then archive.', 1)
+    (N'err.ECR-PRD-0409.openDocumentReopens', N'en', N'Project "{projectId}" has periods reopened for individual documents ({periods}): close those reopenings or wait until they expire, then archive.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
