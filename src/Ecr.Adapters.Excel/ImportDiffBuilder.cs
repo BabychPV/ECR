@@ -920,7 +920,7 @@ public sealed class ImportDiffBuilder
     }
 
     /// <summary>A number that <see cref="Read"/> could not return as an <c>int</c>: a fraction (kept as text) or outside int32.</summary>
-    private static bool IsNumberOutsideInteger(object incoming, CultureInfo culture)
+    private static bool IsNumberOutsideInteger(object? incoming, CultureInfo culture)
         => incoming is decimal
            || (incoming is string text && CultureNumberReader.Read(text, culture).Kind == NumberTextKind.Number);
 
