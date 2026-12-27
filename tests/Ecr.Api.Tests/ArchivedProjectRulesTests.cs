@@ -66,12 +66,14 @@ public sealed class ArchivedProjectRulesTests(SqlServerFixture sql)
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var before = await db.Documents.CountAsync(d => d.ProjectId == document.ProjectId).ConfigureAwait(true);
 
+        // The refusal calls the project by its name; the projects of the tests are called "Project ...", so it stands in quotes.
+        var name = (await db.Projects.AsNoTracking().SingleAsync(p => p.Id == document.ProjectId).ConfigureAwait(true)).NameL10n.Get("en");
         await AssertConflictAsync(
             client.PostAsJsonAsync(
                 new Uri("/api/v1/documents", UriKind.Relative),
                 new { projectId = document.ProjectId, sheetDefIds = new[] { document.SheetDefId } }),
             "err.ECR-PRD-0409.projectArchivedNoDocuments",
-            $"Project {document.ProjectId} is archived: new documents cannot be created in it.", app);
+            $"Project \"{name}\" is archived: new documents cannot be created in it.", app);
 
         Assert.Equal(before, await db.Documents.CountAsync(d => d.ProjectId == document.ProjectId).ConfigureAwait(true));
 

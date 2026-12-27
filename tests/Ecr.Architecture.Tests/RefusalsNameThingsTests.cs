@@ -89,6 +89,40 @@ public sealed class RefusalsNameThingsTests
         }
     }
 
+    /// <summary>
+    /// The number of a project or of a source entity gives way to its name (<c>MessageNames.NameOf</c>), often several words: in the middle of a
+    /// sentence it needs quotes, else "Project Project A is archived".
+    /// </summary>
+    /// <remarks>Mutation: take the quotes away in one language of one text - red with its key.</remarks>
+    [Theory]
+    [Trait("Finding", "J02")]
+    [InlineData("{projectId}")]
+    [InlineData("{sourceEntityId}")]
+    public void A_name_that_takes_the_place_of_a_number_stands_in_quotes(string parameter)
+    {
+        var bare = new List<string>();
+        var seen = 0;
+        foreach (var language in RefusalSentences.Languages)
+        {
+            foreach (var (key, text) in RefusalSentences.Catalog(language).Strings.Where(s => s.Key.StartsWith("err.", StringComparison.Ordinal)))
+            {
+                for (var at = text.IndexOf(parameter, StringComparison.Ordinal); at >= 0; at = text.IndexOf(parameter, at + 1, StringComparison.Ordinal))
+                {
+                    seen++;
+                    var after = at + parameter.Length;
+                    var quotes = (at > 0 ? text[at - 1] : ' ', after < text.Length ? text[after] : ' ');
+                    if (quotes is not (('"', '"') or ('\u00ab', '\u00bb')))
+                    {
+                        bare.Add($"{key} ({language}): {text}");
+                    }
+                }
+            }
+        }
+
+        Assert.True(seen > 0, $"No refusal has {parameter}: nothing was compared.");
+        Assert.True(bare.Count == 0, string.Join(Environment.NewLine, bare));
+    }
+
     /// <summary>The refusals that name a sheet in a period: the state by its label and the period as the screens call it.</summary>
     [Theory]
     [Trait("Finding", "G01-E5")]
