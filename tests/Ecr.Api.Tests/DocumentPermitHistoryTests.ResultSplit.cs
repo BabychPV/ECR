@@ -23,7 +23,7 @@ public sealed partial class DocumentPermitHistoryTests
     [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "F200")]
-    [InlineData("12.3456789012345678", "5.1234567890123456", "7.2222222222222222")]
+    [InlineData("12.3456789012345678", "5.1234567890123456", "7.2222221122222222")]
     [InlineData("0.0000000000000003", "0.0000000000000001", "0.0000000000000002")]
     [InlineData("-12.2500000000000001", "3.5000000000000000", "-15.7500000000000001")]
     public async Task Parts_of_a_result_give_it_to_the_last_digit(string value, string a, string b)
