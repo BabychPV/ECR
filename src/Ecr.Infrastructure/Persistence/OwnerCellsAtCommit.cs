@@ -17,8 +17,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// The write carries the version of the row of the month it is written from. A person who types over the same cell while another month is
 /// open changes the row that KEEPS it and leaves that version alone. Every number typed over a bound cell leaves a mark, the same number too,
 /// so the marks are read again: by then the transaction holds the rows it wrote, and a person who comes later meets their new version.
-/// One gap stays: a second API process may keep the old list of bindings for the short time of its cache (D-603), so a number typed there
-/// right after the cell was bound leaves no mark, and the next number of PI replaces it.
+/// A second API process may keep the old list of bindings for the short time of its cache (D-603), so a number typed there right after the
+/// cell was bound leaves no mark: the next fold sets it from the journal before it writes (<c>MaterializeCollectedDataJob</c>).
 /// </para>
 /// <para>
 /// F109: a mapped cell has no mark, the journal says who holds it. The entry of a person is newer than the one the plan has seen when its number
