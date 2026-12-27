@@ -368,7 +368,7 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
     public async Task Views_without_room_for_names_are_told_again_when_nothing_changed()
     {
         var a = await CreateTemplateAsync("UN", [
-            (TemplateLayout.PerMonthCopies, TableLayoutKind.MonthsInColumns, [.. Enumerable.Range(1, 430).Select(i => new Col($"D{i:000}", CellDataType.Decimal))]),
+            (TemplateLayout.YearWithMonthColumns, TableLayoutKind.MonthsInColumns, [.. Enumerable.Range(1, 430).Select(i => new Col($"D{i:000}", CellDataType.Decimal))]),
         ], extraYearTable: true);
         var view = $"v_{a.TemplateCode}_SH_TB";
         async Task<IReadOnlyList<KeyValuePair<string, int>>> SaidAsync(Func<ReportViewGenerator, Task> run)

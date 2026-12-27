@@ -787,7 +787,8 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         var languages = (await QueryAsync("SELECT Code FROM sys_ecr.Language WHERE IsActive = 1 ORDER BY Ordinal")).Select(r => (string)r[0]!).ToList();
         var columns = Codes("E", numbers, CellDataType.Decimal).Concat(Codes("S", 5, CellDataType.String)).Concat(Codes("L", Links, CellDataType.Lookup)).ToList();
         var (templateId, tpl) = await NewTemplateAsync();
-        var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.PerPeriodInstance, columns);
+        var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
+        await SetLayoutAsync(v.VersionId, 1);
         var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
         var values = columns.ToDictionary(c => c.Code, c => c.Type switch { CellDataType.Decimal => Number(7, 2), CellDataType.String => new string('t', 35), _ => (object?)null }, StringComparer.Ordinal);
         await SeedPeriodAsync(doc, v, null, Period, columns, values);
@@ -842,7 +843,8 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
     {
         var links = Codes("L", 2, CellDataType.Lookup);
         var (templateId, tpl) = await NewTemplateAsync();
-        var narrow = await AddColumnsVersionAsync(templateId, TableLayoutKind.PerPeriodInstance, [.. links, .. Codes("E", 5, CellDataType.Decimal)]);
+        var narrow = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, [.. links, .. Codes("E", 5, CellDataType.Decimal)]);
+        await SetLayoutAsync(narrow.VersionId, 1);
         await GenerateAsync(narrow.VersionId, routing: false);
         var stable = Sanitize($"v_{tpl}_S_T");
         Task<List<object?[]>> NamesAsync(string view)
@@ -850,7 +852,8 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         var before = await NamesAsync(stable);
         Assert.NotEmpty(before);
 
-        var wide = await AddColumnsVersionAsync(templateId, TableLayoutKind.PerPeriodInstance, [.. links, .. Codes("E", 430, CellDataType.Decimal)], number: "2");
+        var wide = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, [.. links, .. Codes("E", 430, CellDataType.Decimal)], number: "2");
+        await SetLayoutAsync(wide.VersionId, 1);
         await GenerateAsync(wide.VersionId, routing: false);
 
         Assert.Equal(before.Select(r => r[0]), (await NamesAsync(stable)).Select(r => r[0]));
