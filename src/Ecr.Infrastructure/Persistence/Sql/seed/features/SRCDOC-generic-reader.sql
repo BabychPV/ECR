@@ -3,8 +3,8 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'err.ECR-TMPL-0422.calculatedRowNotAddressed', N'ru', N'Таблица {tableCode}: ни одно короткое имя формулы не заполняет расчётные строки {rows} — нет цели формулы или она общая с другой строкой. Откройте каждую из этих строк в черновике версии и заполните поле «Цель формулы» (сам ключ строки, если формулы используют полный ключ); нужно право на правку шаблонов.'),
-    (N'err.ECR-TMPL-0422.calculatedRowNotAddressed', N'kz', N'{tableCode} кестесі: {rows} есептік жолдарын формуланың ешбір қысқа атауы толтырмайды — формула мақсаты жоқ немесе ол басқа жолмен ортақ. Нұсқаның жобасында осы жолдардың әрқайсысын ашып, «Формула мақсаты» өрісін толтырыңыз (формулалар толық кілтті қолданса — жолдың кілтін); үлгілерді өңдеу құқығы қажет.'),
+    (N'err.ECR-TMPL-0422.calculatedRowNotAddressed', N'ru', N'Таблица «{tableCode}»: ни одно короткое имя формулы не заполняет расчётные строки {rows} — нет цели формулы или она общая с другой строкой. Откройте каждую из этих строк в черновике версии и заполните поле «Цель формулы» (сам ключ строки, если формулы используют полный ключ); нужно право на правку шаблонов.'),
+    (N'err.ECR-TMPL-0422.calculatedRowNotAddressed', N'kz', N'«{tableCode}» кестесі: {rows} есептік жолдарын формуланың ешбір қысқа атауы толтырмайды — формула мақсаты жоқ немесе ол басқа жолмен ортақ. Нұсқаның жобасында осы жолдардың әрқайсысын ашып, «Формула мақсаты» өрісін толтырыңыз (формулалар толық кілтті қолданса — жолдың кілтін); үлгілерді өңдеу құқығы қажет.'),
     (N'err.ECR-TMPL-0422.calculationTargetTooLong', N'ru', N'Имя цели формулы строки {rowKey} содержит {length} символов — больше допустимых {max}.'),
     (N'err.ECR-TMPL-0422.calculationTargetTooLong', N'kz', N'{rowKey} жолының формула мақсатының атауы {length} таңбадан тұрады — рұқсат етілген {max}-дан көп.'),
     (N'rows.calculationTarget', N'ru', N'Цель формулы'),
@@ -22,7 +22,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'err.ECR-TMPL-0422.calculatedRowNotAddressed', N'en', N'Table {tableCode}: no short formula name fills the calculated rows {rows}: they have no formula target or share it with another row. Open each of these rows in the draft version and fill in "Formula target" (the row key itself, if the formulas use the full key); this needs the right to edit templates.', 1),
+    (N'err.ECR-TMPL-0422.calculatedRowNotAddressed', N'en', N'Table "{tableCode}": no short formula name fills the calculated rows {rows}: they have no formula target or share it with another row. Open each of these rows in the draft version and fill in "Formula target" (the row key itself, if the formulas use the full key); this needs the right to edit templates.', 1),
     (N'err.ECR-TMPL-0422.calculationTargetTooLong', N'en', N'The formula target name of row {rowKey} has {length} characters, more than the allowed {max}.', 1),
     (N'rows.calculationTarget', N'en', N'Formula target', 1),
     (N'rows.calculationTargetHint', N'en', N'The short name by which formulas fill this calculated row. Each row of the table needs its own; if the formulas use the full key, enter the row key. A new calculated row cannot be published without it.', 1),

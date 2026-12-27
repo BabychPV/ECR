@@ -26,8 +26,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'import.splitLeftHint', N'kz', N'Бұл ұяшықтар рұқсаттар арасында бөлінген, бұрынғы мәндері сақталды. Бөліктерді енгізу үшін ұяшықты ашыңыз.'),
     (N'import.splitLeftMore', N'ru', N'И ещё ячеек: {count}. Полный список покажет повторный просмотр того же файла.'),
     (N'import.splitLeftMore', N'kz', N'Тағы ұяшықтар: {count}. Толық тізімді сол файлды қайта қарау көрсетеді.'),
-    (N'err.ECR-IMP-0422.splitNotReplaceable', N'ru', N'Ничего не записано: отмеченную ячейку {columnCode} нельзя заменить из файла. Удалить части можно только пустой ячейкой файла. Откройте файл в импорте ещё раз и отметьте ячейки заново.'),
-    (N'err.ECR-IMP-0422.splitNotReplaceable', N'kz', N'Ештеңе жазылмады: белгіленген {columnCode} ұяшығын файлдан ауыстыруға болмайды. Бөліктерді тек файлдағы бос ұяшық жоя алады. Файлды импортта қайта ашып, ұяшықтарды қайта белгілеңіз.')
+    (N'err.ECR-IMP-0422.splitNotReplaceable', N'ru', N'Ничего не записано: отмеченную ячейку «{columnCode}» нельзя заменить из файла. Удалить части можно только пустой ячейкой файла. Откройте файл в импорте ещё раз и отметьте ячейки заново.'),
+    (N'err.ECR-IMP-0422.splitNotReplaceable', N'kz', N'Ештеңе жазылмады: белгіленген «{columnCode}» ұяшығын файлдан ауыстыруға болмайды. Бөліктерді тек файлдағы бос ұяшық жоя алады. Файлды импортта қайта ашып, ұяшықтарды қайта белгілеңіз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -46,7 +46,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'import.splitLeftTitle', N'en', N'Imported, but {count} cell(s) were not written', 1),
     (N'import.splitLeftHint', N'en', N'These cells are divided between permits and kept the values they had. Open a cell to enter its parts.', 1),
     (N'import.splitLeftMore', N'en', N'And {count} more. Open the same file in the import again for the full list.', 1),
-    (N'err.ECR-IMP-0422.splitNotReplaceable', N'en', N'Nothing was written: the marked cell {columnCode} cannot be replaced from the file. Only a cell that is empty in the file can delete parts. Open the file in the import again and mark the cells anew.', 1)
+    (N'err.ECR-IMP-0422.splitNotReplaceable', N'en', N'Nothing was written: the marked cell "{columnCode}" cannot be replaced from the file. Only a cell that is empty in the file can delete parts. Open the file in the import again and mark the cells anew.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

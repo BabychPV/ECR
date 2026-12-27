@@ -244,6 +244,9 @@ public sealed partial class ExceptionHandlingMiddleware(
 
     private const string DocumentIdDetail = "documentId";
 
+    /// <summary>One uniform answer for whatever was asked in a document and is not there; the document keeps the number it was asked by.</summary>
+    private const string DocumentNotFoundKey = "err.ECR-DOC-0404.document";
+
     /// <summary>The numbers a refusal can have a name for, with the detail that holds it.</summary>
     private static readonly Dictionary<string, string> Named = new(StringComparer.Ordinal)
     {
@@ -255,12 +258,13 @@ public sealed partial class ExceptionHandlingMiddleware(
     /// <summary>
     /// A refusal that names a project or a document by its number gets the name beside it, and a period what it is in that project, when the
     /// person may see the thing: a read by the key for each, only here. For anybody else the number stays, so the answer about a hidden thing
-    /// and about a missing one is the same.
+    /// and about a missing one is the same. "Document not found" keeps the number for everybody: it also answers for a part of a document.
     /// </summary>
     private static async Task<IReadOnlyDictionary<string, object?>?> WithReadableNamesAsync(
         HttpContext context, int status, IReadOnlyDictionary<string, object?>? details)
     {
-        if (status >= StatusCodes.Status500InternalServerError || details is null || !details.ContainsKey(MessageKeyDetailName))
+        if (status >= StatusCodes.Status500InternalServerError || details is null || !details.TryGetValue(MessageKeyDetailName, out var key)
+            || key is DocumentNotFoundKey)
         {
             return details;
         }

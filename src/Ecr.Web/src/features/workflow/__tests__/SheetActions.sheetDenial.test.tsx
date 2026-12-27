@@ -16,7 +16,7 @@ import { SheetActions } from '../SheetActions';
  */
 
 const Strings = {
-  'err.ECR-ACCS-0403.approveDenied': 'Sheet {sheetDefId} cannot be approved or rejected: {reason}.',
+  'err.ECR-ACCS-0403.approveDenied': 'Sheet "{sheetDefId}" cannot be approved or rejected: {reason}.',
   'deny.InsufficientGrantLevel': 'Your access level is not sufficient.',
 };
 
@@ -66,7 +66,7 @@ beforeAll(async () => {
           {
             title: 'Forbidden',
             status: 403,
-            detail: 'Sheet 42 cannot be approved or rejected: Your access level is not sufficient.',
+            detail: 'Sheet "42" cannot be approved or rejected: Your access level is not sufficient.',
             errorCode: 'ECR-ACCS-0403',
             correlationId: 'c-1',
             messageKey: 'err.ECR-ACCS-0403.approveDenied',
@@ -94,7 +94,7 @@ afterAll(() => {
 });
 
 describe('SheetActions: відмова погодження з назвою аркуша (A2-08)', () => {
-  it('403 approveDenied — тост «Sheet «Emissions» …», а не «Sheet 42 …»', async () => {
+  it('403 approveDenied — тост «Sheet "Emissions" …», а не «Sheet "42" …»', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     client.setQueryData(['document', 1, 202601], Summary);
 
@@ -114,11 +114,11 @@ describe('SheetActions: відмова погодження з назвою ар
 
     expect(
       await screen.findByText(
-        'Sheet «Emissions» cannot be approved or rejected: Your access level is not sufficient.',
+        'Sheet "Emissions" cannot be approved or rejected: Your access level is not sufficient.',
         {},
         { timeout: 10_000 },
       ),
     ).toBeTruthy();
-    expect(screen.queryByText(/Sheet 42/)).toBeNull();
+    expect(screen.queryByText(/Sheet "?42/)).toBeNull();
   });
 });

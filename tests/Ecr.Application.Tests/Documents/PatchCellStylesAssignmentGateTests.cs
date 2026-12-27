@@ -247,8 +247,8 @@ public sealed class PatchCellStylesAssignmentGateTests
     /// зрізі; рядка немає — «(added by a user)». ⛔ Мутація: прибрати <c>NameRowsOfRefusalAsync</c> — «(added by a user)».
     /// </summary>
     [Theory]
-    [InlineData("bbc95dc2bdb84fa0bce2d80e0defc582", "The same cell is listed twice: row 2, column Volume.")]
-    [InlineData("adc95dc2bdb84fa0bce2d80e0defc581", "The same cell is listed twice: row (added by a user), column Volume.")]
+    [InlineData("bbc95dc2bdb84fa0bce2d80e0defc582", "The same cell is listed twice: row 2, column \"Volume\".")]
+    [InlineData("adc95dc2bdb84fa0bce2d80e0defc581", "The same cell is listed twice: row (added by a user), column \"Volume\".")]
     public async Task Дубль_комірки_оформлення_називає_рядок_номером_а_відсутній_запасною_позначкою(string key, string expected)
     {
         _rows.GetRowIdsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
@@ -264,7 +264,7 @@ public sealed class PatchCellStylesAssignmentGateTests
         Assert.Equal("err.ECR-CELL-4224.duplicateCell", ex.Details!["messageKey"]);
         Assert.Equal(key, ex.Details["rowKey"]);
         var text = Ecr.Application.Localization.UiStringResolver.Format(
-            "The same cell is listed twice: row {rowKey}, column {columnCode}.",
+            "The same cell is listed twice: row {rowKey}, column \"{columnCode}\".",
             Ecr.Application.Localization.RowKeyText.Humanize(Ecr.Application.Localization.UiStringResolver.Parameters(ex.Details), "en"));
         Assert.Equal(expected, text);
     }

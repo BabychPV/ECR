@@ -4,8 +4,8 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'err.ECR-PRM-0422.bindingTypeNotPublished', N'ru', N'Тип разрешения ещё не опубликован: привязать к нему лист нельзя.'),
     (N'err.ECR-PRM-0422.bindingTypeNotPublished', N'kz', N'Рұқсат түрі әлі жарияланбаған: оған парақты байлауға болмайды.'),
-    (N'err.ECR-PRM-0422.bindingSheetNotInVersion', N'ru', N'Таблицы {tableDefId} в этой версии шаблона нет.'),
-    (N'err.ECR-PRM-0422.bindingSheetNotInVersion', N'kz', N'Үлгінің осы нұсқасында {tableDefId} кестесі жоқ.'),
+    (N'err.ECR-PRM-0422.bindingSheetNotInVersion', N'ru', N'Таблицы «{tableDefId}» в этой версии шаблона нет.'),
+    (N'err.ECR-PRM-0422.bindingSheetNotInVersion', N'kz', N'Үлгінің осы нұсқасында «{tableDefId}» кестесі жоқ.'),
     (N'err.ECR-PRM-0422.bindingHeaderFieldUnknown', N'ru', N'Поля шапки {headerFieldDefId}, из которого берётся разрешение, в этой версии шаблона нет.'),
     (N'err.ECR-PRM-0422.bindingHeaderFieldUnknown', N'kz', N'Рұқсат алынатын {headerFieldDefId} тақырып өрісі үлгінің осы нұсқасында жоқ.'),
     (N'err.ECR-PRM-0422.bindingHeaderFieldNotLookup', N'ru', N'Поле шапки «{headerField}» не ссылается на справочник и не может хранить разрешение.'),
@@ -54,7 +54,7 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'err.ECR-PRM-0422.bindingTypeNotPublished', N'en', N'The permit type is not published yet, so a sheet cannot be bound to it.', 1),
-    (N'err.ECR-PRM-0422.bindingSheetNotInVersion', N'en', N'Table {tableDefId} does not exist in this template version.', 1),
+    (N'err.ECR-PRM-0422.bindingSheetNotInVersion', N'en', N'Table "{tableDefId}" does not exist in this template version.', 1),
     (N'err.ECR-PRM-0422.bindingHeaderFieldUnknown', N'en', N'The header field {headerFieldDefId} that should hold the permit does not exist in this template version.', 1),
     (N'err.ECR-PRM-0422.bindingHeaderFieldNotLookup', N'en', N'Header field "{headerField}" does not refer to a registry, so it cannot hold a permit.', 1),
     (N'err.ECR-PRM-0422.bindingHeaderFieldUnexpected', N'en', N'A header field is set only for the rule "permit from a header field".', 1),
@@ -82,7 +82,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-PRM-0422.bindingPreviewPeriodUnknown', N'en', N'The project of the document has no period {periodKey}.', 1),
     (N'err.ECR-PRM-0404.binding', N'en', N'Permit binding "{bindingCode}" does not exist in this template version.', 1),
     (N'err.ECR-PRM-4101', N'en', N'Permit binding already exists', 1),
-    (N'err.ECR-PRM-4101.sheet', N'en', N'Table {tableDefId} of this version is already bound ("{bindingCode}"): one sheet table takes one permit. Pick another table, or change the existing binding.', 1),
+    (N'err.ECR-PRM-4101.sheet', N'en', N'Table "{tableDefId}" of this version is already bound ("{bindingCode}"): one sheet table takes one permit. Pick another table, or change the existing binding.', 1),
     (N'err.ECR-PRM-4101.code', N'en', N'Binding code "{bindingCode}" is already taken (codes are unique across the whole system).', 1),
     (N'err.ECR-SCHM-0409.permitBindingBreaking', N'en', N'Deleting the permit binding "{bindingCode}" is a breaking change: documents are already attached to this version and their rows were created from the permit.', 1)
        ) AS v ([Key], Lang, Val, Scope)

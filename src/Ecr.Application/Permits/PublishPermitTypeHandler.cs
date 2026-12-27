@@ -86,6 +86,7 @@ public sealed class PublishPermitTypeHandler(
         }
 
         PermitTypeErrors.RequireRowVersion(type, request.RowVersion);
+        var read = type.RowVersion;
 
         var reader = new PermitTypeReader(registries, permits);
         var header = await registries.FindDefinitionByIdAsync(type.HeaderRegistryDefId, ct).ConfigureAwait(false);
@@ -101,23 +102,36 @@ public sealed class PublishPermitTypeHandler(
         try
         {
             await uow.ExecuteInTransactionAsync(
-                innerCt => PublishAsync(type, content, request.Reason.Trim(), actor, innerCt), ct).ConfigureAwait(false);
+                async innerCt =>
+                {
+                    await RequireUnchangedAsync(type, read, innerCt).ConfigureAwait(false);
+                    await PublishAsync(type, content, request.Reason.Trim(), actor, innerCt).ConfigureAwait(false);
+                },
+                ct).ConfigureAwait(false);
         }
         catch (ConcurrencyConflictException ex) when (ex.ErrorCode == Ecr.Domain.Errors.ErrorCodes.CellConflict)
         {
-            throw PermitTypeErrors.Changed(type.Code, type.RowVersion);
-        }
-        catch (BusinessRuleException ex) when (ex.ErrorCode == Ecr.Domain.Errors.ErrorCodes.PermitTypeDuplicate
-                                               && ex.Details?.GetValueOrDefault("concurrent") as string == "true")
-        {
-            // Паралельна публікація (або заведення) випередила нас на коді реєстру `PRM_…`: для публікації це «тип змінили».
-            throw PermitTypeErrors.Changed(type.Code, type.RowVersion);
+            throw PermitTypeErrors.Changed(type.Code, read);
         }
 
         // After the commit: the next permit-rule read sees the newly published header.
         permitIndex?.Invalidate();
         return PermitTypeAssembler.ToDto(
             type, content, await registries.FindDefinitionByIdAsync(type.HeaderRegistryDefId, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// First in the transaction: the type is locked, and it is still the one that was read. Another publication either ended before and is
+    /// told here, or waits here until this one ends. So a code that is taken later on is taken by something else.
+    /// </summary>
+    /// <remarks>The type before the rows of its registries, as in a change of its lists; a change of a registry never locks the type.</remarks>
+    private async Task RequireUnchangedAsync(PermitTypeDef type, byte[] read, CancellationToken ct)
+    {
+        var stored = await permits.LockRowVersionAsync(type.Id, ct).ConfigureAwait(false) ?? throw PermitTypeErrors.NotFound(type.Code);
+        if (!stored.AsSpan().SequenceEqual(read))
+        {
+            throw PermitTypeErrors.Changed(type.Code, stored);
+        }
     }
 
     private async Task PublishAsync(

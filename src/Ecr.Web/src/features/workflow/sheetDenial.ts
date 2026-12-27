@@ -45,7 +45,7 @@ export function sheetDenialText(error: unknown, sheetName: string | null | undef
   // as on the server, but the REASON is still substituted below: otherwise `showApiError` would show text about the cell.
   const name = sheetName?.trim() ?? '';
   if (name.length > 0) {
-    params['sheetDefId'] = `«${name}»`;
+    params['sheetDefId'] = name; // The quotes stand in the text of the catalog.
   } else if ((params['sheetDefId'] ?? '').length === 0) {
     return null;
   }

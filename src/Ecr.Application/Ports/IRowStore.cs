@@ -563,8 +563,7 @@ public sealed record TableInstanceRef(
     /// A sheet of the document is approved in the period of the instance, read with the instance itself. <c>false</c> - none, so the month has no
     /// late rows (<c>LateRowRule</c>) and nobody asks for them; <c>null</c> - not read, ask <see cref="IRowStore.GetLateRowIdsAsync"/>.
     /// </summary>
-    /// <remarks>Not a column of the reads that write their own SQL (years, archive): they answer <c>null</c>.</remarks>
-    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    /// <remarks>An archived instance answers <c>null</c>. Every read that writes its own SQL has to give this column.</remarks>
     public bool? HasApprovedSheet { get; init; }
 }
 

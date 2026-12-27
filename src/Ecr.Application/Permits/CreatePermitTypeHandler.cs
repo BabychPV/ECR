@@ -68,7 +68,7 @@ public sealed class CreatePermitTypeHandler(
         var headerCode = PermitHeaderFields.HeaderRegistryCode(code.Value);
         if (await registries.FindDefinitionAsync(headerCode, ct).ConfigureAwait(false) is not null)
         {
-            throw PermitTypeErrors.RegistryCodeTaken(headerCode);
+            throw await TakenAsync(code.Value, headerCode, ct).ConfigureAwait(false);
         }
 
         var content = await CopiedOrEmptyAsync(request, profile, ct).ConfigureAwait(false);
@@ -80,7 +80,14 @@ public sealed class CreatePermitTypeHandler(
             // Шапка існує з першого дня: на неї посилається рядок типу. Поля — при публікації.
             var header = new RegistryDef(EcrCode.Create(headerCode), name, isTemporal: true);
             registries.AddDefinition(header);
-            await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+            try
+            {
+                await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+            }
+            catch (BusinessRuleException ex) when (ex.ErrorCode == Ecr.Domain.Errors.ErrorCodes.PermitTypeDuplicate)
+            {
+                throw await TakenAsync(code.Value, headerCode, innerCt).ConfigureAwait(false);
+            }
 
             type = new PermitTypeDef(code, name, category, header.Id);
             type.SaveDraft(PermitTypeCodec.Serialize(content with { NameL10n = request.NameL10n, Category = request.Category }), userId, clock.UtcNow);
@@ -105,6 +112,12 @@ public sealed class CreatePermitTypeHandler(
 
         return PermitTypeAssembler.ToDto(type!, PermitTypeCodec.Parse(type!.DraftJson!), header: null);
     }
+
+    /// <summary>The registry of the header exists: somebody created the same type since it was looked for, or the registry is another one.</summary>
+    private async Task<BusinessRuleException> TakenAsync(string code, string headerCode, CancellationToken ct)
+        => await permits.FindByCodeAsync(code, ct).ConfigureAwait(false) is null
+            ? PermitTypeErrors.RegistryCodeTaken(headerCode)
+            : PermitTypeErrors.Duplicate(code);
 
     /// <summary>Склад копії іншого типу (без прихованих реєстрів його списків) або порожній.</summary>
     private async Task<PermitTypeContent> CopiedOrEmptyAsync(

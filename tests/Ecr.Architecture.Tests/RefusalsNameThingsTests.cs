@@ -1,4 +1,5 @@
 // tests/Ecr.Architecture.Tests/RefusalsNameThingsTests.cs
+using System.Text.RegularExpressions;
 using Ecr.Application.Errors;
 using Ecr.TestKit;
 using Xunit;
@@ -11,7 +12,7 @@ namespace Ecr.Architecture.Tests;
 /// </summary>
 [Trait(TestCategories.Stage, TestCategories.Stage1)]
 [Trait(TestCategories.Category, TestCategories.Architecture)]
-public sealed class RefusalsNameThingsTests
+public sealed partial class RefusalsNameThingsTests
 {
     private const string Id = "90412";
 
@@ -88,6 +89,57 @@ public sealed class RefusalsNameThingsTests
             Assert.Contains(Administrator(language), numbered, StringComparison.OrdinalIgnoreCase);
         }
     }
+
+    /// <summary>
+    /// The number or code of a project, a source entity, a sheet, a table or a column gives way to its name (<c>MessageNames.NameOf</c>), often
+    /// several words: in the middle of a sentence it needs quotes, else "Project Project A is archived". A table and its column stand in one pair.
+    /// </summary>
+    /// <remarks>Mutation: take the quotes away in one language of one text - red with its key.</remarks>
+    [Theory]
+    [Trait("Finding", "J02")]
+    [InlineData("{projectId}")]
+    [InlineData("{sourceEntityId}")]
+    [InlineData("{sheetDefId}")]
+    [InlineData("{tableDefId}")]
+    [InlineData("{columnDefId}")]
+    [InlineData("{tableCode}")]
+    [InlineData("{columnCode}")]
+    [InlineData("{targetColumn}")]
+    public void A_name_that_takes_the_place_of_a_number_stands_in_quotes(string parameter)
+    {
+        var bare = new List<string>();
+        var seen = 0;
+        foreach (var language in RefusalSentences.Languages)
+        {
+            foreach (var (key, text) in RefusalSentences.Catalog(language).Strings.Where(s => s.Key.StartsWith("err.", StringComparison.Ordinal)))
+            {
+                if (parameter == "{tableCode}" && key == TablesInAList)
+                {
+                    continue;
+                }
+
+                var quoted = Quoted().Matches(text);
+                for (var at = text.IndexOf(parameter, StringComparison.Ordinal); at >= 0; at = text.IndexOf(parameter, at + 1, StringComparison.Ordinal))
+                {
+                    seen++;
+                    if (!quoted.Any(q => q.Index < at && at < q.Index + q.Length))
+                    {
+                        bare.Add($"{key} ({language}): {text}");
+                    }
+                }
+            }
+        }
+
+        Assert.True(seen > 0, $"No refusal has {parameter}: nothing was compared.");
+        Assert.True(bare.Count == 0, string.Join(Environment.NewLine, bare));
+    }
+
+    /// <summary>Its <c>tableCode</c> can be a list of tables (<c>MonthInputAliasesHandler</c>): one pair of quotes around a list would read as one name.</summary>
+    private const string TablesInAList = "err.ECR-TMPL-0422.monthInputAliasInvalid";
+
+    /// <summary>What stands in quotes and holds nothing but parameters and the dots between them.</summary>
+    [GeneratedRegex("""(?:"\{\w+\}(?:\.\{\w+\})*"|\u00ab\{\w+\}(?:\.\{\w+\})*\u00bb)""")]
+    private static partial Regex Quoted();
 
     /// <summary>The refusals that name a sheet in a period: the state by its label and the period as the screens call it.</summary>
     [Theory]
