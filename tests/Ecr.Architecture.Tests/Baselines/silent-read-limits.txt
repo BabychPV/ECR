@@ -52,7 +52,6 @@ told|src/Ecr.Application/Documents/CalculationIssueHints.cs|Take(MaxOptions)|1|t
 told|src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs|SearchCandidatesAsync(MentionScanBudget)|1|where the check for more begins; the part field of the answer says so
 told|src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs|loop<MaxMentions|1|the part field of the answer says so
 told|src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs|loop<MentionScanBudget|1|the part field of the answer says so
-told|src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs|loop<MyMentionsBudget|1|the part field of the answer says so
 told|src/Ecr.Application/Documents/DocumentQueryHandlers.cs|Take(MaxOwners)|1|the part field of the answer says so
 told|src/Ecr.Application/Documents/DocumentVersionHandlers.cs|Take(MaxItems)|3|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/EditAssignments/EditAssignmentHandlers.cs|break at MaxVisibilityProfiles|1|the others are shown as unknown
