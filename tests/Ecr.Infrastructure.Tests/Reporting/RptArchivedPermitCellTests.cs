@@ -35,10 +35,15 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
     public async Task A_number_of_an_archived_year_belongs_to_one_permit(string rowKey, string expected)
         => Assert.Equal(expected, await world.ShownAsync("KINDS", rowKey));
 
-    /// <summary>January was approved without the number that is kept once for the year, so February shows it, with the permit of the last month.</summary>
-    [Fact]
-    public async Task A_number_of_the_year_shown_in_a_later_month_belongs_to_the_permit_of_the_last_month()
-        => Assert.Equal("1 202602 B 9", await world.ShownAsync("LATE", "CHANGED"));
+    /// <summary>
+    /// January was approved without the number that is kept once for the year, so February shows it, with the permit of January, the month that owns
+    /// the permit of a year. What later months have stored (February A, June B) is on no page and gives the number no permit (F229).
+    /// </summary>
+    [Theory]
+    [InlineData("CHANGED", "1 202602  9")]  // January has no permit: none is shown.
+    [InlineData("KEPT", "1 202602 A 10")]   // January A, June B.
+    public async Task A_number_of_the_year_shown_in_a_later_month_belongs_to_the_permit_of_the_month_that_owns_it(string rowKey, string expected)
+        => Assert.Equal(expected, await world.ShownAsync("LATE", rowKey));
 
     /// <summary>
     /// The price: how many rows of the archive the steps of the plan take in their hands, for a hundred rows of January whose permit stands in June, and for a
@@ -258,7 +263,8 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
             (N'KINDS', 'A', 0, 202601, N'ROW_TWICE', N'A', NULL, 0, 1), (N'KINDS', 'A', 0, 202602, N'ROW_TWICE', N'B', NULL, 0, 1), (N'KINDS', 'A', 0, 202602, N'ROW_TWICE', N'B', NULL, 0, 1),
             (N'KINDS', 'A', 0, 202603, N'ROW_TWICE', NULL, 5, 0, 1), (N'KINDS', 'A', 0, 202603, N'CELL_TWICE', N'C', 6, 0, 2),
             (N'KINDS', 'B', 0, 202601, N'HEADER', NULL, 7, 0, 1), (N'KINDS', 'B', 0, 202602, N'HEADER', NULL, 8, 0, 1),
-            (N'LATE', 'A', 0, 202601, N'CHANGED', NULL, 9, 0, 1), (N'LATE', 'A', 0, 202602, N'CHANGED', N'A', NULL, 0, 1), (N'LATE', 'A', 0, 202606, N'CHANGED', N'B', NULL, 0, 1);
+            (N'LATE', 'A', 0, 202601, N'CHANGED', NULL, 9, 0, 1), (N'LATE', 'A', 0, 202602, N'CHANGED', N'A', NULL, 0, 1), (N'LATE', 'A', 0, 202606, N'CHANGED', N'B', NULL, 0, 1),
+            (N'LATE', 'A', 0, 202601, N'KEPT', N'A', 10, 0, 1), (N'LATE', 'A', 0, 202606, N'KEPT', N'B', NULL, 0, 1);
         -- The permit stands in June only, so each row of January is looked for in the year.
         INSERT INTO #r (DocKey, TableCode, IsCopy, PeriodKey, RowKey, Permit, Q)
         SELECT k.DocKey, 'A', 0, 202600 + m.No, CONCAT(N'R', n.No), CASE m.No WHEN 6 THEN N'A' END, n.No
