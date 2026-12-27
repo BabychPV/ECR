@@ -322,27 +322,6 @@ public interface IDocumentVersionMigrationStore
     /// <param name="ct">Cancellation.</param>
     public Task<string?> ReadContentStateAsync(int projectId, CancellationToken ct) => Task.FromResult<string?>(null);
 
-    /// <summary>The columns without those that a rollup between tables fills: its number is worked out as before.</summary>
-    /// <param name="columns">Columns of the target version.</param>
-    /// <param name="ct">Cancellation token.</param>
-    public Task<IReadOnlyList<ColumnWithoutFormula>> WithoutRollupTargetsAsync(IReadOnlyList<ColumnWithoutFormula> columns, CancellationToken ct)
-        => Task.FromResult(columns);
-
-    /// <summary>
-    /// Takes one portion of the calculated numbers out of the columns, except those a submitted or approved month shows; fewer than <paramref name="batch"/>
-    /// - there are no more.
-    /// </summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="fromPeriodKey">First month of the move; 0 - all.</param>
-    /// <param name="columns">Columns of the target version.</param>
-    /// <param name="yearTarget">The target version keeps a year in one sheet.</param>
-    /// <param name="batch">Size of the portion.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>What was taken, for the journal of the caller, who holds the transaction.</returns>
-    public Task<IReadOnlyList<NumberWithoutFormula>> TakeNumbersWithoutFormulaAsync(
-        int projectId, int fromPeriodKey, IReadOnlyList<ColumnWithoutFormula> columns, bool yearTarget, int batch, CancellationToken ct)
-        => Task.FromResult<IReadOnlyList<NumberWithoutFormula>>([]);
-
     /// <summary>
     /// Active bindings of the columns of both versions to results of methodologies, in the order of their ids. A store without them
     /// (a test) has none.
