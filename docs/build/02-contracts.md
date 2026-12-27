@@ -4899,6 +4899,9 @@ connection made meanwhile found no numbers. Submitted and approved months get th
 for an hour, or as long as the caller allows when that is more; `UnarchiveProjectHandler` locks the project first (`IProjectTemplateStore.LockProjectAsync`).
 The marks are inserted in portions of 4,000 with row locks, so that other projects do not wait for the whole table.
 
+`KeepHumanCellsOfFoldAsync(cells, projectId, fromPeriodKey, toPeriodKey, at)`: the same for the months a fold is about to write
+(`MaterializeCollectedDataJob`), only in the documents of its project. A mark that another fold sets at the same moment is waited for, not set twice.
+
 #### `ICellFillers` - one machine writes a cell
 
 `FindAsync(columnDefIds, rowKey?)`: what fills the cells already (formula or methodology, binding, field mapping, time windows of the rows,

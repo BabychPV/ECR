@@ -94,6 +94,19 @@ public interface IFieldMapConversionStore
     /// <param name="at">When (UTC).</param>
     /// <param name="ct">Cancellation.</param>
     public Task KeepHumanCellsOfReturnedMonthsAsync(int? projectId, int fromPeriodKey, int toPeriodKey, DateTime at, CancellationToken ct);
+
+    /// <summary>
+    /// <see cref="KeepHumanCellsAsManualAsync"/> for the months that a fold is about to write: only in the documents of its project. Two folds may
+    /// do it at once: a mark is set once. The mark names the one who made the connection.
+    /// </summary>
+    /// <param name="cells">Targets with a binding that now fills them.</param>
+    /// <param name="projectId">Project of the fold.</param>
+    /// <param name="fromPeriodKey">First month.</param>
+    /// <param name="toPeriodKey">Last month.</param>
+    /// <param name="at">When (UTC).</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task KeepHumanCellsOfFoldAsync(
+        IReadOnlyCollection<ConvertedCellTarget> cells, int projectId, int fromPeriodKey, int toPeriodKey, DateTime at, CancellationToken ct);
 }
 
 /// <summary>Conversion bounds: exactly one of three.</summary>

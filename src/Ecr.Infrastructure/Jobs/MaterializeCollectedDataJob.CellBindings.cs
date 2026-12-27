@@ -319,8 +319,6 @@ public sealed partial class MaterializeCollectedDataJob
             }
         }
 
-        await KeepNumbersTypedMeanwhileAsync(cells, ct).ConfigureAwait(false);
-
         var startedAt = clock?.UtcNow;
         var zone = SiteTimeZone.Create(timeZoneId).ToTimeZoneInfo();
         var unitFailures = new List<string>();
@@ -403,6 +401,8 @@ public sealed partial class MaterializeCollectedDataJob
         {
             return new CellBindingRun(0, unitFailures, false);
         }
+
+        await KeepNumbersTypedMeanwhileAsync(task.ProjectId, windows, ct).ConfigureAwait(false);
 
         // (3) Екземпляри таблиці в цих періодах у ВСІХ документах проєкту.
         var periodKeys = windows.SelectMany(w => new[] { w.Through.Key, w.Kept }).Distinct().ToList();
