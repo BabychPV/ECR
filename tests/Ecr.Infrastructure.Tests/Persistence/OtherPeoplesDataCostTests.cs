@@ -1,0 +1,356 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/OtherPeoplesDataCostTests.cs
+using System.Data;
+using System.Globalization;
+using System.Text.Json;
+using Ecr.Application.Documents;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
+using Ecr.Infrastructure.Tests.Jobs;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>What one person asks for does not cost more because others have written, submitted, signed in or calculated more.</summary>
+/// <remarks>
+/// Each test asks the same question beside a little and beside a lot of other people's data, in pages. Everything it adds is rolled back:
+/// journal entries can't be deleted. The second call is the price, the first one makes the plan.
+/// </remarks>
+[Collection(SqlServerLargeCollection.Name)]
+[Trait(TestCategories.Stage, TestCategories.Stage7)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITestOutputHelper output)
+    : IClassFixture<SqlServerFixture>
+{
+    /// <summary>A deeper index and a page more here and there, not a longer reading.</summary>
+    private const int Deeper = 30;
+
+    private static readonly DateTime At = new(2026, 9, 10, 12, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>The mark "the numbers are those of the run before", asked in the transaction that switches the runs.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Finding", "F256")]
+    public async Task A_calculation_that_changes_nothing_does_not_cost_the_journal(bool freshStatistics)
+    {
+        await using var w = await WorldAsync();
+        var period = w.Doc.PeriodKey.Value;
+        await w.Db.Database.ExecuteSqlAsync($"""
+            INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, ChangedByUserId, Origin)
+            VALUES ({At.AddDays(-40)}, {period}, {w.Doc.DocumentId}, 1, N'R', 1, 1, N'UserEdit');
+            """);
+        await w.Db.Database.ExecuteSqlAsync($"""
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt, CellChangeWatermark)
+            VALUES ({w.Doc.ProjectId}, {period}, {w.Doc.DocumentId}, N'Current', {At.AddMinutes(-1)}, {At}, 9000000000000000000),
+                   ({w.Doc.ProjectId}, {period}, {w.Doc.DocumentId}, N'Running', {At.AddDays(30)}, NULL, NULL);
+            """);
+        var run = await w.Db.CalculationRuns.Where(r => r.ProjectId == w.Doc.ProjectId).MaxAsync(r => r.Id);
+
+        await CompareAsync(
+            w, "aud.CellChange", 100, 49_900, freshStatistics,
+            async n =>
+            {
+                await JournalAsync(w.Db, w.Doc.DocumentId, period, n, At.AddDays(-30), 30);
+                await JournalAsync(w.Db, w.Doc.DocumentId + 1, period, n, At.AddMinutes(1), 30);
+            },
+            async () => Assert.Equal(
+                1, await RecalculationJob.MarkNumbersUnchangedAsync(w.Db, run, w.Doc.DocumentId, period, CancellationToken.None)));
+    }
+
+    /// <summary>Whether a month changed after its run: the rows are asked by the document as well as the cells.</summary>
+    [Fact]
+    [Trait("Finding", "F256")]
+    public async Task The_changes_of_a_month_do_not_cost_the_rows_others_added()
+    {
+        await using var w = await WorldAsync();
+        var period = w.Doc.PeriodKey.Value;
+        await CompareAsync(
+            w, "aud.RowChange", 100, 49_900, true,
+            n => w.Db.Database.ExecuteSqlAsync($"""
+                INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+                SELECT DATEADD(second, n.N * 30, {At.AddMinutes(1)}), {w.Doc.DocumentId + 1}, {period}, 1, 1, n.N, N'R', 1, 1, N'UserEdit'
+                  FROM (SELECT TOP ({n}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
+                """),
+            async () => Assert.Empty(await ChangedColumnsOfMonth.ReadAsync(
+                w.Db, w.Doc.DocumentId, period, new(long.MaxValue, long.MaxValue, At, At, At), CancellationToken.None)));
+    }
+
+    /// <summary>The mark of a submitted sheet: three own entries, asked under the lock of the sheet.</summary>
+    [Fact]
+    [Trait("Finding", "I07")]
+    public async Task The_mark_of_a_submitted_sheet_does_not_cost_the_journal_of_others()
+    {
+        await using var w = await WorldAsync();
+        await w.ReadableAsync();
+        var period = w.Doc.PeriodKey.Value;
+        await JournalAsync(w.Db, w.Doc.DocumentId, period, 3, At.AddMinutes(1), 30);
+        await JournalAsync(w.Db, w.Doc.DocumentId, period + 1, 5, At.AddMinutes(1), 30); // of a month that is not asked for
+        await JournalAsync(w.Db, w.Doc.DocumentId, period, 5, At.AddDays(-3), 30); // before the submission
+        await CompareAsync(
+            w, "aud.CellChange", 100, 49_900, true,
+            n => JournalAsync(w.Db, w.Doc.DocumentId + 1, period, n, At.AddMinutes(1), 30),
+            async () => Assert.Equal(3, await FirstAsync(
+                w.Db, AuditReader.SubmittedMarkSql, column: 0,
+                new("@documentId", w.Doc.DocumentId), new("@copy", SqlDbType.BigInt) { Value = DBNull.Value }, Moment("@since", At),
+                new("@columns", Json(w.Doc.ColumnDefIds.Select(c => new { p = period, c }))), new("@sheet", w.Doc.SheetDefId), new("@period", period),
+                new("@known", 0L), new("@action", SqlDbType.TinyInt) { Value = (byte)ApprovalAction.SourceRefreshed },
+                new("@periods", Json(new[] { period, period })))));
+    }
+
+    /// <summary>The same for the frames of changed cells, with and without a rule at a binding: a rule asks for the whole year.</summary>
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"A":"1"}""")]
+    [Trait("Finding", "I07")]
+    public async Task The_mark_of_the_changed_cells_does_not_cost_the_journal_of_others(string rule)
+    {
+        await using var w = await WorldAsync();
+        await w.ReadableAsync();
+        var period = w.Doc.PeriodKey.Value;
+        var methodology = (await ReaderMonthMarksTests.AddMethodologyAsync(w.Db)).MethodologyId;
+        w.Db.CalculationBindings.Add(new CalculationBinding(w.Doc.TableDefId, w.Doc.ColumnDefIds[^1], methodology, "OUT", rule));
+        await w.Db.SaveChangesAsync();
+        await JournalAsync(w.Db, w.Doc.DocumentId, period, 3, At.AddMinutes(1), 30);
+        await JournalAsync(w.Db, w.Doc.DocumentId, period + 1, 5, At.AddMinutes(1), 30);
+        await JournalAsync(w.Db, w.Doc.DocumentId, period, 5, At.AddDays(-3), 30);
+        SqlParameter[] Parameters() =>
+        [
+            new("@documentId", w.Doc.DocumentId), new("@copy", SqlDbType.BigInt) { Value = DBNull.Value }, Moment("@since", At),
+            new("@months", Json(new[] { new { p = period, s = At.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture), c = w.Doc.ColumnDefIds } })),
+        ];
+        await CompareAsync(
+            w, "aud.CellChange", 100, 49_900, true,
+            n => JournalAsync(w.Db, w.Doc.DocumentId + 1, period, n, At.AddMinutes(1), 30),
+            async () =>
+            {
+                Assert.Equal(3, await FirstAsync(w.Db, AuditReader.ChangedMarkSql, column: 1, Parameters()));
+                Assert.Equal(rule == "{}" ? 0 : 8, await FirstAsync(w.Db, AuditReader.ChangedMarkSql, column: 2, Parameters(), result: 1));
+            });
+    }
+
+    /// <summary>"My tasks": ten sheets wait, the approved ones are of the past.</summary>
+    [Fact]
+    [Trait("Finding", "I01")]
+    public async Task The_sheets_that_wait_for_me_do_not_cost_the_approved_ones()
+    {
+        await using var w = await WorldAsync();
+        await StatesAsync(w, 10, (byte)DocumentStatus.Submitted, 1);
+        await CompareAsync(
+            w, "wf.ApprovalState", 100, 9_900, true,
+            n => StatesAsync(w, n, (byte)DocumentStatus.Approved, 12),
+            async () => Assert.Equal(10, (await new ApprovalQueueStore(w.Db).ListSubmittedAsync(
+                [w.Doc.ProjectId], requireIncludedSheet: false, after: null, take: 50, [], CancellationToken.None)).Count));
+    }
+
+    /// <summary>The number of a new document: the keys the project gave away stand in the journal of security among all sign-ins.</summary>
+    [Fact]
+    [Trait("Finding", "I02")]
+    public async Task The_next_document_number_does_not_cost_the_sign_ins()
+    {
+        await using var w = await WorldAsync();
+        var project = w.Doc.ProjectId;
+        var deleted = JsonSerializer.Serialize(new { projectId = project, businessKey = $"P{project}-V1-0041" });
+        var renamed = JsonSerializer.Serialize(new { projectId = project, oldKey = $"P{project}-V1-0043", newKey = "X" });
+        await w.Db.Database.ExecuteSqlAsync($"""
+            INSERT INTO aud.SecurityEvent (ChangedAt, EventType, DetailsJson, ChangedByUserId)
+            VALUES ({At.AddYears(-1)}, {DeleteDocumentHandler.DeletedEventType}, {deleted}, 1), ({At}, {ChangeDocumentKeyHandler.EventType}, {renamed}, 1);
+            """);
+        await CompareAsync(
+            w, "aud.SecurityEvent", 1_000, 99_000, true,
+            n => w.Db.Database.ExecuteSqlAsync($$"""
+                INSERT INTO aud.SecurityEvent (ChangedAt, EventType, DetailsJson, ChangedByUserId)
+                SELECT DATEADD(second, n.N * 60, {{At.AddMonths(-3)}}), N'LoginSucceeded', N'{"userName":"somebody","address":"10.0.0.1"}', 1
+                  FROM (SELECT TOP ({{n}}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
+                """),
+            async () => Assert.EndsWith(
+                "44", await new DocumentStore(w.Db).NextBusinessKeyAsync(project, 1, CancellationToken.None), StringComparison.Ordinal));
+    }
+
+    /// <summary>A saved binding asks whether a calculation of its tables went on meanwhile, not what has ever been calculated.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Finding", "I27")]
+    public async Task Whether_a_run_overlaps_does_not_cost_the_runs_of_others(bool alsoRunning)
+    {
+        await using var w = await WorldAsync();
+        await w.Db.Database.ExecuteSqlRawAsync("ALTER TABLE calc.CalculationRun NOCHECK CONSTRAINT ALL;");
+        var store = new BindingMonthStore(w.Db);
+        await CompareAsync(
+            w, "calc.CalculationRun", 10, 4_990, true,
+            n => w.Db.Database.ExecuteSqlAsync($"""
+                INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+                SELECT 1000000 + n.N, 202601, NULL, s.Status, {At}, {At.AddMinutes(1)}
+                  FROM (SELECT TOP ({n}) ROW_NUMBER() OVER (ORDER BY NEWID()) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+                 CROSS JOIN (VALUES (N'Current'), (N'Superseded')) AS s (Status)
+                 WHERE NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS r WHERE r.ProjectId = 1000000 + n.N);
+                """),
+            async () => Assert.False(await store.RunOverlapsAsync([w.Doc.TableDefId], At.AddMinutes(-1), alsoRunning, CancellationToken.None)));
+    }
+
+    /// <summary>The list of documents asks for the runs of its month alone.</summary>
+    [Fact]
+    [Trait("Finding", "I05")]
+    public async Task The_runs_of_a_month_do_not_cost_those_of_other_months()
+    {
+        const int Month = 209901;
+        await using var w = await WorldAsync();
+        await w.Db.Database.ExecuteSqlRawAsync("ALTER TABLE calc.CalculationRun NOCHECK CONSTRAINT ALL;");
+        await w.Db.Database.ExecuteSqlAsync($"""
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+            VALUES ({w.Doc.ProjectId}, {Month}, NULL, N'Current', {At}, {At}), ({w.Doc.ProjectId}, {Month}, {w.Doc.DocumentId}, N'Current', {At}, {At});
+            """);
+        await CompareAsync(
+            w, "calc.CalculationRun", 100, 4_900, true,
+            async n =>
+            {
+                var had = await w.Db.CalculationRuns.CountAsync();
+                await w.Db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+                    SELECT 1000000, 209001 + n.N % 12, {had} + n.N, N'Current', {At}, {At.AddMinutes(1)}
+                      FROM (SELECT TOP ({n}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
+                    """);
+            },
+            async () => Assert.Equal(2, (await StaleResultsMapCache.RunPartAsync(w.Db, Month, CancellationToken.None)).RunCount));
+    }
+
+    /// <summary>A mapping of time windows is deleted or changed: the numbers of the other mappings are not read.</summary>
+    [Fact]
+    [Trait("Finding", "H09")]
+    public async Task The_values_of_a_window_mapping_do_not_cost_those_of_the_others()
+    {
+        await using var w = await WorldAsync();
+        await w.Db.Database.ExecuteSqlRawAsync("ALTER TABLE ext.RowWindowValue NOCHECK CONSTRAINT ALL;");
+        await WindowValuesAsync(w.Db, 3, map: 1_000_001, 202601);
+        await CompareAsync(
+            w, "ext.RowWindowValue", 100, 19_900, true,
+            n => WindowValuesAsync(w.Db, n, map: 1_000_002, 202601),
+            async () => Assert.Equal(3, await new RowWindowMapStore(w.Db).CountValuesAsync(1_000_001, CancellationToken.None)));
+    }
+
+    /// <summary>The hourly look for emptied cells reads the open months, not every window value ever collected.</summary>
+    [Fact]
+    [Trait("Finding", "H09")]
+    public async Task The_hourly_look_for_emptied_cells_does_not_cost_the_closed_months()
+    {
+        await using var w = await WorldAsync();
+        await w.Db.Database.ExecuteSqlRawAsync("ALTER TABLE ext.RowWindowValue NOCHECK CONSTRAINT ALL;");
+        await w.Db.Periods.Where(p => p.PeriodKeyValue < 202001).ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Closed));
+        await CompareAsync(
+            w, "ext.RowWindowValue", 100, 19_900, true,
+            n => WindowValuesAsync(w.Db, n, map: 1_000_002, 201901),
+            async () => Assert.Empty(await EmptiedWindowCells.TablesAsync(w.Db, false, 100, CancellationToken.None)));
+    }
+
+    private static Task<int> WindowValuesAsync(EcrDbContext db, int count, int map, int period)
+        => db.Database.ExecuteSqlAsync($"""
+            INSERT INTO ext.RowWindowValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, RowWindowMapId, SourceEntityId, SourceField, FromUtc, ToUtc,
+                                            Summary, ComputedBy, TargetUnitId, PointCount, Status, RetrievedAt, IsCurrent)
+            SELECT {period}, 9000000000 + {map}, NEWID(), 1, {map}, 1, N'tag', {At}, {At}, 0, 0, 1, 1, N'Fetched', {At}, 1
+              FROM (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
+            """);
+
+    /// <summary>States of new documents of the project, so many months of each.</summary>
+    private static Task<int> StatesAsync(World w, int count, byte status, int months)
+        => w.Db.Database.ExecuteSqlAsync($"""
+            DECLARE @new TABLE (Id bigint NOT NULL PRIMARY KEY);
+            INSERT INTO doc.Document (ProjectId, BusinessKey, NameL10n, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+            OUTPUT inserted.Id INTO @new
+            SELECT d.ProjectId, LEFT(CONVERT(nvarchar(36), NEWID()), 30), d.NameL10n, d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, d.TemplateId
+              FROM doc.Document AS d
+             CROSS JOIN (SELECT TOP (({count} + {months} - 1) / {months}) 1 AS One FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+             WHERE d.Id = {w.Doc.DocumentId};
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, SubmittedAt, SubmittedByUserId)
+            SELECT TOP ({count}) n.Id, {w.Doc.SheetDefId}, 202500 + m.M, {status}, {At}, 1
+              FROM @new AS n
+             CROSS JOIN (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS m (M)
+             WHERE m.M <= {months};
+            UPDATE STATISTICS doc.Document;
+            """);
+
+    private static Task<int> JournalAsync(EcrDbContext db, long document, int period, int count, DateTime from, int stepSeconds)
+        => db.Database.ExecuteSqlAsync($"""
+            INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+            SELECT DATEADD(second, n.N * {stepSeconds}, {from}), {period}, {document}, n.N, N'R1', 1, N'1', N'2', 1, N'UserEdit'
+              FROM (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
+            """);
+
+    private async Task CompareAsync(World w, string table, int few, int more, bool freshStatistics, Func<int, Task> add, Func<Task> ask)
+    {
+        await add(few);
+        await w.Db.Database.ExecuteSqlRawAsync($"UPDATE STATISTICS {table};");
+        var small = await PagesAsync(w.Db, ask);
+        await add(more);
+        if (freshStatistics)
+        {
+            await w.Db.Database.ExecuteSqlRawAsync($"UPDATE STATISTICS {table};");
+        }
+
+        var large = await PagesAsync(w.Db, ask);
+        output.WriteLine($"{table}, {few} -> {few + more}: {small} -> {large} pages");
+        Assert.True(large <= small + Deeper, $"{table}, {few} -> {few + more}: {small} -> {large} pages");
+    }
+
+    private static async Task<long> PagesAsync(EcrDbContext db, Func<Task> ask)
+    {
+        await ask();
+        var before = await ReadsAsync();
+        await ask();
+        return await ReadsAsync() - before;
+
+        Task<long> ReadsAsync()
+            => db.Database.SqlQueryRaw<long>("SELECT logical_reads AS [Value] FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+    }
+
+    private static async Task<long> FirstAsync(EcrDbContext db, string text, int column, SqlParameter[] parameters, int result)
+    {
+        await using var command = (SqlCommand)db.Database.GetDbConnection().CreateCommand();
+        command.Transaction = (SqlTransaction)db.Database.CurrentTransaction!.GetDbTransaction();
+        command.CommandText = text;
+        command.Parameters.AddRange(parameters);
+        await using var reader = await command.ExecuteReaderAsync();
+        for (var i = 0; i < result; i++)
+        {
+            await reader.NextResultAsync();
+        }
+
+        Assert.True(await reader.ReadAsync());
+        return reader.GetInt64(column);
+    }
+
+    private static Task<long> FirstAsync(EcrDbContext db, string text, int column, params SqlParameter[] parameters)
+        => FirstAsync(db, text, column, parameters, result: 0);
+
+    private static SqlParameter Moment(string name, DateTime at) => new(name, SqlDbType.DateTime2) { Scale = 3, Value = at };
+
+    private static string Json<T>(T value) => JsonSerializer.Serialize(value);
+
+    private async Task<World> WorldAsync()
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(ct: CancellationToken.None);
+        var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(300);
+        return new World(doc, db, await db.Database.BeginTransactionAsync());
+    }
+
+    /// <summary>A document and a transaction that is rolled back.</summary>
+    private sealed record World(TestDocument Doc, EcrDbContext Db, IDbContextTransaction Transaction) : IAsyncDisposable
+    {
+        /// <summary>The connection is open: commands beside the context use its transaction.</summary>
+        public Task ReadableAsync() => Db.Database.OpenConnectionAsync();
+
+        public async ValueTask DisposeAsync()
+        {
+            await Transaction.DisposeAsync();
+            await Db.DisposeAsync();
+        }
+    }
+}

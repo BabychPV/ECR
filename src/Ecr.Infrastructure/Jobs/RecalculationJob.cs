@@ -1755,7 +1755,7 @@ public sealed partial class RecalculationJob(
                                             || (await StepResultsAsync().ConfigureAwait(false)).Count > 0
                                             || (await SwitchedColumnsOnceAsync().ConfigureAwait(false)).Count > 0;
                                         periodUnchanged = stepNumbersChanged == false
-                                            && await MarkNumbersUnchangedAsync(run.Id, request.DocumentId, period, token)
+                                            && await MarkNumbersUnchangedAsync(db, run.Id, request.DocumentId, period, token)
                                                 .ConfigureAwait(false) > 0;
                                     }
 
@@ -5201,7 +5201,7 @@ public sealed partial class RecalculationJob(
     /// entry of the month since then, most of them written by the previous run itself.
     /// </para>
     /// </remarks>
-    private Task<int> MarkNumbersUnchangedAsync(long runId, long documentId, int period, CancellationToken ct)
+    internal static Task<int> MarkNumbersUnchangedAsync(EcrDbContext db, long runId, long documentId, int period, CancellationToken ct)
         => db.Database.ExecuteSqlAsync(
             $"""
             UPDATE calc.CalculationRun

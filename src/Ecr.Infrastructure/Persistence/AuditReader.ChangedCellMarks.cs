@@ -525,7 +525,7 @@ public sealed partial class AuditReader : IChangedCellMarkStore
     /// The revision of the dependency graph (<c>MethodologyRegistryEdges</c>) wouldn't do: it is one for all templates and doesn't see a
     /// changed rule. The sum of the digests doesn't depend on the order.
     /// </remarks>
-    private const string ChangedMarkSql = """
+    internal const string ChangedMarkSql = """
         -- The columns are of one sheet, in one or two versions of the template. By variables: as a part of the query below it scanned all
         -- columns, 595 pages instead of 5.
         DECLARE @low int, @high int;
