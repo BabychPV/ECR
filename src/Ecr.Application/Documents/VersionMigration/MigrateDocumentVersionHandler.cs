@@ -2278,7 +2278,7 @@ public sealed class MigrateDocumentVersionHandler(
         ordered = [.. ordered.OrderByDescending(i => i.Kind == VersionMigrationPlanner.UnitLimitsEnforcedKind)];
         var shown = await VersionMigrationItemNames.ResolveAsync([.. ordered.Take(MaxItems)], units, registries,
             id => reader is null || Registries.RegistryAccess.IsDeniedIn(reader, id, projectId), currentUser.Language, ct).ConfigureAwait(false);
-        shown = await VersionMigrationDefaultTexts.ResolveAsync(shown, from, to, plan, units, registries,
+        shown = await VersionMigrationDefaultTexts.ResolveAsync(shown, from, to, plan, units, registries, groups,
             id => reader is null || Registries.RegistryAccess.IsDeniedIn(reader, id, projectId), currentUser.Language, ct).ConfigureAwait(false);
         IReadOnlyList<VersionMigrationWarning>? warnings = typed.Count == 0
             ? range.Warnings
@@ -2311,9 +2311,9 @@ public sealed class MigrateDocumentVersionHandler(
             plan.GuardedOverwrites.Count > MaxGuardedOverwriteItems,
             LookupRemapReport: lookup.Input is null && lookup.NotApplied.Count == 0
                 ? null
-                : VersionMigrationItemNames.LookupReportFor(
+                : await VersionMigrationItemNames.LookupReportForAsync(
                     [.. plan.LookupReport.Concat(lookup.NotApplied).OrderBy(i => i.Target.Code, StringComparer.Ordinal)], from, to, groups,
-                    id => reader is null || Registries.RegistryAccess.IsDeniedIn(reader, id, projectId)),
+                    id => reader is null || Registries.RegistryAccess.IsDeniedIn(reader, id, projectId), ct).ConfigureAwait(false),
             LookupRemapped: lookup.Input is null && lookup.NotApplied.Count == 0 ? null : plan.LookupRemappedValues,
             LockedDocumentCount: lockedDocumentCount,
             LostFormulaOverrides: lostOverrides.Count == 0 ? null : lostOverrides.Count,

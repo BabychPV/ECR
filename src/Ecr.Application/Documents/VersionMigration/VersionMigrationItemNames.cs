@@ -88,16 +88,22 @@ public static class VersionMigrationItemNames
     /// <param name="report">Report by header field.</param>
     /// <param name="from">Source version.</param>
     /// <param name="to">Target version.</param>
-    /// <param name="groups">Members of the groups; <c>null</c> - there are no groups.</param>
+    /// <param name="groups">Members of the groups, asked for afresh: another node may have changed them; <c>null</c> - there are no groups.</param>
     /// <param name="isHidden">Whether the reader may not see the registry with this id.</param>
-    public static IReadOnlyList<LookupRemapReportItem> LookupReportFor(
+    /// <param name="ct">Cancellation.</param>
+    public static async Task<IReadOnlyList<LookupRemapReportItem>> LookupReportForAsync(
         IReadOnlyList<LookupRemapReportItem> report, TemplateVersionSnapshot from, TemplateVersionSnapshot to,
-        Permits.Groups.IPermitGroupResolver? groups, Func<int, bool> isHidden)
+        Permits.Groups.IPermitGroupResolver? groups, Func<int, bool> isHidden, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(report);
         ArgumentNullException.ThrowIfNull(from);
         ArgumentNullException.ThrowIfNull(to);
         ArgumentNullException.ThrowIfNull(isHidden);
+
+        if (groups is not null && report.Any(i => i.UnmappedEntryIds.Count > 0 || i.TargetNotUsable.Count > 0))
+        {
+            await groups.EnsureFreshAsync(ct).ConfigureAwait(false);
+        }
 
         return [.. report.Select(Seen)];
 
