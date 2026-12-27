@@ -22,7 +22,9 @@ public sealed class VersionMigrationNamedValuesTests(SqlServerFixture sql)
     [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task The_preview_says_the_symbol_of_a_unit_and_the_name_of_a_registry(string language, string before, string after)
     {
-        var s = await new DocumentVersionMigrationTests(sql).ArrangeAsync(DocumentVersionMigrationTests.Target.OnlyLabels).ConfigureAwait(true);
+        // A published version doesn't let its columns change: the target is published after the unit is set.
+        var s = await new DocumentVersionMigrationTests(sql)
+            .ArrangeAsync(DocumentVersionMigrationTests.Target.OnlyLabels, publishTarget: false).ConfigureAwait(true);
         await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
         {
             var percent = await db.Units.Where(u => u.Code == "pct_vol").Select(u => u.Id).SingleAsync().ConfigureAwait(true);
@@ -37,6 +39,10 @@ public sealed class VersionMigrationNamedValuesTests(SqlServerFixture sql)
 
             Header(s.Doc.TemplateVersionId, old.Id);
             Header(s.TargetVersionId, next.Id);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+
+            (await db.TemplateVersions.SingleAsync(v => v.Id == s.TargetVersionId).ConfigureAwait(true))
+                .Publish(1, new DateTime(2026, 1, 16, 9, 0, 0, DateTimeKind.Utc));
             await db.SaveChangesAsync().ConfigureAwait(true);
 
             void Header(int versionId, int registryId)
