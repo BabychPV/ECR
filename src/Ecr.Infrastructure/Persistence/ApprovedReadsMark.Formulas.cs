@@ -18,7 +18,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// </content>
 /// <remarks>
 /// Not marked: an approved month whose total of the year became another one, or whose number is made of such a total (<see cref="YearTotals"/>: the
-/// total belongs to the year, not to the month), and a value of another sheet of the same month, also one that was calculated from another month.
+/// total belongs to the year, not to the month), and a value of another sheet of the same month, also one that was calculated from another month:
+/// the pass of the formulas works that number out and marks it itself, for the original and for each copy (<c>ApprovedMonthMarks</c>).
 /// <para>
 /// A number that a person typed over such a total does mark, however many records follow it. Whether the approved number was a typed one is read from
 /// the journal: where its record has gone to the archive, a number typed again and taken away marks nothing.

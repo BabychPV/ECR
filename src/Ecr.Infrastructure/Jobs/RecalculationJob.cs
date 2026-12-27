@@ -1214,17 +1214,19 @@ public sealed partial class RecalculationJob(
                 // ✎ F13 p218: і для області аркуша — період із затвердженим оригіналом тепер допускається заради його
                 // копій-чернеток, а методології оригіналу (його прив'язки) мусять лишитися пропущеними.
                 // An in-process chain has read both, or neither.
-                var (skippedSheets, approvedMonths) = chainScope is { ApprovedSheets: { } sheetsOfChain, ApprovedStatePeriods: { } monthsOfChain }
-                    ? (sheetsOfChain, monthsOfChain)
+                var (skippedSheets, approvedCopies, approvedMonths) =
+                    chainScope is { ApprovedSheets: { } sheetsOfChain, ApprovedCopies: { } copiesOfChain, ApprovedStatePeriods: { } monthsOfChain }
+                    ? (sheetsOfChain, copiesOfChain, monthsOfChain)
                     : await ApprovalsAsync(docRequest, ct).ConfigureAwait(false);
                 if (chainScope is not null)
                 {
                     chainScope.ApprovedSheets = skippedSheets;
+                    chainScope.ApprovedCopies = approvedCopies;
                 }
 
                 leftOut = skippedSheets;
 
-                deferredFormulas?.NeverWritten(skippedSheets);
+                deferredFormulas?.NeverWritten(skippedSheets, approvedCopies);
                 var skippedPairs = skippedSheets.Where(pair => periods.Contains(pair.Key)).Sum(pair => pair.Value.Count);
                 if (logger is not null && skippedPairs > 0)
                 {
@@ -5841,33 +5843,34 @@ public sealed partial class RecalculationJob(
     /// <param name="ct">Токен скасування.</param>
     /// <returns>
     /// Skipped: ключ періоду → аркуші, які прогін ПРОПУСКАЄ: лише затверджені (ФВ-9.17, ✎ B79), of the named month or of all.
+    /// Copies: the approved copies of the same months; the formulas leave each of them out on its own.
     /// StateMonths (✎ W15z M7): періоди документа з будь-яким затвердженим станом аркуша (оригінал чи копія).
     /// </returns>
-    private async Task<(Dictionary<int, HashSet<int>> Skipped, HashSet<int> StateMonths)> ApprovalsAsync(
-        RecalculationRequest request, CancellationToken ct)
+    private async Task<(Dictionary<int, HashSet<int>> Skipped, List<(int PeriodKey, int SheetDefId, long CopyId)> Copies, HashSet<int> StateMonths)>
+        ApprovalsAsync(RecalculationRequest request, CancellationToken ct)
     {
         var approved = db.ApprovalStates
             .AsNoTracking()
             .Where(s => s.DocumentId == request.DocumentId && s.Status == Domain.Enums.DocumentStatus.Approved);
-        var months = approved.Select(s => new { s.PeriodKey, SheetDefId = 0 }).Distinct();
+        var months = approved.Select(s => new { s.PeriodKey, SheetDefId = 0, CopyId = 0L }).Distinct();
 
         // RS: стан копії не робить затвердженим аркуш-оригінал; копії мають власні ворота у фазі формул (EnterSheetsAsync).
         // ✎ B79: поданий аркуш перераховує будь-який прогін (кнопка, тригери, нічний розклад); пропуск — лише затверджені.
         var rows = await (request.IncludeApproved
                 ? months
                 : approved
-                    .OriginalOnly()
                     .ExceptWorkflowNone(db) // ✎ B138: версія без погодження нічого не пропускає
                     .Where(s => request.PeriodKey == null || s.PeriodKey == request.PeriodKey)
-                    .Select(s => new { s.PeriodKey, s.SheetDefId })
+                    .Select(s => new { s.PeriodKey, s.SheetDefId, CopyId = s.SheetCopyId ?? 0L })
                     .Concat(months))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         return (
-            rows.Where(row => row.SheetDefId != 0)
+            rows.Where(row => row.SheetDefId != 0 && row.CopyId == 0)
                 .GroupBy(row => row.PeriodKey)
                 .ToDictionary(group => group.Key, group => group.Select(row => row.SheetDefId).ToHashSet()),
+            [.. rows.Where(row => row.CopyId != 0).Select(row => (row.PeriodKey, row.SheetDefId, row.CopyId))],
             [.. rows.Where(row => row.SheetDefId == 0).Select(row => row.PeriodKey)]);
     }
 

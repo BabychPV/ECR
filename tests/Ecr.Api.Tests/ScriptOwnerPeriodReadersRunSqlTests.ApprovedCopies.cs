@@ -7,10 +7,12 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Caching;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -191,6 +193,88 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Empty(await MarkedAsync(world));
     }
 
+    /// <summary>
+    /// A formula of the sheet reads a cell of another sheet, which changes in the same month. The approved copy keeps its number and says that it would be
+    /// another one today; the original and the open copy get the new number. The document has methodologies, so a recalculation writes formulas and
+    /// results in one transaction: the approved copy must not refuse it for the other two.
+    /// </summary>
+    /// <param name="edit">The job of the edit; otherwise the recalculation of the month.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ApprovedCopies)]
+    public async Task A_formula_that_reads_a_changed_sheet_of_the_same_month_marks_the_approved_copy(bool edit)
+    {
+        var world = await ArrangeAsync(layout: TemplateLayout.PerMonthCopies);
+        await SetInputAsync(world, month: 2, 10m);
+        var source = await AddSheetAsync(world);
+        var pages = await SheetsAsync(world, 2);
+        var column = await AddFormulaOfOtherSheetAsync(world, source);
+        await SetSourceAsync(5m);
+        await RunMonthAsync(world, 2, minutes: 1);
+        Assert.Equal("M02|20", await ReaderValueAsync(world, 2, "M02"));
+        decimal?[] calculated = [15m, 15m, 15m];
+        Assert.Equal(calculated, await NumbersAsync());
+        await ApproveSheetAsync(world, 2, pages[1]);
+
+        await SetSourceAsync(7m);
+        await JournalOtherAsync(world, source, 2, "5", "7", minutes: 5);
+        if (edit)
+        {
+            await using var harness = new Harness(sql.ConnectionString, Now.AddMinutes(10));
+            await harness.RefreshRegistryAsync();
+            var request = new FormulaRecalculationRequest(
+                await SourceInstanceAsync(), Period(2), [new DirtyCell(source.Rows[2], source.ColumnDefId)], world.Doc.DocumentId);
+            await harness.UseAsync(async services =>
+            {
+                await services.GetRequiredService<IFormulaRecalculationJob>()
+                    .ExecuteAsync(request, new Said(harness.Messages), CancellationToken.None);
+                return true;
+            });
+        }
+        else
+        {
+            await RunMonthAsync(world, 2, minutes: 10);
+        }
+
+        decimal?[] today = [21m, 15m, 21m];
+        Assert.Equal(today, await NumbersAsync());
+        await using var db = world.Builder.CreateContext();
+        var marks = await db.FormulaErrors.AsNoTracking().Where(e => e.DocumentId == world.Doc.DocumentId).ToListAsync();
+        var mark = Assert.Single(marks);
+        Assert.Equal(
+            (FormulaError.ApprovedCode, pages[1].CopyId, pages[1].Rows[2], column), (mark.ErrorCode, mark.SheetCopyId, mark.TableRowId, mark.ColumnDefId));
+
+        async Task SetSourceAsync(decimal value)
+        {
+            await using var context = world.Builder.CreateContext();
+            var (period, row) = (Period(2), source.Rows[2]);
+            await context.CellValues.Where(c => c.PeriodKeyValue == period && c.TableRowId == row).ExecuteDeleteAsync();
+            var table = await context.TableDefs.Where(t => t.Code == source.TableCode).Select(t => t.Id).SingleAsync();
+            context.CellValues.Add(new CellValue(
+                new CellAddress(Key(2), row, source.ColumnDefId), table, new CellValueData { ValueNumeric = value }));
+            await context.SaveChangesAsync();
+        }
+
+        async Task<long> SourceInstanceAsync()
+        {
+            await using var context = world.Builder.CreateContext();
+            var (period, row) = (Period(2), source.Rows[2]);
+            return await context.TableRows.Where(r => r.PeriodKeyValue == period && r.Id == row).Select(r => r.TableInstanceId).SingleAsync();
+        }
+
+        async Task<List<decimal?>> NumbersAsync()
+        {
+            await using var context = world.Builder.CreateContext();
+            var period = Period(2);
+            var stored = await context.CellValues.AsNoTracking().Where(c => c.PeriodKeyValue == period && c.ColumnDefId == column)
+                .ToDictionaryAsync(c => c.TableRowId, c => c.ValueNumeric);
+            return [.. pages.Select(p => stored.GetValueOrDefault(p.Rows[2]))];
+        }
+    }
+
     /// <summary>F268: the list before a move follows the same rule. The move changes a value of another sheet that a methodology of this one reads.</summary>
     /// <param name="approved">0 - the original, 1 - a copy.</param>
     /// <param name="named">Whether March is in the list.</param>
@@ -257,6 +341,18 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
         int[] marked = ofCopy ? [] : [Period(2)];
         Assert.Equal(marked, await MarkedAsync(world));
+    }
+
+    /// <summary>A formula of the first sheet, for each of its rows: three times the cell of <paramref name="source"/> in the same month.</summary>
+    private static async Task<int> AddFormulaOfOtherSheetAsync(World world, OtherSheet source)
+    {
+        await using var db = world.Builder.CreateContext();
+        var table = await db.TableDefs.AsNoTracking().SingleAsync(t => t.Code == source.TableCode);
+        var sheet = await db.SheetDefs.Where(s => s.Id == source.SheetDefId).Select(s => s.Code).SingleAsync();
+        var (period, row) = (Period(2), source.Rows[2]);
+        var rowKey = await db.TableRows.Where(r => r.PeriodKeyValue == period && r.Id == row).Select(r => r.RowKeyValue).SingleAsync();
+        return await AddNumberAsync(
+            world, "FOTHER", month: null, $"[{sheet}].[{table.Code}].[{rowKey}].[{source.ColumnCode}] * 3", [source.ColumnDefId], from: table.Id);
     }
 
     /// <summary>The pages of a sheet of the document by month.</summary>

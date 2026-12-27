@@ -49,6 +49,8 @@ public sealed partial class RecalculationJob
 
         public Dictionary<int, HashSet<int>>? ApprovedSheets { get; set; }
 
+        public List<(int PeriodKey, int SheetDefId, long CopyId)>? ApprovedCopies { get; set; }
+
         public HashSet<int>? ApprovedStatePeriods { get; set; }
 
         public BindingPlan? Bindings { get; set; }
