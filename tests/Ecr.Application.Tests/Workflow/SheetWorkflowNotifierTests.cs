@@ -262,6 +262,33 @@ public sealed class SheetWorkflowNotifierTests
         Assert.Equal(2, _access.ReceivedCalls().Count(c => c.GetMethodInfo().Name == "CanReadDocumentOfManyAsync"));
     }
 
+    /// <summary>J06: everybody has a closed sheet, one person this one. What the 301 people see of the document is asked in two batches.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "D-451")]
+    public async Task Who_of_many_people_with_closed_sheets_sees_this_one_is_asked_in_batches()
+    {
+        const int Hidden = 1_300;
+        int[] people = [.. Enumerable.Range(1_001, 300)];
+        _store.ParticipantsAsync(
+                Arg.Any<long>(), Arg.Any<string>(), Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyCollection<GrantLevel>>(),
+                Arg.Any<CancellationToken>())
+            .Returns<IReadOnlyList<int>>(people);
+        _access.BuildProfileAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(call => new AccessBuilder { UserId = call.Arg<int>() }
+                .Deny(ResourceKind.Sheet, call.Arg<int>() == Hidden ? SheetId : SheetId + 1).Build());
+        _access.ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
+            .Returns(call => DocumentReadScope.For(call.Arg<AccessProfile>(), ProjectId, Snapshot()));
+
+        await Notifier().ReturnedAsync(DocumentId, SheetId, Period, 40, At, "x", CancellationToken.None);
+
+        var recipients = string.Join(',', _queued.Select(q => q.Recipients)).Split(',');
+        Assert.Equal(300, recipients.Length);
+        Assert.DoesNotContain($"u{Hidden}@x.kz", recipients);
+        Assert.Equal(2, _access.ReceivedCalls().Count(c => c.GetMethodInfo().Name == "ReadScopeOfManyAsync"));
+        await _documents.Received(2).HasSheetAsync(DocumentId, SheetId, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Requirement", "D-451")]
