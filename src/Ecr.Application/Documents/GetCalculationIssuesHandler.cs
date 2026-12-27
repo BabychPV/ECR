@@ -210,14 +210,15 @@ public sealed class GetCalculationIssuesHandler(
                 return new SourceIssueDto(
                     r.Kind,
                     r.MonthNumber,
-                    r.SourcePeriodKey,
+                    r.SourceOwnerPeriodKey,
                     named ? r.SourceDocumentId : null,
                     named ? r.SourceProjectCode : null,
                     named ? r.SourceDocumentKey : null,
                     named ? r.SourceApprovedAt : null,
                     r.ApprovedAt,
                     r.SourceChangedAt,
-                    ApprovedSheets: r.ApprovedSheets is null ? null : [.. r.ApprovedSheets.Select(s => s.NameL10n)]);
+                    ApprovedSheets: r.ApprovedSheets is null ? null : [.. r.ApprovedSheets.Select(s => s.NameL10n)],
+                    SourcePeriodKind: r.SourcePeriodKind?.ToString());
             }),
             .. empty.Select(r =>
             {
@@ -225,14 +226,15 @@ public sealed class GetCalculationIssuesHandler(
                 return new SourceIssueDto(
                     r.Kind,
                     r.MonthNumber,
-                    r.SourcePeriodKey,
+                    r.SourceOwnerPeriodKey,
                     named ? r.SourceDocumentId : null,
                     named ? r.SourceProjectCode : null,
                     named ? r.SourceDocumentKey : null,
                     SourceApprovedAt: null,
                     ApprovedAt: null,
                     Streams: named ? [.. r.Rows.SelectMany(x => x.Streams).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)] : null,
-                    Rows: [.. r.Rows.Select(x => new SourceIssueRowDto(x.TableCode, x.SheetCopyId, x.RowKey))]);
+                    Rows: [.. r.Rows.Select(x => new SourceIssueRowDto(x.TableCode, x.SheetCopyId, x.RowKey))],
+                    SourcePeriodKind: r.SourcePeriodKind?.ToString());
             }),
         ];
     }

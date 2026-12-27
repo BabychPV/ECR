@@ -1138,6 +1138,11 @@ public sealed class MigrateDocumentVersionHandler(
                 : (await metadata.GetAsync(current, innerCt).ConfigureAwait(false)).Sheets
                     .DistinctBy(s => s.Code).ToDictionary(s => s.Code, s => s.NameL10n, StringComparer.Ordinal);
 
+            // Only a refusal names the periods.
+            var kind = dto.CanApply && planned.HeaderMonths is not { Count: > 0 }
+                ? null
+                : await periods.FindPeriodKindAsync(documentId, innerCt).ConfigureAwait(false);
+
             // The one refusal of every way that writes the header. An archived project says more about itself.
             if (planned.HeaderMonths is { Count: > 0 } headerMonths && !dto.Refusals.Contains("projectArchived"))
             {
@@ -1148,7 +1153,7 @@ public sealed class MigrateDocumentVersionHandler(
                 var anyMonthHidden = named.Count < headerMonths.Count;
                 throw HeaderApprovalRule.Refusal(
                     [.. named.Select(m => (m.SheetCode, m.PeriodKey))], sheetNames,
-                    anyMonthHidden ? HeaderApprovalRule.AndHiddenMessageKey : HeaderApprovalRule.MessageKey, anyMonthHidden);
+                    anyMonthHidden ? HeaderApprovalRule.AndHiddenMessageKey : HeaderApprovalRule.MessageKey, anyMonthHidden, kind);
             }
 
             var unbound = dto.Refusals.Contains("bindingsNotMapped")
@@ -1159,7 +1164,7 @@ public sealed class MigrateDocumentVersionHandler(
             var (told, anyHidden) = await SeenByAsync(request.Profile, dto, planned.DifferenceColumns, innerCt).ConfigureAwait(false);
             ThrowIfRefused(
                 told, foreignKeys, plan.RenameConflicts, acceptGuardedOverwrite, plan.LookupGuardedValues,
-                planned.AssignmentConflicts, plan.MonthLinkConflicts, sheetNames, unbound, anyHidden);
+                planned.AssignmentConflicts, plan.MonthLinkConflicts, sheetNames, unbound, anyHidden, kind);
 
             // ⛔ Без підтвердженого бекапу великий перенос не стартує: частина комірок фіксується діапазонами, відкат -
             // лише відновленням з копії. Перевіряється ДО маркера - відмова нічого не залишає.
@@ -2272,11 +2277,15 @@ public sealed class MigrateDocumentVersionHandler(
             : await TypedNotRecognisedAsync(projectId, from, to, sourceVersionId, target, plan, ct).ConfigureAwait(false);
         ordered.InsertRange(0, typed);
 
+        var noticeKind = changes is not null && changes.Notices.Any()
+            ? await periods.FindPeriodKindAsync(documentId, ct).ConfigureAwait(false)
+            : null;
+
         // First of all what a submitted or approved month would show differently: it decides whether to return the month to work.
         ordered.InsertRange(0, (changes?.Columns ?? []).Select(c => new VersionMigrationItem(
             c.Path, LockedMonthValueKind, ChangeClass.Presentation, c.Months))
             .Concat(differentBindings.Select(d => d.Item).Where(i => changedPaths.Contains(i.Path)))
-            .Concat(changes?.Notices ?? []));
+            .Concat(changes?.NoticesOf(noticeKind) ?? []));
 
         // F82: above all of them, the dialog shows only the first items. The numbers are not counted: that would read every cell of the project.
         ordered = [.. ordered.OrderByDescending(i => i.Kind == VersionMigrationPlanner.UnitLimitsEnforcedKind)];
@@ -2937,7 +2946,8 @@ public sealed class MigrateDocumentVersionHandler(
             .ToDictionary(g => g.Key, g => (IReadOnlyList<int>)[.. g.Select(c => c.TargetColumnDefId)]);
 
     /// <summary>The months by the names of the sheets: <c>Gas: 01.2026; Gas (2): 03.2026</c>.</summary>
-    private static LocalizedText DescribeLocked(IReadOnlyCollection<LockedSheetItem> items, IReadOnlyDictionary<string, LocalizedText> names)
+    private static LocalizedText DescribeLocked(
+        IReadOnlyCollection<LockedSheetItem> items, IReadOnlyDictionary<string, LocalizedText> names, PeriodKind? kind)
     {
         var labels = new Dictionary<string, LocalizedText>(StringComparer.Ordinal);
         foreach (var code in items.Select(i => i.SheetCode).Distinct(StringComparer.Ordinal))
@@ -2949,7 +2959,7 @@ public sealed class MigrateDocumentVersionHandler(
             }
         }
 
-        return DependentMonthsRule.Describe([.. items.Select(i => (i.SheetCode, i.PeriodKey))], labels);
+        return DependentMonthsRule.Describe([.. items.Select(i => (i.SheetCode, i.PeriodKey))], labels, kind);
     }
 
     /// <summary>
@@ -3059,7 +3069,7 @@ public sealed class MigrateDocumentVersionHandler(
         DocumentVersionMigrationDto dto, IReadOnlyList<string> foreignKeys, IReadOnlyList<string>? renameConflicts = null,
         bool acceptGuardedOverwrite = false, long lookupGuardedValues = 0, int assignmentConflicts = 0,
         IReadOnlyList<VersionMigrationMonthLinkConflict>? monthLinkConflicts = null, IReadOnlyDictionary<string, LocalizedText>? sheetNames = null,
-        IReadOnlyList<string>? unboundResults = null, bool anyHidden = false)
+        IReadOnlyList<string>? unboundResults = null, bool anyHidden = false, PeriodKind? kind = null)
     {
         // ACC-OW: значення під новою формулою за згодою не «змінюють тлумачення» — у відмові лишається решта.
         var guardedValues = acceptGuardedOverwrite ? dto.GuardedValues - (dto.GuardedOverwritable ?? 0L) : dto.GuardedValues;
@@ -3090,7 +3100,7 @@ public sealed class MigrateDocumentVersionHandler(
                     "err.ECR-DOC-0409.migrateSheetsLocked" =>
                         $"Перенос зачепив би подані або затверджені аркуші: {dto.LockedSheetsAffected}. Спершу поверніть їх у роботу.",
                     "err.ECR-DOC-0409.migrateLockedMonths" =>
-                        $"The move would change values that submitted or approved months show: {NamedMonths.WithHidden(DependentMonthsRule.Describe((dto.LockedSheetItems ?? []).Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey))), anyHidden)}. Return them to work first.",
+                        $"The move would change values that submitted or approved months show: {NamedMonths.WithHidden(DependentMonthsRule.Describe((dto.LockedSheetItems ?? []).Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey)), kind), anyHidden)}. Return them to work first.",
                     "err.ECR-DOC-0409.migrateLockedNewCalculated" =>
                         $"Approved months would show a number nobody approved in new columns: {DescribeColumns(dto.Items)}. Return the months to work first, or add the results from the next year on.",
                     _ => "Перенос зняв би ручні значення замість формул на поданих або затверджених аркушах: значень "
@@ -3126,13 +3136,13 @@ public sealed class MigrateDocumentVersionHandler(
                     ["months"] = dto.LockedSheetItems is null
                         ? null
                         : NamedMonths.WithHidden(
-                            DependentMonthsRule.Describe(dto.LockedSheetItems.Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey))), anyHidden),
+                            DependentMonthsRule.Describe(dto.LockedSheetItems.Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey)), kind), anyHidden),
 
                     // In the sentence the sheets have their names (MessageNames.SheetMonths), a copy with its number.
                     ["sheetMonths"] = dto.LockedSheetItems is null
                         ? null
                         : NamedMonths.WithHidden(
-                            DescribeLocked([.. dto.LockedSheetItems.Where(i => i.Affected)], sheetNames ?? new Dictionary<string, LocalizedText>()), anyHidden),
+                            DescribeLocked([.. dto.LockedSheetItems.Where(i => i.Affected)], sheetNames ?? new Dictionary<string, LocalizedText>(), kind), anyHidden),
 
                     // Codes of the first columns, for the text; no values.
                     ["columns"] = DescribeColumns(dto.Items),

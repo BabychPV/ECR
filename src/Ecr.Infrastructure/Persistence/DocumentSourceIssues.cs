@@ -252,7 +252,11 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                     findings.Add(new SourceIssueFinding(
                         new SourceIssueRow(
                             kind, periodKey, month, (year * 100) + month, source.DocumentId, facts.ProjectCode,
-                            facts.DocumentKey, sourceApprovedAt, stale?.ApprovedAt ?? approvedAt, changedAt) { DataChanged = reason == ReasonChanged },
+                            facts.DocumentKey, sourceApprovedAt, stale?.ApprovedAt ?? approvedAt, changedAt)
+                        {
+                            DataChanged = reason == ReasonChanged,
+                            SourcePeriodKind = source.PeriodKind,
+                        },
                         reason,
                         stateId) { SheetDefIds = stale?.SheetDefIds });
                 }
@@ -695,12 +699,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     }
 
     /// <summary>Період-власник місяця за періодичністю проєкту (те саме правило, що <see cref="DocumentSourceGate.OwnedMonths"/>).</summary>
-    internal static int OwnerPeriod(PeriodKind kind, int year, int month) => (year * 100) + kind switch
-    {
-        PeriodKind.Yearly => 1,
-        PeriodKind.Quarterly => ((month - 1) / 3) + 1,
-        _ => month,
-    };
+    internal static int OwnerPeriod(PeriodKind kind, int year, int month) => SourcePeriods.OwnerOf(kind, (year * 100) + month);
 
     /// <summary>
     /// F231: whether the run recorded the quarters of the source before the update, under the numbers 01, 04, 07 and 10, and so has nothing for

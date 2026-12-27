@@ -93,15 +93,34 @@ internal sealed class StaleApprovedDependentCheck(EcrDbContext db, IDependencyGr
             {
                 found.Add(new StaleApprovedDependent(
                     finding.StateId!.Value, document.Key, finding.Row.PeriodKey, finding.Row.SourceDocumentId,
-                    finding.Row.SourcePeriodKey, finding.Reason ?? DocumentSourceIssues.ReasonNotApproved));
+                    finding.Row.SourceOwnerPeriodKey, finding.Reason ?? DocumentSourceIssues.ReasonNotApproved,
+                    SourcePeriodKind: finding.Row.SourcePeriodKind));
                 if (found.Count >= limit)
                 {
-                    return found;
+                    return await WithKindsAsync(found, ct).ConfigureAwait(false);
                 }
             }
         }
 
-        return found;
+        return await WithKindsAsync(found, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>J17: the kind of the periods of the documents, in one command.</summary>
+    private async Task<List<StaleApprovedDependent>> WithKindsAsync(List<StaleApprovedDependent> found, CancellationToken ct)
+    {
+        if (found.Count == 0)
+        {
+            return found;
+        }
+
+        var ids = found.Select(f => f.DocumentId).Distinct().ToList();
+        var kinds = await (
+                from d in db.Documents.AsNoTracking()
+                where ids.Contains(d.Id)
+                join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                select new { d.Id, p.PeriodKind })
+            .ToDictionaryAsync(d => d.Id, d => d.PeriodKind, ct).ConfigureAwait(false);
+        return [.. found.Select(f => f with { PeriodKind = kinds.TryGetValue(f.DocumentId, out var kind) ? kind : null })];
     }
 }
 
@@ -110,7 +129,10 @@ internal sealed class StaleApprovedDependentCheck(EcrDbContext db, IDependencyGr
 /// <param name="DocumentId">Документ-споживач.</param>
 /// <param name="PeriodKey">Період споживача.</param>
 /// <param name="SourceDocumentId">Документ-джерело.</param>
-/// <param name="SourcePeriodKey">Місяць джерела.</param>
+/// <param name="SourcePeriodKey">Period of the source that has the month.</param>
 /// <param name="Reason"><c>notApproved</c> чи <c>reapproved</c>.</param>
+/// <param name="PeriodKind">Kind of the periods of the document.</param>
+/// <param name="SourcePeriodKind">Kind of the periods of the source.</param>
 internal sealed record StaleApprovedDependent(
-    long StateId, long DocumentId, int PeriodKey, long SourceDocumentId, int SourcePeriodKey, string Reason);
+    long StateId, long DocumentId, int PeriodKey, long SourceDocumentId, int SourcePeriodKey, string Reason,
+    PeriodKind? PeriodKind = null, PeriodKind? SourcePeriodKind = null);

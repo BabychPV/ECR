@@ -222,7 +222,9 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
 
         return await db.Database
             .SqlQuery<ApprovedSheetNumbers>(FormattableStringFactory.Create($$"""
-                SELECT a.DocumentId AS DocumentId, a.PeriodKey AS PeriodKey, a.SheetDefId AS SheetDefId, a.SheetCopyId AS SheetCopyId
+                SELECT a.DocumentId AS DocumentId, a.PeriodKey AS PeriodKey, a.SheetDefId AS SheetDefId, a.SheetCopyId AS SheetCopyId,
+                       (SELECT kp.PeriodKind FROM doc.Document AS kd JOIN doc.Project AS kp ON kp.Id = kd.ProjectId
+                         WHERE kd.Id = a.DocumentId) AS PeriodKind
                   FROM {{SheetOfTable}}
                   JOIN wf.ApprovalState AS a ON a.SheetDefId = sd.Id AND a.Status = 2 AND a.ApprovedBindingSetId IS NULL
                  WHERE td.Id = {0}

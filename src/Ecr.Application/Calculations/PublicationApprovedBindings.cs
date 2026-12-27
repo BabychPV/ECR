@@ -120,7 +120,7 @@ internal static partial class PublicationApprovedBindings
             table ?? string.Create(CultureInfo.InvariantCulture, $"#{binding.TableDefId}"),
             column ?? string.Create(CultureInfo.InvariantCulture, $"#{binding.ColumnDefId}"),
             ApprovedBindingNumbers.MonthsOf(approved),
-            [.. approved.Select(s => new SwitchedOffBindingMonth(s.DocumentId, s.PeriodKey)).Distinct().Take(MaxListedMonths)],
+            [.. approved.Select(s => new SwitchedOffBindingMonth(s.DocumentId, s.PeriodKey, s.PeriodKind.ToString())).Distinct().Take(MaxListedMonths)],
             ApprovedBindingNumbers.ExamplesOf(approved));
 
     [LoggerMessage(EventId = 7346, Level = LogLevel.Warning,
@@ -143,4 +143,5 @@ public sealed record SwitchedOffBinding(
 /// <summary>A month of a document.</summary>
 /// <param name="DocumentId">Document.</param>
 /// <param name="PeriodKey">Month.</param>
-public sealed record SwitchedOffBindingMonth(long DocumentId, int PeriodKey);
+/// <param name="PeriodKind">Name of the <c>PeriodKind</c> of the project; <c>null</c> - a publication stored before it was written.</param>
+public sealed record SwitchedOffBindingMonth(long DocumentId, int PeriodKey, string? PeriodKind = null);

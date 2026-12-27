@@ -75,6 +75,7 @@ public sealed class GetDocumentCalcStatusHandler(
     /// <exception cref="Errors.NotFoundException"><c>ECR-DOC-0404</c> — документ невидимий чи не існує.</exception>
     public async Task<DocumentCalcStatusDto> HandleAsync(long documentId, int periodKey, CancellationToken ct, bool afterJob = false)
     {
+        var readAt = clock.UtcNow;
         var key = PeriodKey.Parse(periodKey);
         var profile = await PermissionCheck
             .RequireInAnyProjectAsync(access, currentUser, Permission, ct)
@@ -164,7 +165,8 @@ public sealed class GetDocumentCalcStatusHandler(
                     failure.JobId, Utc(failure.FailedAt)!.Value, failure.ErrorCode, failure.CorrelationId,
                     CalcJobKinds.Of(failure.TargetKey ?? failure.JobId, failure.CreatedByUserId),
                     Own: me is not null && failure.CreatedByUserId == me),
-            refresh);
+            refresh,
+            Utc(readAt));
     }
 
     /// <summary>

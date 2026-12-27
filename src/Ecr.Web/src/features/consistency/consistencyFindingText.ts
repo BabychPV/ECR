@@ -1,4 +1,5 @@
 import { humanRowKeyParams } from '@/features/grid/rowKeyText';
+import { formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
 
 /** Finding text for display and a flag whether it was translated by the catalog. */
@@ -55,6 +56,18 @@ function decode(raw: string): Envelope | null {
   }
 }
 
+/** J17: the key of a period by its name; a finding written before the kinds were in it keeps the keys. */
+function withPeriodNames(params: Record<string, string>): Record<string, string> {
+  const name = (key: string | undefined, kind: string | undefined): string | undefined =>
+    key && kind ? formatPeriodKey(Number(key), kind) || key : key;
+
+  return {
+    ...params,
+    periodKey: name(params.periodKey, params.periodKind) ?? '',
+    sourcePeriodKey: name(params.sourcePeriodKey, params.sourcePeriodKind) ?? '',
+  };
+}
+
 function render(key: string, params: Record<string, string>): string | null {
   switch (key) {
     case 'consistency.finding.ORPHANED_CELL':
@@ -80,7 +93,7 @@ function render(key: string, params: Record<string, string>): string | null {
     // ✎ B80 N4: an approved month of a consumer whose source changed. The seed has ONE text for both reasons
     // (`reason`: `notApproved` | `reapproved`) — "no longer approved or approved again later".
     case 'consistency.finding.STALE_APPROVED_DEPENDENT':
-      return t('consistency.finding.STALE_APPROVED_DEPENDENT', params);
+      return t('consistency.finding.STALE_APPROVED_DEPENDENT', withPeriodNames(params));
     case 'consistency.finding.RECALCULATION_UNREADABLE':
       return t('consistency.finding.RECALCULATION_UNREADABLE', params);
     case 'consistency.finding.SOURCE_UNIT_NOT_OF_CELL':

@@ -153,7 +153,7 @@ internal sealed record PermitHistoryRow(
         await HeaderApprovalRule.EnsureNoApprovedMonthOfRowAsync(
             access, documents, metadata, Profile, documentId, facts.SheetStates,
             period => !ends.TryGetValue(period, out var end) || end >= validFrom,
-            version.Sheets.First(s => s.Id == Table.SheetDefId).Code, Instance.SheetCopyId, undo, ct).ConfigureAwait(false);
+            version.Sheets.First(s => s.Id == Table.SheetDefId).Code, Instance.SheetCopyId, undo, periods, ct).ConfigureAwait(false);
     }
 }
 
@@ -220,7 +220,7 @@ internal sealed record PermitHistoryHeader(
     /// </summary>
     public async Task EnterWriteAsync(
         long documentId, DateOnly validFrom, ISheetEditGate gate, IDocumentDeletionStore workflowFacts, IAccessDecisionService access,
-        IDocumentStore documents, IMetadataCache metadata, CancellationToken ct)
+        IDocumentStore documents, IMetadataCache metadata, IPeriodStore periods, CancellationToken ct)
     {
         DocumentStructure.EnsureUnchanged(
             await gate.EnterStructureAsync(documentId, exclusive: false, ct).ConfigureAwait(false), TemplateVersionId, documentId);
@@ -229,7 +229,7 @@ internal sealed record PermitHistoryHeader(
         var ends = ProjectPeriods.ToDictionary(p => p.PeriodKeyValue, p => p.PeriodEnd);
         await HeaderApprovalRule.EnsureNoApprovedMonthAsync(
             access, documents, metadata, Profile, documentId, facts.SheetStates,
-            period => !ends.TryGetValue(period, out var end) || end >= validFrom, ct).ConfigureAwait(false);
+            period => !ends.TryGetValue(period, out var end) || end >= validFrom, periods, ct).ConfigureAwait(false);
     }
 
     /// <summary>Visibility (404), the header write right (403), the permit field and its base permit.</summary>

@@ -21,9 +21,10 @@ namespace Ecr.Application.Workflow;
 /// What the submission is refused with because a number of the sheet is older than what it is made of: the same finding as "Check" gives.
 /// Asked for the month the button submits and the month on screen; <c>null</c> - nothing, or another month (the submission says it).
 /// </param>
+/// <param name="UnapprovedSourcePeriodKind">Name of the <c>PeriodKind</c> of the project of the source (J17); <c>null</c> - no obstacle, or not known.</param>
 public sealed record SubmissionPeriodDto(
     int PeriodKey, PeriodState State, DocumentStatus SheetStatus, bool Submittable, int? UnapprovedSourcePeriodKey = null,
-    bool NeverCalculated = false, Validation.ValidationMessage? OutOfDate = null);
+    bool NeverCalculated = false, Validation.ValidationMessage? OutOfDate = null, string? UnapprovedSourcePeriodKind = null);
 
 /// <summary>Статус місячної колонки (D-441): стан аркуша за період місяця колонки.</summary>
 /// <param name="TableDefId">Таблиця.</param>
@@ -35,6 +36,7 @@ public sealed record SubmissionPeriodDto(
 /// <param name="CanRecall">✎ D-6: поточний користувач може відкликати подання аркуша за цей місяць (те саме правило, що POST recall).</param>
 /// <param name="CanReturn">✎ D-6: поточний користувач може повернути ЗАТВЕРДЖЕНИЙ аркуш за цей місяць у роботу (те саме правило, що POST reopen).</param>
 /// <param name="UnapprovedSourcePeriodKey">✎ D-6: поданий місяць — місяць документа-джерела HSE400, ще не затверджений, через який сервер відхилить затвердження цього місяця (sourceMonthNotApproved); null — перешкоди немає.</param>
+/// <param name="UnapprovedSourcePeriodKind">Name of the <c>PeriodKind</c> of the project of the source (J17); <c>null</c> - no obstacle, or not known.</param>
 public sealed record MonthColumnStatusDto(
     int TableDefId,
     string ColumnCode,
@@ -44,7 +46,8 @@ public sealed record MonthColumnStatusDto(
     bool CanDecide = false,
     bool CanRecall = false,
     bool CanReturn = false,
-    int? UnapprovedSourcePeriodKey = null);
+    int? UnapprovedSourcePeriodKey = null,
+    string? UnapprovedSourcePeriodKind = null);
 
 /// <summary>Цільовий період подання аркуша і статуси місячних колонок (D-441).</summary>
 /// <param name="TargetPeriodKey">Період, який подасть «Подати»: найраніший неподаний <c>Open</c>/<c>Grace</c>; <c>null</c> — подавати нічого.</param>
@@ -53,13 +56,15 @@ public sealed record MonthColumnStatusDto(
 /// <param name="MonthColumns">Місячні колонки таблиць <c>MonthsInColumns</c> аркуша зі станом свого періоду.</param>
 /// <param name="AnchorUnapprovedSourcePeriodKey">✎ D-6: аркуш за період запиту поданий (у будь-якому стані періоду, зокрема закритому) — місяць документа-джерела HSE400, ще не затверджений, через який сервер відхилить його затвердження; null — перешкоди немає.</param>
 /// <param name="MonthColumnCodes">✎ W15z M4: місяць кожної місячної колонки аркуша (<c>IsMonthColumn</c>/<c>MonthNumber</c>) — факт шаблону, незалежно від календаря й розкладки таблиці (річний проєкт HSE400 статусів <c>MonthColumns</c> не має): куди вести посилання на місяць річного документа. Схованих таблиць немає; <c>null</c> — аркуша немає у версії.</param>
+/// <param name="AnchorUnapprovedSourcePeriodKind">Name of the <c>PeriodKind</c> of the project of that source (J17); <c>null</c> - no obstacle, or not known.</param>
 public sealed record SubmissionTargetDto(
     int? TargetPeriodKey,
     int? NextPeriodKey,
     IReadOnlyList<SubmissionPeriodDto> Periods,
     IReadOnlyList<MonthColumnStatusDto> MonthColumns,
     int? AnchorUnapprovedSourcePeriodKey = null,
-    IReadOnlyList<MonthColumnRefDto>? MonthColumnCodes = null);
+    IReadOnlyList<MonthColumnRefDto>? MonthColumnCodes = null,
+    string? AnchorUnapprovedSourcePeriodKind = null);
 
 /// <summary>✎ perf-live-doc96: аркуш пакетного запиту цілей подання.</summary>
 /// <param name="SheetDefId">Аркуш.</param>
@@ -428,7 +433,8 @@ public sealed class GetSubmissionTargetHandler(
         if (visible.Count == keys.Count)
         {
             return new SubmissionTargetDto(
-                choice.TargetPeriodKey, choice.NextPeriodKey, gated.Periods, gated.Months, gated.AnchorUnapprovedSourcePeriodKey, codes);
+                choice.TargetPeriodKey, choice.NextPeriodKey, gated.Periods, gated.Months, gated.AnchorUnapprovedSourcePeriodKey, codes,
+                gated.AnchorUnapprovedSourcePeriodKind);
         }
 
         var seen = visible.ToHashSet();
@@ -438,7 +444,8 @@ public sealed class GetSubmissionTargetHandler(
             [.. gated.Periods.Where(p => seen.Contains(p.PeriodKey))],
             [.. gated.Months.Where(m => seen.Contains(m.PeriodKey))],
             gated.AnchorUnapprovedSourcePeriodKey,
-            codes);
+            codes,
+            gated.AnchorUnapprovedSourcePeriodKind);
     }
 }
 
@@ -497,25 +504,29 @@ public static class SubmissionSourceGate
             // A changed source of an approved sheet (DataChanged) does not concern the sheet of the same month that is still open.
             .Where(r => r.SourceApprovedAt is null && r.SourceChangedAt is null && !r.DataChanged && r.Kind != ISourceIssueReader.SourceProjectMissing)
             .GroupBy(r => r.PeriodKey)
-            .ToDictionary(g => g.Key, g => g.Min(r => r.SourcePeriodKey));
+            .ToDictionary(g => g.Key, g => g.Select(r => (Key: r.SourceOwnerPeriodKey, Kind: r.SourcePeriodKind?.ToString())).MinBy(s => s.Key));
         if (blocked.Count == 0)
         {
             return new SourceGateResult(periods, months, null);
         }
 
+        var ofAnchor = anchorSubmittedKey is { } submitted && blocked.TryGetValue(submitted, out var anchorSource)
+            ? anchorSource
+            : ((int Key, string? Kind)?)null;
         return new SourceGateResult(
             [
                 .. periods.Select(p => (p.Submittable || p.SheetStatus == DocumentStatus.Submitted)
                                        && blocked.TryGetValue(p.PeriodKey, out var source)
-                    ? p with { UnapprovedSourcePeriodKey = source }
+                    ? p with { UnapprovedSourcePeriodKey = source.Key, UnapprovedSourcePeriodKind = source.Kind }
                     : p),
             ],
             [
                 .. months.Select(m => m.SheetStatus == DocumentStatus.Submitted && blocked.TryGetValue(m.PeriodKey, out var source)
-                    ? m with { UnapprovedSourcePeriodKey = source }
+                    ? m with { UnapprovedSourcePeriodKey = source.Key, UnapprovedSourcePeriodKind = source.Kind }
                     : m),
             ],
-            anchorSubmittedKey is { } submitted && blocked.TryGetValue(submitted, out var anchorSource) ? anchorSource : null);
+            ofAnchor?.Key,
+            ofAnchor?.Kind);
     }
 }
 
@@ -523,10 +534,12 @@ public static class SubmissionSourceGate
 /// <param name="Periods">Відкриті періоди з місяцем джерела для подання / затвердження.</param>
 /// <param name="Months">Місячні колонки з місяцем джерела для затвердження поданого місяця.</param>
 /// <param name="AnchorUnapprovedSourcePeriodKey">Місяць джерела для затвердження поданого аркуша за період запиту.</param>
+/// <param name="AnchorUnapprovedSourcePeriodKind">Name of the <c>PeriodKind</c> of its project.</param>
 public sealed record SourceGateResult(
     IReadOnlyList<SubmissionPeriodDto> Periods,
     IReadOnlyList<MonthColumnStatusDto> Months,
-    int? AnchorUnapprovedSourcePeriodKey);
+    int? AnchorUnapprovedSourcePeriodKey,
+    string? AnchorUnapprovedSourcePeriodKind = null);
 
 /// <summary>
 /// ✎ perf-doc93: проблеми джерела з пам'яттю на один пакет цілей подання. Рядки — за періодом документа-споживача, від
