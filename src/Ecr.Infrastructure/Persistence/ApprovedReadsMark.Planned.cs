@@ -119,6 +119,7 @@ internal static partial class ApprovedReadsMark
         private Dictionary<int, FormulaDef> _live = [];
         private ILookup<int, MovedCells> _totals = Array.Empty<int>().ToLookup(i => i, _ => default(MovedCells));
         private List<MovedCells> _otherTotals = [];
+        private YearTotals _yearTotals = null!;
         private Published? _published;
         private bool _monthly;
 
@@ -128,9 +129,11 @@ internal static partial class ApprovedReadsMark
             _tables = _target.Sheets.Where(s => !s.IsDeleted).SelectMany(s => s.Tables).Where(t => !t.IsDeleted).ToDictionary(t => t.Id);
             _columns = _tables.Values.SelectMany(t => t.Columns.Where(c => !c.IsDeleted).Select(c => (Column: c, Table: t))).ToDictionary(c => c.Column.Id);
             _live = _tables.Values.SelectMany(t => t.Formulas.Where(f => f is { IsDeleted: false, IsSnapshot: false })).ToDictionary(f => f.Id);
+            var dependencies = await new TemplateVersionStore(db, metadata).ListFormulaDependenciesAsync(move.TargetVersionId, ct).ConfigureAwait(false);
+            _yearTotals = YearTotals.Of(_target, dependencies);
             _dependencies =
             [
-                .. (await new TemplateVersionStore(db, metadata).ListFormulaDependenciesAsync(move.TargetVersionId, ct).ConfigureAwait(false))
+                .. dependencies
                     .Where(d => d.TableDefId is not null && d.FormulaDefId is { } formula && _live.ContainsKey(formula)),
             ];
             _monthly = await db.Projects.AnyAsync(p => p.Id == move.ProjectId && p.PeriodKind == PeriodKind.Monthly, ct).ConfigureAwait(false);
@@ -315,7 +318,7 @@ internal static partial class ApprovedReadsMark
         /// </summary>
         private async Task<ChangedMonths> SpreadAsync(long documentId, Dictionary<int, SheetMonths> sheets, int pass, CancellationToken ct)
         {
-            var changed = new ChangedMonths(_columns, sheets, pass, _target.YearLayout && _monthly, FirstMonth());
+            var changed = new ChangedMonths(_columns, sheets, pass, _target.YearLayout && _monthly, FirstMonth(), _yearTotals);
             foreach (var cell in move.Calculated.Concat(_otherTotals))
             {
                 changed.Calculate(cell, ~0, ~0);
@@ -532,8 +535,10 @@ internal static partial class ApprovedReadsMark
     /// <param name="pass">Months a calculation runs over: some sheet of them is open.</param>
     /// <param name="ofYear">One table for the year.</param>
     /// <param name="first">The month that keeps the columns of no month then.</param>
+    /// <param name="totals">Its totals of the year: they follow the open months and mark no approved one.</param>
     private sealed class ChangedMonths(
-        Dictionary<int, (ColumnDef Column, TableDef Table)> columns, Dictionary<int, SheetMonths> sheets, int pass, bool ofYear, int first)
+        Dictionary<int, (ColumnDef Column, TableDef Table)> columns, Dictionary<int, SheetMonths> sheets, int pass, bool ofYear, int first,
+        YearTotals totals)
     {
         private readonly Queue<MovedCells> _next = new();
 
@@ -559,8 +564,15 @@ internal static partial class ApprovedReadsMark
             }
 
             // What all months share stays while one of them is approved (SharedNumberLocks): it would be another number today, in the month that keeps it.
-            var isKept = ofYear && !months.HasCopy && !at.Column.IsMonthColumn && months.Approved != 0;
+            var isShared = ofYear && !months.HasCopy && !at.Column.IsMonthColumn;
+            var isTotal = isShared && totals.IsRead(cell.ColumnDefId, cell.RowKey);
+            var isKept = isShared && !isTotal && months.Approved != 0;
             Add(Written, cell, isKept ? 0 : RecordsOf(at.Column, months, months.Open & written));
+            if (isTotal)
+            {
+                return;
+            }
+
             Add(Kept, cell, isKept ? pass & (1 << first) & ((written | kept) == 0 ? 0 : ~0) : RecordsOf(at.Column, months, months.Approved & pass & kept));
         }
 
