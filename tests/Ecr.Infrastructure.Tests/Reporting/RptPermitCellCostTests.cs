@@ -72,6 +72,40 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
     }
 
     /// <summary>
+    /// F05: a year layout that keeps the table once, with the months in its rows. The month of the row is searched by a key for each result, and nothing is read
+    /// whole: the same thousand results in a layout by month are the measure. All pages are counted, those of the rows of the template and of the periods too.
+    /// </summary>
+    /// <remarks>Measured on 2019: 27,338 pages by month and 41,284 in the year layout; by permit 23,186 and 37,132. Fourteen pages a result.</remarks>
+    [Theory]
+    [Trait("Requirement", "F200")]
+    [Trait("Finding", "F05")]
+    [InlineData("v_CalculationResult")]
+    [InlineData("v_CalculationResultByPermit")]
+    public async Task The_month_of_the_row_costs_searches_by_a_key_for_each_result(string view)
+    {
+        const int results = 1000;
+        const int pagesOfAResult = 20;
+        var report = $"SELECT * FROM rpt.{view} WHERE DocumentKey = N'THOUSAND' AND PeriodKey = 202601";
+        await world.ExpectAsync(fewCells: false);
+        var byMonth = await world.SessionPagesAsync(report);
+        long byYear;
+        try
+        {
+            await world.KeepOnceAYearAsync(true);
+            Assert.Equal("1000|1000", await world.ScalarAsync($"SELECT CONCAT(COUNT(*), N'|', COUNT(PermitId)) FROM ({report}) AS r"));
+            byYear = await world.SessionPagesAsync(report);
+        }
+        finally
+        {
+            await world.KeepOnceAYearAsync(false);
+        }
+
+        Assert.True(
+            byMonth > 0 && byYear - byMonth <= results * pagesOfAResult,
+            $"{view}: {byMonth} pages in a layout by month, {byYear} in one of the year; the limit of the difference is {results * pagesOfAResult}");
+    }
+
+    /// <summary>
     /// F171: a month in the archive. arc.TableRow has no search by the key of a row, so a search for each result read every row of the table each time:
     /// four times the results cost sixteen times the pages. The rows of the archive are worked out once for the whole report.
     /// </summary>
@@ -190,6 +224,16 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
                 : $"DBCC UPDATEUSAGE (0, N'{table}') WITH COUNT_ROWS, NO_INFOMSGS; UPDATE STATISTICS {table} WITH FULLSCAN;");
         }
     }
+
+    /// <summary>The table of the asked year is kept once a year and all its rows are of February; or each month has it again, as the world was made.</summary>
+    internal Task KeepOnceAYearAsync(bool once)
+        => ExecuteAsync($"""
+            DECLARE @v int = (SELECT TemplateVersionId FROM doc.Project WHERE Code = N'PERMITCOST');
+            UPDATE cfg.TemplateVersion SET Layout = {(once ? 1 : 0)} WHERE Id = @v;
+            UPDATE t SET LayoutKind = {(once ? 3 : 0)} FROM cfg.TableDef AS t JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId WHERE s.TemplateVersionId = @v;
+            UPDATE r SET MonthNumber = {(once ? "2" : "NULL")} FROM cfg.RowDef AS r JOIN cfg.TableDef AS t ON t.Id = r.TableDefId
+              JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId WHERE s.TemplateVersionId = @v;
+            """);
 
     /// <summary>So many cells of January of the asked year divided in two, all in a document of the other project; those of the call before are taken away.</summary>
     internal Task DivideInAnotherProjectAsync(int cells)
