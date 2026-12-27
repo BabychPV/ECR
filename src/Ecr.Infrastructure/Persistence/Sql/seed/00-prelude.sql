@@ -1674,9 +1674,9 @@ DELETE t
     (N'effectiveAccess.hint',                      N'ru', N'Выберите справочник или проект, чтобы увидеть итоговый уровень и какой грант какой роли его даёт. Это лишь объяснение решения, ничего не меняется.'),
     (N'effectiveAccess.hint',                      N'kz', N'Түпкілікті деңгейді және оны қай рөлдің қай гранты беретінін көру үшін анықтамалықты немесе жобаны таңдаңыз. Бұл тек шешімнің түсіндірмесі, ештеңе өзгермейді.'),
     -- D-440 (AN-127): правило чотирьох очей скасовано — відмов «власне подання / власна версія / власний перерахунок» більше немає.
-    (N'err.ECR-ACCS-0403.approveOwnSubmission', N'en', N'Sheet "{sheetDefId}" cannot be approved by the same person who submitted it.'),
-    (N'err.ECR-ACCS-0403.approveOwnSubmission', N'ru', N'Лист «{sheetDefId}» не может утвердить тот же человек, который его подал.'),
-    (N'err.ECR-ACCS-0403.approveOwnSubmission', N'kz', N'«{sheetDefId}» парағын оны тапсырған адамның өзі бекіте алмайды.'),
+    (N'err.ECR-ACCS-0403.approveOwnSubmission', N'en', N'Sheet {sheetDefId} cannot be approved by the same person who submitted it.'),
+    (N'err.ECR-ACCS-0403.approveOwnSubmission', N'ru', N'Лист {sheetDefId} не может утвердить тот же человек, который его подал.'),
+    (N'err.ECR-ACCS-0403.approveOwnSubmission', N'kz', N'{sheetDefId} парағын оны тапсырған адамның өзі бекіте алмайды.'),
     (N'err.ECR-CALC-0409.authorCannotPublish', N'en', N'You are the author of version {version}: a second pair of eyes is required, so another user has to publish it.'),
     (N'err.ECR-CALC-0409.authorCannotPublish', N'en', N'You are the author of version {version}: a second pair of eyes is required, so another user has to publish it. The author is the user who created the version, not the last editor.'),
     (N'err.ECR-CALC-0409.authorCannotPublish', N'ru', N'Вы автор версии {version}: требуется вторая пара глаз, поэтому опубликовать её должен другой пользователь.'),

@@ -61,9 +61,17 @@ internal static partial class RefusalSentences
             seeded.Add("en", Text(row.Groups[1]), Text(row.Groups[2]));
         }
 
-        foreach (Match row in TranslatedRow().Matches(SeedSql.Text))
+        // Only the portions of the translations: a removed key has a row of the same form, with the text it had last.
+        const string portion = "INSERT INTO #I18N";
+        for (var at = SeedSql.Text.IndexOf(portion, StringComparison.Ordinal); at >= 0;)
         {
-            seeded.Add(row.Groups[2].Value, Text(row.Groups[1]), Text(row.Groups[3]));
+            var end = SeedSql.Text.IndexOf(SeedSql.PortionEnd, at, StringComparison.Ordinal);
+            foreach (Match row in TranslatedRow().Matches(SeedSql.Text[at..end]))
+            {
+                seeded.Add(row.Groups[2].Value, Text(row.Groups[1]), Text(row.Groups[3]));
+            }
+
+            at = SeedSql.Text.IndexOf(portion, end, StringComparison.Ordinal);
         }
 
         // The answer of the in-memory catalogue is ready at once: it composes the languages by the rules of the product.

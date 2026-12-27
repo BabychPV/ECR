@@ -567,7 +567,7 @@ public sealed class UnitOfWork(
             return new BusinessRuleException(
                 ErrorCodes.PermitGroupDuplicate,
                 $"Група дозволів «{permitGroup.Code}» уже існує.",
-                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-4097.code", ["code"] = permitGroup.Code, ["concurrent"] = "true" });
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-4097.code", ["code"] = permitGroup.Code });
         }
 
         if (SqlConflict.ViolatesIndex(ex, "UQ_RegistryDef")
@@ -579,7 +579,7 @@ public sealed class UnitOfWork(
             return new BusinessRuleException(
                 ErrorCodes.PermitGroupDuplicate,
                 $"Код реєстру «{groupRegistry.Code}» зайнятий.",
-                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-4097.registryCode", ["registryCode"] = groupRegistry.Code, ["concurrent"] = "true" });
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-4097.registryCode", ["registryCode"] = groupRegistry.Code });
         }
 
         // ⛔ Permits PA-A-06/PA-A-11 (аудит, прохід A). Десять паралельних `PUT …/permit-bindings/{код}` на ту саму таблицю
