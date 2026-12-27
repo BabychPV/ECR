@@ -180,6 +180,37 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql,
         Assert.Null(impact.WholeYearReason);
     }
 
+    /// <summary>
+    /// A22: the readers take only approved months of the source. The number of March stands on the page of January, which is open. When March is approved and
+    /// changed there, the dialog names March of the reader, and just that is calculated. A month that is not approved is named by nobody.
+    /// </summary>
+    [Theory]
+    [InlineData(3, true, true)]
+    [InlineData(3, false, false)]
+    [InlineData(1, true, false)]
+    [Trait("Requirement", "A22")]
+    public async Task An_approved_March_changed_on_the_open_page_of_January_is_foretold(int edited, bool marchApproved, bool told)
+    {
+        var (source, consumer, sheetDefId, bindingId) = await JanuaryPageWithMarchAsync(DocumentSourceState.ApprovedOnly);
+        if (marchApproved)
+        {
+            await new SourceDependencyWorld(Sql).SetSheetAsync(source, 3, DocumentStatus.Approved);
+        }
+
+        var impact = await AssessAsync(source, sheetDefId, [edited]);
+
+        if (!told)
+        {
+            Assert.Empty(impact.Consumers);
+            return;
+        }
+
+        var executed = await ExecuteAsync(source, consumer, bindingId, edited);
+        Assert.Equal([SourceDependencyWorld.Period(3)], executed);
+        Assert.Equal(executed, Recalculated(impact, consumer));
+        Assert.Equal([3], impact.CascadeMonths);
+    }
+
     /// <summary>A formula without a month in the second column of the source; it reads the column of this month.</summary>
     private static async Task TotalAsync(EcrDbContext db, TestDocument source, int ofMonth)
     {
