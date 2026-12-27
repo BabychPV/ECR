@@ -100,6 +100,7 @@ public sealed partial class MonthMirrorSharedNumberWaysTests
         }
 
         /// <summary>Pages of the statements of a command that has just run, each at its last run; none when the server did not keep the plan.</summary>
+        /// <remarks>The text is compared, not searched for: CHARINDEX looks for 4,000 characters at the most and refuses a longer command.</remarks>
         private long? StatementPages(string command)
             => Ask<long>(
                 """
@@ -110,7 +111,7 @@ public sealed partial class MonthMirrorSharedNumberWaysTests
                          CROSS APPLY sys.dm_exec_sql_text(q.sql_handle) AS t
                          CROSS APPLY sys.dm_exec_plan_attributes(q.plan_handle) AS a
                          WHERE a.attribute = N'dbid' AND CONVERT(int, a.value) = DB_ID() AND q.last_execution_time >= @since
-                           AND CHARINDEX(@command, t.text) > 0) AS x
+                           AND RIGHT(t.text, LEN(@command + N'.') - 1) = @command) AS x
                  WHERE x.N = 1
                 """, command) is var pages and >= 0 ? pages : null;
 
