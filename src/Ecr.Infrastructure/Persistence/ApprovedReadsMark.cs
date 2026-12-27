@@ -413,6 +413,10 @@ internal static partial class ApprovedReadsMark
         + "                WHERE w.R = 1 AND w.Differs = 1 AND w.LastAt > t.Since) AS v ON v.ColumnDefId = k.ColumnDefId";
 
     /// <summary>The row of the cell <c>v</c> is no part of the approved month <c>t</c>; <c>k</c> says the mark of its rows.</summary>
+    /// <remarks>
+    /// ⛔ The months are rows of their own and come first. The joins by hash (<see cref="ChangedCellsSql"/>) fix the order of all joins, and on partitioned tables
+    /// the server has no plan for a seek by <c>IN (month, (SELECT ...))</c> then: error 8622, only when it runs.
+    /// </remarks>
     private const string LateRowSql =
         """
                   -- LateRowRule: a later row is no part of the approved month, but for a row of the template and for one the month still has. A row
@@ -423,15 +427,16 @@ internal static partial class ApprovedReadsMark
                                    WHERE r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
                                      AND (r.RowDefId IS NOT NULL
                                           OR EXISTS (SELECT 1
-                                                       FROM doc.TableInstance AS i WITH (FORCESEEK)
+                                                       -- The month's own copy, or the row itself: the first month of the year holds it.
+                                                       FROM (SELECT t.PeriodKey AS P
+                                                             UNION ALL
+                                                             SELECT MIN(p.PeriodKey)
+                                                               FROM doc.Document AS e
+                                                               JOIN doc.Period AS p ON p.ProjectId = e.ProjectId
+                                                              WHERE e.Id = @document AND p.PeriodKey / 100 = t.PeriodKey / 100) AS y
+                                                       JOIN doc.TableInstance AS i WITH (FORCESEEK) ON i.PeriodKey = y.P
                                                        JOIN doc.TableRow AS h WITH (FORCESEEK) ON h.PeriodKey = i.PeriodKey AND h.TableInstanceId = i.Id
-                                                      -- The month's own copy, or the row itself: the first month of the year holds it.
-                                                      WHERE i.PeriodKey IN (t.PeriodKey,
-                                                                (SELECT MIN(p.PeriodKey)
-                                                                   FROM doc.Document AS e
-                                                                   JOIN doc.Period AS p ON p.ProjectId = e.ProjectId
-                                                                  WHERE e.Id = @document AND p.PeriodKey / 100 = t.PeriodKey / 100))
-                                                        AND i.DocumentId = @document AND i.TableDefId IN (v.TableDefId, k.TableDefId)
+                                                      WHERE i.DocumentId = @document AND i.TableDefId IN (v.TableDefId, k.TableDefId)
                                                         AND i.SheetCopyId IS NULL AND h.RowKey = r.RowKey AND h.IsDeleted = 0
                                                         AND h.Id <= k.RowMark))))
         """;
