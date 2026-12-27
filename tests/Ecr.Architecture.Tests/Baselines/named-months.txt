@@ -191,6 +191,7 @@ answer|DependentMonthsBlockDto|OwnerDecision
 answer|DerivedRequiredInputDto|OwnCheck
 answer|DocumentCalcStatusDto|OwnCheck
 answer|DocumentCompareDto|OwnCheck
+answer|DocumentOpeningDto|WholeProject
 answer|DocumentPeriodReopenState|Echo
 answer|DocumentPeriodReopenView|Echo
 answer|DocumentPeriodState|OwnCheck
