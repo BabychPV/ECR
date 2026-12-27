@@ -34,7 +34,8 @@ public sealed class UnarchiveProjectJob(
         using var actor = task.Actor is { } author ? actorScope.Enter(author) : null;
         var reporter = new MigrateDocumentVersionJob.ThrottledReporter(progress, scopes, clock);
         var (code, atNight) = await handler
-            .RunQueuedAsync(task.ProjectId, new UnarchiveProjectRequest(task.Reason, task.WindowOffsetDays), reporter.ReportAsync, ct)
+            .RunQueuedAsync(
+                task.ProjectId, new UnarchiveProjectRequest(task.Reason, task.WindowOffsetDays), (progress as IJobIdentity)?.JobId, reporter.ReportAsync, ct)
             .ConfigureAwait(false);
 
         // The project is open and committed: a stop that comes now must not turn it into a failure.

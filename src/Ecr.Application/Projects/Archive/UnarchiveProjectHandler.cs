@@ -52,7 +52,9 @@ public sealed record UnarchiveStateView(int ProjectId, UnarchivePendingView? Pen
 /// <param name="Message">What it does now, in the language of the reader.</param>
 /// <param name="Error">Why it failed, in the language of the reader; only for <c>Failed</c>.</param>
 /// <param name="UpdatedAtUtc">When it said so last (UTC).</param>
-public sealed record UnarchiveReturnView(string JobId, string State, int Percent, string? Message, string? Error, DateTime UpdatedAtUtc);
+/// <param name="MayStop">Whether the reader may stop it: it runs, and he started it or may stop the jobs of others.</param>
+public sealed record UnarchiveReturnView(
+    string JobId, string State, int Percent, string? Message, string? Error, DateTime UpdatedAtUtc, bool MayStop);
 
 /// <summary>
 /// ✎ project-window (етап 7, порція 2, P8a, §10.5): ядро повернення проєкту з архіву — спільне для обробника (рік не
@@ -372,6 +374,9 @@ public sealed class UnarchiveProjectHandler(
     /// </summary>
     private static readonly SemaphoreSlim ReturnGate = new(1, 1);
 
+    /// <summary>How many of the newest returns of a project are looked at.</summary>
+    private const int RecentReturns = 10;
+
     /// <summary>✎ archive-tails: операція журналу — поставлене нічне повернення скасовано.</summary>
     public const string CancelAuditOperation = "UnarchiveCancelled";
 
@@ -386,7 +391,7 @@ public sealed class UnarchiveProjectHandler(
     /// <exception cref="NotFoundException">Проєкту немає або він невидимий.</exception>
     public async Task<UnarchiveStateView> GetStateAsync(int projectId, CancellationToken ct)
     {
-        _ = await Workflow.ApprovalRouteScopeAccess
+        var profile = await Workflow.ApprovalRouteScopeAccess
             .RequireProjectManageAsync(access, currentUser, ManagePermission, projectId, ct)
             .ConfigureAwait(false);
         var project = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false) ?? throw ProjectVisibility.NotFound(projectId);
@@ -396,17 +401,17 @@ public sealed class UnarchiveProjectHandler(
             pending is null
                 ? null
                 : new UnarchivePendingView(pending.Id, pending.Year, pending.WindowOffsetDays, pending.CreatedAt, pending.Attempts),
-            await ReturnOfAsync(project, pending is not null, ct).ConfigureAwait(false));
+            await ReturnOfAsync(project, profile, pending is not null, ct).ConfigureAwait(false));
     }
 
     /// <summary>The return that runs, or the last one since the project was archived that ended without opening it.</summary>
     /// <remarks>Only a year with an unfinished return has such jobs, so for all other projects this is one look at the queue of returns.</remarks>
-    private async Task<UnarchiveReturnView?> ReturnOfAsync(Project project, bool waitsForNight, CancellationToken ct)
+    private async Task<UnarchiveReturnView?> ReturnOfAsync(Project project, AccessProfile profile, bool waitsForNight, CancellationToken ct)
     {
         if (project.Status != ProjectStatus.Archived
             || jobs is null
             || !await queue.IsReturnUnfinishedAsync(ProjectUnarchiving.YearOf(project), ct).ConfigureAwait(false)
-            || await LatestReturnAsync(jobs, project.Id, ct).ConfigureAwait(false) is not { } job)
+            || Shown(await RecentReturnsAsync(jobs, project.Id, ct).ConfigureAwait(false)) is not { } job)
         {
             return null;
         }
@@ -425,7 +430,9 @@ public sealed class UnarchiveProjectHandler(
         var error = failed ? (await jobs.GetStatusAsync(job.JobId, ct).ConfigureAwait(false)).Error : null;
         return new UnarchiveReturnView(
             job.JobId, job.State, job.Percent, await TextAsync(job.Message, ct).ConfigureAwait(false), await TextAsync(error, ct).ConfigureAwait(false),
-            job.UpdatedAt);
+            job.UpdatedAt,
+            IsActive(job)
+                && (job.CreatedByUserId == profile.UserId || PermissionCheck.IsGranted(profile, Integration.CancelJobHandler.ForeignJobPermission)));
     }
 
     private Task<string?> TextAsync(string? stored, CancellationToken ct)
@@ -435,8 +442,18 @@ public sealed class UnarchiveProjectHandler(
 
     private static bool IsActive(JobSummary job) => job.State is "Queued" or "Running";
 
-    private static async Task<JobSummary?> LatestReturnAsync(IBackgroundJobScheduler jobs, int projectId, CancellationToken ct)
-        => (await jobs.ListRecentAsync(new JobListFilter(JobCode: ReturnJobCode, ProjectId: projectId), 1, ct).ConfigureAwait(false)).FirstOrDefault();
+    /// <summary>
+    /// The newest returns of the project. A new one starts only when none runs, so those that overlap are at most one for each server, and ten hold them all.
+    /// </summary>
+    private static Task<IReadOnlyList<JobSummary>> RecentReturnsAsync(IBackgroundJobScheduler jobs, int projectId, CancellationToken ct)
+        => jobs.ListRecentAsync(new JobListFilter(JobCode: ReturnJobCode, ProjectId: projectId), RecentReturns, ct);
+
+    /// <summary>
+    /// The one the page speaks of: a return that runs, then one that waits, then the newest. With the jobs in memory two servers can each have one, and
+    /// the failure of the second ("the project is busy") must not hide the first.
+    /// </summary>
+    private static JobSummary? Shown(IReadOnlyList<JobSummary> returns)
+        => returns.OrderBy(r => r.State switch { "Running" => 0, "Queued" => 1, _ => 2 }).FirstOrDefault();
 
     /// <summary>Повертає проєкт у роботу або ставить нічне повернення року.</summary>
     /// <param name="projectId">Проєкт.</param>
@@ -447,13 +464,14 @@ public sealed class UnarchiveProjectHandler(
     /// <exception cref="BusinessRuleException">Причина, зміщення чи закоротке вікно (422).</exception>
     /// <exception cref="ConcurrencyConflictException">Повернення вже поставлено; вікна шаблонів ширші (409).</exception>
     public async Task<UnarchiveProjectResult> HandleAsync(int projectId, UnarchiveProjectRequest request, CancellationToken ct)
-        => (await OpenAsync(projectId, request, report: null, ct).ConfigureAwait(false)).Answer!;
+        => (await OpenAsync(projectId, request, jobId: null, report: null, ct).ConfigureAwait(false)).Answer!;
 
     /// <summary>
     /// The body of <see cref="IUnarchiveProjectJob"/>: the same rights and checks as in the request, asked again, and the whole return in one transaction.
     /// </summary>
     /// <param name="projectId">Project.</param>
     /// <param name="request">Reason and window of the person.</param>
+    /// <param name="jobId">The job itself; <c>null</c> - it has no entry in the list of jobs.</param>
     /// <param name="report">Progress: percent, key of the text, its parameters. Must not write in the transaction of the return.</param>
     /// <param name="ct">Stop of the job: everything done so far is rolled back.</param>
     /// <returns>
@@ -461,27 +479,24 @@ public sealed class UnarchiveProjectHandler(
     /// person asked for, so it is no failure.
     /// </returns>
     public async Task<(string ProjectCode, bool AtNight)> RunQueuedAsync(
-        int projectId, UnarchiveProjectRequest request,
+        int projectId, UnarchiveProjectRequest request, string? jobId,
         Func<int, string, IReadOnlyDictionary<string, string>?, CancellationToken, Task> report, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(report);
-        var (answer, code) = await OpenAsync(projectId, request, report, ct).ConfigureAwait(false);
+        var (answer, code) = await OpenAsync(projectId, request, jobId, report, ct).ConfigureAwait(false);
         return (code, string.Equals(answer?.State, PendingRestoreState, StringComparison.Ordinal));
     }
 
     /// <summary>The return itself; with <paramref name="report"/> it is the job, without it the request.</summary>
     /// <returns>No answer: the job has found the project open.</returns>
     private async Task<(UnarchiveProjectResult? Answer, string ProjectCode)> OpenAsync(
-        int projectId, UnarchiveProjectRequest request,
+        int projectId, UnarchiveProjectRequest request, string? jobId,
         Func<int, string, IReadOnlyDictionary<string, string>?, CancellationToken, Task>? report, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        _ = await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
-        var profile = await Workflow.ApprovalRouteScopeAccess
-            .RequireProjectManageAsync(access, currentUser, ManagePermission, projectId, ct)
-            .ConfigureAwait(false);
-
-        EnsureSeesAllDocuments(profile, projectId);
+        var profile = report is null
+            ? await RequireRightsAsync(projectId, ct).ConfigureAwait(false)
+            : await RequireRightsOfStarterAsync(projectId, ct).ConfigureAwait(false);
 
         var reason = request.Reason?.Trim() ?? string.Empty;
         if (reason.Length == 0 || reason.Length > ProjectUnarchiving.MaxReasonLength)
@@ -569,6 +584,10 @@ public sealed class UnarchiveProjectHandler(
             var current = await projectTemplates.LockProjectAsync(projectId, innerCt).ConfigureAwait(false)
                           ?? throw ProjectVisibility.NotFound(projectId);
             Project.EnsureUnarchivable(current.Status, current.IsArchiving, project.Code);
+            if (jobs is not null && jobId is not null)
+            {
+                await EnsureNotStoppedBeforeAsync(jobs, projectId, jobId, innerCt).ConfigureAwait(false);
+            }
 
             if (transferred.Count == 0)
             {
@@ -633,13 +652,81 @@ public sealed class UnarchiveProjectHandler(
         return (result!, project.Code);
     }
 
+    private async Task<AccessProfile> RequireRightsAsync(int projectId, CancellationToken ct)
+    {
+        _ = await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        var profile = await Workflow.ApprovalRouteScopeAccess
+            .RequireProjectManageAsync(access, currentUser, ManagePermission, projectId, ct)
+            .ConfigureAwait(false);
+        EnsureSeesAllDocuments(profile, projectId);
+        return profile;
+    }
+
+    /// <summary>
+    /// The same rights, asked in the job. Everybody who manages the project reads its refusal, so it speaks of the person who started the return and not
+    /// of the reader, and names nobody.
+    /// </summary>
+    private async Task<AccessProfile> RequireRightsOfStarterAsync(int projectId, CancellationToken ct)
+    {
+        try
+        {
+            return await RequireRightsAsync(projectId, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is AccessDeniedException or NotFoundException)
+        {
+            throw new AccessDeniedException(
+                "ECR-AUTH-0403", "The person who started the return no longer has the right to it.",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0403.unarchiveStarterLostRight" });
+        }
+    }
+
+    /// <summary>
+    /// Two servers can queue a return each in one instant. Whoever stops the first wants the project to stay in the archive, and must not find it open a
+    /// minute later: a return that waited behind one that was stopped or refused does nothing either.
+    /// </summary>
+    /// <remarks>
+    /// Asked under the lock of the project, so nobody else opens it meanwhile. An earlier return that still runs has just let the lock go and has not written
+    /// its end yet, or waits for it: the refusal is one the queue repeats after half a minute.
+    /// </remarks>
+    private static async Task EnsureNotStoppedBeforeAsync(IBackgroundJobScheduler jobs, int projectId, string jobId, CancellationToken ct)
+    {
+        var returns = await RecentReturnsAsync(jobs, projectId, ct).ConfigureAwait(false);
+        if (returns.FirstOrDefault(r => string.Equals(r.JobId, jobId, StringComparison.Ordinal))?.CreatedAt is not { } queued)
+        {
+            return;
+        }
+
+        foreach (var other in returns)
+        {
+            // Of two queued in the same instant the identifier decides: each must see the same one as the first.
+            if (other.CreatedAt is not { } first || first > queued || (first == queued && string.CompareOrdinal(other.JobId, jobId) >= 0))
+            {
+                continue;
+            }
+
+            if (IsActive(other))
+            {
+                throw new ConcurrencyConflictException(
+                    "ECR-PRD-0409", "Another return of the project from the archive has not ended yet.",
+                    new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRD-0409.unarchiveRunning" });
+            }
+
+            if (other.State is "Failed" or "Cancelled" && other.UpdatedAt >= queued)
+            {
+                throw new BusinessRuleException(
+                    ErrorCodes.JobStateConflict, "The return this one waited for was stopped or failed.",
+                    new Dictionary<string, object?> { ["messageKey"] = "err.ECR-JOB-0409.unarchiveStoppedBefore" });
+            }
+        }
+    }
+
     /// <summary>Gives the return that is running, or starts one.</summary>
     private static async Task<string> StartReturnAsync(IBackgroundJobScheduler jobs, UnarchiveProjectTask task, int userId, CancellationToken ct)
     {
         await ReturnGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return await LatestReturnAsync(jobs, task.ProjectId, ct).ConfigureAwait(false) is { } running && IsActive(running)
+            return Shown(await RecentReturnsAsync(jobs, task.ProjectId, ct).ConfigureAwait(false)) is { } running && IsActive(running)
                 ? running.JobId
                 : await jobs.EnqueueCoalescedAsync<IUnarchiveProjectJob>(UnarchiveProjectTarget.Of(task.ProjectId), task, ct, userId).ConfigureAwait(false);
         }

@@ -68,7 +68,7 @@ export function RecalcFailedDocuments({
           <JobRetry
             jobId={job.jobId}
             state={job.state}
-            isOwnJob
+            isOwnJob={job.canRepeat === true}
             hasRunJob={false}
             onRestarted={() => void queryClient.invalidateQueries({ queryKey: ['jobs'] })}
           />

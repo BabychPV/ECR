@@ -2739,7 +2739,7 @@ public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyL
 
 #### `IUnarchiveProjectJob`
 
-H14: marker of the job that opens an archived project whose year is hot, but whose return has not marked the numbers people typed (`IArchiveRestoreQueue.IsReturnUnfinishedAsync`). `POST …/unarchive` checks everything as before and answers `202` with `state = Returning` and `jobId`; a second press gets the job that is running (one gate in the process, the target `project{id}-unarchive` between processes in the queue in the database). The job works in the name of the person, asks the rights and the window again and does the whole return in one transaction (`UnarchiveProjectHandler.RunQueuedAsync`), so a failure or a stop leaves the project in the archive without a mark. The marks are set month by month: twelve calls for any number of documents. The progress is written outside of the transaction. `GET …/unarchive` gives it to everybody who manages the project: `return` (`UnarchiveReturnView`: `jobId`, `state` `Queued`/`Running`/`Failed`/`Cancelled`, `percent`, `message`, `error`, `updatedAtUtc`), also the last failed or stopped return since the project was archived, until the next press. All other returns are as before: at once, or at night.
+H14: marker of the job that opens an archived project whose year is hot, but whose return has not marked the numbers people typed (`IArchiveRestoreQueue.IsReturnUnfinishedAsync`). `POST …/unarchive` checks everything as before and answers `202` with `state = Returning` and `jobId`; a second press gets the job that is running (one gate in the process, the target `project{id}-unarchive` between processes in the queue in the database). The job works in the name of the person, asks the rights and the window again and does the whole return in one transaction (`UnarchiveProjectHandler.RunQueuedAsync`), so a failure or a stop leaves the project in the archive without a mark. The marks are set month by month: twelve calls for any number of documents. The progress is written outside of the transaction. `GET …/unarchive` gives it to everybody who manages the project: `return` (`UnarchiveReturnView`: `jobId`, `state` `Queued`/`Running`/`Failed`/`Cancelled`, `percent`, `message`, `error`, `updatedAtUtc`, `mayStop`), also the last failed or stopped return since the project was archived, until the next press; a return that runs is shown before one that ended later. `mayStop`: the reader started it or has `System.RunJob`, so the page offers `POST /jobs/{jobId}/cancel`. A refusal of the rights in the job speaks of the person who started the return (`err.ECR-AUTH-0403.unarchiveStarterLostRight`). Two servers can queue a return each in one instant: under the lock of the project the later one looks at the ten newest returns, does nothing when an earlier one was stopped or failed after it was queued (`err.ECR-JOB-0409.unarchiveStoppedBefore`, not repeated) and waits for the next try while an earlier one has not ended (`err.ECR-PRD-0409.unarchiveRunning`). All other returns are as before: at once, or at night.
 
 ```csharp
 public interface IUnarchiveProjectJob : IBackgroundJob;
@@ -4908,7 +4908,7 @@ public interface ISourceEventMapStore
 `KeepHumanCellsOfReturnedMonthsAsync(projectId?, fromPeriodKey, toPeriodKey, at)`: the same marks for months that came back from the archive, where a
 connection made meanwhile found no numbers. Submitted and approved months get them too; the mark names the one who made the connection. Called by
 `ArchiveRestoreExecutor` for the whole year (`projectId` is `null`) and by `UnarchiveProjectHandler` for the project it opens (in the job
-`IUnarchiveProjectJob` once for each month). The command may run
+`IUnarchiveProjectJob` once for each month: for a column of a month the journal is read only for that month, for a column of the whole year for the year). The command may run
 for an hour, or as long as the caller allows when that is more; `UnarchiveProjectHandler` locks the project first (`IProjectTemplateStore.LockProjectAsync`).
 The marks are inserted in portions of 4,000 with row locks, so that other projects do not wait for the whole table.
 
@@ -7609,6 +7609,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
 рядок батька несе `projectId`, `projectCode`, `fanOut {total, queued, running, succeeded, failed, skippedSheets}` і
 `effectiveState` (`FannedOut` поки документи рахуються). Нові звуження `GET /jobs`: `projectId`, `parentJobId`,
 `hideChildren`, `kind` (`projectRecalculation` | `documentRecalculation`; інше — `422 err.ECR-REQ-0422.jobKind`);
+`JobSummary.canRepeat` - whether the reader may repeat this failed job (`RestartJobHandler.Offers`: the rule of `POST /jobs/{jobId}/restart` without a command for each row); "My tasks" shows Retry only then.
 `JobSummary.fanOutParentJobId` — батько дочірньої задачі. Дзеркала Quartz дочірніх задач теж несуть батька.
 Дочірня задача, злита з уже поставленою на той самий документ, лишається за старим батьком (відома межа).
 

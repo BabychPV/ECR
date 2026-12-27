@@ -1,5 +1,5 @@
 import { useEffect, useRef, type JSX } from 'react';
-import { Alert, Progress, Text } from '@mantine/core';
+import { Alert, Button, Progress, Text } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { returnRuns, type UnarchiveReturnView } from './unarchiveApi';
 
@@ -9,10 +9,16 @@ import { returnRuns, type UnarchiveReturnView } from './unarchiveApi';
  */
 export function ArchiveReturn({
   current,
+  stopping,
+  onStop,
   onEnded,
 }: {
   /** The running return, or the last one that did not open the project; `null` - neither. */
   readonly current: UnarchiveReturnView | null;
+  /** This page has asked to stop it, and it has not ended yet. */
+  readonly stopping: boolean;
+  /** The person wants to stop it: the page asks first what he means. */
+  readonly onStop: () => void;
   /** The return this page has seen running is over; `opened` - without a failure or a stop. */
   readonly onEnded: (opened: boolean) => void;
 }): JSX.Element | null {
@@ -44,6 +50,11 @@ export function ArchiveReturn({
       <Text size="sm" c="dimmed">
         {t('projects.unarchiveReturn.runningHint')}
       </Text>
+      {current.mayStop === true && (
+        <Button size="xs" mt="xs" variant="outline" color="statusError" disabled={stopping} onClick={onStop} data-unarchive-stop="">
+          {t(stopping ? 'projects.unarchiveReturn.stopping' : 'projects.unarchiveReturn.stop')}
+        </Button>
+      )}
     </Alert>
   );
 }

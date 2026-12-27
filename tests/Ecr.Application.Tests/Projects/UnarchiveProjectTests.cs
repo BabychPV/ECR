@@ -171,9 +171,12 @@ public sealed class UnarchiveProjectTests
             UnarchiveProjectTarget.Of(project.Id), Arg.Any<object?>(), Arg.Any<CancellationToken>(), UserId);
         Assert.Equal(ProjectStatus.Archived, project.Status);
 
+        // The other managers read why it was refused: about the one who started it, not "you", and without a name.
         Profile(new AccessBuilder { UserId = UserId });
-        await Assert.ThrowsAsync<AccessDeniedException>(() => Handler(typed: typed, jobs: jobs).RunQueuedAsync(
-            project.Id, request, (_, _, _, _) => Task.CompletedTask, CancellationToken.None));
+        var refused = await Assert.ThrowsAsync<AccessDeniedException>(() => Handler(typed: typed, jobs: jobs).RunQueuedAsync(
+            project.Id, request, "job-1", (_, _, _, _) => Task.CompletedTask, CancellationToken.None));
+        Assert.Equal("err.ECR-AUTH-0403.unarchiveStarterLostRight", refused.Details!["messageKey"]);
+        Assert.Single(refused.Details!);
         Assert.Equal(ProjectStatus.Archived, project.Status);
         await typed.DidNotReceiveWithAnyArgs().KeepHumanCellsOfReturnedMonthsAsync(default, default, default, default, default);
     }
@@ -192,7 +195,7 @@ public sealed class UnarchiveProjectTests
         for (var run = 0; run < 2; run++)
         {
             var ended = await Handler(typed: typed).RunQueuedAsync(
-                project.Id, request,
+                project.Id, request, "job-1",
                 (percent, _, _, _) =>
                 {
                     percents.Add(percent);
@@ -207,6 +210,81 @@ public sealed class UnarchiveProjectTests
         Assert.Equal(percents.Order(), percents);
         Assert.InRange(percents[^1], 80, 99);
         await typed.ReceivedWithAnyArgs(12).KeepHumanCellsOfReturnedMonthsAsync(default, default, default, default, default);
+    }
+
+    /// <summary>
+    /// Two servers can queue a return each in one instant. The second one starts when the first is over: stopped or failed meanwhile, the second does
+    /// nothing either, and says so; an end before it was queued, or of a return queued after it (this one is a repeat), does not hold it.
+    /// </summary>
+    /// <remarks>Mutations: leave the look out; compare with the start instead of the time it was queued; look only at the newest return.</remarks>
+    [Theory]
+    [Trait("Finding", "H14")]
+    [InlineData("Cancelled", -5, 10, "err.ECR-JOB-0409.unarchiveStoppedBefore")]
+    [InlineData("Failed", -5, 10, "err.ECR-JOB-0409.unarchiveStoppedBefore")]
+    [InlineData("Running", -5, 10, "err.ECR-PRD-0409.unarchiveRunning")]
+    [InlineData("Cancelled", -50, -10, null)]
+    [InlineData("Cancelled", 5, 10, null)]
+    [InlineData("Succeeded", -5, 10, null)]
+    public async Task A_return_that_waited_behind_a_stopped_one_does_nothing(string first, int firstQueued, int firstEnded, string? refusal)
+    {
+        var project = ArrangeArchived();
+        var typed = Substitute.For<IFieldMapConversionStore>();
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        var queued = Now.AddMinutes(-60);
+        _queue.IsReturnUnfinishedAsync(2026, Arg.Any<CancellationToken>()).Returns(true);
+        jobs.ListRecentAsync(Arg.Any<JobListFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(
+        [
+            new JobSummary("job-2", UnarchiveProjectHandler.ReturnJobCode, "Running", 1, Now, Now, CreatedAt: queued),
+            new JobSummary(
+                "job-1", UnarchiveProjectHandler.ReturnJobCode, first, 40, queued.AddMinutes(firstEnded), queued, CreatedAt: queued.AddMinutes(firstQueued)),
+        ]);
+
+        var run = Handler(typed: typed, jobs: jobs).RunQueuedAsync(
+            project.Id, new UnarchiveProjectRequest("again", LongOffset), "job-2", (_, _, _, _) => Task.CompletedTask, CancellationToken.None);
+
+        if (refusal is null)
+        {
+            Assert.Equal((project.Code, false), await run);
+            Assert.Equal(ProjectStatus.Active, project.Status);
+            return;
+        }
+
+        var refused = await Assert.ThrowsAnyAsync<EcrException>(() => run);
+        Assert.Equal(refusal, refused.Details!["messageKey"]);
+        Assert.Equal(ProjectStatus.Archived, project.Status);
+        Assert.Empty(typed.ReceivedCalls());
+    }
+
+    /// <summary>
+    /// The page shows the return that runs, although another one ended later; only without a running one the last that did not open the project. The
+    /// button to stop it is for its author and for those who may stop the jobs of others.
+    /// </summary>
+    /// <remarks>Mutations: show the newest; offer the stop to everybody who manages the project; offer it for a return that is over.</remarks>
+    [Theory]
+    [Trait("Finding", "H14")]
+    [InlineData("Running", UserId, false, "job-1", true)]
+    [InlineData("Queued", UserId, false, "job-1", true)]
+    [InlineData("Running", UserId + 1, false, "job-1", false)]
+    [InlineData("Running", UserId + 1, true, "job-1", true)]
+    [InlineData("Cancelled", UserId, true, "job-2", false)]
+    public async Task The_state_shows_the_return_that_runs_and_who_may_stop_it(string first, int author, bool stopsOthers, string shown, bool mayStop)
+    {
+        var project = ArrangeArchived();
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        var access = new AccessBuilder { UserId = UserId }.Permission("Project.Manage").Grant(ResourceKind.Project, project.Id, GrantLevel.Manage);
+        _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
+            .Returns((stopsOthers ? access.Permission("System.RunJob") : access).Build());
+        _queue.IsReturnUnfinishedAsync(2026, Arg.Any<CancellationToken>()).Returns(true);
+        jobs.GetStatusAsync("job-2", Arg.Any<CancellationToken>()).Returns(new JobStatus("job-2", "Failed", 3, null, "busy"));
+        jobs.ListRecentAsync(Arg.Any<JobListFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(
+        [
+            new JobSummary("job-2", UnarchiveProjectHandler.ReturnJobCode, "Failed", 3, Now, Now, CreatedAt: Now, CreatedByUserId: UserId),
+            new JobSummary("job-1", UnarchiveProjectHandler.ReturnJobCode, first, 40, Now.AddMinutes(-1), Now, CreatedAt: Now, CreatedByUserId: author),
+        ]);
+
+        var state = (await Handler(jobs: jobs).GetStateAsync(project.Id, CancellationToken.None)).Return;
+
+        Assert.Equal((shown, mayStop), (state?.JobId, state?.MayStop));
     }
 
     [Fact]

@@ -20620,6 +20620,13 @@
               "integer"
             ]
           },
+          "canRepeat": {
+            "description": "Whether the reader of the list may repeat this job: only a failed one, of a kind and with the rights that the repeat asks for. `null` - nobody asked.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "correlationId": {
             "description": "Кореляція з логом і запитом-постановником (BE-08).",
             "type": [
@@ -50728,6 +50735,10 @@
             "description": "Job.",
             "type": "string"
           },
+          "mayStop": {
+            "description": "Whether the reader may stop it: it runs, and he started it or may stop the jobs of others.",
+            "type": "boolean"
+          },
           "message": {
             "description": "What it does now, in the language of the reader.",
             "type": [
@@ -50756,7 +50767,8 @@
           "percent",
           "message",
           "error",
-          "updatedAtUtc"
+          "updatedAtUtc",
+          "mayStop"
         ],
         "type": "object"
       },

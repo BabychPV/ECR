@@ -88,7 +88,10 @@ export function UnarchiveDialog({
         queryClient.setQueryData<UnarchiveStateView>(unarchiveStateKey(project.id), {
           projectId: project.id,
           pending: null,
-          return: { jobId: result.jobId, state: 'Queued', percent: 0, message: null, error: null, updatedAtUtc: new Date().toISOString() },
+          // Whether he may stop it, the server says: it may be a return somebody else has started.
+          return: {
+            jobId: result.jobId, state: 'Queued', percent: 0, message: null, error: null, updatedAtUtc: new Date().toISOString(), mayStop: false,
+          },
         });
       }
       await Promise.all([

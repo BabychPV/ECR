@@ -7,6 +7,7 @@ import type { CloneProjectRequest, PeriodCalendarDto, ProjectIdResponse } from '
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { hasProjectGrant } from '@/features/documents/projectGrant';
 import { useDocumentListSummary } from '@/features/documents/api';
+import { useCancelJob } from '@/features/jobs/api';
 import { ArchiveReadinessPanel } from '@/features/projects/ArchiveReadinessPanel';
 import { archiveReadinessKey, fetchArchiveReadiness } from '@/features/projects/archiveReadinessApi';
 import { ArchiveReturn } from '@/features/projects/archive/ArchiveReturn';
@@ -170,6 +171,8 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
   const [unarchiving, setUnarchiving] = useState(false);
   // ✎ archive-tails: «Скасувати повернення» — з підтвердженням.
   const [cancellingUnarchive, setCancellingUnarchive] = useState(false);
+  // H14: stopping a return that runs as a job is asked first.
+  const [askingStop, setAskingStop] = useState(false);
 
   const refresh = async (): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey });
@@ -238,6 +241,14 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
     },
   });
 
+  // A request, not an end: the state says when the return has stopped, or that it was over before.
+  const stopReturn = useCancelJob();
+  const askStop = async (jobId: string): Promise<void> => {
+    await stopReturn.mutateAsync(jobId).catch(() => undefined);
+    setAskingStop(false);
+    await queryClient.invalidateQueries({ queryKey: unarchiveStateKey(projectId) });
+  };
+
   // ФВ-14.26: спінер — лише коли дія триває довше за поріг (`usePendingLoading`), а не з першого кадру.
   const activating = usePendingLoading(activate.isPending);
   const cloningBusy = usePendingLoading(clone.isPending);
@@ -273,8 +284,9 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
   // ✎ P8b (§10.5): «Повернути з архіву» — рядок бачить лише носій `Project.Unarchive` (нікому автоматично — П7) і лише
   // для заархівованого проєкту; решта перевірок сервера — видимою причиною.
   const unarchives = can(session.data, 'Project.Unarchive') && project.status === 'Archived';
-  const pending = unarchiveState.data?.pending ?? null;
-  const returning = unarchiveState.data?.return ?? null;
+  // The answer about a return stays in the cache when the list already says that the project is open: then nothing is being returned.
+  const pending = archivedProject ? (unarchiveState.data?.pending ?? null) : null;
+  const returning = archivedProject ? (unarchiveState.data?.return ?? null) : null;
   const unarchiveWhy =
     noRight ??
     (returnRuns(returning)
@@ -323,6 +335,8 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
       )}
       <ArchiveReturn
         current={returning}
+        stopping={stopReturn.isSuccess && stopReturn.variables === returning?.jobId}
+        onStop={() => setAskingStop(true)}
         onEnded={(opened) => {
           void refresh();
           if (opened && pending === null) showDone(t('projects.unarchive.done', { code: project.code }));
@@ -504,6 +518,19 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
           if (!cancelRestore.isPending) cancelRestore.mutate();
         }}
         onClose={() => setCancellingUnarchive(false)}
+      />
+
+      <MountedLazyConfirmModal
+        opened={askingStop && returning?.mayStop === true}
+        title={t('projects.unarchiveReturn.stopTitle', { code: project.code })}
+        text={t('projects.unarchiveReturn.stopText')}
+        verb={t('projects.unarchiveReturn.stop')}
+        danger={false}
+        isPending={stopReturn.isPending}
+        onConfirm={() => {
+          if (returning !== null && !stopReturn.isPending) void askStop(returning.jobId);
+        }}
+        onClose={() => setAskingStop(false)}
       />
 
       <MountedLazyConfirmModal

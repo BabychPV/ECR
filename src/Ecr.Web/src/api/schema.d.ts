@@ -52373,6 +52373,8 @@ export interface components {
              * @description Номер спроби від 1; `null` — ще не стартувала (BE-08).
              */
             attempt?: null | number;
+            /** @description Whether the reader of the list may repeat this job: only a failed one, of a kind and with the rights that the repeat asks for. `null` - nobody asked. */
+            canRepeat?: null | boolean;
             /** @description Кореляція з логом і запитом-постановником (BE-08). */
             correlationId?: null | string;
             /**
@@ -66102,6 +66104,8 @@ export interface components {
             error: null | string;
             /** @description Job. */
             jobId: string;
+            /** @description Whether the reader may stop it: it runs, and he started it or may stop the jobs of others. */
+            mayStop: boolean;
             /** @description What it does now, in the language of the reader. */
             message: null | string;
             /**
