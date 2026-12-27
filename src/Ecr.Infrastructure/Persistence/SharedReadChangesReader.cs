@@ -326,28 +326,43 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
             OPTION (LOOP JOIN, HASH JOIN);
         """;
 
-    /// <summary>The totals whose last calculation since the row <c>@row</c> was added doesn't say that late rows are left out.</summary>
+    /// <summary>The totals whose last calculation since their first late row was added doesn't say that late rows are left out.</summary>
     private const string TotalsSql = $"""
         SET NOCOUNT ON;
-        DECLARE @approved datetime2(3), @added datetime2(3);
+        DECLARE @approved datetime2(3);
+        DECLARE @added TABLE (TableRowId bigint NOT NULL PRIMARY KEY, TableDefId int NOT NULL, At datetime2(3) NULL);
         SELECT @approved = MIN(ISNULL(a.ApprovedAt, '0001-01-01'))
           FROM wf.ApprovalState AS a
          WHERE a.DocumentId = @document AND a.PeriodKey = @period AND a.SheetCopyId IS NULL AND a.ApprovedRowMark IS NOT NULL;
-        SELECT TOP (1) @added = r.ChangedAt
-          FROM aud.RowChange AS r WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
-         WHERE r.DocumentId = @document AND r.PeriodKey = @period AND r.ChangedAt >= ISNULL(@approved, '0001-01-01')
-           AND r.TableRowId = @row AND r.Action = 1                                                                        -- 1: Added
-         ORDER BY r.ChangedAt;
+        INSERT INTO @added (TableRowId, TableDefId)
+        SELECT t.FirstLateRow, MIN(t.TableDefId) FROM OPENJSON(@totals) WITH (FirstLateRow bigint, TableDefId int) AS t GROUP BY t.FirstLateRow;
+        -- The index knows the table and not the row. The first late row stands among the first entries of its table.
+        UPDATE a
+           SET At = (SELECT TOP (1) r.ChangedAt
+                       FROM aud.RowChange AS r WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
+                      WHERE r.DocumentId = @document AND r.PeriodKey = @period AND r.ChangedAt >= ISNULL(@approved, '0001-01-01')
+                        AND r.TableDefId = a.TableDefId AND r.TableRowId = a.TableRowId AND r.Action = 1                   -- 1: Added
+                      ORDER BY r.ChangedAt)
+          FROM @added AS a;
+        -- After a move to another version the journal has the table of the old one.
+        UPDATE a
+           SET At = (SELECT TOP (1) r.ChangedAt
+                       FROM aud.RowChange AS r WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
+                      WHERE r.DocumentId = @document AND r.PeriodKey = @period AND r.ChangedAt >= ISNULL(@approved, '0001-01-01')
+                        AND r.TableRowId = a.TableRowId AND r.Action = 1
+                      ORDER BY r.ChangedAt)
+          FROM @added AS a
+         WHERE a.At IS NULL;
 
-        DECLARE @since datetime2(3) = ISNULL(@added, '0001-01-01');
         SELECT t.TableRowId, t.ColumnDefId
-          FROM OPENJSON(@totals) WITH (TableRowId bigint, ColumnDefId int) AS t
+          FROM OPENJSON(@totals) WITH (TableRowId bigint, ColumnDefId int, FirstLateRow bigint) AS t
+          JOIN @added AS a ON a.TableRowId = t.FirstLateRow
          OUTER APPLY (SELECT TOP (1) c.Id, c.Reason
                         FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
-                       WHERE c.DocumentId = @document AND c.TableRowId = t.TableRowId AND c.ColumnDefId = t.ColumnDefId AND c.ChangedAt >= @since
+                       WHERE c.DocumentId = @document AND c.TableRowId = t.TableRowId AND c.ColumnDefId = t.ColumnDefId AND c.ChangedAt >= ISNULL(a.At, '0001-01-01')
                          AND c.Origin = N'{CellChangeOrigins.Recalculation}'
                        ORDER BY c.ChangedAt DESC, c.Id DESC) AS w
-         WHERE (w.Id IS NOT NULL OR @added IS NULL) AND ISNULL(w.Reason, N'') <> N'{LateRows.LeftOutReason}'
+         WHERE (w.Id IS NOT NULL OR a.At IS NULL) AND ISNULL(w.Reason, N'') <> N'{LateRows.LeftOutReason}'
         OPTION (LOOP JOIN);
         """;
 
@@ -393,11 +408,12 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
 
     /// <inheritdoc />
     /// <remarks>
-    /// One command. The moment of the row costs a few entries of the journal of rows, which is read from the approval on; each total then costs one
-    /// search by its cell in the months of the journal since that moment. The totals are cells the calculation has in memory anyway.
+    /// One command. The moment of a row costs the index entries of the journal of rows between the approval and the row, once for each table the
+    /// totals read; each total then costs one search by its cell in the months of the journal since that moment. The totals are cells the
+    /// calculation has in memory anyway.
     /// </remarks>
     public async Task<IReadOnlySet<CellAddress>> CountedWithLateRowsAsync(
-        long documentId, PeriodKey firstPeriod, long firstLateRow, IReadOnlyCollection<CellAddress> totals, CancellationToken ct)
+        long documentId, PeriodKey firstPeriod, IReadOnlyCollection<TotalOverLateRows> totals, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(totals);
         if (totals.Count == 0)
@@ -410,8 +426,7 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                 TotalsSql,
                 new SqlParameter("@document", documentId),
                 new SqlParameter("@period", firstPeriod.Value),
-                new SqlParameter("@row", firstLateRow),
-                Json("@totals", totals.Select(a => new TotalCell(a.TableRowId, a.ColumnDefId))))
+                Json("@totals", totals.Select(t => new { t.Total.TableRowId, t.Total.ColumnDefId, t.FirstLateRow, t.TableDefId })))
             .ToListAsync(ct)
             .ConfigureAwait(false);
         return cells.Select(c => new CellAddress(firstPeriod, c.TableRowId, c.ColumnDefId)).ToHashSet();
