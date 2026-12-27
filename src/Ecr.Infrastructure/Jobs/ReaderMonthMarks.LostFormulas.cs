@@ -152,7 +152,7 @@ public sealed partial class ReaderMonthMarks
         }
 
         var versionOf = months.GroupBy(m => m.PeriodKey).ToDictionary(g => g.Key, g => g.Max(m => m.TemplateVersionId));
-        var lost = await LostTablesAsync(documentId, versionOf, edited, sources, alone, ct).ConfigureAwait(false);
+        var lost = await LostTablesAsync(documentId, versionOf, months[0].IsMonth, edited, sources, alone, ct).ConfigureAwait(false);
         if (lost.Count == 0)
         {
             return [];
@@ -229,6 +229,7 @@ public sealed partial class ReaderMonthMarks
     /// </remarks>
     /// <param name="documentId">Document.</param>
     /// <param name="versionOf">Template version of each month that has tables.</param>
+    /// <param name="byMonths">The project goes by months; in any other every period keeps all its numbers, whatever the layout.</param>
     /// <param name="edited">Edited cells: month they are kept under, column.</param>
     /// <param name="sources">Months that were put off, each with a column of another month it is calculated from.</param>
     /// <param name="alone">
@@ -238,7 +239,7 @@ public sealed partial class ReaderMonthMarks
     /// </param>
     /// <param name="ct">Cancellation token.</param>
     private async Task<HashSet<(int PeriodKey, int TableDefId)>> LostTablesAsync(
-        long documentId, Dictionary<int, int> versionOf, List<(int PeriodKey, int ColumnDefId)> edited,
+        long documentId, Dictionary<int, int> versionOf, bool byMonths, List<(int PeriodKey, int ColumnDefId)> edited,
         List<(int PeriodKey, CrossPeriodSource Source)> sources, int? alone, CancellationToken ct)
     {
         var months = versionOf.Keys.ToHashSet();
@@ -248,7 +249,7 @@ public sealed partial class ReaderMonthMarks
         foreach (var id in versions.Values.Union(versionOf.Values).Order().ToList())
         {
             graphs[id] = new Graph(
-                await metadata!.GetAsync(id, ct).ConfigureAwait(false), layouts?.IsYearVersion(id) == true, await EdgesAsync(id, ct).ConfigureAwait(false));
+                await metadata!.GetAsync(id, ct).ConfigureAwait(false), byMonths && layouts?.IsYearVersion(id) == true, await EdgesAsync(id, ct).ConfigureAwait(false));
         }
 
         // Asked only for a document that stands, or whose edit was made, on two versions.

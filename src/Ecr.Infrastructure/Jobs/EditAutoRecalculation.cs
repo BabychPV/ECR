@@ -276,7 +276,8 @@ public sealed partial class EditAutoRecalculation(
         var result = keys.ToHashSet();
         foreach (var (year, names) in await YearlyNamesAsync(documentId, keys, templateVersionIds, changedColumns, ct).ConfigureAwait(false))
         {
-            if (names.IsEmpty || (await ReadersAsync(documentId, year, ct).ConfigureAwait(false)).Of(names).Count == 0)
+            if (names.IsEmpty
+                || await ReadersAsync(documentId, year, ct).ConfigureAwait(false) is not { ByMonths: true } readers || readers.Of(names).Count == 0)
             {
                 continue;
             }

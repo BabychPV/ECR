@@ -396,7 +396,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         var messages = new List<ValidationMessage>();
         var oldNumbers = new Workflow.OldNumbersRead(
             deps.Methodologies, deps.Versions, snapshot, templateVersionId, documentId, periodKey, deps.Periods,
-            yearLayout: deps.MonthRouter?.RoutesComputedVersion(templateVersionId) == true, workflow: deps.Workflow, known: known,
+            yearLayout: await YearDocumentPeriods.HoldsYearAsync(deps.MonthRouter, templateVersionId, documentId, periodKey, ct).ConfigureAwait(false),
+            workflow: deps.Workflow, known: known,
             readerCopy: readerCopy);
         foreach (var sheet in snapshot.Sheets)
         {
@@ -464,7 +465,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         {
             var oldNumbers = new Workflow.OldNumbersRead(
                 deps.Methodologies, deps.Versions, snapshot, versionId, documentId, key.Value, deps.Periods,
-                yearLayout: deps.MonthRouter?.RoutesComputedVersion(versionId) == true, asked: ofMonth, workflow: deps.Workflow);
+                yearLayout: await YearDocumentPeriods.HoldsYearAsync(deps.MonthRouter, versionId, documentId, key.Value, ct).ConfigureAwait(false),
+                asked: ofMonth, workflow: deps.Workflow);
             foreach (var sheet in snapshot.Sheets.Where(s => s.Tables.Any(t => !t.IsDeleted && tables.Contains(t.Id))))
             {
                 if ((await oldNumbers.MonthsBehindAsync(sheet.Id, ct).ConfigureAwait(false)).Count > 0)
