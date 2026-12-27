@@ -183,7 +183,7 @@ public sealed class OutputColumnUnits
     /// </summary>
     /// <param name="strings">Texts of the language of the person; <c>null</c> - English.</param>
     /// <param name="left">Column that was not connected.</param>
-    public static string Warning(UiStringCatalog? strings, UnconnectedColumn left)
+    public static string Warning(UiStringCatalog? strings, ColumnLeftForUnit left)
     {
         ArgumentNullException.ThrowIfNull(left);
         var values = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -230,5 +230,5 @@ public sealed class OutputColumnUnits
 /// <param name="ColumnCode">Column.</param>
 /// <param name="ColumnUnit">Unit of the column.</param>
 /// <param name="TemplateVersion">Version of the template.</param>
-public sealed record UnconnectedColumn(
+public sealed record ColumnLeftForUnit(
     string OutputCode, string OutputUnit, string TableCode, string ColumnCode, string ColumnUnit, string TemplateVersion);

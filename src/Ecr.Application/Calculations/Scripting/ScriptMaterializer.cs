@@ -34,7 +34,7 @@ public sealed record ScriptMaterialization(
     IReadOnlyList<int>? LiveTableIds = null)
 {
     /// <summary>Columns that this publication leaves without the result because of their unit; the version before did not fill them either.</summary>
-    public IReadOnlyList<UnconnectedColumn> LeftForUnit { get; init; } = [];
+    public IReadOnlyList<ColumnLeftForUnit> LeftForUnit { get; init; } = [];
 
     /// <summary>
     /// Asks again about retired registry fields and keeps the rows of the registries locked until the commit; call right before
@@ -360,7 +360,7 @@ public sealed class ScriptMaterializer(
     /// A pair whose units do not fit is refused only when it is new: the tables here belong to published template versions, which nobody can change. When
     /// the version published before gave the same result to the same table, the column stays as it is and the publication names it.
     /// </remarks>
-    private async Task<(IReadOnlyList<CalculationBinding> Added, IReadOnlyList<string> Bound, IReadOnlyList<UnconnectedColumn> Left)> BindOutputsAsync(
+    private async Task<(IReadOnlyList<CalculationBinding> Added, IReadOnlyList<string> Bound, IReadOnlyList<ColumnLeftForUnit> Left)> BindOutputsAsync(
         int methodologyId, CompiledScript script, ScriptEnvironment environment, UnitCatalogSnapshot catalog, CancellationToken ct)
     {
         var existing = await bindings.ListAsync(methodologyId, ct).ConfigureAwait(false);
@@ -371,7 +371,7 @@ public sealed class ScriptMaterializer(
 
         // fx-publish-duplicate-binding: output added by this publish, by column.
         var addedTo = new Dictionary<int, string>();
-        var left = new List<UnconnectedColumn>();
+        var left = new List<ColumnLeftForUnit>();
         EarlierPublication? earlier = null;
 
         // True - the pair is from before and is left alone; false - it is new. The commands run only when units do not fit.
@@ -383,7 +383,7 @@ public sealed class ScriptMaterializer(
                 return false;
             }
 
-            left.Add(new UnconnectedColumn(
+            left.Add(new ColumnLeftForUnit(
                 output.Code, output.UnitCode, table.TableCode, column.Code, OutputColumnUnits.CodeOf(column.UnitId, catalog),
                 place?.Version.Version ?? table.TemplateCode));
             return true;
