@@ -574,7 +574,10 @@ public sealed class SourceDocumentCompositionReader(
                 }
 
                 var values = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
-                foreach (var f in group.OrderBy(f => f.Ordinal))
+                // The database gives the rows in any order: of two pages of a year the earliest one counts, as in OwnerFirst.
+                foreach (var f in group.OrderBy(f => f.Ordinal)
+                             .ThenBy(f => instanceById.TryGetValue(f.InstanceId, out var page) ? page.PeriodKeyValue : int.MaxValue)
+                             .ThenBy(f => f.InstanceId))
                 {
                     values.TryAdd(f.Cell.RowKey, f.Cell.Value);
                 }
@@ -608,7 +611,7 @@ public sealed class SourceDocumentCompositionReader(
     /// </param>
     /// <param name="yearLayoutTables">
     /// F217: tables of a yearly layout; there two other pages that disagree give no value. With a page for each month the first one is taken, as
-    /// before, so that no number disappears.
+    /// before, so that no number disappears: that of the earliest month, then of the lowest page, whatever the order of <paramref name="found"/>.
     /// </param>
     internal List<(int Year, int TableDefId, int Ordinal, SourceDocumentCell Cell, long InstanceId)> OwnerFirst(
         List<(int Year, int TableDefId, int Ordinal, SourceDocumentCell Cell, long InstanceId)> found,
@@ -621,6 +624,7 @@ public sealed class SourceDocumentCompositionReader(
         }
 
         var routedTables = owners.Keys.Select(k => k.TableDefId).ToHashSet();
+        var periodOf = owners.ToDictionary(o => o.Value, o => o.Key.PeriodKeyValue);
         var keep = new HashSet<int>();
         var groups = found
             .Select((f, index) => (f, index))
@@ -647,7 +651,10 @@ public sealed class SourceDocumentCompositionReader(
                 continue;
             }
 
-            keep.Add(tier[0].index);
+            keep.Add(tier
+                .OrderBy(x => periodOf.GetValueOrDefault(x.f.InstanceId, int.MaxValue))
+                .ThenBy(x => x.f.InstanceId)
+                .First().index);
         }
 
         return [.. found.Where((f, index) => !routedTables.Contains(f.TableDefId) || keep.Contains(index))];
