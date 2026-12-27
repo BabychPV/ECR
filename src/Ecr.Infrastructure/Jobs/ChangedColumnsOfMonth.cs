@@ -57,7 +57,7 @@ internal static class ChangedColumnsOfMonth
                  WHERE {OfTheMonth} AND c.ChangedAt >= @since) AS x;
 
         SELECT @rowsChanged AS Value
-         WHERE EXISTS (SELECT 1 FROM aud.RowChange AS rc
+         WHERE EXISTS (SELECT 1 FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
                         WHERE rc.DocumentId = @document AND rc.PeriodKey = @period AND rc.ChangedAt >= @enteredSince
                           AND NOT ({OutOfDateMarks.IsOfOtherMonth("rc")}))
         UNION ALL

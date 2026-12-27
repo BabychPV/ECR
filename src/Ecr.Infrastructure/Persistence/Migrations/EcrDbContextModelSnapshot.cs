@@ -883,12 +883,19 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex(new[] { "CalcSubjectId", "PeriodKey" }, "IX_CalculationRun_CalcSubject")
                         .HasFilter("[CalcSubjectId] IS NOT NULL");
 
+                    b.HasIndex(new[] { "PeriodKey", "ProjectId", "DocumentId", "CalcSubjectId" }, "IX_CalculationRun_CurrentMonth")
+                        .HasFilter("[Status] = 'Current'");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "PeriodKey", "ProjectId", "DocumentId", "CalcSubjectId" }, "IX_CalculationRun_CurrentMonth"), new[] { "FinishedAt" });
+
                     b.HasIndex(new[] { "ProjectId", "FinishedAt" }, "IX_CalculationRun_Project_FinishedAt");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "ProjectId", "FinishedAt" }, "IX_CalculationRun_Project_FinishedAt"), new[] { "PeriodKey", "Status", "ErrorMessage" });
 
                     b.HasIndex(new[] { "StartedAt" }, "IX_CalculationRun_Running")
                         .HasFilter("[Status] = 'Running'");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "StartedAt" }, "IX_CalculationRun_Running"), new[] { "ProjectId", "PeriodKey", "DocumentId" });
 
                     b.ToTable("CalculationRun", "calc", t =>
                         {
@@ -1953,6 +1960,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasAlternateKey("TableDefId", "Id")
                         .HasName("UQ_ColumnDef_ForFk");
+
+                    b.HasIndex("CascadeFromColumnId")
+                        .HasDatabaseName("IX_ColumnDef_CascadeFromColumnId");
 
                     b.HasIndex("HeaderGroupId")
                         .HasDatabaseName("IX_ColumnDef_HeaderGroupId");
@@ -4499,7 +4509,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("CreatedByUserId"), new[] { "ProjectId" });
 
-                    b.HasIndex("TemplateId")
+                    b.HasIndex("TemplateId", "ProjectId")
                         .HasDatabaseName("IX_Document_Template");
 
                     b.HasIndex("ProjectId", "BusinessKey")
@@ -6535,6 +6545,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("PeriodKey", "Id")
                         .HasName("PK_RowWindowValue");
+
+                    b.HasIndex("RowWindowMapId")
+                        .HasDatabaseName("IX_RowWindowValue_Map");
 
                     b.HasIndex("PeriodKey", "TableInstanceId", "RowKey", "ColumnDefId")
                         .IsUnique()
@@ -9035,6 +9048,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_ApprovalState_Document");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId", "PeriodKey"), new[] { "SheetDefId", "SheetCopyId", "Status", "ReopenedAt" });
+
+                    b.HasIndex("Status", "SheetDefId")
+                        .HasDatabaseName("IX_ApprovalState_Status");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("Status", "SheetDefId"), new[] { "DocumentId", "PeriodKey", "SheetCopyId", "SubmittedAt", "SubmittedByUserId", "CurrentStepId", "ApprovedBindingSetId" });
 
                     b.HasIndex("DocumentId", "SheetDefId", "PeriodKey", "SheetCopyId")
                         .IsUnique()

@@ -63,6 +63,81 @@ public sealed partial class RowWindowFetchJobTests
         Assert.Equal(asked, source.Requests.Count);
     }
 
+    /// <summary>
+    /// The template of the document closes the month before the project does. Nobody can write into the cell any more, so the source is not asked for it
+    /// every hour. An exception for the document opens it again.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F145b")]
+    public async Task An_emptied_cell_of_a_month_its_template_has_closed_is_not_asked_for()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        var source = new FakeWindowSource(Result(5m));
+        await RunAsync(stand, source);
+        await HumanWriteAsync(stand, "R1", Emptied(stand, seen: 5m));
+        Assert.True(await IsQueuedHourlyAsync(stand));
+
+        await CloseByTemplateAsync(stand);
+
+        Assert.False(await IsQueuedHourlyAsync(stand));
+        var asked = source.Requests.Count;
+        await RunAsync(stand, source, now: DateTime.UtcNow.AddSeconds(1));
+        Assert.Equal(asked, source.Requests.Count);
+
+        await ExecuteAsync(
+            "INSERT INTO doc.DocumentPeriodReopen (DocumentId, PeriodKey, OpenedAt, OpenedByUserId, OpenUntil, Reason) "
+            + $"VALUES ({stand.DocumentId}, 202601, SYSUTCDATETIME(), 1, DATEADD(day, 1, SYSUTCDATETIME()), N'correction')");
+        Assert.True(await IsQueuedHourlyAsync(stand));
+    }
+
+    /// <summary>The limit of the hourly look is for months that are open: one its template has closed does not take the place of another.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F145b")]
+    public async Task A_month_its_template_has_closed_does_not_take_the_place_of_an_open_one()
+    {
+        await using var closed = await EmptiedStandAsync();
+        await using var open = await EmptiedStandAsync();
+        await CloseByTemplateAsync(closed);
+
+        await using var db = sql.CreateContext();
+        for (var draw = 0; draw < 20; draw++)
+        {
+            var table = Assert.Single(await EmptiedWindowCells.TablesAsync(db, false, 1, DateTime.UtcNow, null, CancellationToken.None));
+            Assert.NotEqual(closed.InstanceId, table.TableInstanceId);
+        }
+    }
+
+    private async Task<Stand> EmptiedStandAsync()
+    {
+        var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        await HumanWriteAsync(stand, "R1", Emptied(stand, seen: 5m));
+        return stand;
+    }
+
+    /// <summary>The template of the stand closes January 2026 in February; the project keeps it open.</summary>
+    private async Task CloseByTemplateAsync(Stand stand)
+    {
+        await using var db = sql.CreateContext();
+        var policy = new PeriodPolicy(EcrCode.Create($"TW{Guid.NewGuid():N}"[..12]), 0, 1, 2, 60);
+        db.PeriodPolicies.Add(policy);
+        await db.SaveChangesAsync();
+        var version = await db.Projects.Where(p => p.Id == stand.ProjectId).Select(p => p.TemplateVersionId).SingleAsync();
+        var template = await db.TemplateVersions.Where(v => v.Id == version).Select(v => v.TemplateId).SingleAsync();
+        await db.ProjectTemplates.Where(t => t.ProjectId == stand.ProjectId && t.TemplateId == template).ExecuteDeleteAsync();
+        var ruled = new ProjectTemplate(stand.ProjectId, template, version);
+        ruled.SetRule(ProjectTemplateRuleKind.Monthly, policy.Id, null, yearEndAutoReopen: false, Project.MaxWindowOffsetDays);
+        db.ProjectTemplates.Add(ruled);
+        await db.Projects.Where(p => p.Id == stand.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, ProjectStatus.Active));
+        await db.SaveChangesAsync();
+    }
+
     /// <summary>The month that keeps the emptied cell is approved: the source is not asked and the cell stays as it was approved.</summary>
     /// <remarks>A guard: green before the repair as well.</remarks>
     [Fact]
@@ -397,7 +472,7 @@ public sealed partial class RowWindowFetchJobTests
             read.AddDays(-2), read.AddDays(-1), RowWindowSummaryKind.Average, stand.StdCubicId, read));
         await db.SaveChangesAsync();
         var sought = new EmptiedWindowCells.Table(second.TableInstanceId, april);
-        Assert.DoesNotContain(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None));
+        Assert.DoesNotContain(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, DateTime.UtcNow, null, CancellationToken.None));
 
         await db.Database.ExecuteSqlRawAsync(
             """
@@ -413,7 +488,7 @@ public sealed partial class RowWindowFetchJobTests
             new SqlParameter("@human", stand.HumanId));
         try
         {
-            Assert.Contains(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None));
+            Assert.Contains(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, DateTime.UtcNow, null, CancellationToken.None));
         }
         finally
         {
@@ -480,7 +555,7 @@ public sealed partial class RowWindowFetchJobTests
         {
             await WroteAsync(target, null, read.AddDays(1));
             var sought = new EmptiedWindowCells.Table(doc.TableInstanceId, march);
-            Assert.Contains(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None));
+            Assert.Contains(sought, await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, DateTime.UtcNow, null, CancellationToken.None));
 
             // The columns the mapping needs, and the other one.
             int[] now = [target, start.Id, end.Id, doc.ColumnDefIds[0]];
@@ -540,7 +615,7 @@ public sealed partial class RowWindowFetchJobTests
                 await WroteAsync(today, "8", read.AddDays(2));
             }
 
-            Assert.Equal(!typedAfter, (await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None)).Contains(sought));
+            Assert.Equal(!typedAfter, (await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, DateTime.UtcNow, null, CancellationToken.None)).Contains(sought));
         }
         finally
         {
@@ -600,8 +675,8 @@ public sealed partial class RowWindowFetchJobTests
 
         async Task<ConnectionCost> OfTableAsync()
         {
-            Assert.Single(await EmptiedWindowCells.OfTableAsync(db, false, stand.InstanceId, 202601, CancellationToken.None)); // compiles the statement
-            return await ConnectionCost.OfAsync(db, () => EmptiedWindowCells.OfTableAsync(db, false, stand.InstanceId, 202601, CancellationToken.None));
+            Assert.Single(await EmptiedWindowCells.OfTableAsync(db, false, stand.InstanceId, 202601, DateTime.UtcNow, null, CancellationToken.None)); // compiles the statement
+            return await ConnectionCost.OfAsync(db, () => EmptiedWindowCells.OfTableAsync(db, false, stand.InstanceId, 202601, DateTime.UtcNow, null, CancellationToken.None));
         }
     }
 
@@ -685,7 +760,7 @@ public sealed partial class RowWindowFetchJobTests
         await LeaveWindowOpenAsync(stand);
         await using var db = sql.CreateContext();
         Assert.Contains(
-            await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, CancellationToken.None),
+            await EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, DateTime.UtcNow, null, CancellationToken.None),
             t => t.TableInstanceId == stand.InstanceId);
 
         var jobs = Substitute.For<IBackgroundJobScheduler>();
@@ -762,8 +837,8 @@ public sealed partial class RowWindowFetchJobTests
 
     private static async Task<ConnectionCost> LookAsync(EcrDbContext db)
     {
-        _ = await EmptiedWindowCells.TablesAsync(db, false, 1, CancellationToken.None); // compiles the statement
-        return await ConnectionCost.OfAsync(db, () => EmptiedWindowCells.TablesAsync(db, false, 1, CancellationToken.None));
+        _ = await EmptiedWindowCells.TablesAsync(db, false, 1, DateTime.UtcNow, null, CancellationToken.None); // compiles the statement
+        return await ConnectionCost.OfAsync(db, () => EmptiedWindowCells.TablesAsync(db, false, 1, DateTime.UtcNow, null, CancellationToken.None));
     }
 
     /// <summary>One portion of one row; returns how many sources still have rows to be read.</summary>

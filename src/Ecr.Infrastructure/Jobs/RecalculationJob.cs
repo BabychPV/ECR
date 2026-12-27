@@ -1755,7 +1755,7 @@ public sealed partial class RecalculationJob(
                                             || (await StepResultsAsync().ConfigureAwait(false)).Count > 0
                                             || (await SwitchedColumnsOnceAsync().ConfigureAwait(false)).Count > 0;
                                         periodUnchanged = stepNumbersChanged == false
-                                            && await MarkNumbersUnchangedAsync(run.Id, request.DocumentId, period, token)
+                                            && await MarkNumbersUnchangedAsync(db, run.Id, request.DocumentId, period, token)
                                                 .ConfigureAwait(false) > 0;
                                     }
 
@@ -5201,7 +5201,7 @@ public sealed partial class RecalculationJob(
     /// entry of the month since then, most of them written by the previous run itself.
     /// </para>
     /// </remarks>
-    private Task<int> MarkNumbersUnchangedAsync(long runId, long documentId, int period, CancellationToken ct)
+    internal static Task<int> MarkNumbersUnchangedAsync(EcrDbContext db, long runId, long documentId, int period, CancellationToken ct)
         => db.Database.ExecuteSqlAsync(
             $"""
             UPDATE calc.CalculationRun
@@ -5215,7 +5215,8 @@ public sealed partial class RecalculationJob(
                            ORDER BY p.Id DESC) AS prev
              WHERE calc.CalculationRun.Id = {runId}
                AND prev.CellChangeWatermark IS NOT NULL
-               AND NOT EXISTS (SELECT 1 FROM aud.CellChange AS c
+               AND NOT EXISTS (SELECT 1
+                                 FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
                                 WHERE c.DocumentId = {documentId} AND c.PeriodKey = {period}
                                   AND c.ChangedAt >= DATEADD(second, -{CellChangeSkewSeconds}, prev.Ended)
                                   AND c.Id > prev.CellChangeWatermark)

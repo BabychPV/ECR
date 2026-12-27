@@ -195,6 +195,41 @@ public sealed class SourceDocumentCompositionYearRangeTests(SqlServerFixture sql
         }
     }
 
+    /// <summary>The documents of the same template in other projects are not looked up when one project is asked for.</summary>
+    [Fact]
+    [Trait("Finding", "b23-template-index")]
+    public async Task Reads_do_not_grow_with_documents_of_the_template_in_other_projects()
+    {
+        var database = SqlServerFixture.WithOwnDatabase("_srctemplate");
+        await database.InitializeAsync();
+        try
+        {
+            var world = new SourceDocumentCompositionYearRangeTests(database);
+            var s = await world.ArrangeAsync(monthly: true, templateNamed: true);
+            var other = await new TestDocumentBuilder(database.ConnectionString).BuildAsync(Period(Year, 1), columnCount: 1, rowCount: 1);
+            await AddAsync(10);
+            var ten = await world.ReadsAsync(s);
+            await AddAsync(990);
+            var thousand = await world.ReadsAsync(s);
+
+            var report = string.Join('\n', ten.Zip(thousand, (x, y) => $"{x.Reads} -> {y.Reads}  {x.Statement}"));
+            Assert.Equal(ten.Select(x => x.Statement), thousand.Select(y => y.Statement));
+            Assert.True(ten.Zip(thousand).All(x => x.Second.Reads <= x.First.Reads + 20), "Reads with 10 -> 1000 documents in other projects:\n" + report);
+
+            Task AddAsync(int count) => world.ExecAsync($"""
+                INSERT INTO doc.Document (ProjectId, BusinessKey, NameL10n, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+                SELECT {other.ProjectId}, LEFT(CONVERT(nvarchar(36), NEWID()), 30), d.NameL10n, d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, {s.Shape.TemplateId}
+                  FROM doc.Document AS d
+                 CROSS JOIN (SELECT TOP ({count}) 1 AS One FROM sys.all_columns) AS n
+                 WHERE d.Id = {other.DocumentId}
+                """);
+        }
+        finally
+        {
+            await database.DisposeAsync();
+        }
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
 
     /// <summary>The source template; <c>Next</c> is the source document of the second year.</summary>

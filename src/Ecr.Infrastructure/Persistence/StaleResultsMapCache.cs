@@ -712,7 +712,7 @@ internal sealed partial class StaleResultsMapCache(
     /// <summary>Частина відбитка по довідниках: глобальна, не залежить від періоду (кешується <see cref="RegistryFingerprintTtl"/>).</summary>
     private sealed record RegistryPart(long RegistryCount, int RegistryChecksum, long UseCount, long UseIdSum);
 
-    private sealed record RunPart(long RunCount, long RunIdSum, int RunChecksum, long RunFinishedSum);
+    internal sealed record RunPart(long RunCount, long RunIdSum, int RunChecksum, long RunFinishedSum);
 
     /// <summary>Запис кешу довідників: значення, момент завантаження, епоха процесу на момент завантаження.</summary>
     private sealed record RegistryEntry(RegistryPart Part, DateTime LoadedAt, long Epoch);
@@ -726,19 +726,22 @@ internal sealed partial class StaleResultsMapCache(
         public void Dispose() => Gate.Dispose();
     }
 
-    private async Task<FingerprintRow> FingerprintAsync(int periodKey, CancellationToken ct)
-    {
-        // Прогонова частина - на кожен виклик (міжпроцесна подія «Worker завершив прогін» видна одразу);
-        // довідникова - з кешу на RegistryFingerprintTtl.
-        var run = await db.Database
+    /// <summary>The runs of the month: asked at every call.</summary>
+    internal static Task<RunPart> RunPartAsync(EcrDbContext db, int periodKey, CancellationToken ct)
+        => db.Database
             .SqlQuery<RunPart>($"""
                 SELECT COUNT_BIG(*) AS RunCount, COALESCE(SUM(Id), 0) AS RunIdSum, COALESCE(CHECKSUM_AGG(CHECKSUM(Id)), 0) AS RunChecksum,
                        COALESCE(SUM(DATEDIFF_BIG(millisecond, '20200101', FinishedAt)), 0) AS RunFinishedSum
                   FROM calc.CalculationRun
                  WHERE Status = N'Current' AND PeriodKey = {periodKey}
                 """)
-            .SingleAsync(ct)
-            .ConfigureAwait(false);
+            .SingleAsync(ct);
+
+    private async Task<FingerprintRow> FingerprintAsync(int periodKey, CancellationToken ct)
+    {
+        // Прогонова частина - на кожен виклик (міжпроцесна подія «Worker завершив прогін» видна одразу);
+        // довідникова - з кешу на RegistryFingerprintTtl.
+        var run = await RunPartAsync(db, periodKey, ct).ConfigureAwait(false);
 
         var registry = await RegistryPartAsync(ct).ConfigureAwait(false);
         return new FingerprintRow(

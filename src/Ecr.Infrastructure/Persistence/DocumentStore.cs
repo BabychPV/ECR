@@ -1436,10 +1436,8 @@ public sealed class DocumentStore(
     /// записався через збій журналу, знову стає вільним. Повністю закрити це
     /// може лише власний лічильник — тобто міграція, якої ця правка не додає.
     ///
-    /// ⚠ Подій такого роду — одиниці (видалення чернетки й зміна ключа —
-    /// рідкісні ручні дії), тож читання без предиката <c>ChangedAt</c> по всіх
-    /// партиціях журналу коштує мало, а обмежити його вікном означало б знову
-    /// видавати номер, видалений давніше за вікно.
+    /// ⚠ Without a bound on <c>ChangedAt</c>: a window would give away again a number deleted before it. The rare events are found by
+    /// <c>IX_SecurityEvent_Document</c>, not among all sign-ins (I02).
     /// </remarks>
     private async Task<int> HighestIssuedNumberAsync(int projectId, CancellationToken ct)
     {
@@ -1473,17 +1471,20 @@ public sealed class DocumentStore(
         var project = projectId.ToString(CultureInfo.InvariantCulture);
 
         return await db.Database
-            .SqlQuery<string>($"""
+            .SqlQueryRaw<string>(
+                // The kinds are literals: a parameter would not match the filter of IX_SecurityEvent_Document, and every sign-in would be read.
+                $$"""
                 SELECT JSON_VALUE(e.DetailsJson, '$.businessKey') AS [Value]
                   FROM aud.SecurityEvent AS e
-                 WHERE e.EventType = {DeletedEventType}
-                   AND JSON_VALUE(e.DetailsJson, '$.projectId') = {project}
+                 WHERE e.EventType = N'{{DeletedEventType}}'
+                   AND JSON_VALUE(e.DetailsJson, '$.projectId') = {0}
                 UNION ALL
                 SELECT JSON_VALUE(e.DetailsJson, '$.oldKey') AS [Value]
                   FROM aud.SecurityEvent AS e
-                 WHERE e.EventType = {KeyChangedEventType}
-                   AND JSON_VALUE(e.DetailsJson, '$.projectId') = {project}
-                """)
+                 WHERE e.EventType = N'{{KeyChangedEventType}}'
+                   AND JSON_VALUE(e.DetailsJson, '$.projectId') = {0}
+                """,
+                project)
             .ToListAsync(ct)
             .ConfigureAwait(false);
     }

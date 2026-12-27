@@ -157,6 +157,14 @@ public sealed class ApprovalStateConfiguration : IEntityTypeConfiguration<Approv
                .IncludeProperties(x => new { x.SheetDefId, x.SheetCopyId, x.Status, x.ReopenedAt })
                .HasDatabaseName("IX_ApprovalState_Document");
 
+        // I01: the few sheets that wait among all approved ones ("My tasks"), and the approved ones of one sheet (BindingMonthStore).
+        builder.HasIndex(x => new { x.Status, x.SheetDefId })
+               .IncludeProperties(x => new
+               {
+                   x.DocumentId, x.PeriodKey, x.SheetCopyId, x.SubmittedAt, x.SubmittedByUserId, x.CurrentStepId, x.ApprovedBindingSetId,
+               })
+               .HasDatabaseName("IX_ApprovalState_Status");
+
         builder.HasOne<Domain.Entities.Documents.DocumentSheet>()
                .WithMany()
                .HasForeignKey(x => x.SheetCopyId)

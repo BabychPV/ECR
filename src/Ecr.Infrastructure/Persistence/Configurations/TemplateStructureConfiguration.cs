@@ -203,6 +203,9 @@ public sealed class ColumnDefConfiguration : IEntityTypeConfiguration<ColumnDef>
         builder.HasIndex(x => x.LookupRegistryDefId).HasDatabaseName("IX_ColumnDef_LookupRegistryDefId");
         builder.HasIndex(x => x.UnitId).HasDatabaseName("IX_ColumnDef_UnitId");
 
+        // H08: a deleted column asks for those filled from it (the key below); without the index once through all columns for each of them.
+        builder.HasIndex(x => x.CascadeFromColumnId).HasDatabaseName("IX_ColumnDef_CascadeFromColumnId");
+
         // ⛔ Q-222: був у 02a-db-schema.md (FK_ColumnDef_Cascade), ніколи не
         // потрапив у цю конфігурацію.
         builder.HasOne<ColumnDef>()

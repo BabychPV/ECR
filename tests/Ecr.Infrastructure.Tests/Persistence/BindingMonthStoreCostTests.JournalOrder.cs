@@ -115,8 +115,9 @@ public sealed partial class BindingMonthStoreCostTests
             await PriceAsync("mark of one sheet", () => InTransactionAsync(() => OutOfDateMarks.MarkAsync(
                 db, clock, chain.ProjectId, [sheet], CellChangeOrigins.CalculationSettings, CancellationToken.None)));
             await PriceAsync("before a submission: is the month up to date", () => new MethodologyStore(db).GetCalculationFreshnessAsync(
-                document, period.Value, null, CancellationToken.None));
-            await PriceAsync("run of one month without formulas and methodologies", () => EmptyRunAsync(db, chain.ProjectId, document, period.Value));
+                document, period.Value, null, CancellationToken.None), again: true);
+            await PriceAsync(
+                "run of one month without formulas and methodologies", () => EmptyRunAsync(db, chain.ProjectId, document, period.Value), again: true);
         }
 
         return prices;
@@ -133,8 +134,15 @@ public sealed partial class BindingMonthStoreCostTests
             await transaction.CommitAsync();
         }
 
-        async Task PriceAsync(string name, Func<Task> act)
+        // Again: after the thousands of entries written above the server makes the statistics of the journal and the plans anew, the more pages the
+        // longer the journal of this test is (200 between two sizes). The call before the counted one pays for that.
+        async Task PriceAsync(string name, Func<Task> act, bool again = false)
         {
+            if (again)
+            {
+                await act();
+            }
+
             var pages = await OrderPagesAsync(db);
             counter.Begin();
             await act();

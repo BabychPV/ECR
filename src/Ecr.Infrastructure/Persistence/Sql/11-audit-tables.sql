@@ -246,6 +246,23 @@ BEGIN
 END
 GO
 
+-- I02: the events that are asked for by their kind: keys a project gave away (DocumentStore.ReleasedKeysAsync) and moves of documents to
+-- another version (EntriesUnderCodesOfToday, EmptiedWindowCells). Filtered: a sign-in writes nothing here. ⛔ Aligned and MIRRORED in
+-- arc.AuditSecurityEvent (12-archive-tables.sql), or the SWITCH of the archive fails (Msg 4913). The kinds are literals in the queries too.
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SecurityEvent_Document'
+               AND object_id = OBJECT_ID(N'aud.SecurityEvent'))
+BEGIN
+    DECLARE @securityEventIndex nvarchar(max) =
+        N'CREATE INDEX IX_SecurityEvent_Document ON aud.SecurityEvent (EventType, ChangedAt) '
+        + N'WHERE EventType IN (N''DocumentDeleted'', N''DocumentKeyChanged'', N''DocumentVersionMigrated'')'
+        + CASE WHEN CAST(SERVERPROPERTY('EngineEdition') AS int) IN (3, 5, 8)
+               THEN N' WITH (ONLINE = ON)' ELSE N'' END
+        + N' ON ps_AuditByMonth(ChangedAt);';
+    PRINT @securityEventIndex;
+    EXEC sys.sp_executesql @securityEventIndex;
+END
+GO
+
 IF OBJECT_ID(N'aud.PublicationEvent', N'U') IS NULL
 BEGIN
     CREATE TABLE aud.PublicationEvent
