@@ -299,8 +299,9 @@ public sealed partial class RecalculationJob(
         using var shared = CalculationJobCache.Begin(first.DocumentId > 0 ? first.DocumentId : null);
 
         // C05: the months of the claim share what people entered in the year, as in the chain without the queue. The document lock is free
-        // between the months, so the store may hold an older number than the database. That is no wrong result: the boundary of the claim is
-        // older too (ClaimBoundaryAsync), and what was queued meanwhile ends the claim or, when it is parked, makes the store forget.
+        // between the months, so the store may hold an older number than the database. No later month is calculated from it: every write of
+        // an entered cell queues its formulas (IFormulaRecalculationJob), with the automatic recalculation off too, and a waiting formula job
+        // ends the claim after this month (TryContinueInPlaceAsync, 'edit'). What is parked instead makes the store forget (ParkAsync).
         using var ownerYear = first is { DocumentId: > 0, PeriodKey: null } ? formulas.BeginMultiPeriodOwnerSession() : null;
         var started = Stopwatch.GetTimestamp();
         while (true)
