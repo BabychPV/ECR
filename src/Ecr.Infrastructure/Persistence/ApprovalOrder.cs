@@ -70,7 +70,10 @@ public sealed class ApprovalOrder(EcrDbContext db) : IApprovalOrder
     /// Statements that stand before the insert of what a calculation has changed, in the same command: the lock of every document, the look at an open
     /// approval, then the last approval of the document.
     /// </summary>
-    /// <remarks>Without a transaction there is nothing to hold: the entry is visible with its statement.</remarks>
+    /// <remarks>
+    /// Without a transaction there is nothing to hold: the entry is visible with its statement. ⛔ The last approval with TOP, not with MAX: with a condition
+    /// on the maximum the server finds no plan that keeps the seek (error 8622).
+    /// </remarks>
     /// <param name="documents">Query with the column <c>DocumentId</c>; rows may repeat.</param>
     internal static string Enter(string documents) => $"""
         DECLARE @aoDocuments TABLE (DocumentId bigint NOT NULL PRIMARY KEY, ApprovedAt datetime2(3) NULL);
@@ -92,9 +95,10 @@ public sealed class ApprovalOrder(EcrDbContext db) : IApprovalOrder
         UPDATE d
            SET ApprovedAt = l.At
           FROM @aoDocuments AS d
-         CROSS APPLY (SELECT MAX(s.ApprovedAt) AS At
+         CROSS APPLY (SELECT TOP (1) s.ApprovedAt AS At
                         FROM wf.ApprovalState AS s WITH (FORCESEEK)
-                       WHERE s.DocumentId = d.DocumentId AND s.Status = {Approved}) AS l
+                       WHERE s.DocumentId = d.DocumentId AND s.Status = {Approved}
+                       ORDER BY s.ApprovedAt DESC) AS l
          WHERE l.At > ISNULL(d.ApprovedAt, CAST('0001-01-01' AS datetime2(3)));
         """;
 
