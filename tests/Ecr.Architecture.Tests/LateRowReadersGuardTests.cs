@@ -61,6 +61,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Application/Documents/PatchCellsHandler.cs"] = (Use.Writer, 6, "Edited rows; a late row stays editable."),
         ["src/Ecr.Application/Documents/RequiredInputs/GetDocumentRequiredInputsHandler.cs"] = (Use.Shown, 1, "Which required cells of the month are empty."),
         ["src/Ecr.Application/Documents/RequiredInputs/GetRequiredInputsHandler.cs"] = (Use.Shown, 2, "Which required cells of the month are empty."),
+        ["src/Ecr.Application/Documents/StepTableReads.cs"] = (Use.Known, 1, "Number of a row a recorded step of a calculation has read."),
         ["src/Ecr.Application/Documents/ValidateDocumentHandler.cs"] = (Use.Shown, 2, "Issues of the month."),
         ["src/Ecr.Application/Integration/RawData/CellSourceHandler.cs"] = (Use.Known, 1, "Source of one cell the user opened."),
         ["src/Ecr.Application/Permits/Bindings/PreviewPermitBindingHandler.cs"] = (Use.Writer, 1, "Which rows a refresh from the permit would add."),

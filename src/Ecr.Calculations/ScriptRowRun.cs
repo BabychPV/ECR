@@ -158,6 +158,7 @@ internal sealed class ScriptRowRun(
             return Flow.Skip;
         }
 
+        context.ForgetTableReads();
         switch (statement)
         {
             case VarStatement variable:

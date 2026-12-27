@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 import { calcErrorCause } from '@/features/grid/calcError';
+import { catalogMonthName } from '@/shared/format/monthName';
 import { t } from '@/shared/i18n';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { ResizableModal } from '@/shared/ui/ResizableModal';
@@ -13,6 +14,29 @@ export type CalculationSteps = components['schemas']['CalculationStepsDto'];
 
 /** One row step. */
 export type CalculationStep = components['schemas']['CalculationStepDto'];
+
+/** What the step read from another table: one entry per read, however many rows it went over. */
+type StepRead = components['schemas']['CalculationStepReadDto'];
+
+/** "Volume (February), Density": the columns as the person knows them, with the month one holds. */
+function readColumns(read: StepRead): string {
+  return read.columns
+    .map((column) => {
+      const month = column.month === null ? null : catalogMonthName(column.month);
+
+      return month === null ? column.name : `${column.name} (${month})`;
+    })
+    .join(', ');
+}
+
+/** Which rows gave the value: one by its name or number, several by their count. */
+function readRows(read: StepRead): string {
+  if (read.times > 1) return t('document.stepTrace.readTimes', { count: String(read.times) });
+  if (read.row !== null) return read.row;
+  if (read.rowNumber !== null) return t('document.unmatchedRows.row', { row: String(read.rowNumber) });
+
+  return t('document.stepTrace.readRows', { count: String(read.rows) });
+}
 
 /** What to open: the `StepError` issue row. */
 export interface StepTraceTarget {
@@ -144,7 +168,7 @@ export function StepTraceModal({
                       {step.expression}
                     </Code>
                   )}
-                  {step.inputs.length > 0 ? (
+                  {step.inputs.length > 0 || (step.reads ?? []).length > 0 ? (
                     <Table withTableBorder striped data-testid="step-trace-inputs">
                       <Table.Thead>
                         <Table.Tr>
@@ -165,11 +189,40 @@ export function StepTraceModal({
                             <Table.Td>{input.unit ?? ''}</Table.Td>
                           </Table.Tr>
                         ))}
+                        {(step.reads ?? []).map((read, index) => (
+                          <Table.Tr key={`read:${String(index)}`} data-testid="step-trace-read">
+                            <Table.Td>
+                              <Text size="sm">
+                                {[read.table ?? t('document.stepTrace.readTableGone'), readColumns(read)]
+                                  .filter((part) => part !== '')
+                                  .join(' · ')}
+                              </Text>
+                              <Text size="xs" c="dimmed">
+                                {readRows(read)}
+                              </Text>
+                            </Table.Td>
+                            <Table.Td>{read.value ?? '—'}</Table.Td>
+                            <Table.Td>{read.unit ?? ''}</Table.Td>
+                          </Table.Tr>
+                        ))}
                       </Table.Tbody>
                     </Table>
                   ) : (
-                    <Text size="xs" c="dimmed">
-                      {t('document.stepTrace.noInputs')}
+                    !step.readsHidden &&
+                    !step.readsLeftOut && (
+                      <Text size="xs" c="dimmed">
+                        {t('document.stepTrace.noInputs')}
+                      </Text>
+                    )
+                  )}
+                  {step.readsLeftOut && (
+                    <Text size="xs" c="dimmed" data-testid="step-trace-reads-left-out">
+                      {t('document.stepTrace.readsLeftOut')}
+                    </Text>
+                  )}
+                  {step.readsHidden && (
+                    <Text size="xs" c="dimmed" data-testid="step-trace-reads-hidden">
+                      {t('document.stepTrace.readsHidden')}
                     </Text>
                   )}
                 </Stack>

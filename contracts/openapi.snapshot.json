@@ -4558,6 +4558,26 @@
               }
             ]
           },
+          "reads": {
+            "description": "What the step read from other tables; `null` - nothing, or nothing this reader may see.",
+            "items": {
+              "$ref": "#/components/schemas/CalculationStepReadDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "readsHidden": {
+            "default": false,
+            "description": "The step also read data this reader may not see. It is not named.",
+            "type": "boolean"
+          },
+          "readsLeftOut": {
+            "default": false,
+            "description": "The step read more than its record keeps.",
+            "type": "boolean"
+          },
           "stepCode": {
             "description": "Код кроку (формула чи вихід).",
             "type": "string"
@@ -4628,6 +4648,97 @@
           "code",
           "value",
           "unit"
+        ],
+        "type": "object"
+      },
+      "CalculationStepReadColumnDto": {
+        "description": "A column a step read.",
+        "properties": {
+          "month": {
+            "description": "The month it holds; `null` - it is not a column of a month.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "name": {
+            "description": "Its name in the template.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "month"
+        ],
+        "type": "object"
+      },
+      "CalculationStepReadDto": {
+        "description": "What a step of a calculation read from another table, one entry per read (never one per row).",
+        "properties": {
+          "columns": {
+            "description": "Columns the value is made of; empty - rows were counted.",
+            "items": {
+              "$ref": "#/components/schemas/CalculationStepReadColumnDto"
+            },
+            "type": "array"
+          },
+          "row": {
+            "description": "Name of the row, when there was one and it has a name.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rowNumber": {
+            "description": "Its number on the sheet, when it has no name; `null` - several rows, or the row is gone.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "rows": {
+            "description": "Rows that counted, also those with an empty cell.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "table": {
+            "description": "Name of the table; `null` - the document has it no more.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "times": {
+            "description": "More than one - the read was repeated with different results.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "unit": {
+            "description": "Unit of a single cell.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "description": "What the formula got; `null` - nothing, or different values each time.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "table",
+          "columns",
+          "rows",
+          "row",
+          "rowNumber",
+          "value",
+          "unit",
+          "times"
         ],
         "type": "object"
       },
