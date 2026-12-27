@@ -22,9 +22,9 @@ public sealed partial class MaterializeCellBindingTests
     [Trait("Finding", "P61")]
     public async Task The_last_number_stays_when_its_binding_or_source_is_taken_away(bool source)
     {
-        var stand = await YearLayoutStandAsync(yearLayout: false, documents: 1, months: 1, TableLayoutKind.PerPeriodInstance);
+        var stand = await YearLayoutStandAsync(yearLayout: false, documents: 1, months: 1);
         await using var cleanup = stand;
-        var column = stand.Chain.ColumnDefIds[1];
+        var column = stand.Month(1);
         var binding = await stand.BindColumnAsync(column, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
         await stand.PointsAsync(Local2026, 31 * 24, _ => 1m);
         await using var provider = await YearProviderAsync();

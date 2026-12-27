@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/MaterializeCellBindingTests.TypedBeforeBinding.cs
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Documents;
@@ -33,9 +34,9 @@ public sealed partial class MaterializeCellBindingTests
     [Trait("Finding", "binding-look")]
     public async Task A_number_whose_save_ends_after_the_look_of_the_first_fold_stays(bool ofYear, bool afterPlan)
     {
-        var stand = ofYear ? await RowOfMarchAsync(documents: 1) : await YearLayoutStandAsync(yearLayout: false, documents: 1, months: 3, TableLayoutKind.PerPeriodInstance);
+        var stand = ofYear ? await RowOfMarchAsync(documents: 1) : await YearLayoutStandAsync(yearLayout: false, documents: 1, months: 3);
         await using var cleanup = stand;
-        var column = stand.Chain.ColumnDefIds[1];
+        var column = ofYear ? stand.Chain.ColumnDefIds[1] : stand.Month(3);
         var kept = ofYear ? 1 : 3;
         var binding = await stand.BindColumnAsync(column, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
         await stand.Db.CellSourceBindings.Where(b => b.Id == binding.Id).ExecuteUpdateAsync(s => s.SetProperty(b => b.CreatedAt, DateTime.UtcNow));
@@ -64,18 +65,28 @@ public sealed partial class MaterializeCellBindingTests
         Assert.Equal((202600 + kept, CellOverrideSourceKind.Pi), (mark.PeriodKeyValue, mark.SourceKind));
     }
 
-    /// <summary>Control: what a person has emptied is given to the source, also in the first fold of the binding.</summary>
-    [Fact]
+    /// <summary>Control: what a person has emptied, or given back to the source, is the source's, also in the first fold of the binding.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "binding-look")]
-    public async Task A_cell_emptied_before_it_was_bound_is_filled_by_the_first_fold()
+    public async Task A_cell_a_person_does_not_hold_is_filled_by_the_first_fold(bool givenBack)
     {
-        var stand = await YearLayoutStandAsync(yearLayout: false, documents: 1, months: 3, TableLayoutKind.PerPeriodInstance);
+        var stand = await YearLayoutStandAsync(yearLayout: false, documents: 1, months: 3);
         await using var cleanup = stand;
-        var column = stand.Chain.ColumnDefIds[1];
+        var column = stand.Month(3);
         await EnterAsync(stand, column, 5m, month: 3);
-        await EnterAsync(stand, column, number: null, month: 3);
+        if (givenBack)
+        {
+            await EnterAsync(stand, column, 700m, CellChangeOrigins.SourceRestored, month: 3);
+        }
+        else
+        {
+            await EnterAsync(stand, column, number: null, month: 3);
+        }
+
         var binding = await stand.BindColumnAsync(column, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
         await stand.Db.CellSourceBindings.Where(b => b.Id == binding.Id).ExecuteUpdateAsync(s => s.SetProperty(b => b.CreatedAt, DateTime.UtcNow));
         stand.Db.ChangeTracker.Clear();
