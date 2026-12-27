@@ -2,7 +2,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.GasComposition;
+using Ecr.Application.Registries.Flert;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -179,6 +183,72 @@ public sealed class GasCompositionApiTests(SqlServerFixture sql)
         await AssertProblemAsync(delete, HttpStatusCode.Conflict, "err.ECR-REG-0409.managedByGasComposition");
 
         await OkAsync(await editor.DeleteAsync(Url($"streams/{streamEntryId}")), app);
+    }
+
+    /// <summary>
+    /// H06: a sheet whose formula reads the composition is being approved: the approval holds the sheet and is not committed yet. A change of
+    /// the composition of that month at this moment waits for it and is refused like one that comes a second later; the approved number keeps
+    /// the composition it was calculated with.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H06")]
+    public async Task A_composition_changed_while_a_month_that_reads_it_is_being_approved_is_refused()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var editor = await SignedInAsync(app, ["GasComposition.View", "GasComposition.Edit"]);
+        var created = await OkAsync(await editor.PostAsJsonAsync(Url("streams"), Stream($"Approved stream {Guid.NewGuid():N}"[..30])), app);
+        var streamEntryId = created.GetProperty("stream").GetProperty("id").GetInt64();
+        var first = await OkAsync(await editor.PostAsJsonAsync(Url($"streams/{streamEntryId}/versions"),
+            Version("Winter", "2026-01-01", ("Methane", 97m))), app);
+        var versionId = Assert.Single(Versions(first, "Winter")).GetProperty("id").GetInt64();
+
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(rowCount: 1);
+        var formulaId = await SubmittedReaderAsync(doc);
+        try
+        {
+            await using var approving = Context();
+            await using var transaction = await approving.Database.BeginTransactionAsync();
+            await new SheetEditGate(approving).EnterSubmitAsync(doc.DocumentId, doc.SheetDefId, doc.PeriodKey, CancellationToken.None);
+            var sheet = await approving.ApprovalStates.SingleAsync(s => s.DocumentId == doc.DocumentId);
+            sheet.Approve(1, DateTime.UtcNow);
+            await approving.SaveChangesAsync();
+
+            var change = editor.PutAsJsonAsync(Url($"versions/{versionId}"), Update("2026-01-01", ("Methane", 90m)));
+            await Task.WhenAny(change, Task.Delay(TimeSpan.FromSeconds(3)));
+            await transaction.CommitAsync();
+
+            using var answer = await change;
+            await AssertProblemAsync(answer, HttpStatusCode.Conflict, GasCompositionRules.LockedKey);
+            var now = await OkAsync(await editor.GetAsync(Url($"streams/{streamEntryId}")), app);
+            var version = Assert.Single(Assert.Single(now.GetProperty("cases").EnumerateArray()).GetProperty("versions").EnumerateArray());
+            var component = Assert.Single(version.GetProperty("components").EnumerateArray());
+            Assert.Equal(97m, Dec(component.GetProperty("molPct")));
+        }
+        finally
+        {
+            // The database is shared: an approved month that reads the composition would refuse the changes of the other tests.
+            await using var db = Context();
+            await db.RegistryUses.Where(u => u.SourceKind == RegistryUse.TemplateFormulaSource && u.SourceId == formulaId).ExecuteDeleteAsync();
+        }
+    }
+
+    /// <summary>The sheet of the document has a formula that reads the composition, and is submitted.</summary>
+    private async Task<int> SubmittedReaderAsync(TestDocument doc)
+    {
+        await using var db = Context();
+        var composition = await db.RegistryDefs.Where(d => d.SystemRole == FlertCompositionSchema.CompositionRole).Select(d => d.Id).SingleAsync();
+        var formula = new FormulaDef(doc.TableDefId, FormulaScope.Column, "1", ExpressionDialect.Template);
+        formula.AssignColumn(doc.ColumnDefIds[1]);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync();
+        db.RegistryUses.Add(RegistryUse.ForTemplateFormula(formula.Id, composition, "MOL_PCT"));
+        var sheet = new ApprovalState(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value);
+        sheet.Submit(1, DateTime.UtcNow);
+        db.ApprovalStates.Add(sheet);
+        await db.SaveChangesAsync();
+        return formula.Id;
     }
 
     /// <summary>`decimal` на дроті — рядок (`DecimalAsStringJsonConverter`), повної точності.</summary>
