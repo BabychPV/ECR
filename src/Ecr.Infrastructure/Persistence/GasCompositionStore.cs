@@ -542,15 +542,19 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
 
     /// <summary>
     /// Locked months with results of the methodologies, live or in the archive, and with archived tables of a template formula. A year that was moved to
-    /// the archive has neither results nor tables among the live ones, but its approvals and its periods stay where they were. One command.
+    /// the archive has neither results nor tables among the live ones, but its approvals and its periods stay where they were. One command: the live
+    /// months are asked before the archive, so a month that is moved there meanwhile is in the second answer.
     /// </summary>
     /// <remarks>
     /// First one look for each version and month: a version without a result in a month is not asked for again, so a list nobody used costs no look at a
-    /// document. In the months left the first locked document that read a list answers. A document is passed over by one look for each version used in
-    /// that month, and only one that has such results, perhaps of older runs, is asked for those of its current run. So the price follows the months,
+    /// document. In the months left the first locked document that read a list answers. The approvals are read once, not for each document of each
+    /// month: in a month that is not closed only the approved documents are looked at, and in a project without a current run in the month none.
+    /// Such a document is passed over by one look for each version used in that month, and only one that has such results, perhaps of older runs, is
+    /// asked for those of its current run. So the price follows the months,
     /// the versions and, where the versions were used, the documents, not the results. A month with the mark of a finished copy is read in the
     /// archive, any other among the live results, as in <c>arc.v_CalcResultEff</c>. Archived tables count in any
-    /// copy: one that a broken move left behind can lock a month too many, never one too few.
+    /// copy: one that a broken move left behind can lock a month too many, never one too few. The parts are kept in temporary tables, not in table
+    /// variables: the server then knows how many rows they have, and joins the documents and the periods once instead of for each row.
     /// <para>
     /// H05: a row with <see cref="CameBack"/> says that a return from the archive took its copy away since the question began. The run of the return
     /// notes its last month in the transaction that empties the archive, so this part sees both or neither.
@@ -570,8 +574,8 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
                 DECLARE @asked datetime2(3) = DATEADD(millisecond, -{ago}, SYSUTCDATETIME());
                 DECLARE @read TABLE (Id int NOT NULL PRIMARY KEY);
                 INSERT INTO @read (Id) SELECT DISTINCT CAST(j.[value] AS int) FROM OPENJSON({read}) AS j;
-                DECLARE @used TABLE (PeriodKey int NOT NULL, Id int NOT NULL, PRIMARY KEY (PeriodKey, Id));
-                INSERT INTO @used (PeriodKey, Id)
+                CREATE TABLE #used (PeriodKey int NOT NULL, Id int NOT NULL, PRIMARY KEY (PeriodKey, Id));
+                INSERT INTO #used (PeriodKey, Id)
                 SELECT k.PeriodKey, v.Id
                   FROM (SELECT DISTINCT p.PeriodKey FROM doc.Period AS p) AS k
                  CROSS JOIN @read AS v
@@ -579,30 +583,57 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
                    AND EXISTS (SELECT 1 FROM calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_Version (MethodologyVersionId, PeriodKey)))
                                 WHERE r.MethodologyVersionId = v.Id AND r.PeriodKey = k.PeriodKey);
 
-                SELECT p.PeriodKey, p.PeriodStart, p.PeriodEnd, CAST(CASE WHEN p.State = {closed} THEN 1 ELSE 0 END AS bit) AS Closed
-                  FROM (SELECT DISTINCT PeriodKey FROM @used) AS k
+                SELECT DISTINCT s.PeriodKey, d.ProjectId, s.DocumentId
+                  INTO #approved
+                  FROM wf.ApprovalState AS s
+                  JOIN doc.Document AS d ON d.Id = s.DocumentId
+                 WHERE s.SheetCopyId IS NULL AND s.Status = {approved} AND s.PeriodKey IN (SELECT v.PeriodKey FROM #used AS v);
+                CREATE UNIQUE CLUSTERED INDEX IX_approved ON #approved (PeriodKey, ProjectId, DocumentId);
+
+                DECLARE @locked TABLE (PeriodKey int NOT NULL, PeriodStart date NOT NULL, PeriodEnd date NOT NULL, Closed bit NOT NULL);
+                INSERT INTO @locked (PeriodKey, PeriodStart, PeriodEnd, Closed)
+                SELECT p.PeriodKey, p.PeriodStart, p.PeriodEnd, 1
+                  FROM (SELECT DISTINCT PeriodKey FROM #used) AS k
                   JOIN doc.Period AS p ON p.PeriodKey = k.PeriodKey
-                 WHERE EXISTS (
-                           SELECT 1
-                             FROM doc.Document AS d
-                            WHERE d.ProjectId = p.ProjectId
-                              AND (p.State = {closed}
-                                   OR EXISTS (SELECT 1 FROM wf.ApprovalState AS s
-                                               WHERE s.DocumentId = d.Id AND s.PeriodKey = p.PeriodKey AND s.SheetCopyId IS NULL AND s.Status = {approved}))
-                              AND EXISTS (SELECT 1
-                                            FROM @used AS v
-                                            JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_Lookup (PeriodKey, DocumentId, MethodologyVersionId)))
-                                              ON r.PeriodKey = p.PeriodKey AND r.DocumentId = d.Id AND r.MethodologyVersionId = v.Id
-                                           WHERE v.PeriodKey = p.PeriodKey)
-                              AND EXISTS (SELECT 1
-                                            FROM calc.CalculationRun AS n WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
-                                            JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
-                                              ON r.PeriodKey = p.PeriodKey AND r.DocumentId = d.Id AND r.CalculationRunId = n.Id
-                                           WHERE n.ProjectId = p.ProjectId AND n.PeriodKey = p.PeriodKey AND n.Status = N'Current'
-                                             AND (n.DocumentId = d.Id OR n.DocumentId IS NULL)
-                                             AND r.MethodologyVersionId IN (SELECT v.Id FROM @used AS v WHERE v.PeriodKey = p.PeriodKey)))
+                 CROSS APPLY (SELECT TOP (1) 1 AS Found FROM doc.Document AS d
+                               WHERE d.ProjectId = p.ProjectId
+                                 AND EXISTS (SELECT 1
+                                              FROM #used AS v
+                                              JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_Lookup (PeriodKey, DocumentId, MethodologyVersionId)))
+                                                ON r.PeriodKey = p.PeriodKey AND r.DocumentId = d.Id AND r.MethodologyVersionId = v.Id
+                                             WHERE v.PeriodKey = p.PeriodKey)
+                                 AND EXISTS (SELECT 1
+                                              FROM calc.CalculationRun AS n WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                              JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                                                ON r.PeriodKey = p.PeriodKey AND r.DocumentId = d.Id AND r.CalculationRunId = n.Id
+                                             WHERE n.ProjectId = p.ProjectId AND n.PeriodKey = p.PeriodKey AND n.Status = N'Current'
+                                               AND (n.DocumentId = d.Id OR n.DocumentId IS NULL)
+                                               AND r.MethodologyVersionId IN (SELECT v.Id FROM #used AS v WHERE v.PeriodKey = p.PeriodKey))) AS f
+                 WHERE p.State = {closed}
+                   AND EXISTS (SELECT 1 FROM calc.CalculationRun AS n WHERE n.ProjectId = p.ProjectId AND n.PeriodKey = p.PeriodKey AND n.Status = N'Current')
                  UNION ALL
-                SELECT DISTINCT p.PeriodKey, p.PeriodStart, p.PeriodEnd, CAST(CASE WHEN p.State = {closed} THEN 1 ELSE 0 END AS bit) AS Closed
+                SELECT p.PeriodKey, p.PeriodStart, p.PeriodEnd, 0
+                  FROM (SELECT DISTINCT PeriodKey FROM #used) AS k
+                  JOIN doc.Period AS p ON p.PeriodKey = k.PeriodKey
+                 CROSS APPLY (SELECT TOP (1) 1 AS Found FROM #approved AS s
+                               WHERE s.ProjectId = p.ProjectId AND s.PeriodKey = p.PeriodKey
+                                 AND EXISTS (SELECT 1
+                                              FROM #used AS v
+                                              JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_Lookup (PeriodKey, DocumentId, MethodologyVersionId)))
+                                                ON r.PeriodKey = p.PeriodKey AND r.DocumentId = s.DocumentId AND r.MethodologyVersionId = v.Id
+                                             WHERE v.PeriodKey = p.PeriodKey)
+                                 AND EXISTS (SELECT 1
+                                              FROM calc.CalculationRun AS n WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                              JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                                                ON r.PeriodKey = p.PeriodKey AND r.DocumentId = s.DocumentId AND r.CalculationRunId = n.Id
+                                             WHERE n.ProjectId = p.ProjectId AND n.PeriodKey = p.PeriodKey AND n.Status = N'Current'
+                                               AND (n.DocumentId = s.DocumentId OR n.DocumentId IS NULL)
+                                               AND r.MethodologyVersionId IN (SELECT v.Id FROM #used AS v WHERE v.PeriodKey = p.PeriodKey))) AS f
+                 WHERE p.State <> {closed}
+                   AND EXISTS (SELECT 1 FROM calc.CalculationRun AS n WHERE n.ProjectId = p.ProjectId AND n.PeriodKey = p.PeriodKey AND n.Status = N'Current');
+
+                SELECT a.PeriodKey, a.DocumentId, a.SheetDefId, a.SheetCopyId
+                  INTO #archived
                   FROM (SELECT DISTINCT r.PeriodKey, r.DocumentId, CAST(NULL AS int) AS SheetDefId, CAST(NULL AS bigint) AS SheetCopyId
                           FROM arc.CalculationResult AS r
                          WHERE r.MethodologyVersionId IN (SELECT v.Id FROM @read AS v)
@@ -614,7 +645,12 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
                           JOIN cfg.TableDef AS t ON t.Id = f.TableDefId
                           JOIN arc.TableInstance AS i ON i.TableDefId = t.Id
                          WHERE u.SourceKind = {RegistryUse.TemplateFormulaSource}
-                           AND u.RegistryDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({ids}) AS j)) AS used
+                           AND u.RegistryDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({ids}) AS j)) AS a;
+
+                SELECT l.PeriodKey, l.PeriodStart, l.PeriodEnd, l.Closed FROM @locked AS l
+                 UNION ALL
+                SELECT DISTINCT p.PeriodKey, p.PeriodStart, p.PeriodEnd, CAST(CASE WHEN p.State = {closed} THEN 1 ELSE 0 END AS bit) AS Closed
+                  FROM #archived AS used
                   JOIN doc.Document AS d ON d.Id = used.DocumentId
                   JOIN doc.Period AS p ON p.ProjectId = d.ProjectId AND p.PeriodKey = used.PeriodKey
                  WHERE p.State = {closed}

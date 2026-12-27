@@ -23,16 +23,21 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <remarks>
 /// Mutations in <c>GasCompositionStore</c>: take <c>arc.CalculationResult</c> out of <c>OtherLocksAsync</c> - the cases of a methodology are red; take
 /// <c>arc.TableInstance</c> out - the cases of a formula are red; put every version into <c>@used</c> without the look at the results - the two
-/// lists nobody used are over the ceiling.
+/// lists nobody used are over the ceiling; look for the approval document by document - the used lists are over it because of the other project.
+/// <para>A database of its own: 480 000 results are too many for the log of the shared one.</para>
 /// </remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "D-476")]
 public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestOutputHelper output)
+    : IClassFixture<SqlServerFixture>
 {
     private const int SetUpSeconds = 300;
 
-    /// <summary>A question takes a few thousand pages; a look at every document of every month for each version takes tens of thousands.</summary>
+    /// <summary>
+    /// A question takes a few thousand pages; a look at every document of every month for each version, or at the approvals of every document of
+    /// the other projects, takes tens of thousands.
+    /// </summary>
     private const int MostPages = 10_000;
 
     private static readonly DateTime Now = new(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
@@ -159,7 +164,7 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
 
     /// <summary>
     /// 200 documents with twelve months of 200 results each, six months approved. The documents that read the list come last, so a look for the
-    /// first one passes all the others.
+    /// first one passes all the others. Another project has 1 000 documents approved in the same six months and no result: it adds next to nothing.
     /// </summary>
     [Fact]
     public async Task The_question_reads_the_months_and_not_every_result()
@@ -182,14 +187,23 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
         var amongTen = await ReadByVersionsAsync(db, 9);
         db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(reads, "F1", amongTen, "X"));
         await db.SaveChangesAsync();
-        await db.Periods.Where(p => p.ProjectId == doc.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Open));
+        var foreign = await builder.BuildAsync(ct: CancellationToken.None);
+        for (var month = 2; month <= 12; month++)
+        {
+            await builder.AddPeriodAsync(foreign, new PeriodKey((foreign.PeriodKey.Value / 100 * 100) + month));
+        }
+
+        await db.Periods.Where(p => p.ProjectId == doc.ProjectId || p.ProjectId == foreign.ProjectId)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Open));
         try
         {
-            // In portions: the log of the shared test database has a ceiling (TestDatabaseSizeTests).
+            // In portions: the log of a test database has a ceiling (TestDatabaseSizeTests).
             for (var portion = 0; portion < 20; portion++)
             {
                 await DocumentsAsync(db, doc, portion < 8 ? other : reads);
             }
+
+            await ApprovedDocumentsAsync(db, foreign, 1_000);
 
             Assert.Equal(480_000, await db.CalculationResults.CountAsync(r => r.MethodologyVersionId == reads || r.MethodologyVersionId == other));
             await db.Database.ExecuteSqlAsync($"UPDATE STATISTICS calc.CalculationResult; UPDATE STATISTICS wf.ApprovalState; UPDATE STATISTICS calc.CalculationRun;");
@@ -201,6 +215,7 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
         }
         finally
         {
+            await RemoveDocumentsAsync(db, foreign);
             await RemoveDocumentsAsync(db, doc);
         }
     }
@@ -388,6 +403,25 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
             """);
     }
 
+    /// <summary>So many documents without a run, the sheet approved in the first six months.</summary>
+    private static Task<int> ApprovedDocumentsAsync(EcrDbContext db, TestDocument doc, int documents)
+    {
+        var half = (doc.PeriodKey.Value / 100 * 100) + 6;
+        return db.Database.ExecuteSqlAsync($"""
+            INSERT INTO doc.Document (ProjectId, BusinessKey, NameL10n, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+            SELECT d.ProjectId, CONCAT(N'GF_', n.i), d.NameL10n, d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, d.TemplateId
+              FROM doc.Document AS d
+             CROSS JOIN (SELECT TOP ({documents}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_columns) AS n
+             WHERE d.Id = {doc.DocumentId};
+
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt)
+            SELECT d.Id, {doc.SheetDefId}, p.PeriodKey, 2, {Now}
+              FROM doc.Document AS d
+              JOIN doc.Period AS p ON p.ProjectId = d.ProjectId
+             WHERE d.ProjectId = {doc.ProjectId} AND d.Id <> {doc.DocumentId} AND p.PeriodKey <= {half};
+            """);
+    }
+
     /// <summary>Does something once, right before the command that asks the archive.</summary>
     private sealed class BeforeTheArchiveIsAsked(Func<Task> act) : DbCommandInterceptor
     {
@@ -406,14 +440,14 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
         }
     }
 
-    /// <summary>The database is shared: so many results would change what the tests after this one measure.</summary>
+    /// <summary>So many results would change what the tests after this one measure.</summary>
     private static Task<int> RemoveDocumentsAsync(EcrDbContext db, TestDocument doc)
         => db.Database.ExecuteSqlAsync($"""
             DECLARE @ids TABLE (Id bigint NOT NULL PRIMARY KEY);
             WHILE 1 = 1
             BEGIN
                 DELETE FROM @ids;
-                INSERT INTO @ids (Id) SELECT TOP (10) Id FROM doc.Document WHERE ProjectId = {doc.ProjectId} AND Id <> {doc.DocumentId};
+                INSERT INTO @ids (Id) SELECT TOP (5) Id FROM doc.Document WHERE ProjectId = {doc.ProjectId} AND Id <> {doc.DocumentId};
                 IF @@ROWCOUNT = 0 BREAK;
                 DELETE x FROM calc.CalculationResult AS x JOIN @ids AS i ON i.Id = x.DocumentId;
                 DELETE x FROM calc.CalculationRun AS x JOIN @ids AS i ON i.Id = x.DocumentId;
