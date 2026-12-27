@@ -46,6 +46,8 @@ public sealed partial class CrossSheetFormulaRecalculationTests
         Assert.True(step.Fired, $"Sheet B was not approved during the submission: {(int)status} {body}");
         Assert.True(status == HttpStatusCode.Conflict, $"The submission: {(int)status} {body}\n{app.ErrorsText}");
         Assert.Equal("err.ECR-CALC-0409.sheetsChangedMeanwhile", MessageKey(body));
+        Assert.False(JsonDocument.Parse(body).RootElement.TryGetProperty("sheetDefId", out _), body);
+        Assert.False(JsonDocument.Parse(body).RootElement.TryGetProperty("periodKey", out _), body);
         Assert.Contains(
             "Nothing was saved", JsonDocument.Parse(body).RootElement.GetProperty("detail").GetString(), StringComparison.Ordinal);
         await ExpectSheetBAsync(app, client, s, out1: 15m, out2: 0m).ConfigureAwait(true);

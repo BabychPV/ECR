@@ -112,6 +112,10 @@ public sealed class ApprovedSheetsPassTests
 
         Assert.Equal("ECR-CALC-0409", refused.ErrorCode);
         Assert.Equal("err.ECR-CALC-0409.sheetsChangedMeanwhile", refused.Details?["messageKey"]);
+
+        // The answer goes to a person whose role may have other sheets and months: it tells the document of the request only.
+        Assert.Equal(["documentId", "messageKey"], refused.Details!.Keys.Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(Period.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), refused.Message, StringComparison.Ordinal);
         Assert.Empty(Written());
 
         ApprovedWhenRead(after);

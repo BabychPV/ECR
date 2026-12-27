@@ -98,6 +98,24 @@ public sealed class DocumentVersionMovesTests
         await world.Access.DidNotReceive().ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>()).ConfigureAwait(true);
     }
 
+    /// <summary>The first month of a move follows the months of the role, as the columns do: it is named when the role has it, else there is none.</summary>
+    /// <remarks>Mutation: <c>FromPeriodKey</c> as the record has it.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Finding", "F191")]
+    [InlineData(209907, null)]
+    [InlineData(209910, 209910)]
+    public async Task The_first_month_of_a_move_is_one_of_the_months_of_the_role(int from, int? named)
+    {
+        const int October = 209910;
+        var world = new World(denied: false, Entry(new VersionMoveRecord(TemplateId, true, "1", "2", from, [], 0)));
+        world.ReadBy(NarrowedReader.Of(October, October), October);
+
+        var move = Assert.Single((await world.Handler.HandleAsync(DocumentId, October, year: false, CancellationToken.None)).Moves);
+
+        Assert.Equal(("1", "2", named), (move.FromVersion, move.ToVersion, move.FromPeriodKey));
+    }
+
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Finding", "F191")]
@@ -214,5 +232,13 @@ public sealed class DocumentVersionMovesTests
         public IAccessDecisionService Access { get; } = Substitute.For<IAccessDecisionService>();
 
         public GetDocumentVersionMovesHandler Handler { get; }
+
+        /// <summary>Another reader, whose role has only this month.</summary>
+        public void ReadBy(AccessProfile reader, int month)
+        {
+            Access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>()).Returns(reader);
+            Access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>())
+                .Returns(call => call.ArgAt<int>(2) == month ? EditDecision.Allow() : EditDecision.Deny(EditDenyReason.NoGrant));
+        }
     }
 }
