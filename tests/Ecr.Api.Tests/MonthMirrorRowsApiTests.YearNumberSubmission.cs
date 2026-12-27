@@ -159,14 +159,23 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>
-    /// F243: January is being submitted and has worked out the number of the year; October is approved before it is written. The answer is that of another
-    /// sheet approved meanwhile: nothing was saved, and the same submission goes through then.
+    /// F243: January is being submitted and has worked out the number of the year, 10 instead of the old 8; October is approved before the submission has
+    /// the locks of the other months. The number is worked out again under them, so the submission knows the approval and goes through: a number made of
+    /// months only is 10, one that also reads a registry stays the 8 the approved October shows.
     /// </summary>
-    [Fact]
+    /// <remarks>
+    /// No month can be approved after that, so a submission is never refused because of a month. It is refused because of another sheet, and says so:
+    /// <see cref="CrossSheetFormulaRecalculationTests.A_submission_refused_because_another_sheet_was_approved_says_so_and_goes_through_the_second_time"/>.
+    /// </remarks>
+    /// <param name="readsRegistry">The number reads a registry beside October.</param>
+    /// <param name="expected">The number January is submitted with.</param>
+    [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "F243")]
-    public async Task January_refused_because_another_month_was_approved_during_its_submission_says_so()
+    [InlineData(false, 10)]
+    [InlineData(true, 8)]
+    public async Task January_is_submitted_with_the_right_number_when_october_was_approved_during_its_submission(bool readsRegistry, int expected)
     {
         var step = new OtherMonthsStep();
         await OnYearlyPageAsync(
@@ -181,20 +190,17 @@ public sealed partial class MonthMirrorRowsApiTests
                     approved = true;
                 };
 
-                var text = await ExpectAsync(app, HttpStatusCode.Conflict, SubmitMonthAsync(client, s, Jan)).ConfigureAwait(true);
-
-                Assert.True(approved, "October was not approved during the submission: " + text);
-                Assert.Contains("\"err.ECR-CALC-0409.sheetsChangedMeanwhile\"", text, StringComparison.Ordinal);
-                Assert.Equal((Jan, s.RowKey, 8m), Assert.Single(await CalculatedAsync(s, "YF").ConfigureAwait(true)));
-                Assert.Empty(await SubmittedMonthsAsync(s).ConfigureAwait(true));
-
                 await ExpectAsync(app, HttpStatusCode.NoContent, SubmitMonthAsync(client, s, Jan)).ConfigureAwait(true);
+
+                Assert.True(approved, "October was not approved during the submission");
+                Assert.Equal((Jan, s.RowKey, (decimal)expected), Assert.Single(await CalculatedAsync(s, "YF").ConfigureAwait(true)));
+                Assert.Equal(expected, (await FrozenAsync(s).ConfigureAwait(true)).OfYear);
                 Assert.Equal([Jan], await SubmittedMonthsAsync(s).ConfigureAwait(true));
             },
             databaseQueue: true,
             beforeStart: async s =>
             {
-                await AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula: false, source: "M10").ConfigureAwait(false);
+                await AddYearFormulaAsync(s, "YF", readsRegistry, monthFormula: false, source: "M10").ConfigureAwait(false);
                 await OldNumberOfTheYearAsync(s, Oct, "M10").ConfigureAwait(false);
             },
             services: _ => services => StepAtOtherMonths.Register(services, step)).ConfigureAwait(true);
