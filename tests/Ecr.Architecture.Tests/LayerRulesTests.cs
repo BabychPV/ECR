@@ -182,8 +182,8 @@ public sealed class LayerRulesTests
         ("src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs", "SqlQuery<WrittenColumn>", 1),
         ("src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs", "SqlQuery<ColumnOfVersion>", 1),
 
-        // At most two rows for each sheet of one document; a sheet left out would be approved without a word about it.
-        ("src/Ecr.Infrastructure/Persistence/ChangedInputStore.cs", "SqlQuery<OwnMonth>", 1),
+        // At most two rows for each table of one document; a table left out would let its sheet be approved without a word about it.
+        ("src/Ecr.Infrastructure/Persistence/ChangedInputStore.cs", "SqlQuery<OwnTable>", 1),
 
         // One row for each column changed in another month of the year; one left out could name the wrong person.
         ("src/Ecr.Infrastructure/Persistence/ChangedInputStore.cs", "SqlQuery<OtherMonth>", 1),

@@ -72,6 +72,9 @@ public sealed partial class ProjectTemplateVersionB74GuardTests
         // rule as 99-epilogue.sql), not for the version of a month: neither VersionOf nor the timeline answers that. Goes with such documents.
         ["Ecr.Infrastructure.Persistence.RowMonthFill"] = 1,
         ["Ecr.Infrastructure.Jobs.MonthRowsCheck"] = 1,
+
+        // The same question about the document of a job (RecalculationJob.SwitchedMonth.cs, DocumentExistsAsync): its template only, never a version.
+        ["Ecr.Infrastructure.Jobs.RecalculationJob"] = 1,
     };
 
     /// <summary>Сирий SQL: файл → кількість читань/записів <c>doc.Project.TemplateVersionId</c>.</summary>
