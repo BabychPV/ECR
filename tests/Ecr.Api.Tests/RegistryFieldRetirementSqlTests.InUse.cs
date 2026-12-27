@@ -164,6 +164,15 @@ public sealed partial class RegistryFieldRetirementSqlTests
 
         Assert.Equal("err.ECR-REG-0422.retireRead", refused.Details!["messageKey"]);
         Assert.Contains(code + " v2.0", (string)refused.Details["reader"]!, StringComparison.Ordinal);
+
+        // The list of who uses the field, for a version that reads something behind it, goes by the same rule.
+        await using var read = Context();
+        var versionId = await read.MethodologyVersions.Where(v => v.MethodologyId == methodologyId && v.Version == "2.0").Select(v => v.Id).SingleAsync();
+        read.RegistryUses.Add(RegistryUse.ForMethodologyFormula(versionId, "SCRIPT", registry.Id, fieldPath: "Area.Name"));
+        await read.SaveChangesAsync();
+        var usage = await new Ecr.Infrastructure.Persistence.RegistryStore(read)
+            .FindFieldChainConsumersAsync(registry.Id, ["Area"], [], 10, CancellationToken.None);
+        Assert.Contains(usage.Items, i => i.Label.StartsWith(code + " v2.0", StringComparison.Ordinal));
     }
 
     private async Task<Exception?> TryRetireAsync(RegistryDef registry)

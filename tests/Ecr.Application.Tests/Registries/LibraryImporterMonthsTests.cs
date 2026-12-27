@@ -72,6 +72,16 @@ public sealed class LibraryImporterMonthsTests
         Assert.Contains(faults, f => f.Version.Id == 21);
     }
 
+    /// <summary>A calculation without a document takes the version of the day of each row: the rows of 1 to 14 March use the first version.</summary>
+    [Fact]
+    public async Task A_version_that_ends_inside_an_unapproved_month_is_named()
+    {
+        var faults = await FaultsAsync(
+            "2099-03-01", new DateOnly(2099, 3, 1), 1, (21, new DateOnly(2099, 1, 1)), (22, new DateOnly(2099, 3, 15))).ConfigureAwait(true);
+
+        Assert.Contains(faults, f => f.Version.Id == 21);
+    }
+
     private static Task<IReadOnlyList<ImporterDay>> FaultsAsync(string unapproved, bool hasLaterVersion, DateOnly edition)
         => hasLaterVersion
             ? FaultsAsync(unapproved, edition, 1, (21, new DateOnly(2099, 1, 1)), (22, new DateOnly(2099, 6, 1)))
