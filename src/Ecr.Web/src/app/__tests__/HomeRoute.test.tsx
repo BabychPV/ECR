@@ -10,7 +10,7 @@ import { PageDescriptionContext } from '@/shared/ui/pageDescription';
 import { theme } from '@/shared/theme/theme';
 
 /**
- * ✎ P-1124-3 (D-NEW): роль без `Document.View`, але з `Report.ViewRegulatory` (вбудована `ReportViewer`) на головній
+ * ✎ P-1124-3 (D-609): роль без `Document.View`, але з `Report.ViewRegulatory` (вбудована `ReportViewer`) на головній
  * бачить пояснення «звіти — у SSRS», а не відмову переліку документів (зрізів у застосунку більше немає).
  *
  * ⛔ МУТАЦІЙНИЙ ДОКАЗ: у `HomeRoute` замінити умову на `false` — тест «роль переглядача звітів…» червоніє (на «/»

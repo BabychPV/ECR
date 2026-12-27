@@ -99,7 +99,7 @@ function withRecalculation(done: string, result: GasChangeResult): string {
 }
 
 /**
- * Gas composition (D-NEW, human 24.11): flows with cases and composition versions, owner — ECR. The list — filters and Σ check;
+ * Gas composition (D-610, human 24.11): flows with cases and composition versions, owner — ECR. The list — filters and Σ check;
  * flow drawer — version scale of each case and an editor. While ECR has no flow at all, at the top — a one-time import from
  * FLERT (FLERT is only read).
  */

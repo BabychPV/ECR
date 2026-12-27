@@ -100,7 +100,7 @@ public sealed record GasRowRecord(long Id, string Code, string Component, decima
 public sealed record GasComponentRecord(
     long Id, string Code, IReadOnlyDictionary<string, string> Names, string? Formula, decimal? Mw, int Ordinal, string? Group = null);
 
-/// <summary>Reading the gas composition for the "Gas composition" page (D-NEW).</summary>
+/// <summary>Reading the gas composition for the "Gas composition" page (D-610).</summary>
 public interface IGasCompositionStore
 {
     /// <summary>Id довідників і їхні коди; <c>null</c> — довідників ще немає (нічого не імпортовано й не створено).</summary>

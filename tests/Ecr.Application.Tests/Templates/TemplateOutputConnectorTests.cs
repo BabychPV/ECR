@@ -161,7 +161,7 @@ public sealed class TemplateOutputConnectorTests
             ],
             []);
 
-        var answer = plan.ToDto();
+        var answer = plan.ToDto([]);
 
         Assert.Equal((60, 420), (answer.Left.Count, answer.LeftColumns));
         Assert.All(answer.Left, line => Assert.Equal((5, 7), (line.ColumnNamesL10n.Count, line.Columns)));

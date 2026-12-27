@@ -1,7 +1,7 @@
 // src/Ecr.Application/GasComposition/GasCompositionContracts.cs
 namespace Ecr.Application.GasComposition;
 
-/// <summary>Права сторінки «Склад газу» (D-NEW).</summary>
+/// <summary>Права сторінки «Склад газу» (D-610).</summary>
 public static class GasCompositionPermissions
 {
     /// <summary>Перегляд потоків, кейсів і версій складу.</summary>

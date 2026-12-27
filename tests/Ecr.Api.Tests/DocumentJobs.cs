@@ -1,5 +1,6 @@
 // tests/Ecr.Api.Tests/DocumentJobs.cs
 using System.Globalization;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -22,17 +23,10 @@ internal static class DocumentJobs
         var deadline = DateTime.UtcNow + within;
         foreach (var id in documentIds)
         {
-            // The queue in memory has the target in the id of the job, the queue in the database in a column of its own. The job of the formulas
-            // of an edit names its document only there.
-            var target = string.Create(CultureInfo.InvariantCulture, $"doc{id}-");
             while (true)
             {
                 await using var db = builder.CreateContext();
-                var open = await db.JobProgresses.AsNoTracking()
-                    .Where(j => (j.State == "Queued" || j.State == "Running")
-                                && (j.DocumentId == id || j.JobId.Contains(target) || (j.TargetKey != null && j.TargetKey.Contains(target))))
-                    .Select(j => j.JobId)
-                    .ToListAsync().ConfigureAwait(false);
+                var open = await OpenAsync(db, id).ConfigureAwait(false);
                 if (open.Count == 0)
                 {
                     break;
@@ -42,5 +36,20 @@ internal static class DocumentJobs
                 await Task.Delay(200).ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>The jobs of a document that wait or run now.</summary>
+    /// <param name="db">The database.</param>
+    /// <param name="documentId">Document.</param>
+    public static Task<List<string>> OpenAsync(EcrDbContext db, long documentId)
+    {
+        // The queue in memory has the target in the id of the job, the queue in the database in a column of its own. The job of the formulas
+        // of an edit names its document only there.
+        var target = string.Create(CultureInfo.InvariantCulture, $"doc{documentId}-");
+        return db.JobProgresses.AsNoTracking()
+            .Where(j => (j.State == "Queued" || j.State == "Running")
+                        && (j.DocumentId == documentId || j.JobId.Contains(target) || (j.TargetKey != null && j.TargetKey.Contains(target))))
+            .Select(j => j.JobId)
+            .ToListAsync();
     }
 }

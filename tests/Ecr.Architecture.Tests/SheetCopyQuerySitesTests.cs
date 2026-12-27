@@ -163,7 +163,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "which tables of a source have formulas: a table counts if the document has it at all, original or copy - a copy never exists "
             + "without its original, and the statement that uses the answer reads originals only (DocumentSourceIssues.States.cs)",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.Sheets.cs"] =
-            "approvals of the originals (SheetCopyId == null), as in DocumentSourceIssues: the approved sheets a changed source is named for",
+            "approvals of the originals and of the copies: an approved copy keeps its numbers as well, so a changed source is named for it too; whether the month is approved is asked of the originals only",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.MonthCopies.cs"] =
             "H04: the numbers of other months in the first instance of a source - originals only (SheetCopyId IS NULL), as in DocumentSourceIssues.States.cs",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs"] =
@@ -182,7 +182,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "B179 L2: «документ-споживач × період є» — екземпляри оригіналу (SheetCopyId == null); перерахунок методологій — лише оригінал; "
             + "readers by a template formula: the original or a copy, the document is recalculated with its copies",
         ["src/Ecr.Infrastructure/Persistence/GasCompositionStore.cs"] =
-            "D-NEW: замкнений період складу газу — затверджений аркуш ОРИГІНАЛУ (ApprovalState.SheetCopyId == null), як і результати методологій",
+            "D-610: замкнений період складу газу — затверджений аркуш ОРИГІНАЛУ (ApprovalState.SheetCopyId == null), як і результати методологій",
         ["src/Ecr.Infrastructure/Jobs/MethodologyReaders.cs"] =
             "fx-common-column-freshness: DISTINCT tables of a document in a year, the originals and the copies alike",
         ["src/Ecr.Infrastructure/Jobs/FailedFormulaJobMarks.cs"] =

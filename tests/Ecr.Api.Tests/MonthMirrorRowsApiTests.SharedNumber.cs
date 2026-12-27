@@ -378,10 +378,18 @@ public abstract partial class MonthMirrorTestsBase
         var (instance, period) = alias == "M10" ? (InstanceOf(s, Oct), Oct) : (page.TableInstanceId, Jan);
         await using var scope = app.Services.CreateAsyncScope();
         using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None).ConfigureAwait(false);
-        await scope.ServiceProvider.GetRequiredService<ICellPatcher>().ApplyIntegrationRowsAsync(
+        var patcher = scope.ServiceProvider.GetRequiredService<ICellPatcher>();
+        var written = await patcher.ApplyIntegrationRowsAsync(
             s.Doc.DocumentId, instance, new PeriodKey(period),
             [new IntegrationRowUpsert(s.RowKey, [new IntegrationRowCell(s.ColumnIds[alias], IntegrationValue.Number(value))])],
             CancellationToken.None).ConfigureAwait(false);
+        if (written.Applied > 0)
+        {
+            // As the collecting job does. Without it the outbox waits a minute for its caller, twice in each case.
+            await scope.ServiceProvider.GetRequiredService<ICalculationTrigger>()
+                .RequestAsync(s.Doc.DocumentId, new PeriodKey(period), CancellationToken.None).ConfigureAwait(false);
+            await patcher.RecalculationQueuedAsync(CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     private protected static async Task<decimal?> SharedAsync(HttpClient client, YearlyPage page)

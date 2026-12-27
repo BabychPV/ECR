@@ -147,6 +147,9 @@ public abstract partial class MonthMirrorTestsBase
     private protected const string TotalRow = "TOTAL";
 
     /// <summary>No job of the document waits or runs, and no job is still to be ordered for it or its project.</summary>
+    /// <remarks>
+    /// The jobs are those of <see cref="DocumentJobs.OpenAsync"/>, in one statement with the orders: between two statements an order becomes a job.
+    /// </remarks>
     private protected static async Task<bool> NothingRunsAsync(Scenario s)
     {
         var id = s.Doc.DocumentId;
@@ -154,7 +157,8 @@ public abstract partial class MonthMirrorTestsBase
         await using var db = s.Builder.CreateContext();
         return (await db.Database.SqlQuery<int>($"""
             SELECT (SELECT COUNT(*) FROM itg.JobProgress
-                     WHERE (DocumentId = {id} OR TargetKey LIKE CONCAT('%doc', {id}, '-%')) AND State IN ('Queued', 'Running'))
+                     WHERE (DocumentId = {id} OR JobId LIKE CONCAT('%doc', {id}, '-%') OR TargetKey LIKE CONCAT('%doc', {id}, '-%'))
+                       AND State IN ('Queued', 'Running'))
                  + (SELECT COUNT(*) FROM itg.RecalcOutbox
                      WHERE DispatchedAt IS NULL AND (PayloadJson LIKE CONCAT('%"DocumentId":', {id}, {end})
                                                      OR PayloadJson LIKE CONCAT('%"ProjectId":', {s.Doc.ProjectId}, {end}))) AS [Value]

@@ -43,7 +43,8 @@ public sealed record TemplateConnectionPlan(
     public IReadOnlyList<ColumnConnection> Connected { get; } = [.. Columns.Where(c => c.Reason is null)];
 
     /// <summary>The answer in names, for the dialog.</summary>
-    public TemplateConnectionsDto ToDto()
+    /// <param name="mixedUnits">Formulas of the version that combine different units.</param>
+    public TemplateConnectionsDto ToDto(IReadOnlyList<MixedUnitsDto> mixedUnits)
     {
         var left = Columns.Where(c => c.Reason is not null).ToList();
         return new TemplateConnectionsDto(
@@ -62,7 +63,8 @@ public sealed record TemplateConnectionPlan(
                         g.Key.Reason!.Value, g.First().Column.SheetNameL10n, g.First().Column.TableNameL10n,
                         [.. g.Take(MaxNames).Select(c => c.Column.ColumnNameL10n)], g.Count(),
                         [.. Methodologies(g.First()).Select(m => m.NameL10n)])),
-            ]);
+            ],
+            mixedUnits);
     }
 
     /// <summary>What was connected, for the journal of publications; <c>null</c> - nothing.</summary>

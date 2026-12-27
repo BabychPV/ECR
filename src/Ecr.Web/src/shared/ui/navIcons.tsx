@@ -119,7 +119,7 @@ function UnitsIcon(): JSX.Element {
   );
 }
 
-/** Gas composition - a flask with a liquid level and a bubble (gas composition, D-NEW). */
+/** Gas composition - a flask with a liquid level and a bubble (gas composition, D-610). */
 function GasCompositionIcon(): JSX.Element {
   return (
     <Icon>

@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Ecr.Infrastructure.Persistence.Migrations
 {
     /// <summary>
-    /// ✎ P-1124-3 (D-NEW; людина 24.11: «Можеш прибрати якщо вони не потрібні, зауваж що дані розрахунків, методологія тощо
+    /// ✎ P-1124-3 (D-609; людина 24.11: «Можеш прибрати якщо вони не потрібні, зауваж що дані розрахунків, методологія тощо
     /// мають бути доступні для SSRS»): прибирає конструктор звітів і зрізи звітності з бази — вʼюху зрізу
     /// <c>rpt.v_WaterReport_v1</c>, таблиці <c>rpt.ReportRow</c>/<c>ReportSnapshot</c>/<c>ReportVersion</c>/<c>ReportDef</c> і
     /// права <c>Report.BuildSnapshot</c>/<c>ViewSnapshot</c>/<c>Export</c>/<c>EditDefinition</c> разом із їхніми роздачами.

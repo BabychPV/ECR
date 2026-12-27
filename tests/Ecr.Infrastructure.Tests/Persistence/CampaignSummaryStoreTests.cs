@@ -199,7 +199,7 @@ public sealed class CampaignSummaryStoreTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// ✎ P-1124-3 (D-NEW): «Готово» = усі документи затверджено. Зрізів звітності застосунок більше не будує (таблиці
+    /// ✎ P-1124-3 (D-609): «Готово» = усі документи затверджено. Зрізів звітності застосунок більше не будує (таблиці
     /// <c>rpt.ReportSnapshot</c> тощо прибрано міграцією P1124RemoveReportSnapshots), тож умову «і є поточний зріз» прибрано.
     /// </summary>
     /// <remarks>

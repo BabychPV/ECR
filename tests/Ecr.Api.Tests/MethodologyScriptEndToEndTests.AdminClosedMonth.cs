@@ -65,7 +65,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         await AddGoldenAsync(u.Author, a, s, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":20}""").ConfigureAwait(true);
         await PublishAsync(u.Publisher, a).ConfigureAwait(true);
 
-        // Template batch AC-3 (D-NEW): the publish queues the recalculation of the version's range for this document — let it
+        // Template batch AC-3 (D-614): the publish queues the recalculation of the version's range for this document — let it
         // finish first, so every job checked below is one this test's own steps caused.
         await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
         await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);

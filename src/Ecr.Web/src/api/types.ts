@@ -570,6 +570,7 @@ export type CloneVersionRequest = Schemas['CloneVersionRequest'];
 export type PublishVersionRequest = Schemas['PublishVersionRequest'];
 export type TemplateConnectionsDto = Schemas['TemplateConnectionsDto'];
 export type LeftColumnsDto = Schemas['LeftColumnsDto'];
+export type MixedUnitsDto = Schemas['MixedUnitsDto'];
 export type TableResultsDto = Schemas['TableResultsDto'];
 export type AvailableResultDto = Schemas['AvailableResultDto'];
 export type ColumnShownResultDto = Schemas['ColumnShownResultDto'];

@@ -10,7 +10,7 @@ using Xunit;
 namespace Ecr.Application.Tests.Calculations;
 
 /// <summary>
-/// Template batch AC-3 (D-NEW, human 20.12: «Так але на час дії нової версії методології, версія методології має діапазон»):
+/// Template batch AC-3 (D-614, human 20.12: «Так але на час дії нової версії методології, версія методології має діапазон»):
 /// publishing a version recalculates only the periods inside its validity range [EffectiveFrom, next EffectiveFrom).
 /// </summary>
 /// <remarks>
@@ -26,7 +26,7 @@ public sealed class MethodologyPublishRecalculationTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
-    [Trait("Decision", "D-NEW-template-batch-AC3")]
+    [Trait("Decision", "D-614-template-batch-AC3")]
     public async Task Публікація_v2_перераховує_лише_її_діапазон()
     {
         var (methodology, versions) = Methodology("LAND_5_1", new DateOnly(2026, 1, 1), new DateOnly(2026, 4, 1), new DateOnly(2026, 9, 1));

@@ -68,7 +68,7 @@ public sealed partial class PublishTemplateVersionHandler(
     /// Валідація не пройдена; у <c>Details</c> — перелік діагностик. Порожня
     /// причина відхиляється тим самим кодом до початку діагностик структури.
     /// </exception>
-    /// <returns>Which result columns the publication connected to methodologies, and which stay empty and why.</returns>
+    /// <returns>Which result columns the publication connected to methodologies, which stay empty and why, and which formulas combine different units.</returns>
     public async Task<TemplateConnectionsDto> PublishAsync(int templateVersionId, int userId, string reason, CancellationToken ct)
     {
         await ListTemplatesHandler
@@ -101,12 +101,13 @@ public sealed partial class PublishTemplateVersionHandler(
         // структурних обробниках.
         var templateId = 0;
         var connections = TemplateConnectionPlan.Empty;
+        IReadOnlyList<MixedUnitsDto> mixedUnits = [];
         RecalcIntentRef? intent = null;
         var began = clock.UtcNow;
         await uow.ExecuteInTransactionAsync(
             async token =>
             {
-                (templateId, connections, intent) = await PublishLockedAsync(templateVersionId, userId, reason, token).ConfigureAwait(false);
+                (templateId, connections, intent, mixedUnits) = await PublishLockedAsync(templateVersionId, userId, reason, token).ConfigureAwait(false);
 
                 // The bindings of the version take effect now, whoever wrote them: the methodologies may reach registries of its tables.
                 if (jobs is not null)
@@ -130,11 +131,11 @@ public sealed partial class PublishTemplateVersionHandler(
         if (jobs is null)
         {
             await GenerateViewsBestEffortAsync(templateVersionId, ct).ConfigureAwait(false);
-            return connections.ToDto();
+            return connections.ToDto(mixedUnits);
         }
 
         await QueueViewsAsync(templateId, templateVersionId, userId, ct).ConfigureAwait(false);
-        return connections.ToDto();
+        return connections.ToDto(mixedUnits);
     }
 
     /// <summary>
@@ -177,7 +178,7 @@ public sealed partial class PublishTemplateVersionHandler(
     }
 
     /// <summary>Публікація під блоком рядка версії, усередині транзакції; повертає шаблон версії, підключені колонки й намір позначити їхні місяці.</summary>
-    private async Task<(int TemplateId, TemplateConnectionPlan Connections, RecalcIntentRef? Intent)> PublishLockedAsync(
+    private async Task<(int TemplateId, TemplateConnectionPlan Connections, RecalcIntentRef? Intent, IReadOnlyList<MixedUnitsDto> MixedUnits)> PublishLockedAsync(
         int templateVersionId, int userId, string reason, CancellationToken ct)
     {
         // ⚠ Стан, повернений блоком, тут не перевіряється окремо: відмову
@@ -494,7 +495,7 @@ public sealed partial class PublishTemplateVersionHandler(
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
         var intent = connector is null ? null : await connector.QueueAsync(connections, ct).ConfigureAwait(false);
 
-        return (version.TemplateId, connections, intent);
+        return (version.TemplateId, connections, intent, MixedUnitFormulas.Find(version, formulaEngine, catalogue));
     }
 
     /// <summary>

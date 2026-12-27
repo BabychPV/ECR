@@ -231,7 +231,7 @@ function EntryForm({
   const [{ entry, initial, version }] = useState({ entry: current, initial: opened, version: opened.version });
 
   // D-211: External — view only; the fields and saving are inactive, the hint says where to edit.
-  // D-NEW: gas composition (`STREAM`, `STREAM_CASE`, `GAS_COMPOSITION`) is written only by the "Gas composition" page — view only here too.
+  // D-610: gas composition (`STREAM`, `STREAM_CASE`, `GAS_COMPOSITION`) is written only by the "Gas composition" page — view only here too.
   const systemCodes = useSystemRegistryCodes();
   const gasComposition = isGasCompositionRegistryCode(registry.code, systemCodes.data);
   // ✎ #1242 review: the codes are still unknown (loading or the server refused) — view only too, otherwise the gas composition registry

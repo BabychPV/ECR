@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
-import type { LeftColumnsDto, TemplateConnectionsDto } from '@/api/types';
+import type { LeftColumnsDto, MixedUnitsDto, TemplateConnectionsDto } from '@/api/types';
 import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
@@ -14,8 +14,8 @@ const LinesShown = 6;
 
 /**
  * What the publication will connect (fx-publish-connects-columns), for the publish dialog: how many result columns get a methodology by
- * themselves and which stay empty, why and what to do. It does not block the publication: an empty column is a normal step while the
- * methodology is still being written.
+ * themselves and which stay empty, why and what to do; and which formulas combine amounts in different units. It does not block the
+ * publication: an empty column is a normal step while the methodology is still being written.
  */
 export function TemplateConnectionsNote({
   templateVersionId,
@@ -43,7 +43,7 @@ export function TemplateConnectionsNote({
   }
 
   return isEmpty(plan.data) ? null : (
-    <Alert color={plan.data.leftColumns > 0 ? 'statusWarning' : 'brand'} mb="sm" title={t('templates.connections.title')} data-template-connections="before">
+    <Alert color={needsAttention(plan.data) ? 'statusWarning' : 'brand'} mb="sm" title={titleOf(plan.data)} data-template-connections="before">
       <Connections connections={plan.data} connectedText={t('templates.connections.willConnect', { count: formatNumber(plan.data.connectedColumns) })} />
     </Alert>
   );
@@ -59,8 +59,8 @@ export function TemplateConnectionsAnswer({
 }): JSX.Element | null {
   return isEmpty(connections) ? null : (
     <Alert
-      color={connections.leftColumns > 0 ? 'statusWarning' : 'statusSuccess'}
-      title={t('templates.connections.title')}
+      color={needsAttention(connections) ? 'statusWarning' : 'statusSuccess'}
+      title={titleOf(connections)}
       withCloseButton
       closeButtonLabel={t('common.close')}
       onClose={onClose}
@@ -84,7 +84,24 @@ export function TemplateConnectionsAnswer({
 
 /** An old server answers a publication without a body: nothing to say. */
 function isEmpty(connections: TemplateConnectionsDto | undefined): connections is undefined {
-  return (connections?.connectedColumns ?? 0) === 0 && (connections?.leftColumns ?? 0) === 0;
+  return connections === undefined || (!hasColumns(connections) && mixedUnitsOf(connections).length === 0);
+}
+
+function hasColumns(connections: TemplateConnectionsDto): boolean {
+  return (connections.connectedColumns ?? 0) > 0 || (connections.leftColumns ?? 0) > 0;
+}
+
+/** An old server does not send the list. */
+function mixedUnitsOf(connections: TemplateConnectionsDto): readonly MixedUnitsDto[] {
+  return (connections as Partial<TemplateConnectionsDto>).mixedUnits ?? [];
+}
+
+function needsAttention(connections: TemplateConnectionsDto): boolean {
+  return connections.leftColumns > 0 || mixedUnitsOf(connections).length > 0;
+}
+
+function titleOf(connections: TemplateConnectionsDto): string {
+  return t(hasColumns(connections) ? 'templates.connections.title' : 'templates.mixedUnits.title');
 }
 
 function Connections({
@@ -98,6 +115,7 @@ function Connections({
   readonly children?: ReactNode;
 }): JSX.Element {
   const { connected, connectedColumns, left, leftColumns } = connections;
+  const mixedUnits = mixedUnitsOf(connections);
   return (
     <Stack gap="xs">
       {connectedColumns > 0 && (
@@ -136,6 +154,23 @@ function Connections({
           {children}
         </div>
       )}
+      {mixedUnits.length > 0 && (
+        <div data-mixed-units={mixedUnits.length}>
+          <Text size="sm" fw={600}>
+            {t('templates.mixedUnits.count', { count: formatNumber(mixedUnits.reduce((sum, line) => sum + line.formulas, 0)) })}
+          </Text>
+          <List size="sm">
+            {mixedUnits.slice(0, LinesShown).map((line, index) => (
+              <List.Item key={index}>
+                <strong>{`${tableName(line)}: ${namesWithRest(line.namesL10n, line.formulas)}`}</strong>
+                <Text size="sm">{unitsText(line)}</Text>
+              </List.Item>
+            ))}
+          </List>
+          <More count={mixedUnits.length - LinesShown} />
+          <Text size="sm">{t('templates.mixedUnits.whatToDo')}</Text>
+        </div>
+      )}
     </Stack>
   );
 }
@@ -155,8 +190,19 @@ function tableName(line: Pick<LeftColumnsDto, 'sheetNameL10n' | 'tableNameL10n'>
 }
 
 function columnNames(line: LeftColumnsDto): string {
-  const names = [...new Set(line.columnNamesL10n.map((name) => localized(name)))].join(', ');
-  const rest = line.columns - line.columnNamesL10n.length;
+  return namesWithRest(line.columnNamesL10n, line.columns);
+}
+
+/** Which units meet in the formulas. */
+function unitsText(line: MixedUnitsDto): string {
+  const units = [...new Set(line.unitsL10n.map((name) => localized(name)))].join(', ');
+  if (units === '') return t('templates.mixedUnits.chosen');
+  return t(line.chosenInRows ? 'templates.mixedUnits.unitsAndChosen' : 'templates.mixedUnits.units', { units });
+}
+
+function namesWithRest(shown: LeftColumnsDto['columnNamesL10n'], count: number): string {
+  const names = [...new Set(shown.map((name) => localized(name)))].join(', ');
+  const rest = count - shown.length;
   return rest > 0 ? `${names}, ${t('templates.connections.more', { count: formatNumber(rest) })}` : names;
 }
 

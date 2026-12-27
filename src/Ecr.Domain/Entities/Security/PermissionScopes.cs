@@ -62,7 +62,7 @@ public static class PermissionScopes
         "ReportDataset.Edit",
         "ReportDataset.Publish",
         "ReportDataset.PreviewData",
-        "GasComposition.View", // D-NEW: склад газу — довідкові дані розрахунків усієї системи
+        "GasComposition.View", // D-610: склад газу — довідкові дані розрахунків усієї системи
         "GasComposition.Edit",
     };
 

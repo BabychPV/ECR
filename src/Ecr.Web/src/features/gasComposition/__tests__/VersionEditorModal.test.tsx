@@ -9,7 +9,7 @@ import type { GasComponent, GasSumCheck, GasVersion } from '../api';
 import { VersionEditorModal, type VersionEditorTarget } from '../VersionEditorModal';
 
 /**
- * Gas composition version editor (D-NEW): live Σ, a sum off 100 % is a finding and not a refusal, a "Previous" column with change marks and
+ * Gas composition version editor (D-610): live Σ, a sum off 100 % is a finding and not a refusal, a "Previous" column with change marks and
  * `decimal` values as full-precision strings — an unchanged FLERT value goes to the server as the same string.
  *
  * ⛔ Proof: add `!off` to `canSave` → "a sum off 100 %…" is red (the button is not available);
@@ -73,7 +73,7 @@ const input = (name: string): HTMLInputElement =>
 
 const saveButton = (): HTMLButtonElement => screen.getByRole('button', { name: Catalog['gasComposition.editor.save']! });
 
-describe('D-NEW: редактор версії складу газу', () => {
+describe('D-610: редактор версії складу газу', () => {
   it('компонент показано людською назвою поруч із кодом: власна з довідника, інакше типова; без назви — сам код', () => {
     show({ kind: 'newCase' });
 

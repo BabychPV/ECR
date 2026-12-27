@@ -53896,6 +53896,24 @@ export interface components {
              */
             row: number;
         };
+        /** @description Formulas of one table that combine amounts of rows with different units. */
+        MixedUnitsDto: {
+            /** @description A person chooses the unit in each row, so it may be any. */
+            chosenInRows: boolean;
+            /**
+             * Format: int32
+             * @description Number of formulas.
+             */
+            formulas: number;
+            /** @description Columns of the first formulas; for a formula of a whole row, the row. */
+            namesL10n: components["schemas"]["LocalizedText"][];
+            /** @description Sheet name. */
+            sheetNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Table name. */
+            tableNameL10n: components["schemas"]["LocalizedText"];
+            /** @description The units the template gives; empty when each row gets its unit in the document. */
+            unitsL10n: components["schemas"]["LocalizedText"][];
+        };
         /** @description ✎ W15z M4: місячна колонка таблиці аркуша — код і місяць (без стану). */
         MonthColumnRefDto: {
             /** @description Код колонки. */
@@ -64979,6 +64997,8 @@ export interface components {
              * @description Result columns that stay empty.
              */
             leftColumns: number;
+            /** @description Formulas that combine amounts of rows with different units. */
+            mixedUnits: components["schemas"]["MixedUnitsDto"][];
         };
         /** @description Скільки всього посилається на шаблон — ціна архівування. */
         TemplateDependents: {

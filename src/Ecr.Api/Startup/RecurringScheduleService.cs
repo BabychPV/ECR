@@ -461,7 +461,7 @@ public sealed partial class RecurringScheduleService(
                 scope.ServiceProvider.GetService<IJobWindowRescheduler>())
             .ConfigureAwait(false);
 
-        // D-NEW (людина 24.11): щоденного синку FLERT більше немає — склад газу належить ECR, FLERT читається разово
+        // D-610 (людина 24.11): щоденного синку FLERT більше немає — склад газу належить ECR, FLERT читається разово
         // кнопкою «Імпортувати з FLERT» (FlertCompositionSyncJob без розкладу).
 
 

@@ -17,7 +17,7 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
-/// Замкнені періоди складу газу (D-NEW) на справжній базі: актуальний прогін методології, що читає довідник складу, у
+/// Замкнені періоди складу газу (D-610) на справжній базі: актуальний прогін методології, що читає довідник складу, у
 /// ЗАКРИТОМУ періоді або на ЗАТВЕРДЖЕНОМУ аркуші — замикає; відкритий і незатверджений — лише залежний (перерахунок).
 /// </summary>
 /// <remarks>
@@ -141,6 +141,36 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
 
         // Чужий довідник — нічого не замкнено.
         Assert.Empty(await new GasCompositionStore(db).ListLockedPeriodsAsync([-77], CancellationToken.None));
+    }
+
+    /// <summary>
+    /// The key of a quarter is not a month: the second quarter has the number 2, and its months are April to June. A change in May is refused and
+    /// names them, one in February is not, and the year to be recalculated is that of the quarter.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "D-476")]
+    public async Task An_approved_quarter_locks_its_own_months_and_not_the_month_of_its_number()
+    {
+        const int secondQuarter = 202602;
+        var f = await ArrangeAsync(PeriodState.Open, approve: true, periodKey: secondQuarter);
+        await using (var db = Context())
+        {
+            var projectId = await db.Documents.Where(d => d.Id == f.DocumentId).Select(d => d.ProjectId).SingleAsync();
+            await db.Projects.Where(p => p.Id == projectId).ExecuteUpdateAsync(set => set.SetProperty(p => p.PeriodKind, PeriodKind.Quarterly));
+            await db.Periods.Where(p => p.ProjectId == projectId && p.PeriodKeyValue == secondQuarter).ExecuteUpdateAsync(set => set
+                .SetProperty(p => p.PeriodStart, new DateOnly(2026, 4, 1))
+                .SetProperty(p => p.PeriodEnd, new DateOnly(2026, 6, 30)));
+        }
+
+        var locked = await LockedAsync(f.Ids);
+
+        var refused = Assert.Throws<BusinessRuleException>(
+            () => GasCompositionRules.RequireUnlocked(new GasDateRange(new DateOnly(2026, 5, 1), new DateOnly(2026, 6, 1)), locked));
+        Assert.Equal("2026-04 - 2026-06", refused.Details!["periods"]);
+        GasCompositionRules.RequireUnlocked(new GasDateRange(new DateOnly(2026, 2, 1), new DateOnly(2026, 3, 1)), locked);
+        Assert.Equal([2026], (await DependentsAsync(f.Ids))[f.Ids.Composition]);
     }
 
     /// <summary>
@@ -484,10 +514,10 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
     private sealed record Fixture(GasRegistryIds Ids, int PeriodKey, int VersionId, (DateOnly PeriodStart, DateOnly PeriodEnd) Bounds, long DocumentId);
 
     /// <summary>Документ, методологія, що читає «склад» (власний довідник тесту), і актуальний прогін за період документа.</summary>
-    private async Task<Fixture> ArrangeAsync(PeriodState state, bool approve = false, bool current = true, bool names = true)
+    private async Task<Fixture> ArrangeAsync(PeriodState state, bool approve = false, bool current = true, bool names = true, int periodKey = 202601)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
-        var document = await builder.BuildAsync();
+        var document = await builder.BuildAsync(periodKey);
 
         await using var db = builder.CreateContext();
         var period = await db.Periods.SingleAsync(p => p.ProjectId == document.ProjectId && p.PeriodKeyValue == document.PeriodKey.Value);

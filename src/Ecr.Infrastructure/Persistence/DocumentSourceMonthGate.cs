@@ -1,7 +1,9 @@
 // src/Ecr.Infrastructure/Persistence/DocumentSourceMonthGate.cs
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.DocumentDependencies;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -204,7 +206,7 @@ public sealed class DocumentSourceMonthGate(
         [
             .. DirectSourceProjectCheck.Rows(found, owners, periodKeys),
             .. await WithSheetNamesAsync(
-                await new DocumentSourceIssues(db, graph).ListAsync(documentId, periodKeys, ct, owners).ConfigureAwait(false), ct).ConfigureAwait(false),
+                await new DocumentSourceIssues(db, graph).ListAsync(documentId, periodKeys, ct, owners).ConfigureAwait(false), documentId, ct).ConfigureAwait(false),
         ];
     }
 
@@ -212,10 +214,11 @@ public sealed class DocumentSourceMonthGate(
     /// The rows with the names of the approved sheets they are about: one command, and only when a row is about sheets. The document list
     /// shows no names and does not come here.
     /// </summary>
-    private async Task<IEnumerable<SourceIssueRow>> WithSheetNamesAsync(List<SourceIssueFinding> findings, CancellationToken ct)
+    private async Task<IEnumerable<SourceIssueRow>> WithSheetNamesAsync(
+        List<SourceIssueFinding> findings, long documentId, CancellationToken ct)
     {
         // From each source: together they may concern the whole month, and then the joined row has no sheets.
-        var ids = findings.SelectMany(f => f.PerSource ?? [f]).SelectMany(f => f.SheetDefIds ?? []).Distinct().ToList();
+        var ids = findings.SelectMany(f => f.PerSource ?? [f]).SelectMany(f => f.Sheets ?? []).Select(s => s.SheetDefId).Distinct().ToList();
         if (ids.Count == 0)
         {
             return findings.Select(f => f.Row);
@@ -224,13 +227,34 @@ public sealed class DocumentSourceMonthGate(
         var names = await db.SheetDefs.AsNoTracking()
             .Where(s => ids.Contains(s.Id))
             .OrderBy(s => s.Ordinal).ThenBy(s => s.Id)
-            .Select(s => new SourceIssueSheet(s.Id, s.NameL10n))
+            .Select(s => new
+            {
+                s.Id,
+                s.NameL10n,
+                // By code: a month on an older version has another id of the sheet than the document keeps for its copies.
+                Group = db.DocumentSheets
+                    .Where(d => d.DocumentId == documentId && db.SheetDefs.Any(o => o.Id == d.SheetDefId && o.Code == s.Code))
+                    .Select(d => new { d.Id, d.CopyOfId, d.CopyOrdinal, d.NameOverrideL10n })
+                    .ToList(),
+            })
             .ToListAsync(ct).ConfigureAwait(false);
         return findings.Select(f => f.PerSource is { } sources ? SourceIssueRow.Join([.. sources.Select(Named)]) : Named(f));
 
         SourceIssueRow Named(SourceIssueFinding finding)
-            => finding.SheetDefIds is { } own
-                ? finding.Row with { ApprovedSheets = names.FindAll(n => own.Contains(n.SheetDefId)) }
+            => finding.Sheets is { } own
+                ? finding.Row with
+                {
+                    ApprovedSheets =
+                    [
+                        .. names.SelectMany(n => own.Where(s => s.SheetDefId == n.Id).Select(s => new SourceIssueSheet(
+                            n.Id,
+                            SheetCopyNaming.Display(
+                                SheetCopyNaming.Effective(n.NameL10n, n.Group.Find(d => d.CopyOfId is null)?.NameOverrideL10n),
+                                n.Group.Find(d => d.Id == s.CopyId)?.CopyOrdinal ?? DocumentSheet.OriginalOrdinal,
+                                n.Group.Exists(d => d.CopyOfId is not null)),
+                            s.CopyId))),
+                    ],
+                }
                 : finding.Row;
     }
 
@@ -257,7 +281,7 @@ public sealed class DocumentSourceMonthGate(
                 .Where(f => f.Row.Kind == ISourceIssueReader.SourceChangedAfterApproval)
                 .GroupBy(f => f.Row.PeriodKey)
                 .OrderBy(p => p.Key)
-                .Select(p => new SourceChangedPeriod(p.Key, DocumentSourceIssues.SheetsOf(p)))
+                .Select(p => new SourceChangedPeriod(p.Key, DocumentSourceIssues.SheetsOf(p)?.Select(s => s.SheetDefId).Distinct().ToList()))
                 .ToList();
             if (changed.Count > 0)
             {

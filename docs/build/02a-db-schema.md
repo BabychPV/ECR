@@ -2168,7 +2168,7 @@ CREATE INDEX IX_CalcSubjectSourceRow_AsOf   ON calc.CalcSubjectSourceRow (CalcSu
 <a id="rpt"></a>
 ## 8. `rpt` — звітність
 
-> ✎ **2026-11-24, P-1124-3 (`D-NEW`, `D-53`; слово людини 24.11):** таблиці зрізів `rpt.ReportDef`, `rpt.ReportVersion`,
+> ✎ **2026-11-24, P-1124-3 (`D-609`, `D-53`; слово людини 24.11):** таблиці зрізів `rpt.ReportDef`, `rpt.ReportVersion`,
 > `rpt.ReportSnapshot`, `rpt.ReportRow` і вʼюху `rpt.v_WaterReport_v1` прибрано міграцією `P1124RemoveReportSnapshots`:
 > конструктора звітів і зрізів у застосунку більше немає. Схема `rpt` містить лише **вʼюхи** сирого шару для SSRS
 > (`src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql`): комірки документів (`rpt.v_DocumentCells`, широкі

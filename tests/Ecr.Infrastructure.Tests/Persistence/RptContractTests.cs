@@ -47,7 +47,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 public sealed class RptContractTests(SqlServerFixture sql)
 {
     /// <summary>
-    /// ✎ P-1124-3 (D-NEW, людина 24.11 «можеш прибрати, якщо не потрібні»): вʼюху зрізу <c>rpt.v_WaterReport_v1</c> і
+    /// ✎ P-1124-3 (D-609, людина 24.11 «можеш прибрати, якщо не потрібні»): вʼюху зрізу <c>rpt.v_WaterReport_v1</c> і
     /// таблиці зрізів прибрано міграцією <c>P1124RemoveReportSnapshots</c> — свідома зміна публічного контракту D-53 (запис
     /// у <c>docs/tz/10-decisions.md</c>). Доказ, що нею ніхто не користувався: RDL у репозиторії немає, 166 RDL замовника
     /// у <c>docs/</c> не згадують <c>rpt.*</c>, на live 0 зрізів і 0 рядків, і жодна інша вʼюха чи процедура на неї не

@@ -193,6 +193,9 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
         // Лише спільна база колекції; початкова точка — ПІСЛЯ розгортання схеми: її ріст не належить жодному тесту.
         if (_nameSuffix.Length == 0)
         {
+            // Now, while the database is empty: no later split has rows to move. A database of a test's own keeps the borders of the product.
+            await PartitionBounds.AddFarBordersAsync(ConnectionString).ConfigureAwait(false);
+
             Growth = new DatabaseGrowthTracker(ConnectionString);
             Growth.Sample("<розгортання схеми>");
             Shared = this;

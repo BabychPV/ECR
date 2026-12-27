@@ -24,8 +24,12 @@ internal sealed partial class DocumentSourceIssues
     private Dictionary<long, List<SheetApproval>>? preparedApprovals;
     private Dictionary<long, Dictionary<int, List<ConsumerBinding>>>? preparedBindings;
 
-    /// <summary>Approval state of the original of a sheet for a month.</summary>
-    private sealed record SheetApproval(long Id, long DocumentId, int PeriodKey, int SheetDefId, DocumentStatus Status, DateTime? ApprovedAt)
+    /// <summary>
+    /// Approval state of a sheet for a month: of the original (<paramref name="CopyId"/> is <c>null</c>) or of a copy. Whether the month is
+    /// approved is asked of the originals only; an approved copy keeps its numbers as an approved original does.
+    /// </summary>
+    private sealed record SheetApproval(
+        long Id, long DocumentId, int PeriodKey, int SheetDefId, long? CopyId, DocumentStatus Status, DateTime? ApprovedAt)
     {
         /// <summary>Approved, whatever the other sheets of the month are.</summary>
         public bool Approved => Status == DocumentStatus.Approved;
@@ -75,8 +79,8 @@ internal sealed partial class DocumentSourceIssues
 
     private Task<List<SheetApproval>> ReadApprovalsAsync(List<long> documentIds, List<int> periodKeys, CancellationToken ct)
         => db.ApprovalStates.AsNoTracking()
-            .Where(s => documentIds.Contains(s.DocumentId) && s.SheetCopyId == null && periodKeys.Contains(s.PeriodKey))
-            .Select(s => new SheetApproval(s.Id, s.DocumentId, s.PeriodKey, s.SheetDefId, s.Status, s.ApprovedAt))
+            .Where(s => documentIds.Contains(s.DocumentId) && periodKeys.Contains(s.PeriodKey))
+            .Select(s => new SheetApproval(s.Id, s.DocumentId, s.PeriodKey, s.SheetDefId, s.SheetCopyId, s.Status, s.ApprovedAt))
             .ToListAsync(ct);
 
     /// <summary>The earliest approval among the approved sheets; <c>null</c> - none is approved.</summary>
@@ -166,7 +170,7 @@ internal sealed partial class DocumentSourceIssues
         {
             if (await SourceYearAsync(binding, year, ct).ConfigureAwait(false) is not { } source)
             {
-                if (!m.Sheets.TrueForAll(s => s.Approved)
+                if (!OriginalsApproved(m.Sheets)
                     && await VanishedSourceAsync(binding.Link.StatePrefix, year, m.DocumentId, m.PeriodKey, ct).ConfigureAwait(false) is not null)
                 {
                     return true;
@@ -211,23 +215,27 @@ internal sealed partial class DocumentSourceIssues
             null);
     }
 
-    /// <summary>All sheets of the month are approved and were calculated together: what is true for the month is true for each of them.</summary>
+    /// <summary>The month is approved: every original is. A copy that is still open doesn't change that.</summary>
+    private static bool OriginalsApproved(List<SheetApproval> sheets)
+        => sheets.Exists(s => s.CopyId is null) && sheets.TrueForAll(s => s.Approved || s.CopyId is not null);
+
+    /// <summary>The month is approved and its sheets were calculated together: what is true for the month is true for each of them.</summary>
     private async Task<bool> StandTogetherAsync(
         string sourceKey, SourceYear source, int year, int month, long consumerId, int consumerPeriod, List<SheetApproval> sheets,
         CancellationToken ct)
     {
-        if (!sheets.TrueForAll(s => s.Approved))
+        if (!OriginalsApproved(sheets))
         {
             return false;
         }
 
         var known = (await RecordedAsync(consumerId, consumerPeriod, ct).ConfigureAwait(false)).Known;
         var key = StateKey(sourceKey, source.DocumentId, OwnerPeriod(source.PeriodKind, year, month));
-        return known is null || sheets.TrueForAll(s => !known.ContainsKey(OwnState(s) + key));
+        return known is null || sheets.TrueForAll(s => !s.Approved || !known.ContainsKey(OwnState(s) + key));
     }
 
     /// <summary>Prefix of the state a sheet recorded when it was calculated apart from the others.</summary>
-    private static string OwnState(SheetApproval sheet) => SheetPrefix((sheet.SheetDefId, null));
+    private static string OwnState(SheetApproval sheet) => SheetPrefix((sheet.SheetDefId, sheet.CopyId));
 
     /// <summary>What <see cref="SourceChangedAtAsync"/> asks for one month, for many months and documents in one command.</summary>
     /// <remarks>
@@ -298,16 +306,16 @@ internal sealed partial class DocumentSourceIssues
 
     /// <summary>The approval a changed source is newer than.</summary>
     /// <param name="ApprovedAt">The earliest one.</param>
-    /// <param name="SheetDefIds">The approved sheets that hold the older numbers; <c>null</c> - the month as a whole.</param>
-    private sealed record StaleApproval(DateTime ApprovedAt, IReadOnlyList<int>? SheetDefIds);
+    /// <param name="Sheets">The approved sheets that hold the older numbers, copies apart; <c>null</c> - the month as a whole.</param>
+    private sealed record StaleApproval(DateTime ApprovedAt, IReadOnlyList<(int SheetDefId, long? CopyId)>? Sheets);
 
     /// <summary>The sheets several findings are about; <c>null</c> - one of them is about the month as a whole.</summary>
-    internal static IReadOnlyList<int>? SheetsOf(IEnumerable<SourceIssueFinding> findings)
+    internal static IReadOnlyList<(int SheetDefId, long? CopyId)>? SheetsOf(IEnumerable<SourceIssueFinding> findings)
     {
-        var sheets = new SortedSet<int>();
+        var sheets = new SortedSet<(int SheetDefId, long? CopyId)>();
         foreach (var finding in findings)
         {
-            if (finding.SheetDefIds is not { } own)
+            if (finding.Sheets is not { } own)
             {
                 return null;
             }
@@ -324,13 +332,13 @@ internal sealed partial class DocumentSourceIssues
         var all = findings.ToList();
         return all.Count == 1
             ? all[0]
-            : all[0] with { Row = SourceIssueRow.Join([.. all.Select(f => f.Row)]), SheetDefIds = SheetsOf(all), PerSource = all };
+            : all[0] with { Row = SourceIssueRow.Join([.. all.Select(f => f.Row)]), Sheets = SheetsOf(all), PerSource = all };
     }
 
     /// <summary>These sheets, or <c>null</c> when none of them has a moment of approval.</summary>
     private static StaleApproval? StaleOf(List<SheetApproval> sheets, bool wholeMonth)
         => EarliestApproval(sheets) is { } at
-            ? new StaleApproval(at, wholeMonth ? null : [.. sheets.Select(s => s.SheetDefId).Distinct().Order()])
+            ? new StaleApproval(at, wholeMonth ? null : [.. sheets.Select(s => (s.SheetDefId, s.CopyId)).Distinct().Order()])
             : null;
 
     /// <summary>

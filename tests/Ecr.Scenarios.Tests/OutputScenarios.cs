@@ -7,7 +7,7 @@ using Xunit;
 namespace Ecr.Scenarios.Tests;
 
 /// <summary>§6.6 директиви — вихід: S-28.</summary>
-/// <remarks>✎ P-1124-3: S-27 (опис звіту й зріз у застосунку) прибрано разом із конструктором звітів (D-NEW).</remarks>
+/// <remarks>✎ P-1124-3: S-27 (опис звіту й зріз у застосунку) прибрано разом із конструктором звітів (D-609).</remarks>
 [Collection("SqlServer")]
 public sealed class OutputScenarios(SqlServerFixture sql)
 {
