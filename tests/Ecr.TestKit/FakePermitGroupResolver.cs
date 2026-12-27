@@ -31,6 +31,9 @@ public sealed class FakePermitGroupResolver : ILookupTargetResolver
     /// <summary>Скільки разів кликали <c>EnsureFreshAsync</c>.</summary>
     public int EnsureFreshCalls { get; private set; }
 
+    /// <summary>What <c>EnsureFreshAsync</c> finds: a group another node has changed since.</summary>
+    public Action? OnEnsureFresh { get; set; }
+
     /// <summary>Задає (або замінює) групу.</summary>
     /// <param name="groupRegistryId">Прихований реєстр групи (ціль).</param>
     /// <param name="memberRegistryIds">Реєстри шапок типів складу.</param>
@@ -45,6 +48,7 @@ public sealed class FakePermitGroupResolver : ILookupTargetResolver
     public ValueTask EnsureFreshAsync(CancellationToken ct)
     {
         EnsureFreshCalls++;
+        OnEnsureFresh?.Invoke();
         return ValueTask.CompletedTask;
     }
 
