@@ -19,8 +19,8 @@ namespace Ecr.Api.Tests;
 
 /// <summary>
 /// A person who declares another unit of the source says it about the collected points too: every open month must be worked out again,
-/// not only the months the next collection reads. A unit the collection itself noticed is another case: the points before it are in the
-/// unit of their time, and so are the numbers.
+/// not only the months the next collection reads. After a unit the collection itself noticed, the points say which months it is about: they
+/// keep the unit the source named.
 /// </summary>
 public sealed partial class EntityFieldMapUnitDimensionTests
 {
@@ -72,10 +72,16 @@ public sealed partial class EntityFieldMapUnitDimensionTests
         }
     }
 
-    [Fact]
+    /// <summary>
+    /// The source changed its unit: the points of January are in the old one, and so is its number. Or the mapping named the unit wrongly from
+    /// the start (it took the unit of the cell): the points of January are in the accepted one, and only now can they be worked out.
+    /// </summary>
+    [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task A_unit_the_collection_noticed_leaves_the_months_before_it_as_they_are()
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_unit_the_collection_noticed_is_applied_to_the_months_whose_points_are_in_it(bool collectedInIt)
     {
         var units = await UnitsAsync().ConfigureAwait(true);
         var changed = await UnitAsync(units.MassDimension, "kg4", 0.01m).ConfigureAwait(true);
@@ -93,8 +99,17 @@ public sealed partial class EntityFieldMapUnitDimensionTests
                 await db.SaveChangesAsync().ConfigureAwait(true);
                 mapId = map.Id;
                 var code = (await db.Units.AsNoTracking().SingleAsync(u => u.Id == changed).ConfigureAwait(true)).Code;
-                await new CollectionStore(db, new TestClock(new DateTime(2026, 9, 18, 3, 0, 0, DateTimeKind.Utc)))
-                    .PauseForSourceUnitChangeAsync(mapId, code, changed, CancellationToken.None).ConfigureAwait(true);
+                var declared = (await db.Units.AsNoTracking().SingleAsync(u => u.Id == units.Mass).ConfigureAwait(true)).Code;
+                var store = new CollectionStore(db, new TestClock(new DateTime(2026, 9, 18, 3, 0, 0, DateTimeKind.Utc)));
+                var from = new DateTime(2026, 1, 10, 0, 0, 0, DateTimeKind.Utc);
+                var runId = await store
+                    .StartRunAsync(entityId, from, from.AddDays(1), isCatchUp: false, triggeredByUserId: null, CancellationToken.None)
+                    .ConfigureAwait(true);
+                await store.UpsertRawPointsAsync(
+                    runId, entityId,
+                    [new SourceDataPoint("Noticed", from.AddHours(1), 10m, null, collectedInIt ? code : declared, "Good")],
+                    CancellationToken.None).ConfigureAwait(true);
+                await store.PauseForSourceUnitChangeAsync(mapId, code, changed, CancellationToken.None).ConfigureAwait(true);
             }
 
             using var app = new EcrApiFactory(sql);
@@ -105,9 +120,16 @@ public sealed partial class EntityFieldMapUnitDimensionTests
 
             await AcceptAsync(signedIn, app, mapId, null).ConfigureAwait(true);
 
-            var asked = jobs.ReceivedCalls().Select(c => c.GetMethodInfo().Name).ToList();
-            Assert.Contains(nameof(IBackgroundJobScheduler.EnqueueAsync), asked);
-            Assert.DoesNotContain(asked, name => name.StartsWith("EnqueueCoalesced", StringComparison.Ordinal));
+            var asked = jobs.ReceivedCalls().ToList();
+            Assert.Contains(asked, c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueAsync));
+            var start = string.Create(CultureInfo.InvariantCulture, $"materialize:{entityId}:{chain.ProjectId}:");
+            var months = asked
+                .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync))
+                .Select(c => (string)c.GetArguments()[0]!)
+                .Where(key => key.StartsWith(start, StringComparison.Ordinal))
+                .Select(key => int.Parse(key[start.Length..].Split(':')[0], CultureInfo.InvariantCulture))
+                .ToList();
+            Assert.Equal(collectedInIt ? [202601] : [], months);
         }
         finally
         {
