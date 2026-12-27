@@ -98,25 +98,7 @@ public sealed partial class DocumentPermitHistoryTests
                 [$"{(saved ? s.PermitBId : await FirstPermitAsync(s).ConfigureAwait(true))}||12"], await NumbersByPermitAsync(s).ConfigureAwait(true));
 
             var row = await SliceRowAsync(app, client, s, s.SeptemberInstanceId).ConfigureAwait(true);
-            using var split = await client.PutAsJsonAsync(
-                new Uri($"{Base(s.DocumentId)}/splits", UriKind.Relative),
-                new
-                {
-                    periodKey = YearSeptember,
-                    items = new[]
-                    {
-                        new
-                        {
-                            tableInstanceId = s.SeptemberInstanceId,
-                            rowKey = s.RowKey,
-                            columnCode = s.SepColumnCode,
-                            baseVersion = row.GetProperty("rowVersion").GetString(),
-                            parts = new decimal?[] { 5.5m, 7.25m },
-                            expectedParts = new decimal?[] { null, null },
-                            expected = SeenCell.Of(row, s.SepColumnCode),
-                        },
-                    },
-                }).ConfigureAwait(true);
+            using var split = await DivideSeptemberAsync(client, s, row).ConfigureAwait(true);
             var text = await split.Content.ReadAsStringAsync().ConfigureAwait(true);
 
             Assert.True(
@@ -246,6 +228,96 @@ public sealed partial class DocumentPermitHistoryTests
         }
     }
 
+    /// <summary>
+    /// A workbook holds the number of a row of another month beside an ordinary cell. The number is set aside with the parts of the month of its row, and the
+    /// rest of the workbook is written.
+    /// </summary>
+    /// <param name="cleared">The number is divided and the cell of the workbook is empty; the person marks it. Else the workbook has one new number.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F05")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_workbook_with_a_number_of_another_month_is_not_refused_as_a_whole(bool cleared)
+    {
+        var s = await ArrangeYearAsync().ConfigureAwait(true);
+        try
+        {
+            await KeepOnceAYearAsync(s, cleared ? 9 : 4).ConfigureAwait(true);
+            ColumnDef note;
+            await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+            {
+                var table = await db.ColumnDefs.Where(c => c.Id == s.SepColumnId).Select(c => c.TableDefId).SingleAsync().ConfigureAwait(true);
+                note = new ColumnDef(
+                    table, EcrCode.Create($"T{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}"), Text("Note"), 60, CellDataType.String);
+                db.ColumnDefs.Add(note);
+                var role = await db.RoleAssignments.Where(a => db.Users.Any(u => u.Id == a.UserId && u.UserName == s.UserName)).Select(a => a.RoleId)
+                    .SingleAsync().ConfigureAwait(true);
+                db.RolePermissions.Add(new Domain.Entities.Security.RolePermission(role, "Document.Import"));
+                await db.SaveChangesAsync().ConfigureAwait(true);
+            }
+
+            using var app = BootWithoutSetting();
+            using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+            await ChangePermitAsync(client, s, cleared ? "2099-09-15" : "2099-04-15").ConfigureAwait(true);
+            if (cleared)
+            {
+                using var split = await DivideSeptemberAsync(
+                    client, s, await SliceRowAsync(app, client, s, s.SeptemberInstanceId).ConfigureAwait(true)).ConfigureAwait(true);
+                Assert.True(split.StatusCode == HttpStatusCode.OK, $"{await split.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
+            }
+
+            // The division of September in a workbook of January, the number of April in one of September.
+            var (instance, period) = cleared ? (s.AnchorInstanceId, YearAnchor) : (s.SeptemberInstanceId, YearSeptember);
+            var preview = await PreviewBookAsync(
+                app, client, (s.DocumentId, instance, period, s.RowKey), exportedVersion: null,
+                [(s.SepColumnCode, cleared ? null : (object)30m), (note.Code, "new")]).ConfigureAwait(true);
+
+            Assert.Equal([note.Code], preview.GetProperty("changes").EnumerateArray().Select(c => c.GetProperty("columnCode").GetString()));
+            var aside = Assert.Single(preview.GetProperty("splitCells").EnumerateArray());
+            var parts = aside.GetProperty("parts").EnumerateArray().ToList();
+            Assert.Equal(cleared ? "2099-09-15" : "2099-04-15", parts[1].GetProperty("dayFrom").GetString());
+            decimal?[] entered = cleared ? [5.5m, 7.25m] : [null, null];
+            Assert.Equal(entered, parts.Select(p => DecimalOf(p.GetProperty("value"))));
+
+            using var applied = await client.PostAsJsonAsync(
+                new Uri($"/api/v1/documents/{s.DocumentId.ToString(CultureInfo.InvariantCulture)}/import/apply", UriKind.Relative),
+                new
+                {
+                    previewToken = preview.GetProperty("previewToken").GetString(),
+                    overwriteRows = cleared
+                        ? new[]
+                        {
+                            new
+                            {
+                                tableCode = aside.GetProperty("tableCode").GetString(), rowKey = s.RowKey, tableInstanceId = instance,
+                                columnCode = s.SepColumnCode,
+                            },
+                        }
+                        : null,
+                }).ConfigureAwait(true);
+            Assert.True(
+                applied.StatusCode == HttpStatusCode.OK,
+                $"apply: {applied.StatusCode}: {await applied.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
+
+            await using var after = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            Assert.Equal(
+                ["new"],
+                await after.CellValues.AsNoTracking().Where(c => c.PeriodKeyValue == YearAnchor && c.ColumnDefId == note.Id).Select(c => c.ValueString)
+                    .ToListAsync().ConfigureAwait(true));
+            Assert.Equal(0, await YearPartCountAsync(s).ConfigureAwait(true));
+            if (!cleared)
+            {
+                Assert.Equal([(YearAnchor, 12m)], await StoredYearAsync(s).ConfigureAwait(true));
+            }
+        }
+        finally
+        {
+            await ResetYearAsync(s).ConfigureAwait(true);
+        }
+    }
+
     /// <summary>The days of the period and the months of the year are the same for every cell of a request: they are asked for once.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -347,6 +419,28 @@ public sealed partial class DocumentPermitHistoryTests
             return targetMethod.Invoke(_inner, args);
         }
     }
+
+    /// <summary>September divides the number: 5.5 and 7.25.</summary>
+    private static Task<HttpResponseMessage> DivideSeptemberAsync(HttpClient client, YearScenario s, JsonElement row)
+        => client.PutAsJsonAsync(
+            new Uri($"{Base(s.DocumentId)}/splits", UriKind.Relative),
+            new
+            {
+                periodKey = YearSeptember,
+                items = new[]
+                {
+                    new
+                    {
+                        tableInstanceId = s.SeptemberInstanceId,
+                        rowKey = s.RowKey,
+                        columnCode = s.SepColumnCode,
+                        baseVersion = row.GetProperty("rowVersion").GetString(),
+                        parts = new decimal?[] { 5.5m, 7.25m },
+                        expectedParts = new decimal?[] { null, null },
+                        expected = SeenCell.Of(row, s.SepColumnCode),
+                    },
+                },
+            });
 
     /// <summary>What the report says about the typed number: permit, part, number.</summary>
     private async Task<List<string>> NumbersByPermitAsync(YearScenario s)
