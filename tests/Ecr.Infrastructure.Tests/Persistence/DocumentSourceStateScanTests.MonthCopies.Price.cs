@@ -1,7 +1,9 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/DocumentSourceStateScanTests.MonthCopies.Price.cs
+using System.Globalization;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -202,6 +204,87 @@ public sealed partial class DocumentSourceStateScanTests
         {
             await ExecAsync($"UPDATE cfg.TemplateVersion SET Layout = 0 WHERE Id = {document.TemplateVersionId}");
         }
+    }
+
+    /// <summary>
+    /// The results of a source are read past what is kept in memory, never kept there themselves: with many results the statement asks the server
+    /// for little more memory than with none. The server keeps what a statement asks for until it ends, so a statement that asks for too much makes
+    /// the reports and the lists wait, however little of it is used.
+    /// </summary>
+    /// <remarks>
+    /// The measure is what the results add to the former statement in the same database: the numbers depend on the server. Its least is not
+    /// compared: each hash join of F244 needs a megabyte, whatever it joins. MUTATION: put the results first in the hash joins of their part - red.
+    /// The hint of the statement is not kept by this test: it only counts from thousands of rows on.
+    /// </remarks>
+    [Fact]
+    [Trait("Finding", "F253")]
+    public async Task The_memory_asked_for_does_not_follow_the_results()
+    {
+        const int resultsOfMonth = 12_000;
+        const string Before = DocumentSourceIssues.SourceFingerprintSql + "\n" + OldMonthCopiesSql;
+        var now = DocumentSourceIssues.SourceFingerprintSql + "\n" + DocumentSourceIssues.MonthCopiesSql;
+        var document = await BuildAsync(Period(1), TableLayoutKind.MonthsInColumns, monthColumns: 12, rowCount: 0);
+        await FillYearOfPagesAsync(document, rows: 6);
+        int[] year = [.. Enumerable.Range(1, 12).Select(Period)];
+        Source[] sources = [new(document.DocumentId, [document.TableDefId], year)];
+        foreach (var month in year)
+        {
+            await ResultAsync(await RunAsync(document.ProjectId, month, document.DocumentId), document.DocumentId, month, null, "MANY", 1m);
+        }
+
+        await RenewStatisticsAsync();
+        var (beforeFew, nowFew) = (await MemoryAskedAsync(Before, sources), await MemoryAskedAsync(now, sources));
+        await ExecAsync(
+            $"""
+             INSERT calc.CalculationResult (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId)
+             SELECT NEXT VALUE FOR calc.CalculationResultSeq, r.CalculationRunId, r.MethodologyVersionId, r.PeriodKey, r.DocumentId, r.SourceRowKey, r.OutputCode, n.v, r.UnitId
+               FROM calc.CalculationResult AS r
+              CROSS JOIN (SELECT TOP ({resultsOfMonth}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS int) AS v FROM sys.all_columns AS x CROSS JOIN sys.all_columns AS y) AS n
+              WHERE r.DocumentId = {document.DocumentId};
+             """);
+        await RenewStatisticsAsync();
+        var (beforeMany, nowMany) = (await MemoryAskedAsync(Before, sources), await MemoryAskedAsync(now, sources));
+
+        Assert.True(
+            nowMany - nowFew <= (beforeMany - beforeFew) * 2,
+            $"Memory asked for with few and with many results: {nowFew} and {nowMany} KB, before F244 {beforeFew} and {beforeMany} KB.");
+        await SameAsOldPartAsync(sources);
+
+        Task RenewStatisticsAsync() => ExecAsync(
+            """
+            UPDATE STATISTICS calc.CalculationResult WITH FULLSCAN; UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN;
+            UPDATE STATISTICS doc.TableInstance WITH FULLSCAN; UPDATE STATISTICS doc.TableRow WITH FULLSCAN; UPDATE STATISTICS doc.CellValue WITH FULLSCAN;
+            ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;
+            """);
+    }
+
+    /// <summary>The memory the plan of a statement asks for, in KB.</summary>
+    private async Task<long> MemoryAskedAsync(string statement, Source[] sources)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using (var on = connection.CreateCommand())
+        {
+            on.CommandText = "SET STATISTICS XML ON;";
+            await on.ExecuteNonQueryAsync();
+        }
+
+        await using var command = connection.CreateCommand();
+        Prepare(command, statement, sources);
+        await using var reader = await command.ExecuteReaderAsync();
+        string? plan = null;
+        do
+        {
+            while (await reader.ReadAsync())
+            {
+                plan = reader.FieldCount == 1 ? reader.GetString(0) : plan;
+            }
+        }
+        while (await reader.NextResultAsync());
+
+        var asked = System.Text.RegularExpressions.Regex.Match(plan ?? string.Empty, @"SerialDesiredMemory=""(?<kb>\d+)""");
+        Assert.True(asked.Success, "The plan does not say how much memory it asks for.");
+        return long.Parse(asked.Groups["kb"].Value, CultureInfo.InvariantCulture);
     }
 
     /// <summary>The part now and before F244 for the same sources; both must say the same for every month.</summary>

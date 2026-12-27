@@ -28,7 +28,7 @@ internal sealed partial class DocumentSourceIssues
         $"""
         SELECT f.D, f.Y, f.T, f.Routed, f.PeriodKey, f.Id
           FROM (SELECT y.D, y.Y, mt.T, mt.Routed, a.PeriodKey, a.Id, MIN(a.PeriodKey) OVER (PARTITION BY y.D, y.Y, mt.T) AS FirstKey
-                  FROM (SELECT DISTINCT s.D, s.P / 100 AS Y FROM s) AS y
+                  FROM ({AskedYears}) AS y
                  INNER LOOP JOIN doc.Document AS d ON d.Id = y.D
                  INNER LOOP JOIN doc.Project AS p ON p.Id = d.ProjectId AND p.PeriodKind = {(byte)PeriodKind.Monthly}
                  CROSS JOIN {MonthNumbers} AS every (N)
@@ -70,6 +70,10 @@ internal sealed partial class DocumentSourceIssues
     /// 20 tables with 300 rows on each of twelve pages: 304,117 -> 16,585 pages, with results 2,037,829 -> 327,861. The callers ask for all twelve
     /// months, so the hashes are most of the time that is left. <c>ISNULL</c> has them calculated once: SUM of a value that may be null counts its
     /// nulls too and calculated each hash twice. <c>HASH GROUP</c>: the server expects a few numbers and would sort all of them outside the memory.
+    /// The memory asked for (F253): the first side of a hash join is kept in memory, so the results come last in every join of their part; as the
+    /// first ones they made the statement ask for 72 MB and use 4. <c>DISABLE_OPTIMIZED_NESTED_LOOP</c>: no sort of the results before they are
+    /// looked up, for which it kept memory too. Now 25 MB, 40 before F244. With small tables or old statistics it asks for its least, which is a
+    /// megabyte for each hash: 12 MB, where the seeks of before asked for 3.
     /// </remarks>
     internal static readonly string MonthCopiesSql = string.Create(
         System.Globalization.CultureInfo.InvariantCulture,
@@ -78,7 +82,7 @@ internal sealed partial class DocumentSourceIssues
         SELECT s.D, s.P, CONCAT(N'{MonthCopiesMarker}', ISNULL(m.Cnt, 0), N':', m.H)
           FROM s
           JOIN (SELECT DISTINCT y.D, y.Y
-                  FROM (SELECT DISTINCT s.D, s.P / 100 AS Y FROM s) AS y
+                  FROM ({AskedYears}) AS y
                   JOIN doc.Document AS d ON d.Id = y.D
                   JOIN doc.Project AS p ON p.Id = d.ProjectId AND p.PeriodKind = {(byte)PeriodKind.Monthly}
                  WHERE EXISTS (SELECT 1 FROM t WHERE t.D = y.D AND EXISTS ({MonthColumnsTable}))) AS routed
@@ -120,8 +124,17 @@ internal sealed partial class DocumentSourceIssues
                                         ELSE 1 END
                         UNION ALL
                         SELECT res.D, res.Y, -res.PeriodKey, res.SourceRowKey, cd.Id, cd.MonthNumber, res.[Value]
-                          FROM (SELECT y.D, y.Y, own.PeriodKey, own.TableInstanceId, own.SourceRowKey, own.OutputCode, own.[Value]
-                                  FROM (SELECT DISTINCT s.D, s.P / 100 AS Y FROM s) AS y
+                          FROM ({AskedColumns}) AS cd
+                         INNER HASH JOIN
+                               ((SELECT def.TableDefId, def.RowKey
+                                  FROM ({AskedTables}) AS mt
+                                 INNER LOOP JOIN cfg.RowDef AS def WITH (FORCESEEK) ON def.TableDefId = mt.T
+                                 WHERE def.IsDeleted = 0 AND def.CalculationRole <> 0) AS rd
+                         INNER HASH JOIN
+                               (({Pages}) AS pg
+                         INNER HASH JOIN
+                               (SELECT y.D, y.Y, own.PeriodKey, own.TableInstanceId, own.SourceRowKey, own.OutputCode, own.[Value]
+                                  FROM ({AskedYears}) AS y
                                  INNER LOOP JOIN doc.Document AS d ON d.Id = y.D
                                  INNER LOOP JOIN doc.Project AS p ON p.Id = d.ProjectId AND p.PeriodKind = {(byte)PeriodKind.Monthly}
                                  CROSS JOIN {MonthNumbers} AS n (N)
@@ -134,28 +147,30 @@ internal sealed partial class DocumentSourceIssues
                                                                   AND own.DocumentId = y.D)))
                                  INNER LOOP JOIN calc.CalculationResult AS own WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
                                        ON own.PeriodKey = cr.PeriodKey AND own.DocumentId = y.D AND own.CalculationRunId = cr.Id) AS res
-                         INNER HASH JOIN ({Pages}) AS pg
-                               ON pg.PeriodKey = res.PeriodKey AND pg.Id = res.TableInstanceId AND pg.D = res.D AND pg.Routed = 0
-                         INNER HASH JOIN ({AskedColumns}) AS cd ON cd.TableDefId = pg.T AND cd.Code = res.OutputCode AND cd.MonthNumber <> res.PeriodKey % 100
-                         INNER HASH JOIN
-                               (SELECT def.TableDefId, def.RowKey
-                                  FROM (SELECT DISTINCT t.T FROM t) AS mt
-                                 INNER LOOP JOIN cfg.RowDef AS def WITH (FORCESEEK) ON def.TableDefId = mt.T
-                                 WHERE def.IsDeleted = 0 AND def.CalculationRole <> 0) AS rd
-                               ON rd.TableDefId = pg.T AND rd.RowKey = res.SourceRowKey) AS x
+                               ON pg.PeriodKey = res.PeriodKey AND pg.Id = res.TableInstanceId AND pg.D = res.D AND pg.Routed = 0)
+                               ON rd.TableDefId = pg.T AND rd.RowKey = res.SourceRowKey)
+                               ON cd.TableDefId = pg.T AND cd.Code = res.OutputCode AND cd.MonthNumber <> res.PeriodKey % 100) AS x
                  GROUP BY x.D, x.Y, x.MonthNumber) AS m
                ON m.D = s.D AND m.Y = s.P / 100 AND m.MonthNumber = s.P % 100
-        OPTION (HASH GROUP)
+        OPTION (HASH GROUP, USE HINT ('DISABLE_OPTIMIZED_NESTED_LOOP'))
         """);
 
     /// <summary>The whole statement of the fingerprints. Stands after <see cref="MonthCopiesSql"/>: fields are set in the order of the file.</summary>
     private static readonly string FingerprintsSql = SourceFingerprintSql + "\n" + MonthCopiesSql;
 
+    /// <summary>The sources with the years of their asked months, each once. A row number, not DISTINCT: under HASH GROUP that is one hash more, a megabyte.</summary>
+    private const string AskedYears =
+        "SELECT f.D, f.Y FROM (SELECT s.D, s.P / 100 AS Y, ROW_NUMBER() OVER (PARTITION BY s.D, s.P / 100 ORDER BY s.P) AS N FROM s) AS f WHERE f.N = 1";
+
+    /// <summary>The asked tables, each once; the same way as <see cref="AskedYears"/>.</summary>
+    private const string AskedTables =
+        "SELECT f.T FROM (SELECT t.T, ROW_NUMBER() OVER (PARTITION BY t.T ORDER BY t.D) AS N FROM t) AS f WHERE f.N = 1";
+
     /// <summary>The month columns of the asked tables, of the asked months only: no other number is kept or hashed.</summary>
     private const string AskedColumns =
-        """
+        $"""
         SELECT mc.Id, mc.TableDefId, mc.Code, mc.MonthNumber
-          FROM (SELECT DISTINCT t.T FROM t) AS mt
+          FROM ({AskedTables}) AS mt
          INNER LOOP JOIN cfg.ColumnDef AS mc WITH (FORCESEEK) ON mc.TableDefId = mt.T
          WHERE mc.IsMonthColumn = 1 AND mc.IsDeleted = 0 AND mc.MonthNumber IN (SELECT s.P % 100 FROM s)
         """;
