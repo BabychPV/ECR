@@ -9,7 +9,7 @@ using SheetMonth = Ecr.Infrastructure.Jobs.OutOfDateMarks.SheetMonth;
 
 namespace Ecr.Infrastructure.Jobs;
 
-/// <content>Point 61: a closed month keeps a number that nothing gives any more; it goes with the first calculation after the opening.</content>
+/// <content>Point 61: a closed month or a submitted sheet keeps a number that nothing gives any more; it goes with the first calculation after the opening.</content>
 public sealed partial class UnlockedMonthRecalculation
 {
     /// <summary>
