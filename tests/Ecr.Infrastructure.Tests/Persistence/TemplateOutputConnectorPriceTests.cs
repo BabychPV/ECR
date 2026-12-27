@@ -23,7 +23,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// version without an unconnected column costs one.
 /// </summary>
 [Collection("SqlServer")]
-public sealed class TemplateOutputConnectorPriceTests(SqlServerFixture sql)
+public sealed partial class TemplateOutputConnectorPriceTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 2, 1, 12, 0, 0, DateTimeKind.Utc);
 
