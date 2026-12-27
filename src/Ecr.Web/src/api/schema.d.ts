@@ -49687,6 +49687,12 @@ export interface components {
             lockedOverrideItems?: null | components["schemas"]["LockedSheetItem"][];
             /**
              * Format: int32
+             * @description How many submitted or approved sheets (each month of it) hold the manual values that would go; `lockedOverrideItems` names not more than
+             *     `MaxLockedItems` of them. `null` - none.
+             */
+            lockedOverrideSheets?: null | number;
+            /**
+             * Format: int32
              * @description ✎ V-7 (рішення PO 11.11): скільки ручних значень замість формул (D-461), яких формула цільової версії не дозволяє,
              *     лежить на ПОДАНИХ або ЗАТВЕРДЖЕНИХ аркушах. Більше нуля — відмова `lockedOverridesLost` (`409 ECR-DOC-0409`,
              *     `migrateLockedOverrides`), доки аркуші не повернуть у роботу. `null` — таких немає.

@@ -3,6 +3,7 @@ import { useReturnFocusOnUnmount } from '@/shared/a11y/focusHooks';
 import { Alert, Anchor, Button, Group, Modal, Progress, Radio, SegmentedControl, Select, Stack, Table, Text, TextInput } from '@mantine/core';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { statusKey } from '@/shared/ui/StatusBadge';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
@@ -26,6 +27,9 @@ const ShownItems = 50;
 
 /** Kind of a report line: the calculation bindings of the column differ between the versions. */
 const BindingsDiffer = 'BindingsDiffer';
+
+/** Kind of a report line: a column with typed numbers that the next load of a source may replace. */
+const TypedNotRecognised = 'TypedNotRecognised';
 
 /**
  * Label of the refusal reason. Keys are LITERALS, not string assembly: the catalog
@@ -484,6 +488,8 @@ function namesTypedNumbers(report: VersionMigrationReport): boolean {
   return (report.warnings ?? []).some((w) => w.code === 'typedNumbersNotRecognised');
 }
 
+type LockedItem = NonNullable<VersionMigrationReport['lockedSheetItems']>[number];
+
 interface OverwriteOfferProps {
   readonly report: VersionMigrationReport;
   readonly busy: boolean;
@@ -542,10 +548,34 @@ function OverwriteOffer({ report, busy, onYes, onNo }: OverwriteOfferProps): JSX
   );
 }
 
+/** One submitted or approved sheet of a month, with the words of the page for the month and the state. */
+function lockedItemText(item: LockedItem): string {
+  return t('documents.migrateLockedItem', {
+    sheet: item.sheetCode,
+    period: formatPeriodKey(item.periodKey),
+    status: t(statusKey('sheet', item.status)),
+  });
+}
+
+/** A list of sheets that is a part says how many more there are and how to see them. */
+function MoreSheets({ total, shown }: { readonly total: number; readonly shown: number }): JSX.Element | null {
+  if (total <= shown) return null;
+
+  return (
+    <Text size="xs" c="dimmed" role="note">
+      {t('documents.migrateMoreSheets', { count: total - shown })}
+    </Text>
+  );
+}
+
 /** Dry run report: how many documents, what will move, what will hinder. */
 function MigrationReport({ report }: { readonly report: VersionMigrationReport }): JSX.Element {
-  const shown = report.items.slice(0, ShownItems);
+  // The warning about typed numbers sends the person to this list, so their columns are in it also when others come first.
+  const typed = report.items.slice(ShownItems).filter((item) => item.kind === TypedNotRecognised).slice(0, ShownItems);
+  const shown = [...report.items.slice(0, ShownItems), ...typed];
   const hidden = report.items.length - shown.length;
+  const affected = (report.lockedSheetItems ?? []).filter((item) => item.affected).slice(0, ShownItems);
+  const overridden = (report.lockedOverrideItems ?? []).slice(0, ShownItems);
 
   return (
     <Stack gap="xs" data-migrate-report="">
@@ -633,39 +663,30 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
                     {t('documents.migrateBindingsDifferHint')}
                   </Text>
                 )}
-                {(report.lockedSheetItems ?? [])
-                  .filter((item) => item.affected)
-                  .slice(0, ShownItems)
-                  .map((item) => (
-                    // A new tab: the report of the check stays open.
-                    <Anchor
-                      size="xs"
-                      key={`${String(item.documentId)}|${item.sheetCode}|${String(item.periodKey)}`}
-                      href={`/documents/${String(item.documentId)}?periodKey=${String(item.periodKey)}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {t('documents.migrateLockedItem', {
-                        sheet: item.sheetCode,
-                        period: item.periodKey,
-                        status: item.status,
-                      })}
-                    </Anchor>
-                  ))}
+                {affected.map((item) => (
+                  // A new tab: the report of the check stays open.
+                  <Anchor
+                    size="xs"
+                    key={`${String(item.documentId)}|${item.sheetCode}|${String(item.periodKey)}`}
+                    href={`/documents/${String(item.documentId)}?periodKey=${String(item.periodKey)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {lockedItemText(item)}
+                  </Anchor>
+                ))}
+                <MoreSheets total={report.lockedSheetsAffected ?? 0} shown={affected.length} />
               </Stack>
             )}
             {(report.lockedOverridesLost ?? 0) > 0 && (
               <Stack gap="xs" data-migrate-locked-overrides="">
                 <Text size="sm">{t('documents.migrateLockedOverrides', { count: report.lockedOverridesLost ?? 0 })}</Text>
-                {(report.lockedOverrideItems ?? []).slice(0, ShownItems).map((item) => (
+                {overridden.map((item) => (
                   <Text size="xs" key={`o|${String(item.documentId)}|${item.sheetCode}|${String(item.periodKey)}`}>
-                    {t('documents.migrateLockedItem', {
-                      sheet: item.sheetCode,
-                      period: item.periodKey,
-                      status: item.status,
-                    })}
+                    {lockedItemText(item)}
                   </Text>
                 ))}
+                <MoreSheets total={report.lockedOverrideSheets ?? overridden.length} shown={overridden.length} />
               </Stack>
             )}
             {report.blockedGrantCount !== null && report.blockedGrantCount !== undefined && report.blockedGrantCount > 0 && (
@@ -712,7 +733,7 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
 
       {(hidden > 0 || report.itemsTruncated) && (
         <Text size="xs" c="dimmed">
-          {t('documents.migrateMoreItems', { count: hidden })}
+          {report.itemsTruncated ? t('documents.migrateMoreItemsUnknown') : t('documents.migrateMoreItems', { count: hidden })}
         </Text>
       )}
     </Stack>

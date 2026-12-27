@@ -217,6 +217,12 @@ public sealed record DocumentVersionMigrationDto(
     long? NonMonthSkippedArchived = null)
 {
     /// <summary>
+    /// How many submitted or approved sheets (each month of it) hold the manual values that would go; <c>lockedOverrideItems</c> names not more than
+    /// <c>MaxLockedItems</c> of them. <c>null</c> - none.
+    /// </summary>
+    public int? LockedOverrideSheets { get; init; }
+
+    /// <summary>
     /// F183: every column of the kind <c>TypedNotRecognised</c>, "old → new" where the move changes its codes. <see cref="Items"/> has a limit, and others
     /// come first in it; the result of the job and the journal need all of them. Not a part of the answer of the API.
     /// </summary>
@@ -2280,6 +2286,7 @@ public sealed class MigrateDocumentVersionHandler(
             AnchorInstancesCreated: yearTransition ? anchorFill.InstancesCreated : null,
             NonMonthSkippedArchived: yearTransition ? anchorFill.SkippedArchived : null)
         {
+            LockedOverrideSheets = lockedOverrides.Sheets == 0 ? null : lockedOverrides.Sheets,
             TypedColumns = typed.Count == 0 ? null : [.. typed.Select(i => i.NewValue is null ? i.Path : $"{i.Path} {i.NewValue}")],
         };
 
@@ -2730,7 +2737,8 @@ public sealed class MigrateDocumentVersionHandler(
     /// <summary>✎ V-7: ручні значення (D-461), що зникли б, на поданих/затверджених парах «документ × аркуш × період».</summary>
     /// <param name="Marks">Скільки позначок лежить на таких парах.</param>
     /// <param name="Items">Самі пари (≤ <c>MaxLockedItems</c>), <c>Affected = true</c>.</param>
-    internal sealed record LockedOverrideClassification(int Marks, IReadOnlyList<LockedSheetItem> Items);
+    /// <param name="Sheets">How many pairs there are, also those the list leaves out.</param>
+    internal sealed record LockedOverrideClassification(int Marks, IReadOnlyList<LockedSheetItem> Items, int Sheets);
 
     /// <summary>
     /// ✎ V-7: які з позначок <paramref name="lost"/> (колонки ВИХІДНОЇ версії) лежать на поданих/затверджених парах
@@ -2743,7 +2751,7 @@ public sealed class MigrateDocumentVersionHandler(
     {
         if (lost.Count == 0 || lockedRefs is not { Count: > 0 })
         {
-            return new LockedOverrideClassification(0, []);
+            return new LockedOverrideClassification(0, [], 0);
         }
 
         var lockedStatus = lockedRefs
@@ -2786,7 +2794,7 @@ public sealed class MigrateDocumentVersionHandler(
             .Take(MaxLockedItems)
             .ToList();
 
-        return new LockedOverrideClassification(marks, items);
+        return new LockedOverrideClassification(marks, items, pairs.Count);
     }
 
     private async Task<TemplateVersion> RequireTargetAsync(
@@ -2929,7 +2937,7 @@ public sealed class MigrateDocumentVersionHandler(
                     "err.ECR-DOC-0409.migrateLockedNewCalculated" =>
                         $"Approved months would show a number nobody approved in new columns: {DescribeColumns(dto.Items)}. Return the months to work first, or add the results from the next year on.",
                     _ => "Перенос зняв би ручні значення замість формул на поданих або затверджених аркушах: значень "
-                         + $"{dto.LockedOverridesLost}, аркушів {dto.LockedOverrideItems?.Count ?? 0}. Спершу поверніть їх у роботу.",
+                         + $"{dto.LockedOverridesLost}, аркушів {dto.LockedOverrideSheets ?? 0}. Спершу поверніть їх у роботу.",
                 },
                 new Dictionary<string, object?>
                 {
@@ -2964,7 +2972,7 @@ public sealed class MigrateDocumentVersionHandler(
 
                     // ✎ V-7: лише кількість і коди аркушів / періоди / статуси, без значень.
                     ["lockedOverrides"] = dto.LockedOverridesLost?.ToString(CultureInfo.InvariantCulture),
-                    ["lockedOverrideSheets"] = (dto.LockedOverrideItems?.Count ?? 0).ToString(CultureInfo.InvariantCulture),
+                    ["lockedOverrideSheets"] = (dto.LockedOverrideSheets ?? 0).ToString(CultureInfo.InvariantCulture),
                     ["lockedOverrideItems"] = dto.LockedOverrideItems is { Count: > 0 } overrideItems
                         ? overrideItems
                             .Select(i => string.Create(CultureInfo.InvariantCulture, $"{i.SheetCode}|{i.PeriodKey}|{i.Status}"))
