@@ -36,26 +36,64 @@ public sealed partial class ReportViewYearComputedTests
     public Task Results_of_other_projects_are_not_read()
         => ReadsStayAsync("with three more, larger projects", async (v, _) =>
         {
-            for (var other = 0; other < 3; other++)
-            {
-                var (document, seed) = await DocumentWithResultsAsync(v);
-                await ExecuteAsync($"""
-                    INSERT INTO calc.CalculationResult
-                        (PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId, Kind)
-                    SELECT cr.PeriodKey, NEXT VALUE FOR calc.CalculationResultSeq, cr.CalculationRunId, cr.MethodologyVersionId, cr.DocumentId,
-                           cr.TableInstanceId, CONCAT(N'Y', n.[value]), cr.OutputCode, cr.Value, cr.UnitId, cr.Kind
-                      FROM calc.CalculationResult AS cr
-                     CROSS JOIN (SELECT TOP ({OtherResults}) ROW_NUMBER() OVER (ORDER BY a.object_id, a.column_id, b.object_id) AS [value]
-                                   FROM sys.all_columns AS a CROSS JOIN (SELECT TOP (50) object_id FROM sys.all_objects ORDER BY object_id) AS b
-                                  ORDER BY 1) AS n
-                     WHERE cr.DocumentId = {document} AND cr.CalculationRunId IN ({seed.Run903}, {seed.Run909}) AND cr.SourceRowKey = N'R1';
-                    """);
-            }
+            await AddOtherProjectsAsync(v);
 
             // The runs grew from 3 to 12, too few for the server to count them again by itself: with the old count it scans all results.
             // The test asks what the view reads, not how old the statistics are.
             await ExecuteAsync("UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN; UPDATE STATISTICS calc.CalculationResult WITH FULLSCAN;");
         });
+
+    /// <summary>
+    /// The same when the server still counts the runs as they were before the other projects came. A table of so few rows is not counted again by
+    /// itself, and with the old count the server expects next to nothing from a run and scans the results of all documents (17 -> 508 pages).
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "perf-report-view-own-run-join")]
+    [Trait("Finding", "F189")]
+    public async Task Results_of_other_projects_are_not_read_with_an_old_count_of_the_runs()
+    {
+        try
+        {
+            await ReadsStayAsync("with three more, larger projects and an old count of the runs", async (v, _) =>
+            {
+                await ExecuteAsync("UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN, NORECOMPUTE;");
+                await AddOtherProjectsAsync(v);
+                await ExecuteAsync("UPDATE STATISTICS calc.CalculationResult WITH FULLSCAN;");
+
+                var old = (await QueryAsync("""
+                    SELECT COUNT(*)
+                      FROM sys.stats AS s
+                     CROSS APPLY sys.dm_db_stats_properties(s.object_id, s.stats_id) AS p
+                     WHERE s.object_id = OBJECT_ID(N'calc.CalculationRun') AND p.modification_counter > 0
+                    """)).Single()[0];
+                Assert.True((int)old! > 0, "the arrangement: the count of the runs is not old");
+            });
+        }
+        finally
+        {
+            await ExecuteAsync("UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN;");
+        }
+    }
+
+    /// <summary>Three more projects on the same version, each with far more results than the one that is read.</summary>
+    private async Task AddOtherProjectsAsync(Version v)
+    {
+        for (var other = 0; other < 3; other++)
+        {
+            var (document, seed) = await DocumentWithResultsAsync(v);
+            await ExecuteAsync($"""
+                INSERT INTO calc.CalculationResult
+                    (PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId, Kind)
+                SELECT cr.PeriodKey, NEXT VALUE FOR calc.CalculationResultSeq, cr.CalculationRunId, cr.MethodologyVersionId, cr.DocumentId,
+                       cr.TableInstanceId, CONCAT(N'Y', n.[value]), cr.OutputCode, cr.Value, cr.UnitId, cr.Kind
+                  FROM calc.CalculationResult AS cr
+                 CROSS JOIN (SELECT TOP ({OtherResults}) ROW_NUMBER() OVER (ORDER BY a.object_id, a.column_id, b.object_id) AS [value]
+                               FROM sys.all_columns AS a CROSS JOIN (SELECT TOP (50) object_id FROM sys.all_objects ORDER BY object_id) AS b
+                              ORDER BY 1) AS n
+                 WHERE cr.DocumentId = {document} AND cr.CalculationRunId IN ({seed.Run903}, {seed.Run909}) AND cr.SourceRowKey = N'R1';
+                """);
+        }
+    }
 
     /// <summary>One document and its project are read, <paramref name="change"/> adds data that they don't need, and they are read again.</summary>
     private async Task ReadsStayAsync(string when, Func<Version, CalcSeed, Task> change)
