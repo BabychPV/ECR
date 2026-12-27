@@ -93,8 +93,12 @@ public interface IMaterializationScheduler
     /// through its cell bindings.
     /// </summary>
     /// <param name="fieldMapId">Mapping, already saved.</param>
+    /// <param name="collectedInItOnly">
+    /// The collection noticed the unit: only the months whose points are in it. Before a real change of the source the points are in the old
+    /// unit, and so are the numbers.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
-    public Task EnqueueAfterUnitDeclaredAsync(int fieldMapId, CancellationToken ct) => Task.CompletedTask;
+    public Task EnqueueAfterUnitDeclaredAsync(int fieldMapId, bool collectedInItOnly, CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>

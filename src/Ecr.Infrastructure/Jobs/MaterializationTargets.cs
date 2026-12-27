@@ -567,8 +567,10 @@ internal static class MaterializationTargets
     /// <summary>The open months into which a field mapping writes, by itself or through its cell bindings, the newest first.</summary>
     /// <param name="db">Context.</param>
     /// <param name="fieldMapId">Mapping.</param>
+    /// <param name="collectedInItOnly">Only the months between the first and the last point in the declared unit of the source.</param>
     /// <param name="ct">Cancellation token.</param>
-    public static async Task<List<MaterializationTarget>> FindOpenOfFieldMapAsync(EcrDbContext db, int fieldMapId, CancellationToken ct)
+    public static async Task<List<MaterializationTarget>> FindOpenOfFieldMapAsync(
+        EcrDbContext db, int fieldMapId, bool collectedInItOnly, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
 
@@ -583,6 +585,25 @@ internal static class MaterializationTargets
         if (bindingIds.Count > 0)
         {
             found.AddRange(await FindOpenOfBindingsAsync(db, bindingIds, ct).ConfigureAwait(false));
+        }
+
+        if (collectedInItOnly && found.Count > 0)
+        {
+            // Bounded by the open months: the archive of a field can hold years of points.
+            var start = found.Min(t => t.UtcBounds().StartUtc);
+            var span = await (
+                    from m in db.EntityFieldMaps.AsNoTracking()
+                    where m.Id == fieldMapId
+                    join p in db.RawDataPoints.AsNoTracking()
+                        on new { m.SourceEntityId, Path = m.SourceField } equals new { p.SourceEntityId, Path = p.SourcePath }
+                    where p.Timestamp >= start && p.UnitId == m.SourceUnitId
+                    group p by p.SourceEntityId into g
+                    select new { First = g.Min(p => p.Timestamp), Last = g.Max(p => p.Timestamp) })
+                .FirstOrDefaultAsync(ct)
+                .ConfigureAwait(false);
+            found = span is null
+                ? []
+                : found.FindAll(t => t.UtcBounds() is var month && month.StartUtc <= span.Last && span.First < month.EndUtc);
         }
 
         return [.. found.OrderByDescending(t => t.PeriodKey)];

@@ -201,7 +201,7 @@ public sealed partial class MaterializationScheduler(
     }
 
     /// <inheritdoc />
-    public async Task EnqueueAfterUnitDeclaredAsync(int fieldMapId, CancellationToken ct)
+    public async Task EnqueueAfterUnitDeclaredAsync(int fieldMapId, bool collectedInItOnly, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is not null && !EnlistsInCallerTransaction)
         {
@@ -209,7 +209,7 @@ public sealed partial class MaterializationScheduler(
                 "Materialization after a declared unit is enqueued only after the change commits: the transaction is still open.");
         }
 
-        var targets = await MaterializationTargets.FindOpenOfFieldMapAsync(db, fieldMapId, ct).ConfigureAwait(false);
+        var targets = await MaterializationTargets.FindOpenOfFieldMapAsync(db, fieldMapId, collectedInItOnly, ct).ConfigureAwait(false);
         await MaterializationTargets.EnqueueAsync(jobs, targets, range: null, ct).ConfigureAwait(false);
     }
 

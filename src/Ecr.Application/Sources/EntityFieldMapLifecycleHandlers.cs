@@ -276,10 +276,9 @@ public sealed class AcceptSourceUnitChangeHandler(
         // журналу безпеки, щоб їхній збій не скасовував постановку.
         var enlist = jobs.EnlistsInCallerTransaction;
 
-        // Without a pause a person corrects the declaration, so it is about the collected points too: the next collection folds only its
-        // own months, and an older open one would keep the number of the wrong unit. After a pause the older numbers are right: the
-        // source changed later, and the points before that are in the unit of their time.
-        var corrected = pausedSince is null;
+        // The next collection folds only its own months: an older open one would keep the number of the wrong unit. Without a pause a person
+        // corrects the declaration for all collected points; after one the points themselves say which months it is about.
+        var noticed = pausedSince is not null;
 
         // ФВ-12.10: старий і новий стан мапінгу — у журналі структурних змін, в одній транзакції зі зміною.
         await uow.ExecuteInTransactionAsync(async innerCt =>
@@ -297,9 +296,9 @@ public sealed class AcceptSourceUnitChangeHandler(
                 await EnqueueRecollectAsync(map.SourceEntityId, since, userId, innerCt).ConfigureAwait(false);
             }
 
-            if (corrected && materialization is { EnlistsInCallerTransaction: true })
+            if (materialization is { EnlistsInCallerTransaction: true })
             {
-                await materialization.EnqueueAfterUnitDeclaredAsync(map.Id, innerCt).ConfigureAwait(false);
+                await materialization.EnqueueAfterUnitDeclaredAsync(map.Id, noticed, innerCt).ConfigureAwait(false);
             }
         }, ct).ConfigureAwait(false);
 
@@ -308,9 +307,9 @@ public sealed class AcceptSourceUnitChangeHandler(
             await EnqueueRecollectAsync(map.SourceEntityId, sinceAfterCommit, userId, ct).ConfigureAwait(false);
         }
 
-        if (corrected && materialization is { EnlistsInCallerTransaction: false })
+        if (materialization is { EnlistsInCallerTransaction: false })
         {
-            await materialization.EnqueueAfterUnitDeclaredAsync(map.Id, ct).ConfigureAwait(false);
+            await materialization.EnqueueAfterUnitDeclaredAsync(map.Id, noticed, ct).ConfigureAwait(false);
         }
 
         // Коди читаються ПІСЛЯ збереження й обидва: журнал має відповісти на
