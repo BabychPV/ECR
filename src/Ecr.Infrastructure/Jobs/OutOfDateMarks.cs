@@ -74,8 +74,9 @@ public static class OutOfDateMarks
     private const string GoingHere = "/*without a run: going on*/";
 
     /// <summary>
-    /// The runs of the project and of the documents asked for that go on; the runs of its other documents are not kept. ⛔ Read before the current ones and not in one condition with them: a run that ends in between is found by one of the
-    /// two. A run that begins later waits for the documents entered here (<see cref="JournalOrder"/>) and reads the change.
+    /// The runs of the project and of the documents asked for that go on; the runs of its other documents are not kept. ⛔ Read before the
+    /// current ones and not in one condition with them: a run that ends in between is found by one of the two. A run that begins later waits
+    /// for the documents entered here (<see cref="JournalOrder"/>) and reads the change.
     /// </summary>
     private const string GoingRead = """
         DECLARE @going TABLE (DocumentId bigint NULL, PeriodKey int NOT NULL);
@@ -223,9 +224,10 @@ public static class OutOfDateMarks
                                                         AND a.Status = {(byte)DocumentStatus.Approved}))
                                    ORDER BY t.Ordinal, i.Id) AS ti
                      WHERE ({withoutRun} = 1
-                            OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r
-                                        WHERE r.ProjectId = @project AND r.PeriodKey = m.p AND r.Status = 'Current'
-                                          AND (r.DocumentId = m.d OR r.DocumentId IS NULL))
+                            OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                        WHERE r.ProjectId = @project AND r.PeriodKey = m.p AND r.Status = N'Current' AND r.DocumentId = m.d)
+                            OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                        WHERE r.ProjectId = @project AND r.PeriodKey = m.p AND r.Status = N'Current' AND r.DocumentId IS NULL)
                             /*without a run: going on*/
                             /*without a run: stored*/)
                     OPTION (RECOMPILE)
@@ -272,9 +274,10 @@ public static class OutOfDateMarks
                                          JOIN cfg.TableDef AS ot ON ot.Id = own.TableDefId
                                         WHERE own.DocumentId = m.d AND own.PeriodKey = m.p AND ot.SheetDefId = m.s)
                        AND ({withoutRun} = 1
-                            OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r
-                                        WHERE r.ProjectId = @project AND r.PeriodKey = m.p AND r.Status = 'Current'
-                                          AND (r.DocumentId = m.d OR r.DocumentId IS NULL))
+                            OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                        WHERE r.ProjectId = @project AND r.PeriodKey = m.p AND r.Status = N'Current' AND r.DocumentId = m.d)
+                            OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                        WHERE r.ProjectId = @project AND r.PeriodKey = m.p AND r.Status = N'Current' AND r.DocumentId IS NULL)
                             /*without a run: going on*/
                             /*without a run: stored*/)
                     OPTION (RECOMPILE)
