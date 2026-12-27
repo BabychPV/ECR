@@ -185,7 +185,8 @@ public sealed class RefreshPermitBindingHandler(
                 var refreshed = result;
                 await recalculation
                     .BeforeCommitAsync(
-                        refreshed.ChangedCells.Count > 0 ? [new CalculationTarget(documentId, periodKey)] : [],
+                        [.. refreshed.ChangedCells.Select(c => c.PeriodKey).Distinct().Order()
+                            .Select(p => new CalculationTarget(documentId, new PeriodKey(p)))],
                         token => EnqueueRecalculationAsync(instance, refreshed, profile.UserId, token), innerCt)
                     .ConfigureAwait(false);
             },
@@ -221,7 +222,9 @@ public sealed class RefreshPermitBindingHandler(
             instance.TemplateVersionId,
             instance.DocumentId);
 
-        var (status, protectedBy) = await EnterSheetsAsync(instance, table.SheetDefId, sheetCode ?? string.Empty, decisions, ct).ConfigureAwait(false);
+        var (states, protectedBy) = await EnterSheetsAsync(instance, table.SheetDefId, sheetCode ?? string.Empty, decisions, ct).ConfigureAwait(false);
+
+        var status = states[instance.PeriodKey];
 
         // An approved sheet is not refreshed. A submitted one is: the values are the permit's, not the person's.
         if (SourceMonthRule.Keeps(status))
@@ -266,15 +269,19 @@ public sealed class RefreshPermitBindingHandler(
             await documents.TouchAsync(instance.DocumentId, profile.UserId, clock.UtcNow, ct).ConfigureAwait(false);
         }
 
-        if (status == DocumentStatus.Submitted && workflow is not null && result.ChangedCells.Count > 0)
+        // The first month of the year gets the shared values: if it waits for a decision, its approver learns of them too.
+        foreach (var month in result.ChangedCells.GroupBy(c => c.PeriodKey).OrderBy(g => g.Key))
         {
-            await workflow
-                .AddEventAsync(
-                    ApprovalEvent.SourceRefreshed(
-                        instance.DocumentId, table.SheetDefId, instance.PeriodKey, instance.SheetCopyId,
-                        SourceRefreshWords.PermitCells, result.ChangedCells.Count, profile.UserId, clock.UtcNow),
-                    ct)
-                .ConfigureAwait(false);
+            if (workflow is not null && states.GetValueOrDefault(month.Key) == DocumentStatus.Submitted)
+            {
+                await workflow
+                    .AddEventAsync(
+                        ApprovalEvent.SourceRefreshed(
+                            instance.DocumentId, table.SheetDefId, month.Key, instance.SheetCopyId,
+                            SourceRefreshWords.PermitCells, month.Count(), profile.UserId, clock.UtcNow),
+                        ct)
+                    .ConfigureAwait(false);
+            }
         }
 
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -284,10 +291,10 @@ public sealed class RefreshPermitBindingHandler(
 
     /// <summary>
     /// Takes the sheet under the lock: the month of the table and, for a sheet of the year, every month of it and of the sheets
-    /// that read the columns. Returns the state of the month and the approved months that protect a cell of an existing row
+    /// that read the columns. Returns the states of the months and the approved months that protect a cell of an existing row
     /// (<c>null</c> — none): the same rule and the same lock order as an edit (<see cref="AnnualDecisionRecheck"/>).
     /// </summary>
-    private async Task<(DocumentStatus Status, Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? ProtectedBy)> EnterSheetsAsync(
+    private async Task<(IReadOnlyDictionary<int, DocumentStatus> States, Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? ProtectedBy)> EnterSheetsAsync(
         TableInstanceRef instance, int sheetDefId, string sheetCode, IReadOnlyDictionary<string, NewRowAccess> decisions, CancellationToken ct)
     {
         var shared = decisions.Values
@@ -299,9 +306,12 @@ public sealed class RefreshPermitBindingHandler(
             await RowWriteLock
                 .EnterAsync(sheetGate, instance.DocumentId, sheetDefId, new PeriodKey(instance.PeriodKey), ct)
                 .ConfigureAwait(false);
-            return (await sheetGate
-                .EnterEditAsync(instance.DocumentId, sheetDefId, new PeriodKey(instance.PeriodKey), ct)
-                .ConfigureAwait(false), null);
+            return (new Dictionary<int, DocumentStatus>
+            {
+                [instance.PeriodKey] = await sheetGate
+                    .EnterEditAsync(instance.DocumentId, sheetDefId, new PeriodKey(instance.PeriodKey), ct)
+                    .ConfigureAwait(false),
+            }, null);
         }
 
         var year = shared[0].AnnualPeriods!;
@@ -353,7 +363,7 @@ public sealed class RefreshPermitBindingHandler(
             ];
         }
 
-        return (own[instance.PeriodKey], ProtectedBy);
+        return (own, ProtectedBy);
     }
 
     /// <summary>Writes the sheets of the warning about approved months by their names; a sheet the person may not see stays by its code.</summary>
@@ -445,7 +455,7 @@ public sealed class RefreshPermitBindingHandler(
                 TableInstanceId = instance.TableInstanceId,
                 PeriodKey = instance.PeriodKey,
                 Cells = RecalculationSeed.Stamp(
-                    result.ChangedCells.Select(c => new RecalculationSeed(c.RowId, c.ColumnId)),
+                    result.ChangedCells.Select(c => new RecalculationSeed(c.RowId, c.ColumnId, c.PeriodKey, c.TableInstanceId)),
                     instance.PeriodKey, instance.TableInstanceId),
             },
             ct,
