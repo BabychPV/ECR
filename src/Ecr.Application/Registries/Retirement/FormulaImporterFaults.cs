@@ -85,15 +85,18 @@ internal static class FormulaImporterFaults
         return result;
     }
 
-    /// <summary>The days of the edition on which another version of some library can start to count for the importer.</summary>
-    private static IEnumerable<DateOnly> DaysOf(
+    /// <summary>The days of the edition on which another version of some library can start to count for the importer, for months not approved.</summary>
+    private static List<DateOnly> DaysOf(
         MethodologyReaderVersion importer, LibraryImporters edition, ILookup<int, MethodologyReaderVersion> versions, List<DateOnly> starts)
     {
         var own = importer.EffectiveFrom!.Value;
         var first = own > edition.From ? own : edition.From;
         var next = versions[importer.MethodologyId].Where(v => v.EffectiveFrom > own).Min(v => v.EffectiveFrom);
-        return starts.Where(d => d > first).Prepend(first)
-            .Where(d => (next is null || d < next) && (edition.Until is null || d < edition.Until));
+        return edition.Counted(
+            importer.Id,
+            [.. starts.Where(d => d > first).Prepend(first)
+                .Where(d => (next is null || d < next) && (edition.Until is null || d < edition.Until))],
+            next);
     }
 
     /// <summary>The importer and every library version that it reaches on the day, each with the versions of its imports.</summary>

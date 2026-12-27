@@ -35,7 +35,7 @@ public sealed partial class MethodologyScriptApiTests
         var (publisher, _) = await SignInAsync(app, ["Calculation.View", "Calculation.Publish"]).ConfigureAwait(true);
         var seeded = await SeedImporterAsync().ConfigureAwait(true);
         await SeedLaterImporterVersionAsync(seeded).ConfigureAwait(true);
-        var document = await ApprovedMonthAsync(209902).ConfigureAwait(true);
+        var document = await ApprovedMonthAsync(209904).ConfigureAwait(true);
         var second = seeded with { Target = "IB" + seeded.Target[2..] };
         try
         {
