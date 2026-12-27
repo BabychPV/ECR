@@ -22,8 +22,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// <para>
 /// ⚠ Затвердження місяця СПОЖИВАЧА — на рівні документ × період: період затверджено, якщо стани оригіналів УСІХ його
 /// аркушів (<c>SheetCopyId = null</c>) є і всі <c>Approved</c>; момент — НАЙРАНІШИЙ <c>ApprovedAt</c> серед них
-/// (консервативно: аркуш, затверджений раніше за повторне затвердження джерела, уже застарів). Копії аркушів не
-/// враховуються. Місяці періоду — за періодичністю проєкту споживача (<see cref="DocumentSourceGate.OwnedMonths"/>).
+/// (консервативно: аркуш, затверджений раніше за повторне затвердження джерела, уже застарів). Копії аркушів тут не
+/// враховуються (a source in the state <c>Any</c> is judged per approved sheet, copies too). Місяці періоду — за періодичністю проєкту споживача (<see cref="DocumentSourceGate.OwnedMonths"/>).
 /// </para>
 /// <para>
 /// ⛔ За <c>Any</c> — один дрібний запит (чи є хоч одна зв'язка <c>ApprovedOnly</c>) і нічого більше.
@@ -107,8 +107,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
 
         bool Approved(int periodKey)
         {
-            var own = states.Where(s => s.PeriodKey == periodKey).ToList();
-            return own.Count > 0 && own.TrueForAll(s => s.Status == DocumentStatus.Approved);
+            return OriginalsApproved(states.FindAll(s => s.PeriodKey == periodKey));
         }
 
         if (drafts)
@@ -161,9 +160,10 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
 
             var own = states.Where(s => s.PeriodKey == periodKey).ToList();
             var approved = Approved(periodKey);
-            var monthApprovedAt = approved && !drafts ? own.Min(s => s.ApprovedAt) : null;
+            var originals = own.FindAll(s => s.CopyId is null);
+            var monthApprovedAt = approved && !drafts ? originals.Min(s => s.ApprovedAt) : null;
             var sheetsApprovedAt = drafts ? null : EarliestApproval(own);
-            var stateId = own.Count == 0 ? (long?)null : own.Min(s => s.Id);
+            var stateId = originals.Count == 0 ? (long?)null : originals.Min(s => s.Id);
             var year = periodKey / 100;
 
             foreach (var binding in bindings)
