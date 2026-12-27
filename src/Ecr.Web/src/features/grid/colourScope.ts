@@ -76,6 +76,17 @@ export function canColourCell(slice: TableSliceDto, rowKey: string, columnCode: 
 }
 
 /**
+ * F07: why the parts of a calculated number of this cell may not be changed; `null` - they may, or the server has not said. The rule is the one
+ * for the colour: the edit decision without «the number is calculated». `''` - the server closed the row or the column without naming why.
+ */
+export function partsRefusalOf(slice: TableSliceDto | undefined, rowKey: string, columnCode: string): string | null {
+  const access = slice?.styleAccess;
+  if (slice === undefined || access === null || access === undefined || canColourCell(slice, rowKey, columnCode)) return null;
+
+  return access.styleDeniedCells[cellKey(rowKey, columnCode)] ?? access.deniedReason ?? '';
+}
+
+/**
  * Cells of the selected rectangle (indices — in the data, not in the grid) for which the
  * person has write permission. `range === null` — nothing selected.
  */
