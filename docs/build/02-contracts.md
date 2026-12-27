@@ -8079,6 +8079,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   - `RESULT_COLUMN_OTHER_UNIT` — 2, `cfg.CalculationBinding` (лише живі версії шаблонів): результат і колонка в різних одиницях,
     число пишеться без переведення; `methodology`, `methodologyId`, `output`, `outputUnit`, `table`, `column`, `columnUnit`,
     `version` (номер версії шаблону), `bindingId`.
+  - `BINDING_YEAR_COLUMN` (E17, 27.12) — 2, `cfg.CalculationBinding`: чинна прив'язка опублікованої живої версії веде в колонку, що
+    зберігається раз на рік (умова публікації `yearLayoutNonMonthBinding`); `methodology`, `methodologyId`, `output`, `table`,
+    `column`, `version` (номер версії шаблону), `bindingId`.
   Деталі прогону (`itg.MaintenanceRun.DetailsJson`) — масив `checks` (`code`, `found`, `complete`, `skipped`, `ms`) у
   порядку `ConsistencyCheckJob.KnownRules`; `GET /api/v1/consistency/summary` віддає його як `lastRun`
   (`startedAt`, `finishedAt`, `status`, `checks[]` — `ruleCode`, `found`, `complete`, `skipped`; `null` — завершених

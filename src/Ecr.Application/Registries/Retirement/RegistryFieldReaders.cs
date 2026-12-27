@@ -592,6 +592,12 @@ public sealed class RegistryFieldReaders(
         return verdicts;
     }
 
+    /// <summary>Whether a version that is no draft imports the methodology, itself or through another one. One command.</summary>
+    /// <param name="methodologyId">Methodology of any kind.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<bool> IsImportedAsync(int methodologyId, CancellationToken ct)
+        => (await store.ListImporterVersionsAsync(methodologyId, ct).ConfigureAwait(false)).Count > 0;
+
     /// <summary>
     /// The importers of a library that count now, by the same rule as for a retirement: the newest published version and those a month
     /// not yet approved takes. One command while nothing imports the library, three otherwise.

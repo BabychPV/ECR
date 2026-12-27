@@ -85,8 +85,9 @@ internal sealed class PrefetchedColumnMapper : IColumnPathMapper
         => _inner.LineageAsync(columnIds, documentId, ct);
 
     /// <inheritdoc />
-    public Task<(IReadOnlyList<int> Ids, bool MayMiss)> LineageOfOneAsync(int columnId, long? documentId, CancellationToken ct)
-        => _inner.LineageOfOneAsync(columnId, documentId, ct);
+    public Task<(IReadOnlyDictionary<int, IReadOnlyList<int>> Certain, IReadOnlyDictionary<int, IReadOnlyList<int>> InDoubt)> LineageWithDoubtAsync(
+        IReadOnlyCollection<int> columnIds, long? documentId, CancellationToken ct)
+        => _inner.LineageWithDoubtAsync(columnIds, documentId, ct);
 
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> TableLineageAsync(

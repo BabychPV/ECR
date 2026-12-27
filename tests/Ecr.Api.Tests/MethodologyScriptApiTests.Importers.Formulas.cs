@@ -66,6 +66,26 @@ public sealed partial class MethodologyScriptApiTests
         Assert.Contains("!SAME", warnings, StringComparison.Ordinal);
     }
 
+    /// <summary>Any methodology can be imported, not only a library: an ordinary one that loses a formula names its importer as well.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F95b")]
+    public async Task An_edition_of_an_ordinary_methodology_without_a_formula_names_the_methodology_that_reads_it()
+    {
+        using var app = new EcrApiFactory(sql);
+        var (publisher, _) = await SignInAsync(app, ["Calculation.View", "Calculation.Publish"]).ConfigureAwait(true);
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var ordinary = await SeedFormulasAsync("FD" + tag, MethodologyKind.DataDriven, [("KEPT", "1 + 1"), ("GONE", "2 + 2")]).ConfigureAwait(true);
+        await SeedFormulasAsync("FR" + tag, MethodologyKind.DataDriven, [("OUT", "!GONE * 2")], ordinary).ConfigureAwait(true);
+        await SeedFormulasAsync("FK" + tag, MethodologyKind.DataDriven, [("OUT", "!KEPT * 2")], ordinary).ConfigureAwait(true);
+
+        var warnings = await PublishFormulasAsync(publisher, ordinary, [("KEPT", "1 + 1")]).ConfigureAwait(true);
+
+        Assert.Contains("FR" + tag, warnings, StringComparison.Ordinal);
+        Assert.Contains("!GONE", warnings, StringComparison.Ordinal);
+        Assert.DoesNotContain("FK" + tag, warnings, StringComparison.Ordinal);
+    }
+
     /// <summary>Publishes a second edition of the library with these formulas and gives the warnings of the answer.</summary>
     private async Task<string> PublishFormulasAsync(HttpClient publisher, int libraryId, (string Code, string Expression)[] formulas)
     {

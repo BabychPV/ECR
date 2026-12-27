@@ -9,6 +9,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'consistency.finding.ROW_INPUTS_COMPLETE_NO_RESULT_MORE', N'ru', N'Документ {documentId}, период {period}: ещё {more} строк с заполненными обязательными входами не имеют ни результата, ни проблемы в текущем расчёте (поимённо показаны первые 50).'),
     (N'consistency.finding.CURRENT_RUN_NO_RESULTS_WITH_BINDINGS', N'ru', N'Прогон расчёта {runId} (документ {documentId}, период {period}) актуален, но не дал ни результатов, ни проблем, хотя к нему относятся {tables} привязанных таблиц со строками и {methodologies} действующих методологий. Пересчитайте период и проверьте журнал задачи этого прогона.'),
     (N'consistency.finding.CALC_ISSUE_WITHOUT_RUN', N'ru', N'{issues} проблем расчёта документа {documentId}, период {period}, ссылаются на прогон расчёта {runId}, которого больше нет. Это остатки удалённого прогона: панель проблем не должна их показывать, их нужно удалить.'),
+    (N'consistency.finding.BINDING_YEAR_COLUMN', N'ru', N'Привязка {bindingId} записывает выход {output} методологии {methodology} в колонку {table}.{column} версии шаблона {version}. Эта колонка хранит одно значение на весь год, а результат методологии относится к месяцу. Как только один месяц года утверждён, этот выход больше не записывается, и колонка месяца с тем же выходом тоже может сохранить старое число. Отключите привязку или привяжите выход только к колонкам месяцев, затем пересчитайте открытые месяцы.'),
     (N'consistency.finding.OUTPUT_WITHOUT_BINDING', N'ru', N'Выход {output} методологии {methodology} (действующая версия {version}) рассчитывается, но не привязан ни к одной колонке используемых шаблонов, поэтому его значение нигде не показывается. Привяжите выход к колонке или уберите его в новой версии методологии.'),
     (N'consistency.finding.BINDING_DEAD_COLUMN', N'ru', N'Действующая привязка {bindingId} методологии {methodology} ведёт в колонку {table}.{column} версии шаблона {version}, которая удалена. Расчёт по-прежнему пишет по этой привязке, но форма её не показывает. Отключите привязку или привяжите выход к существующей колонке.'),
     (N'consistency.finding.CALC_RESULT_VERSION_NOT_EFFECTIVE', N'kz', N'{documentId} құжаты, {period} кезеңі: {methodology} әдістемесінің {results} нәтижесі {resultVersion} нұсқасымен есептелген, ал бұл кезеңге {effectiveVersion} нұсқасы қолданылады. Қолданыстағы нұсқаны қолдану үшін кезеңді қайта есептеңіз.'),
@@ -18,6 +19,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'consistency.finding.ROW_INPUTS_COMPLETE_NO_RESULT_MORE', N'kz', N'{documentId} құжаты, {period} кезеңі: міндетті кірістері толтырылған тағы {more} жолдың ағымдағы есептеуде нәтижесі де, мәселесі де жоқ (атымен алғашқы 50 жол көрсетілген).'),
     (N'consistency.finding.CURRENT_RUN_NO_RESULTS_WITH_BINDINGS', N'kz', N'{runId} есептеу іске қосылымы ({documentId} құжаты, {period} кезеңі) өзекті, бірақ оған жолдары бар {tables} байланыстырылған кесте және {methodologies} қолданыстағы әдістеме қатысты болса да, нәтиже де, мәселе де бермеді. Кезеңді қайта есептеп, осы іске қосылымның тапсырма журналын тексеріңіз.'),
     (N'consistency.finding.CALC_ISSUE_WITHOUT_RUN', N'kz', N'{documentId} құжатының {period} кезеңіндегі {issues} есептеу мәселесі енді жоқ {runId} есептеу іске қосылымына сілтейді. Бұл жойылған іске қосылымның қалдықтары: мәселелер тақтасы оларды көрсетпеуі керек, оларды жою қажет.'),
+    (N'consistency.finding.BINDING_YEAR_COLUMN', N'kz', N'{bindingId} байланысы {methodology} әдістемесінің {output} шығысын {version} үлгі нұсқасының {table}.{column} бағанына жазады. Бұл баған бүкіл жылға бір мән сақтайды, ал әдістеме нәтижесі айға тиесілі. Жылдың бір айы бекітілгеннен кейін бұл шығыс енді жазылмайды, сол шығысы бар ай бағаны да ескі санын сақтап қалуы мүмкін. Байланысты өшіріңіз немесе шығысты тек ай бағандарына байланыстырыңыз, содан кейін ашық айларды қайта есептеңіз.'),
     (N'consistency.finding.OUTPUT_WITHOUT_BINDING', N'kz', N'{methodology} әдістемесінің {output} шығысы (қолданыстағы нұсқа {version}) есептеледі, бірақ қолданылатын үлгілердің бірде-бір бағанына байланыстырылмаған, сондықтан оның мәні еш жерде көрсетілмейді. Шығысты бағанға байланыстырыңыз немесе әдістеменің жаңа нұсқасында алып тастаңыз.'),
     (N'consistency.finding.BINDING_DEAD_COLUMN', N'kz', N'{methodology} әдістемесінің {bindingId} белсенді байланысы {version} үлгі нұсқасының жойылған {table}.{column} бағанына апарады. Есептеу бұл байланыс бойынша әлі де жазады, бірақ пішін оны көрсетпейді. Байланысты өшіріңіз немесе шығысты бар бағанға байланыстырыңыз.')
        ) AS v ([Key], Lang, Val)
@@ -36,6 +38,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'consistency.finding.ROW_INPUTS_COMPLETE_NO_RESULT_MORE', N'en', N'Document {documentId}, period {period}: {more} more rows with every required input filled have neither a result nor a problem in the current calculation (the first 50 are listed one by one).', 1),
     (N'consistency.finding.CURRENT_RUN_NO_RESULTS_WITH_BINDINGS', N'en', N'Calculation run {runId} (document {documentId}, period {period}) is current but produced no results and no problems, although {tables} bound tables with rows and {methodologies} methodologies in effect apply to it. Recalculate the period and check the job log of this run.', 1),
     (N'consistency.finding.CALC_ISSUE_WITHOUT_RUN', N'en', N'{issues} calculation problems of document {documentId}, period {period}, refer to calculation run {runId}, which no longer exists. They are leftovers of a deleted run: the problems panel should not show them, and they must be removed.', 1),
+    (N'consistency.finding.BINDING_YEAR_COLUMN', N'en', N'Binding {bindingId} writes output {output} of methodology {methodology} to column {table}.{column} of template version {version}. This column keeps one value for the whole year, and the result of a methodology belongs to a month. Once a month of the year is approved, the output is no longer written, and a month column with the same output can keep its old number too. Disable the binding or bind the output to month columns only, then recalculate the open months.', 1),
     (N'consistency.finding.OUTPUT_WITHOUT_BINDING', N'en', N'Output {output} of methodology {methodology} (version in effect {version}) is calculated but not bound to any column of a template in use, so its value is shown nowhere. Bind the output to a column or remove it in a new methodology version.', 1),
     (N'consistency.finding.BINDING_DEAD_COLUMN', N'en', N'Active binding {bindingId} of methodology {methodology} points to column {table}.{column} of template version {version}, which has been deleted. Calculation still writes through this binding, but the form does not show it. Disable the binding or bind the output to an existing column.', 1)
        ) AS v ([Key], Lang, Val, Scope)
@@ -59,6 +62,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'consistency.rule.ROW_INPUTS_COMPLETE_NO_RESULT', N'ru', N'Строка со всеми входами, но без результата'),
     (N'consistency.rule.CURRENT_RUN_NO_RESULTS_WITH_BINDINGS', N'ru', N'Текущий расчёт ничего не дал'),
     (N'consistency.rule.CALC_ISSUE_WITHOUT_RUN', N'ru', N'Проблемы расчёта удалённого прогона'),
+    (N'consistency.rule.BINDING_YEAR_COLUMN', N'ru', N'Привязка к колонке на весь год'),
     (N'consistency.rule.OUTPUT_WITHOUT_BINDING', N'ru', N'Выход методологии нигде не показан'),
     (N'consistency.rule.BINDING_DEAD_COLUMN', N'ru', N'Привязка к удалённой колонке'),
     (N'consistency.checks.title', N'ru', N'Проверки последнего запуска ({count})'),
@@ -80,6 +84,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'consistency.rule.ROW_INPUTS_COMPLETE_NO_RESULT', N'kz', N'Барлық кірістері бар, бірақ нәтижесі жоқ жол'),
     (N'consistency.rule.CURRENT_RUN_NO_RESULTS_WITH_BINDINGS', N'kz', N'Ағымдағы есептеу ештеңе бермеді'),
     (N'consistency.rule.CALC_ISSUE_WITHOUT_RUN', N'kz', N'Жойылған іске қосылымның есептеу мәселелері'),
+    (N'consistency.rule.BINDING_YEAR_COLUMN', N'kz', N'Бүкіл жылға ортақ бағанға байланыс'),
     (N'consistency.rule.OUTPUT_WITHOUT_BINDING', N'kz', N'Әдістеме шығысы еш жерде көрсетілмейді'),
     (N'consistency.rule.BINDING_DEAD_COLUMN', N'kz', N'Жойылған бағанға байланыс'),
     (N'consistency.checks.title', N'kz', N'Соңғы іске қосудың тексерулері ({count})'),
@@ -110,6 +115,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'consistency.rule.ROW_INPUTS_COMPLETE_NO_RESULT', N'en', N'Row with all inputs but no result', 1),
     (N'consistency.rule.CURRENT_RUN_NO_RESULTS_WITH_BINDINGS', N'en', N'Current calculation produced nothing', 1),
     (N'consistency.rule.CALC_ISSUE_WITHOUT_RUN', N'en', N'Calculation problems of a deleted run', 1),
+    (N'consistency.rule.BINDING_YEAR_COLUMN', N'en', N'Binding to a whole-year column', 1),
     (N'consistency.rule.OUTPUT_WITHOUT_BINDING', N'en', N'Methodology output shown nowhere', 1),
     (N'consistency.rule.BINDING_DEAD_COLUMN', N'en', N'Binding to a deleted column', 1),
     (N'consistency.checks.title', N'en', N'Checks in the last run ({count})', 1),

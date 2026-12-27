@@ -486,6 +486,13 @@ export function AuditPage(): JSX.Element {
         />
       )}
 
+      {/* F183L1: the project was moved between versions, and of some entries it is not certain to which column they belong. */}
+      {shownChanges?.mayMissEntries && (
+        <Text size="xs" c="dimmed" mb="xs" data-audit-may-miss="">
+          {t('audit.mayMissEntries')}
+        </Text>
+      )}
+
       <AsyncBoundary<CellChangePage>
         isPending={changes.isPending && shownChanges === undefined}
         // ✎ W-3b: failure of the NEXT page does not hide the rows already shown - it is shown by the footer with "Retry".

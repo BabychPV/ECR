@@ -83,6 +83,8 @@ internal sealed class CalculationConsistencyChecks(
 
     /// <summary>A result and its column are in different units, and the number is stored without a conversion.</summary>
     public const string ResultColumnOtherUnitRule = "RESULT_COLUMN_OTHER_UNIT";
+    /// <summary>E17: an active binding of a published live version leads to a column that is kept once for the year.</summary>
+    public const string BindingYearColumnRule = "BINDING_YEAR_COLUMN";
 
     /// <summary>R4: скільки рядків одного документа × періоду називати поіменно; решта — одним підсумком.</summary>
     public const int MaxRowFindingsPerDocumentPeriod = 50;
@@ -128,6 +130,7 @@ internal sealed class CalculationConsistencyChecks(
         OutputWithoutBindingRule => [OutputEntity],
         BindingDeadColumnRule => [BindingEntity],
         ResultColumnOtherUnitRule => [BindingEntity],
+        BindingYearColumnRule => [BindingEntity],
         _ => throw new ArgumentOutOfRangeException(nameof(ruleCode), ruleCode, "Unknown calculation rule."),
     };
 
@@ -153,6 +156,7 @@ internal sealed class CalculationConsistencyChecks(
         await Timed(OutputWithoutBindingRule, () => OutputWithoutBindingAsync(limit, ct)).ConfigureAwait(false);
         await Timed(BindingDeadColumnRule, () => BindingDeadColumnAsync(limit, ct)).ConfigureAwait(false);
         await Timed(ResultColumnOtherUnitRule, () => ResultColumnOtherUnitAsync(limit, ct)).ConfigureAwait(false);
+        await Timed(BindingYearColumnRule, () => BindingYearColumnAsync(limit, ct)).ConfigureAwait(false);
 
         return outcomes;
     }
@@ -488,6 +492,56 @@ internal sealed class CalculationConsistencyChecks(
             .ToList();
 
         return (findings, dead.Count <= limit);
+    }
+
+    /// <summary>
+    /// E17: an active binding of a published live version leads to a column that is kept once for the year, as only a version of before the refusal has
+    /// it. The result belongs to a month: with one month approved the output is held back for the year, for a month column that takes it as well.
+    /// </summary>
+    /// <remarks>
+    /// The condition is that of publishing and saving (<see cref="Ecr.Application.Templates.PublishChecks.HasOneValueForYear"/>), written for the
+    /// database. One command.
+    /// </remarks>
+    public async Task<(List<CalcFinding> Findings, bool Complete)> BindingYearColumnAsync(int limit, CancellationToken ct)
+    {
+        var context = await ContextAsync(ct).ConfigureAwait(false);
+
+        var bound = await (
+                from b in db.CalculationBindings.AsNoTracking()
+                join c in db.ColumnDefs.AsNoTracking() on b.ColumnDefId equals c.Id
+                join t in db.TableDefs.AsNoTracking() on c.TableDefId equals t.Id
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                where b.IsActive && !c.IsDeleted && !t.IsDeleted && !s.IsDeleted && !c.IsMonthColumn
+                      && v.Layout == TemplateLayout.YearWithMonthColumns
+                      && (t.LayoutKind == TableLayoutKind.MonthsInColumns || t.LayoutKind == TableLayoutKind.PerPeriodInstance)
+                      && (v.Status == TemplateVersionStatus.Published || v.Status == TemplateVersionStatus.Deprecated)
+                      && ConsistencyCheckJob.LiveTemplateVersions(db).Contains(v.Id)
+                orderby b.Id
+                select new { b.Id, b.MethodologyId, b.OutputCode, Table = t.Code, Column = c.Code, v.Version })
+            .Take(limit + 1)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var findings = bound
+            .Take(limit)
+            .Select(b => new CalcFinding(
+                BindingYearColumnRule,
+                Severity: 2,
+                BindingEntity,
+                b.Id,
+                ConsistencyCheckJob.FindingText(
+                    BindingYearColumnRule,
+                    ("methodology", context.Code(b.MethodologyId)),
+                    ("methodologyId", b.MethodologyId),
+                    ("output", b.OutputCode),
+                    ("table", b.Table),
+                    ("column", b.Column),
+                    ("version", b.Version),
+                    ("bindingId", b.Id))))
+            .ToList();
+
+        return (findings, bound.Count <= limit);
     }
 
     /// <summary>

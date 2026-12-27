@@ -675,12 +675,9 @@ public sealed class PublishMethodologyHandler(
             .OfFormulasAsync(methodology, methodologyVersionId, parsed, libraryFormulas, shapes, argumentRegistries, bindings, ct)
             .ConfigureAwait(false);
         await registryUses.ReplaceMethodologyUsesAsync(methodologyVersionId, uses, ct).ConfigureAwait(false);
-        if (methodology.Kind == MethodologyKind.Library)
-        {
-            await registryUses
-                .AddImporterUsesAsync(methodology.Id, [.. uses.Select(u => u.RegistryDefId).Distinct()], readsCallerEntries, ct)
-                .ConfigureAwait(false);
-        }
+        await registryUses
+            .AddImporterUsesAsync(methodology.Id, [.. uses.Select(u => u.RegistryDefId).Distinct()], readsCallerEntries, ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1970,9 +1967,11 @@ public sealed class PublishMethodologyHandler(
                     diff = await WithLeftForUnitAsync(diff, checkedScript.LeftForUnit, token).ConfigureAwait(false);
                 }
 
-                // A library also takes turns with retirements (its importers read registries its own text doesn't name). Before any
-                // registry row: the order is at IPublicationOrder.
-                if (methodology.Kind == MethodologyKind.Library && order is not null)
+                // What others import also takes turns with retirements (its importers read registries its own text doesn't name). Before any
+                // registry row: the order is at IPublicationOrder. Any methodology can be imported, so one that is no library is asked about.
+                var isImported = methodology.Kind == MethodologyKind.Library
+                    || (retiredReaders is not null && await retiredReaders.IsImportedAsync(methodology.Id, token).ConfigureAwait(false));
+                if (isImported && order is not null)
                 {
                     await order.EnterRetiredFieldsAsync(token).ConfigureAwait(false);
                 }
@@ -1983,7 +1982,7 @@ public sealed class PublishMethodologyHandler(
                     await holdRetiredFields(token).ConfigureAwait(false);
                 }
 
-                var importers = methodology.Kind == MethodologyKind.Library && registryStore is not null && retiredReaders is not null
+                var importers = isImported && registryStore is not null && retiredReaders is not null
                     ? await Registries.Retirement.LibraryImporterCheck
                         .BeginAsync(retiredReaders, registryStore, methodology.Id, methodology.Code, from, token).ConfigureAwait(false)
                     : null;

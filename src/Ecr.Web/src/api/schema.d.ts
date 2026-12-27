@@ -45632,7 +45632,7 @@ export interface components {
         CellChangePage: {
             /** @description The changes. */
             items: components["schemas"]["CellChangeView"][];
-            /** @description Entries of one cell may be missing: the moves of the project leave it open to which column they belong. */
+            /** @description Some entries may be missing: the moves of the project leave it open to which column they belong. */
             mayMissEntries: boolean;
             /** @description Cursor of the next page; `null` - the end. */
             nextCursor: null | string;

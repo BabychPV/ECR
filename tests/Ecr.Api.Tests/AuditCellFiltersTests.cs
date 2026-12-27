@@ -302,6 +302,16 @@ public sealed class AuditCellFiltersTests(SqlServerFixture sql)
     }
 
     /// <summary>Адреса журналу з обов'язковим вікном і довільним хвостом фільтрів.</summary>
+    private static string Url(string filters)
+        => Url(filters, DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddMinutes(1));
+
+    private static string Url(string filters, DateTime from, DateTime to)
+        => "/api/v1/audit/cells"
+           + $"?from={Uri.EscapeDataString(from.ToString("O", CultureInfo.InvariantCulture))}"
+           + $"&to={Uri.EscapeDataString(to.ToString("O", CultureInfo.InvariantCulture))}"
+           + "&limit=50"
+           + (filters.Length == 0 ? string.Empty : "&" + filters);
+
     /// <summary>
     /// Versions 1 = B, 2 = A, 3 = A and B; the project started on 2, moved to 1 with A renamed to B, back to 2, where A was typed, and on to 3. Whether the
     /// entry belongs to A or to B of today is not certain: the history of A does not list it and has to say so. A column no rename concerns says nothing.
@@ -313,33 +323,56 @@ public sealed class AuditCellFiltersTests(SqlServerFixture sql)
     public async Task The_history_of_a_cell_says_that_an_entry_before_the_moves_may_be_missing()
     {
         using var app = new EcrApiFactory(sql);
-        var (firstB, secondA) = (0, 0);
-        var arranged = await ArrangeAsync(app, ["Security.ViewAudit", "Document.View"], async (db, templateId) =>
-        {
-            firstB = await FormerColumnAsync(db, templateId, "0.1.0.0", 2);
-            secondA = await FormerColumnAsync(db, templateId, "0.2.0.0", 1);
-        });
-        await using (var db = Context())
-        {
-            var projectId = await db.Documents.Where(d => d.Id == arranged.DocumentId).Select(d => d.ProjectId).SingleAsync();
-            db.ColumnRenames.Add(new ColumnRename(secondA, firstB));
-            db.ColumnRenameProjects.Add(new ColumnRenameProject(secondA, firstB, projectId));
-            await db.SaveChangesAsync();
-        }
-
+        var (arranged, secondA) = await ArrangeMovesAsync(app, renamedTo: 2);
         await WriteChangeAsync(arranged.DocumentId, "R1", secondA, author: 1, UserEdit, late: false);
 
-        Assert.Equal((0, true), await HistoryAsync(C(1)));
-        Assert.Equal((0, false), await HistoryAsync(C(3)));
+        Assert.Equal((0, true), await SaidAsync(app, arranged, $"&rowKey=R1&columnDefId={C(1)}"));
+        Assert.Equal((0, false), await SaidAsync(app, arranged, $"&rowKey=R1&columnDefId={C(3)}"));
+    }
 
-        async Task<(int Entries, bool MayMiss)> HistoryAsync(int columnId)
+    /// <summary>
+    /// The same moves, read as the log of the whole document. With B in the version of today the entry is listed under B and nothing is missing; without B
+    /// (it is column 5 of the former version) no column of today surely owns it: it is not listed, and the log says so. Not for another column alone.
+    /// </summary>
+    [Theory]
+    [InlineData(2, 1, false)]
+    [InlineData(5, 0, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183L1")]
+    public async Task The_log_of_a_document_says_that_an_entry_before_the_moves_may_be_missing(int renamedTo, int entries, bool mayMiss)
+    {
+        using var app = new EcrApiFactory(sql);
+        var (arranged, secondA) = await ArrangeMovesAsync(app, renamedTo);
+        await WriteChangeAsync(arranged.DocumentId, "R1", secondA, author: 1, UserEdit, late: false);
+
+        Assert.Equal((entries, mayMiss), await SaidAsync(app, arranged, string.Empty));
+        Assert.Equal((0, false), await SaidAsync(app, arranged, $"&columnDefId={C(3)}"));
+    }
+
+    /// <summary>Version 1 has the column <paramref name="renamedTo"/>, version 2 has column 1; the project moved from 2 to 1 with this rename.</summary>
+    private async Task<(Arrangement Arranged, int SecondA)> ArrangeMovesAsync(EcrApiFactory app, int renamedTo)
+    {
+        var (first, secondA) = (0, 0);
+        var arranged = await ArrangeAsync(app, ["Security.ViewAudit", "Document.View"], async (db, templateId) =>
         {
-            var response = await arranged.Client.GetAsync(
-                new Uri(Url($"documentId={arranged.DocumentId}&rowKey=R1&columnDefId={columnId}"), UriKind.Relative));
-            Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {app.ErrorsText}");
-            var page = await response.Content.ReadFromJsonAsync<JsonElement>();
-            return (page.GetProperty("items").GetArrayLength(), page.TryGetProperty("mayMissEntries", out var said) && said.GetBoolean());
-        }
+            first = await FormerColumnAsync(db, templateId, "0.1.0.0", renamedTo);
+            secondA = await FormerColumnAsync(db, templateId, "0.2.0.0", 1);
+        });
+        await using var context = Context();
+        var projectId = await context.Documents.Where(d => d.Id == arranged.DocumentId).Select(d => d.ProjectId).SingleAsync();
+        context.ColumnRenames.Add(new ColumnRename(secondA, first));
+        context.ColumnRenameProjects.Add(new ColumnRenameProject(secondA, first, projectId));
+        await context.SaveChangesAsync();
+        return (arranged, secondA);
+    }
+
+    private static async Task<(int Entries, bool MayMiss)> SaidAsync(EcrApiFactory app, Arrangement arranged, string filter)
+    {
+        var response = await arranged.Client.GetAsync(new Uri(Url($"documentId={arranged.DocumentId}{filter}"), UriKind.Relative));
+        Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {app.ErrorsText}");
+        var page = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return (page.GetProperty("items").GetArrayLength(), page.TryGetProperty("mayMissEntries", out var said) && said.GetBoolean());
     }
 
     /// <summary>A former version of the template with the table of the document and one of its columns.</summary>
@@ -360,16 +393,6 @@ public sealed class AuditCellFiltersTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
         return former.Id;
     }
-
-    private static string Url(string filters)
-        => Url(filters, DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddMinutes(1));
-
-    private static string Url(string filters, DateTime from, DateTime to)
-        => "/api/v1/audit/cells"
-           + $"?from={Uri.EscapeDataString(from.ToString("O", CultureInfo.InvariantCulture))}"
-           + $"&to={Uri.EscapeDataString(to.ToString("O", CultureInfo.InvariantCulture))}"
-           + "&limit=50"
-           + (filters.Length == 0 ? string.Empty : "&" + filters);
 
     /// <summary>Читає сторінку журналу й падає з текстом сервера на будь-якому не-200.</summary>
     private static async Task<List<JsonElement>> ReadAsync(
