@@ -307,6 +307,39 @@ describe('CellSourceSection', () => {
     }
   });
 
+  it('F145f: an empty cell whose source is switched off is not promised a number', async () => {
+    const [source] = Fed.sources;
+    const fold = source?.fold;
+    if (source === undefined || fold == null) throw new Error('no source');
+    const mapped = (id: number, sourceIsActive: boolean, state: string): CellSourceView['sources'][number] => ({
+      ...source,
+      mapId: id,
+      isActive: true,
+      sourceIsActive,
+      fold: { ...fold, storedValue: null, state },
+    });
+    const bound = (sourceIsActive: boolean, piValue: string | null): CellSourceView => ({
+      ...Fed,
+      sources: [{ ...source, sourceIsActive }],
+      binding: { ...Binding, override: null, cellValue: null, piValue },
+    });
+    for (const [view, says] of [
+      [{ ...Fed, sources: [mapped(11, false, 'Value')] }, 'emptySourceOff'],
+      [{ ...Fed, sources: [mapped(11, false, 'NoData')] }, 'emptySourceOff'],
+      [{ ...Fed, sources: [mapped(11, false, 'Value'), mapped(12, true, 'NoData')] }, 'emptyStillAsked'],
+      [{ ...Fed, sources: [mapped(11, true, 'Value')] }, 'emptyComesBack'],
+      [bound(false, '650.5'), 'emptySourceOff'],
+      [bound(false, null), 'emptySourceOff'],
+      [bound(true, null), 'emptyStillAsked'],
+    ] as const) {
+      serve(200, view);
+      show();
+      await waitFor(() => expect(document.querySelector('[data-cell-source-waits]')).not.toBeNull());
+      expect(document.querySelector('[data-cell-source-waits]')?.textContent).toBe(`⟦cellSource.${says}⟧`);
+      cleanup();
+    }
+  });
+
   it('D-603: без прив\'язки блоку немає', async () => {
     serve(200, Fed);
     show();
