@@ -2,6 +2,7 @@
 using System.Data;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
+using Ecr.Infrastructure.Tests.Jobs;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
