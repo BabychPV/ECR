@@ -18,10 +18,10 @@ namespace Ecr.Application.Ports;
 /// a sheet returned to work, a project window that was over and is open again, a project returned from the archive, an activated
 /// draft project. A sheet returned from approved is queued in any case: the runs since its approval skipped it, so its numbers may be older than
 /// any input, and no rule sees that. For the other ways a methodology published since the last calculation counts like a template version:
-/// the publish recalculated only what was open then. NOT called when a period is reopened (by a person, by the year job): that is possible only
-/// while the project window is open, and inside the window
-/// a closed month is recalculated anyway - the migration has already marked and queued it. A month opened for one document is queued once more
-/// (<see cref="UnlockedMonths.InsideOpenWindow"/>): such a calculation has left a number that nothing gives any more, because the month was closed.
+/// the publish recalculated only what was open then. A period that is reopened (by a person, by the year job, for one document) is another case: that is
+/// possible only while the project window is open, and inside the window a closed month is recalculated anyway - the migration has already marked and
+/// queued it. Only a number that nothing gives any more was kept, because the month was closed: where one is held, the month is calculated once more
+/// (<see cref="UnlockedMonths.InsideOpenWindow"/>), and nothing else is asked or queued.
 /// </para>
 /// <para>
 /// The time of the last migration of a document month is <c>doc.TableInstance.ModifiedAt</c>: only the migration changes it, in
@@ -72,7 +72,8 @@ public interface IUnlockedMonthRecalculation
 /// <param name="PeriodKeys">Months; <c>null</c> - every month of the project.</param>
 /// <param name="Returned">The approved sheet that was returned to work; <c>null</c> - the months opened in another way.</param>
 /// <param name="InsideOpenWindow">
-/// Closed months opened for the one document while the project window is open: they are queued without a mark, with the first month of a year sheet.
+/// Closed <paramref name="PeriodKeys"/> opened while the project window is open: they are marked and queued only where a document holds a number that nothing
+/// gives any more, with the month of the year that keeps it.
 /// </param>
 public sealed record UnlockedMonths(
     int ProjectId, long? DocumentId = null, IReadOnlyCollection<int>? PeriodKeys = null, ReturnedSheet? Returned = null, bool InsideOpenWindow = false);

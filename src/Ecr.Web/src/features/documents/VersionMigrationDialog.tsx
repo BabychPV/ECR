@@ -108,9 +108,6 @@ export function itemKindText(kind: string): string {
     // The same in submitted, approved and closed months: the number goes when such a month is open again and calculated.
     case 'NumberKeptWithoutFormula':
       return t('documents.migrateKindNumberKeptWithoutFormula');
-    // The column is an input column now: the numbers stay and people can correct them.
-    case 'CalculatedNumberInInput':
-      return t('documents.migrateKindCalculatedNumberInInput');
     // Point 61: the year sheet shows such a column from the first month only; the new value names the months.
     case 'TypedNotOnYearSheet':
       return t('documents.migrateKindTypedNotOnYearSheet');

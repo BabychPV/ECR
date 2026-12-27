@@ -2107,12 +2107,11 @@ public sealed class MigrateDocumentVersionHandler(
 
         // Asked once for the marks and for the numbers without a formula below; without either nothing is asked.
         var withoutFormula = ColumnsWithoutFormula.Of(from, to, plan);
-        var toInput = ColumnsWithoutFormula.Of(from, to, plan, input: true);
-        var fillers = marks.Count == 0 && withoutFormula.Count == 0 && toInput.Count == 0
+        var fillers = marks.Count == 0 && withoutFormula.Count == 0
             ? ColumnFillers.None
             : await store.ReadFillersAsync(
                 [
-                    .. withoutFormula.Concat(toInput).Select(c => c.TargetColumnDefId)
+                    .. withoutFormula.Select(c => c.TargetColumnDefId)
                         .Concat(marks.Select(m => overrideMap.GetValueOrDefault(m.Address.ColumnDefId, m.Address.ColumnDefId)))
                         .Concat(marks.Count == 0 ? [] : plan.MonthColumns.Select(c => c.TargetColumnDefId)).Distinct(),
                 ],
@@ -2126,7 +2125,6 @@ public sealed class MigrateDocumentVersionHandler(
         // Point 61: the numbers that go with their formulas are named before the person confirms. Nothing is asked without such a column.
         // A rollup writes another number into its column, as after any change of a formula. A methodology writes none, so there the number goes as well.
         withoutFormula = [.. withoutFormula.Where(c => !fillers.Totals.Contains(c.TargetColumnDefId))];
-        toInput = [.. toInput.Where(c => !fillers.Replaces(c.TargetColumnDefId))];
         IReadOnlyCollection<CalculationTarget>? closed = null;
         if (withoutFormula.Count > 0)
         {
@@ -2146,12 +2144,6 @@ public sealed class MigrateDocumentVersionHandler(
                         numbers.Where(n => n.Held && !results.Contains(n.SourceColumnDefId)), from, ColumnsWithoutFormula.KeptItemKind),
                 ],
             };
-        }
-
-        if (toInput.Count > 0)
-        {
-            var numbers = await store.CountNumbersWithoutFormulaAsync(projectId, range.FromPeriodKey, toInput, [], ct).ConfigureAwait(false);
-            plan = plan with { Items = [.. plan.Items, .. ColumnsWithoutFormula.Items(numbers, from, ColumnsWithoutFormula.InputItemKind)] };
         }
 
         if (yearTransition && marks.Count > lostOverrides.Count)

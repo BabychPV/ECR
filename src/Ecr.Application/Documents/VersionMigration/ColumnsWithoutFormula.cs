@@ -64,19 +64,17 @@ internal static class ColumnsWithoutFormula
     /// <summary>The numbers of submitted, approved and closed months: they stay until such a month is open again and calculated.</summary>
     public const string KeptItemKind = "NumberKeptWithoutFormula";
 
-    /// <summary>The column is an input column now: the calculated numbers stay, and people can correct them.</summary>
-    public const string InputItemKind = "CalculatedNumberInInput";
-
     /// <summary>Reason in the journal when a move or a calculation empties such a cell.</summary>
     public const string Reason = "No formula";
 
-    /// <summary>The computed columns whose formula the target version does not have. An input column keeps its number: a person can correct it.</summary>
+    /// <summary>
+    /// The computed columns whose formula the target version does not have. Not one that is for typing there: such a move is refused while the column holds numbers.
+    /// </summary>
     /// <param name="from">Source version.</param>
     /// <param name="to">Target version.</param>
     /// <param name="plan">Which column becomes which.</param>
-    /// <param name="input"><c>true</c> - the columns that have become input columns instead.</param>
     public static IReadOnlyList<ColumnWithoutFormula> Of(
-        TemplateVersionSnapshot from, TemplateVersionSnapshot to, VersionMigrationPlan plan, bool input = false)
+        TemplateVersionSnapshot from, TemplateVersionSnapshot to, VersionMigrationPlan plan)
     {
         var before = Tables(from).Where(t => t.Formulas.Any(f => !f.IsDeleted)).ToDictionary(t => t.Id);
         if (before.Count == 0)
@@ -92,7 +90,7 @@ internal static class ColumnsWithoutFormula
                      .OrderBy(c => c.TargetColumnDefId))
         {
             if (!from.ColumnsById.TryGetValue(sourceId, out var source) || !before.TryGetValue(source.TableDefId, out var sourceTable)
-                || !to.ColumnsById.TryGetValue(targetId, out var target) || target is not { IsDeleted: false } || target.IsComputed == input
+                || !to.ColumnsById.TryGetValue(targetId, out var target) || target is not { IsDeleted: false, IsComputed: true }
                 || !after.TryGetValue(target.TableDefId, out var table))
             {
                 continue;

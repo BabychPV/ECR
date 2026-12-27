@@ -52803,7 +52803,7 @@
             ]
           },
           "kind": {
-            "description": "`Added` — нове в цільовій версії; `Removed` — зникає без даних;\n        `Lost` — зникає разом із введеними значеннями; `Modified` —\n        змінюється тлумачення (тип, одиниця, довідник, обов'язковість);\n        `Presentation` — лише вигляд.",
+            "description": "`Added` — нове в цільовій версії; `Removed` — зникає без даних;\n        `Lost` — зникає разом із введеними значеннями; `Modified` —\n        змінюється тлумачення (тип, одиниця, довідник, обов'язковість);\n        `Presentation` — лише вигляд; `NumberWithoutFormula` — calculated numbers that go with their formula\n        (Values of them, NewValue names the months);\n        `TypedNotOnYearSheet` - numbers typed over a formula in months the year sheet does not show (counted and named the same way).",
             "type": "string"
           },
           "newValue": {

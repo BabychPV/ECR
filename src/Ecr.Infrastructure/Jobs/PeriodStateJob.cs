@@ -49,7 +49,8 @@ public sealed partial class PeriodStateJob(
     IProjectWindowDefaults? windowDefaults = null,
     IProjectWindowResolver? windowResolver = null,
     // integ-recalc-self-heal (A2): the opened-period recalculation as an intent in the transition's transaction.
-    IRecalcOutbox? recalcOutbox = null) : IBackgroundJob
+    IRecalcOutbox? recalcOutbox = null,
+    IUnlockedMonthRecalculation? unlocked = null) : IBackgroundJob
 {
     /// <summary>Ціль витісняючої постановки пошуку осиротілих після системного Reopen.</summary>
     /// <remarks>
@@ -403,6 +404,7 @@ public sealed partial class PeriodStateJob(
         var opened = new List<Period>();
         var leftScheduled = new List<int>();
         RecalcIntentRef? openedIntent = null;
+        RecalcIntentRef? reopenedIntent = null;
         var stillScheduled = new List<int>();
         var graceStarted = new List<Period>();
         var skipped = new List<SkippedPeriodTransition>();
@@ -420,6 +422,7 @@ public sealed partial class PeriodStateJob(
             graceStarted.Clear();
             skipped.Clear();
             reopened = 0;
+            reopenedIntent = null;
 
             // ⛔ Аудит 2026-09-28, B5. І ТРЕКЕР — теж заново. Попередня спроба
             // відкотилась у базі, але лишила періоди проєкту в трекері вже
@@ -582,6 +585,15 @@ public sealed partial class PeriodStateJob(
 
             await db.SaveChangesAsync(innerCt).ConfigureAwait(false);
 
+            // Point 61: a number that nothing gives any more was kept because the month was closed.
+            if (unlocked is not null && plan.YearReopens.Count > 0)
+            {
+                reopenedIntent = await unlocked
+                    .MarkAsync(
+                        new UnlockedMonths(project.Id, PeriodKeys: [.. plan.YearReopens.Select(r => r.Period.PeriodKeyValue)], InsideOpenWindow: true), innerCt)
+                    .ConfigureAwait(false);
+            }
+
             // ⛔ L2-06 (аудит 2026-10-03): черга в базі — постановка ВСЕРЕДИНІ
             // транзакції переходу, останнім оператором (MI-02 (в)): збій
             // постановки відкочує й перехід, і повтор задачі побачить його знову.
@@ -604,6 +616,10 @@ public sealed partial class PeriodStateJob(
 
         // Лише закомічені: відкочена транзакція нічого не відкривала.
         _yearReopens += reopened;
+        if (unlocked is not null)
+        {
+            await unlocked.EnqueueAsync(reopenedIntent, ct).ConfigureAwait(false);
+        }
 
         // ⛔ Матеріалізація з переходу — ПІСЛЯ коміту, не в
         // транзакції: черга не транзакційна, і задача, поставлена до коміту,

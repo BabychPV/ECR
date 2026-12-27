@@ -131,6 +131,46 @@ public sealed partial class DocumentVersionMigrationStore
         OPTION (RECOMPILE);
         """;
 
+    /// <summary>
+    /// The sheets that hold such a number in one of the opened months, or for a number of the year anywhere in the year of one, when no month holds it any longer.
+    /// </summary>
+    internal const string SheetsWithoutFormulaSql = WithoutFormulaColumnsSql + """
+
+        DECLARE @opened TABLE (PeriodKey int NOT NULL PRIMARY KEY);
+        INSERT INTO @opened (PeriodKey) SELECT DISTINCT CAST(j.[value] AS int) FROM OPENJSON(@openedMonths) AS j;
+        SELECT DISTINCT i.DocumentId, i.PeriodKey, k.SheetDefId, k.OnceForYear
+
+        """ + WithoutFormulaNumbersSql + """
+
+           AND h.Held = 0 AND r.IsDeleted = 0 AND v.IsEmpty = 0
+           AND EXISTS (SELECT 1 FROM @opened AS n WHERE n.PeriodKey = i.PeriodKey OR (k.OnceForYear = 1 AND n.PeriodKey / 100 = i.PeriodKey / 100))
+        OPTION (RECOMPILE);
+        """;
+
+    /// <summary>Whether months that were opened again have something to empty (<see cref="SheetsWithoutFormulaSql"/>).</summary>
+    internal static async Task<IReadOnlyList<SheetWithoutFormula>> SheetsWithoutFormulaAsync(
+        EcrDbContext db, int projectId, long? documentId, IReadOnlyCollection<int> opened, bool approvals, IReadOnlyList<ColumnWithoutFormula> columns,
+        IReadOnlyCollection<CalculationTarget> closed, CancellationToken ct)
+        => await db.Database
+            .SqlQueryRaw<SheetWithoutFormula>(
+                SheetsWithoutFormulaSql,
+                [
+                    .. ColumnParameters([.. columns.Select(c => (c, c.TargetColumnDefId))], closed, moved: true),
+                    new SqlParameter("@approvals", approvals),
+                    new SqlParameter("@documentId", System.Data.SqlDbType.BigInt) { Value = (object?)documentId ?? DBNull.Value },
+                    new SqlParameter("@projectId", projectId),
+                    new SqlParameter("@fromPeriodKey", (opened.Min() / 100 * 100) + 1),
+                    new SqlParameter("@toPeriodKey", (opened.Max() / 100 * 100) + 12),
+                    new SqlParameter("@templateId", System.Data.SqlDbType.Int) { Value = DBNull.Value },
+                    new SqlParameter("@isPrimary", false),
+                    new SqlParameter("@openedMonths", System.Data.SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(opened) },
+                ])
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <summary>A sheet of a month that holds a number nothing gives any more.</summary>
+    internal sealed record SheetWithoutFormula(long DocumentId, int PeriodKey, int SheetDefId, bool OnceForYear);
+
     /// <inheritdoc />
     public Task<ColumnFillers> ReadFillersAsync(IReadOnlyCollection<int> columnDefIds, CancellationToken ct) => FillersAsync(db, columnDefIds, ct);
 

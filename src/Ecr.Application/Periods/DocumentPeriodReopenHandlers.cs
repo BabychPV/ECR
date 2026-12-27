@@ -205,7 +205,7 @@ public sealed class OpenDocumentPeriodReopenHandler(
                     CorrelationId: currentUser.CorrelationId),
                 innerCt).ConfigureAwait(false);
 
-            // P61: a number nothing gives any more was kept while the month was closed; the calculation that is queued here takes it.
+            // Point 61: a number that nothing gives any more was kept because the month was closed.
             unlockedIntent = unlocked is null
                 ? null
                 : await unlocked

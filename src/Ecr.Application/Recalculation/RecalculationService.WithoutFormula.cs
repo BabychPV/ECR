@@ -14,29 +14,11 @@ namespace Ecr.Application.Recalculation;
 /// </content>
 public sealed partial class RecalculationService
 {
-    /// <summary>
-    /// The computed columns of the version that neither a formula nor a rollup nor a methodology fills. Without a column that has no formula nothing is asked
-    /// of the database, and the answer is good for the revision; a binding or a relation may change without a new one, so then it is kept for the short time.
-    /// </summary>
-    private async Task<IReadOnlyList<ColumnWithoutFormula>> ColumnsWithoutFormulaAsync(TemplateVersionSnapshot snapshot, CancellationToken ct)
-    {
-        if (formulaOverrides is null)
-        {
-            return [];
-        }
-
-        var unfilled = await metadata
-            .GetDerivedAsync(
-                snapshot.TemplateVersionId, "p61-columns-without-formula",
-                async token => ColumnsWithoutFormula.In(snapshot) is { Count: > 0 } columns
-                    ? new UnfilledColumns(await formulaOverrides.WithoutFillerAsync(columns, token).ConfigureAwait(false), HaveAllFormulas: false)
-                    : new UnfilledColumns([], HaveAllFormulas: true),
-                ct, shortLived: answer => !answer.HaveAllFormulas)
-            .ConfigureAwait(false);
-        return unfilled.Columns;
-    }
-
-    private sealed record UnfilledColumns(IReadOnlyList<ColumnWithoutFormula> Columns, bool HaveAllFormulas);
+    /// <summary><see cref="UnfilledColumns"/>; without the store of the typed numbers none.</summary>
+    private Task<IReadOnlyList<ColumnWithoutFormula>> ColumnsWithoutFormulaAsync(TemplateVersionSnapshot snapshot, CancellationToken ct)
+        => formulaOverrides is null
+            ? Task.FromResult<IReadOnlyList<ColumnWithoutFormula>>([])
+            : UnfilledColumns.OfAsync(metadata, formulaOverrides, snapshot, ct);
 
     /// <summary>Their numbers in this month. A closed month keeps its own, and a number of the year stays while one month of it is closed.</summary>
     private async Task<IReadOnlyList<NumberWithoutFormula>> NumbersWithoutFormulaAsync(

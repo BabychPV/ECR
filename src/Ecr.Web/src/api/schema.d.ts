@@ -67135,7 +67135,9 @@ export interface components {
              * @description `Added` — нове в цільовій версії; `Removed` — зникає без даних;
              *             `Lost` — зникає разом із введеними значеннями; `Modified` —
              *             змінюється тлумачення (тип, одиниця, довідник, обов'язковість);
-             *             `Presentation` — лише вигляд.
+             *             `Presentation` — лише вигляд; `NumberWithoutFormula` — calculated numbers that go with their formula
+             *             (Values of them, NewValue names the months);
+             *             `TypedNotOnYearSheet` - numbers typed over a formula in months the year sheet does not show (counted and named the same way).
              */
             kind: string;
             /** @description Стане. */

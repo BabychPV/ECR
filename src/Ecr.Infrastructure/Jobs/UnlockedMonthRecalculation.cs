@@ -6,7 +6,6 @@ using Ecr.Application.Documents;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
-using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -24,7 +23,10 @@ public sealed partial class UnlockedMonthRecalculation(
     IBackgroundJobScheduler jobs,
     IRecalcOutbox outbox,
     IClock clock,
-    ILogger<UnlockedMonthRecalculation>? logger = null) : IUnlockedMonthRecalculation
+    ILogger<UnlockedMonthRecalculation>? logger = null,
+    IMetadataCache? metadata = null,
+    IFormulaOverrideStore? overrides = null,
+    IPeriodStore? periods = null) : IUnlockedMonthRecalculation
 {
     private readonly ILogger _logger = logger ?? (ILogger)NullLogger.Instance;
 
@@ -32,6 +34,12 @@ public sealed partial class UnlockedMonthRecalculation(
     public async Task<RecalcIntentRef?> MarkAsync(UnlockedMonths scope, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(scope);
+        if (scope.InsideOpenWindow)
+        {
+            // A closed month was calculated all the time, so nothing else in it is out of date.
+            return await QueueAsync(scope, await MarkNumbersWithoutFormulaAsync(scope, ct).ConfigureAwait(false), sourceMonths: null, ct).ConfigureAwait(false);
+        }
+
         var targets = await MarkCoreAsync(scope, only: null, addedRows: true, ct).ConfigureAwait(false);
 
         // F217: opening a month takes no number off a page, so its readers are asked for the months the page holds. Not so after a move to another
@@ -40,7 +48,7 @@ public sealed partial class UnlockedMonthRecalculation(
         if (scope is { Returned: { } sheet, DocumentId: { } document, PeriodKeys: { } returned })
         {
             // A result of the whole year and the rows with a month are worked out in the first month, and the approval of this month kept them.
-            var again = (await WithFirstMonthAsync(scope.ProjectId, returned, db.SheetDefs.Where(s => s.Id == sheet.SheetDefId), ct).ConfigureAwait(false))
+            var again = (await WithFirstMonthAsync(scope.ProjectId, returned, sheet.SheetDefId, ct).ConfigureAwait(false))
                 .Select(p => new CalculationTarget(document, new PeriodKey(p)))
                 .Except(targets)
                 .ToList();
@@ -55,20 +63,6 @@ public sealed partial class UnlockedMonthRecalculation(
                     .ConfigureAwait(false);
                 targets = [.. targets, .. added];
             }
-        }
-        else if (scope is { InsideOpenWindow: true, DocumentId: { } opened, PeriodKeys: { } keys })
-        {
-            // Nothing is out of date here: a closed month was calculated all the time. Only a number nothing gives any more was kept, and it goes now.
-            var sheets = db.SheetDefs.Where(s => db.TableInstances.Any(
-                i => i.DocumentId == opened && keys.Contains(i.PeriodKeyValue) && db.TableDefs.Any(t => t.Id == i.TableDefId && t.SheetDefId == s.Id)));
-            targets = await trigger
-                .FilterRecalculableAsync(
-                    [
-                        .. (await WithFirstMonthAsync(scope.ProjectId, keys, sheets, ct).ConfigureAwait(false))
-                            .Select(p => new CalculationTarget(opened, new PeriodKey(p))).Union(targets),
-                    ], ct)
-                .ConfigureAwait(false);
-            sourceMonths = null;
         }
         else if (scope.Returned is null)
         {
@@ -93,6 +87,13 @@ public sealed partial class UnlockedMonthRecalculation(
             }
         }
 
+        return await QueueAsync(scope, targets, sourceMonths, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Queues the months, or stores them to be queued after the commit.</summary>
+    private async Task<RecalcIntentRef?> QueueAsync(
+        UnlockedMonths scope, IReadOnlyList<CalculationTarget> targets, IReadOnlyList<int>? sourceMonths, CancellationToken ct)
+    {
         // The queue in the database commits the job together with the opening: submit and approve never see the open month without
         // it, and a failure to queue rolls the opening back. Many documents - one job of the project that asks for each of them
         // after the commit: asking takes about half a second per document, and here the project is locked. Another queue is asked
@@ -121,7 +122,7 @@ public sealed partial class UnlockedMonthRecalculation(
     /// </summary>
     /// <remarks>⛔ The one rule for a return: what is worked out in the first month for another reason is added here, not queued beside it.</remarks>
     private async Task<IReadOnlyCollection<int>> WithFirstMonthAsync(
-        int projectId, IReadOnlyCollection<int> returned, IQueryable<SheetDef> sheets, CancellationToken ct)
+        int projectId, IReadOnlyCollection<int> returned, int sheetDefId, CancellationToken ct)
     {
         var months = returned.Select(p => new PeriodKey(p).Sequence).Distinct().ToList();
         var ofTheYear = NumbersOfYear.TablesOf(db.FormulaDefs, db.ColumnDefs, db.TableRelations);
@@ -129,7 +130,7 @@ public sealed partial class UnlockedMonthRecalculation(
                 from t in db.TableDefs.AsNoTracking()
                 join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
                 join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
-                where sheets.Any(x => x.Id == s.Id) && !t.IsDeleted && v.Layout == TemplateLayout.YearWithMonthColumns
+                where t.SheetDefId == sheetDefId && !t.IsDeleted && v.Layout == TemplateLayout.YearWithMonthColumns
                       && (db.ColumnDefs.Any(c => c.TableDefId == t.Id && !c.IsMonthColumn && !c.IsDeleted
                                                     && (c.DataType == CellDataType.Calculated || c.DataType == CellDataType.Formula))
                           || ofTheYear.Contains(t.Id)
