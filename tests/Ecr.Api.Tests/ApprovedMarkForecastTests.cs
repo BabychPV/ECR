@@ -23,7 +23,7 @@ namespace Ecr.Api.Tests;
 /// list with the marks there are then: the two are one rule.
 /// </summary>
 [Collection("SqlServer")]
-public sealed class ApprovedMarkForecastTests(SqlServerFixture sql)
+public sealed partial class ApprovedMarkForecastTests(SqlServerFixture sql)
 {
     private const int March = 209903;
     private const int April = 209904;
