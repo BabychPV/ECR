@@ -49,10 +49,10 @@ function seedCatalog(lang: string): Record<string, string> {
   return Object.fromEntries([...readSeedSql().matchAll(row)].map((m) => [m[1] ?? '', (m[2] ?? '').replaceAll("''", "'")]));
 }
 
-function respond(version: string, strings: Record<string, string>): void {
+function respond(version: string, strings: Record<string, string>, sent: readonly unknown[] = changes): void {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const body = String(input).includes('/diff/')
-      ? { changes, affectedDocumentCount: 0, fromVersionId: 10, toVersionId: 11 }
+      ? { changes: sent, affectedDocumentCount: 0, fromVersionId: 10, toVersionId: 11 }
       : { version, strings };
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }));
@@ -95,6 +95,38 @@ describe('VersionDiff: what a property was and what it becomes', () => {
       respond('none', {});
       await loadCatalog(lang, 'private');
       setLanguage(before);
+    }
+  });
+
+  it('gives each change of one column a line of its own', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // Type and required mark together, place and total together; a new column and a new row of one code.
+    const together = [
+      { elementPath: 'S1.T1.BOTH', kind: 'Modified', changeClass: 'Breaking', oldValue: 'Decimal', newValue: 'Bool' },
+      { elementPath: 'S1.T1.BOTH', kind: 'Modified', changeClass: 'Guarded', oldValue: 'optional', newValue: 'required' },
+      { elementPath: 'S1.T1.BOTH', kind: 'Presentation', changeClass: 'Presentation', oldValue: '3', newValue: '4' },
+      { elementPath: 'S1.T1.BOTH', kind: 'Presentation', changeClass: 'Presentation', oldValue: 'no total', newValue: 'total shown' },
+      { elementPath: 'S1.T1.NEW', kind: 'Added', changeClass: 'Safe', oldValue: null, newValue: 'NEW' },
+      { elementPath: 'S1.T1.NEW', kind: 'Added', changeClass: 'Safe', oldValue: null, newValue: 'NEW' },
+    ];
+    respond('keys', {}, together);
+    try {
+      render(
+        <MantineProvider theme={testTheme}>
+          <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+            <VersionDiff templateVersionId={11} versions={versions} />
+          </QueryClientProvider>
+        </MantineProvider>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: '⟦version.diff⟧' }));
+      const dialog = await screen.findByRole('dialog');
+      fireEvent.click(within(dialog).getByLabelText(/version\.diffOther⟧/));
+      fireEvent.click(await screen.findByRole('option', { name: 'v1.0' }));
+
+      expect(await within(dialog).findAllByTitle(/^S1\.T1\./)).toHaveLength(together.length);
+      expect(errors.mock.calls.filter((call) => String(call[0]).includes('same key'))).toEqual([]);
+    } finally {
+      errors.mockRestore();
     }
   });
 });
