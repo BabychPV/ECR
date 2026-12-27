@@ -17,11 +17,13 @@ public interface IPermitTypeStore
     /// <param name="ct">Токен скасування.</param>
     public Task<PermitTypeDef?> FindByCodeAsync(string code, CancellationToken ct);
 
-    /// <summary>Whether the stored type is another one than the one that was read: changed, published or gone since.</summary>
+    /// <summary>
+    /// Locks the type until the end of the transaction and reads its version as it is stored now; <c>null</c> - there is no such type.
+    /// Reading the type does not wait for this lock, changing it does.
+    /// </summary>
     /// <param name="id">Type.</param>
-    /// <param name="rowVersion">Its version when it was read.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<bool> HasChangedAsync(int id, byte[] rowVersion, CancellationToken ct);
+    public Task<byte[]?> LockRowVersionAsync(int id, CancellationToken ct);
 
     /// <summary>
     /// Усі типи, впорядковані за кодом, короткими знімками (без відстеження). ⚠ Текст чернетки не читається, якщо він

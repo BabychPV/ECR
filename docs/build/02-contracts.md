@@ -3705,7 +3705,7 @@ public interface IRegistryKeyStore
 public interface IPermitTypeStore
 {
     public Task<PermitTypeDef?> FindByCodeAsync(string code, CancellationToken ct);
-    public Task<bool> HasChangedAsync(int id, byte[] rowVersion, CancellationToken ct);
+    public Task<byte[]?> LockRowVersionAsync(int id, CancellationToken ct);
     public Task<IReadOnlyList<PermitTypeDef>> ListAsync(CancellationToken ct);
     public Task<IReadOnlyList<PermitTypeTable>> ListTablesAsync(int permitTypeDefId, CancellationToken ct);
     public Task<IReadOnlyList<PermitFieldMeta>> ListFieldMetasAsync(int permitTypeDefId, CancellationToken ct);

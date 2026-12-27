@@ -13,8 +13,20 @@ public sealed class PermitTypeStore(EcrDbContext db) : IPermitTypeStore
         => db.PermitTypeDefs.FirstOrDefaultAsync(t => t.Code == code, ct);
 
     /// <inheritdoc />
-    public async Task<bool> HasChangedAsync(int id, byte[] rowVersion, CancellationToken ct)
-        => !await db.PermitTypeDefs.AsNoTracking().AnyAsync(t => t.Id == id && t.RowVersion == rowVersion, ct).ConfigureAwait(false);
+    public async Task<byte[]?> LockRowVersionAsync(int id, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("The permit type is locked only inside a transaction: outside one the lock would be released at once.");
+        }
+
+        return await db.PermitTypeDefs
+            .FromSql($"SELECT * FROM cfg.PermitTypeDef WITH (UPDLOCK, HOLDLOCK) WHERE Id = {id}")
+            .AsNoTracking()
+            .Select(t => t.RowVersion)
+            .SingleOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<PermitTypeSummary>> ListSummariesAsync(CancellationToken ct)
