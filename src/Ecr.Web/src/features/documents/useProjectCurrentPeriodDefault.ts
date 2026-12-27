@@ -17,8 +17,8 @@ export function currentProjectPeriodKey(periods: readonly PeriodLike[] | undefin
  * tasks", document creation carry no period).
  *
  * ⚠ The calendar month stays only a temporary value until the project calendar responds; as soon as the
- * server names the current period, it is appended to the address (replaces the history entry). Once:
- * later period changes are the person's decision, and the hook does not override them. If the period is already in the address
+ * server names the current period, it is appended to the address (replaces the history entry). Once for each
+ * link without a period: the page stays mounted when the next such link is followed. A period a person picks is in the address and is not overridden. If the period is already in the address
  * (the link carries it), the hook does nothing. No current marker — stays as it was.
  */
 export function useProjectCurrentPeriodDefault(
@@ -29,13 +29,13 @@ export function useProjectCurrentPeriodDefault(
   const decided = useRef(false);
 
   useEffect(() => {
-    if (decided.current) return;
-
     if (urlPeriod !== null) {
-      decided.current = true;
+      decided.current = false;
 
       return;
     }
+
+    if (decided.current) return;
 
     const key = currentProjectPeriodKey(periods);
     if (key === null) return;
