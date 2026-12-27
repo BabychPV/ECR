@@ -226,6 +226,8 @@ public static class PermitCoverageIssues
         var results = await ResultsOfPartsAsync(
             shownResults, documentId, periodKey, parts, permitInstances, tables, rowIdsByInstance, slices, ct).ConfigureAwait(false);
         var messages = new List<ValidationMessage>();
+        var withParts = RowsWithParts(parts);
+        var keyOf = rowIdsByInstance.ToDictionary(i => i.Key, i => i.Value.ToDictionary(p => p.Value, p => p.Key));
 
         foreach (var (instance, rowId, rowCells) in byRow)
         {
@@ -236,14 +238,14 @@ public static class PermitCoverageIssues
             var periodMonths = bounds is { } b ? PermitMonthCoverage.MonthsOfPeriod(b.PeriodStart, b.PeriodEnd) : [];
             var months = PermitMonthCoverage.RowMonthsWithData(monthOf, periodKey.Year, rowCells, permitIds, periodMonths);
             var calculatedOnly = PermitMonthCoverage.RowCalculatedOnlyMonths(monthOf, periodKey.Year, rowCells, permitIds, periodMonths);
-            if (months.Count == 0 && calculatedOnly.Count == 0)
+            var rowKey = keyOf.GetValueOrDefault(instance.TableInstanceId)?.GetValueOrDefault(rowId);
+
+            // F200: the number of a methodology is no cell, so a row may hold parts of it and nothing else.
+            if (months.Count == 0 && calculatedOnly.Count == 0
+                && (rowKey is null || !withParts.Contains((table.Id, instance.SheetCopyId, rowKey))))
             {
                 continue;
             }
-
-            var rowKey = rowIdsByInstance.TryGetValue(instance.TableInstanceId, out var keys)
-                ? keys.FirstOrDefault(p => p.Value == rowId).Key
-                : null;
 
             foreach (var column in permitColumns)
             {
@@ -441,19 +443,31 @@ public static class PermitCoverageIssues
             .LeaveOutAsync(rows, Security.LateRowsOf.Month, periodKey, keys, slices, ct).ConfigureAwait(false);
         var results = await ResultsOfPartsAsync(shownResults, documentId, periodKey, parts, relying, tables, keys, slices, ct).ConfigureAwait(false);
         var messages = new List<ValidationMessage>();
+        var withParts = RowsWithParts(parts);
 
         foreach (var instance in relying)
         {
             var table = tables[instance.TableDefId];
             var keyOf = keys.TryGetValue(instance.TableInstanceId, out var map) ? map.ToDictionary(p => p.Value, p => p.Key) : [];
-            foreach (var rowCells in (slices.GetValueOrDefault(instance.TableInstanceId) ?? []).GroupBy(c => c.Address.TableRowId))
+            var rowsOf = (slices.GetValueOrDefault(instance.TableInstanceId) ?? [])
+                .GroupBy(c => c.Address.TableRowId)
+                .ToDictionary(g => g.Key, g => g.ToDictionary(c => c.Address.ColumnDefId, c => c.Value));
+            foreach (var (id, key) in keyOf)
             {
-                if (keyOf.GetValueOrDefault(rowCells.Key) is not { } rowKey)
+                // F200: the number of a methodology is no cell, so a row with parts of it may have no stored cell at all.
+                if (withParts.Contains((table.Id, instance.SheetCopyId, key)))
+                {
+                    rowsOf.TryAdd(id, []);
+                }
+            }
+
+            foreach (var (rowId, byColumn) in rowsOf)
+            {
+                if (keyOf.GetValueOrDefault(rowId) is not { } rowKey)
                 {
                     continue;
                 }
 
-                var byColumn = rowCells.ToDictionary(c => c.Address.ColumnDefId, c => c.Value);
                 foreach (var unit in Permits.History.PermitHistoryReader.SplitUnits(table, periodKey, bounds, spans))
                 {
                     var inMonth = Permits.History.PermitTimeline.InUnit(spans, unit);
@@ -466,7 +480,7 @@ public static class PermitCoverageIssues
                         [.. parts.Where(p => p.PeriodKeyValue == monthKey && p.TableDefId == table.Id && p.SheetCopyId == instance.SheetCopyId
                                              && string.Equals(p.RowKey, rowKey, StringComparison.Ordinal))],
                         inMonth.Count, NameOf(entries, inMonth[^1].EntryId), rowKey, language,
-                        c => results?.Find(instance.TableInstanceId, rowCells.Key, c), results is not null);
+                        c => results?.Find(instance.TableInstanceId, rowId, c), results is not null);
                     foreach (var cell in Permits.History.PermitHistoryReader.DataCellsInUnit(
                                  table, periodKey, byColumn, new HashSet<int>(), unit))
                     {
@@ -488,6 +502,10 @@ public static class PermitCoverageIssues
 
         return messages;
     }
+
+    /// <summary>The rows that have stored parts of a number of a methodology.</summary>
+    private static HashSet<(int TableDefId, long? SheetCopyId, string RowKey)> RowsWithParts(IReadOnlyList<Domain.Entities.Documents.CellPermitPart> parts)
+        => [.. parts.Where(p => p.MethodologyId is not null).Select(p => (p.TableDefId, p.SheetCopyId, p.RowKey))];
 
     /// <summary>
     /// F200: parts of a calculated number that no longer give it - a Warning at the cell, never a stop: the report counts the number whole to the
