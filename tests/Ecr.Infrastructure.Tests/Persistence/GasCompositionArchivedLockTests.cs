@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.GasComposition;
 using Ecr.Domain.Entities.Calculations;
@@ -9,6 +10,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Tests.Jobs;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -98,6 +100,61 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
         }
 
         Assert.Equal(expected, await LockedAsync(registry));
+    }
+
+    /// <summary>
+    /// H05: an approved month with a formula that reads the list comes back from the archive while the question runs: its tables were not among
+    /// the live ones when those were asked, and are no longer in the archive when that is asked. The month is locked all the same, so the
+    /// composition its number was approved with is not changed.
+    /// </summary>
+    [Fact]
+    public async Task A_month_that_comes_back_while_the_question_runs_is_still_locked()
+    {
+        const int period = 204307;
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, period, period);
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: period, rowCount: 1, ct: CancellationToken.None);
+        await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(SetUpSeconds);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+            VALUES ({period}, {doc.RowIds[0]}, {doc.ColumnDefIds[1]}, {doc.TableDefId}, 10.5, 0, 0);
+            """);
+        var registry = await ReadByFormulaAsync(db, doc);
+        await db.Periods.Where(p => p.ProjectId == doc.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Open));
+        var approval = new ApprovalState(doc.DocumentId, doc.SheetDefId, period);
+        approval.Submit(1, Now);
+        approval.Approve(1, Now);
+        db.ApprovalStates.Add(approval);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {doc.ProjectId};");
+        await db.Database.ExecuteSqlAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+
+        var comesBack = new BeforeTheArchiveIsAsked(async () =>
+        {
+            await using var other = sql.CreateContext();
+            other.Database.SetCommandTimeout(SetUpSeconds);
+            await other.Database.ExecuteSqlAsync(
+                $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+        });
+        try
+        {
+            await using var read = new EcrDbContext(
+                new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(comesBack).Options);
+
+            var locked = await new GasCompositionStore(read).ListLockedPeriodsAsync([registry], CancellationToken.None);
+
+            Assert.True(comesBack.Done, "The year did not come back between the two questions.");
+            Assert.True(await db.TableInstances.AnyAsync(i => i.DocumentId == doc.DocumentId), "The tables did not come back.");
+            Assert.Equal([(period, GasLockedPeriod.Approved)], locked.Select(p => (p.PeriodKey, p.Reason)));
+        }
+        finally
+        {
+            if (!comesBack.Done)
+            {
+                await db.Database.ExecuteSqlAsync(
+                    $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+            }
+        }
     }
 
     /// <summary>
@@ -329,6 +386,24 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
              WHERE d.ProjectId = {doc.ProjectId} AND d.BusinessKey LIKE {like};
             CHECKPOINT;
             """);
+    }
+
+    /// <summary>Does something once, right before the command that asks the archive.</summary>
+    private sealed class BeforeTheArchiveIsAsked(Func<Task> act) : DbCommandInterceptor
+    {
+        public bool Done { get; private set; }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (!Done && command.CommandText.Contains("arc.CalculationResult", StringComparison.Ordinal))
+            {
+                await act();
+                Done = true;
+            }
+
+            return result;
+        }
     }
 
     /// <summary>The database is shared: so many results would change what the tests after this one measure.</summary>
