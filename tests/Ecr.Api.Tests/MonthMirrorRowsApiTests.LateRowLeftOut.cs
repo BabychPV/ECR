@@ -21,6 +21,8 @@ namespace Ecr.Api.Tests;
 /// </summary>
 public sealed partial class MonthMirrorRowsApiTests
 {
+    private static readonly decimal[] OctoberValues = [300m, 301m];
+
     /// <summary>
     /// The sum of a value of the year over all rows, in January. Neither the calculation after the edit nor the one an administrator orders for
     /// approved months counts the late row; the one after the return of January does.
@@ -139,7 +141,7 @@ public sealed partial class MonthMirrorRowsApiTests
             async (s, app, client, page) =>
             {
                 await ExpectAsync(app, HttpStatusCode.OK, page.PatchNewRowAsync(client, "LATER", ("M10", "3"))).ConfigureAwait(true);
-                foreach (var october in new[] { 300m, 301m })
+                foreach (var october in OctoberValues)
                 {
                     await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
                     await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, Oct, s.RowKey, ("M10", october))).ConfigureAwait(true);
