@@ -96,6 +96,38 @@ public sealed partial class RegistryUseCompletionBackfillTests(SqlServerFixture 
                 .Select(u => u.FormulaCode!).ToListAsync());
     }
 
+    /// <summary>A methodology that is no library can be imported by formulas too; the importer reads what its later editions read.</summary>
+    [Fact]
+    public async Task Importer_of_an_ordinary_methodology_gets_the_registries_of_its_later_edition()
+    {
+        var registry = await RegistryAsync("O");
+        var ordinary = await MethodologyAsync("ORD", "1 + 1", document: null);
+        var importer = await MethodologyAsync("IMP", "1 + 1", document: null, imports: ordinary);
+        int later;
+        await using (var db = _builder.CreateContext())
+        {
+            var methodologyId = await db.MethodologyVersions.Where(v => v.Id == ordinary).Select(v => v.MethodologyId).SingleAsync();
+            var version = new MethodologyVersion(
+                methodologyId, "2.0", CalculationLevel.Configuration, 1, DateTime.UtcNow, MethodologyEngine.Formulas);
+            version.SetModes(NumericMode.Strict, CalendarMode.Actual, TraceLevel.Off);
+            db.MethodologyVersions.Add(version);
+            await db.SaveChangesAsync();
+            db.MethodologyFormulas.Add(new MethodologyFormula(version.Id, EcrCode.Create("F1"), $"REGCOUNT('{registry.Code}')"));
+            await db.SaveChangesAsync();
+            version.Publish(2, "test", new DateOnly(2026, 6, 1), testsPassed: true, DateTime.UtcNow);
+            await db.SaveChangesAsync();
+            later = version.Id;
+        }
+
+        await RunAsync([], [ordinary, importer, later]);
+
+        await using var read = _builder.CreateContext();
+        Assert.Equal(
+            [RegistryReadReasons.Library],
+            await read.RegistryUses.Where(u => u.SourceKind == 1 && u.SourceId == importer && u.RegistryDefId == registry.Id)
+                .Select(u => u.FormulaCode!).ToListAsync());
+    }
+
     /// <summary>A version that cannot be read stops nobody: it stays in the state, and the next start tries it again.</summary>
     [Fact]
     public async Task Failed_version_is_kept_and_tried_again()
