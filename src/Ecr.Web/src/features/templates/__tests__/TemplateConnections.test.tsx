@@ -47,6 +47,7 @@ const Plan: TemplateConnectionsDto = {
       methodologies: [],
     },
   ],
+  mixedUnits: [],
 };
 
 const MixedUnits = [
@@ -137,7 +138,7 @@ describe('TemplateConnections', () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain('Waste · Totals: A, B, and 1 more');
     expect(lines[0]).toContain('kg, t');
-    expect(lines[0]).toContain('CONVERT');
+    expect(document.querySelector('[data-mixed-units]')?.textContent).toContain('CONVERT');
     expect(lines[1]).toContain('Losses: Total');
     expect(lines[1]).toContain('chosen in each row');
     expect(document.querySelector('[data-connected], [data-left]')).toBeNull();

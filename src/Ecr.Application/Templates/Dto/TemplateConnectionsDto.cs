@@ -39,8 +39,25 @@ public enum UnconnectedReason
 /// <param name="LeftColumns">Result columns that stay empty.</param>
 /// <param name="Connected">The connected columns by table and methodology.</param>
 /// <param name="Left">The columns that stay empty by table and reason.</param>
+/// <param name="MixedUnits">Formulas that combine amounts of rows with different units.</param>
 public sealed record TemplateConnectionsDto(
-    int ConnectedColumns, int LeftColumns, IReadOnlyList<ConnectedColumnsDto> Connected, IReadOnlyList<LeftColumnsDto> Left);
+    int ConnectedColumns, int LeftColumns, IReadOnlyList<ConnectedColumnsDto> Connected, IReadOnlyList<LeftColumnsDto> Left,
+    IReadOnlyList<MixedUnitsDto> MixedUnits);
+
+/// <summary>Formulas of one table that combine amounts of rows with different units.</summary>
+/// <param name="SheetNameL10n">Sheet name.</param>
+/// <param name="TableNameL10n">Table name.</param>
+/// <param name="NamesL10n">Columns of the first formulas; for a formula of a whole row, the row.</param>
+/// <param name="Formulas">Number of formulas.</param>
+/// <param name="UnitsL10n">The units the template gives; empty when each row gets its unit in the document.</param>
+/// <param name="ChosenInRows">A person chooses the unit in each row, so it may be any.</param>
+public sealed record MixedUnitsDto(
+    LocalizedText SheetNameL10n,
+    LocalizedText TableNameL10n,
+    IReadOnlyList<LocalizedText> NamesL10n,
+    int Formulas,
+    IReadOnlyList<LocalizedText> UnitsL10n,
+    bool ChosenInRows);
 
 /// <summary>Columns of one table connected to one methodology.</summary>
 /// <param name="SheetNameL10n">Sheet name.</param>
