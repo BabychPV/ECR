@@ -16,19 +16,22 @@ public sealed partial class MethodologyScriptEndToEndTests
 {
     /// <summary>
     /// Bound and calculated; the binding is switched off and the next version is published without it. Nobody presses: the number leaves the page and every
-    /// report. An approved month keeps the number it was approved with.
+    /// report. An approved month keeps the number it was approved with. A number that a formula left in the column before the methodology came is seen again:
+    /// the nightly check names it (UNBOUND_CALCULATED_COLUMN).
     /// </summary>
     /// <param name="periodKey">Month.</param>
     /// <param name="approved">The month is approved before the binding is taken away.</param>
     /// <param name="hadFormula">A formula filled the column in an earlier version and its number is still stored.</param>
+    /// <param name="after">What is shown in the end.</param>
     [Theory]
-    [InlineData(209901, false, false)]
-    [InlineData(209902, true, false)]
-    [InlineData(209903, false, true)]
+    [InlineData(209901, false, false, "page -; view -; results -")]
+    [InlineData(209902, true, false, "page 20; view 20; results 20")]
+    [InlineData(209903, false, true, "page 5; view 5; results -")]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "P61")]
-    public async Task A_number_leaves_the_page_and_the_reports_when_its_binding_is_taken_away(int periodKey, bool approved, bool hadFormula)
+    public async Task A_number_leaves_the_page_and_the_reports_when_its_binding_is_taken_away(
+        int periodKey, bool approved, bool hadFormula, string after)
     {
         var s = await ArrangeAsync(periodKey, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
         if (hadFormula)
@@ -66,8 +69,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         await PublishTemplateAsync(app, builder, next).ConfigureAwait(true);
         await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
 
-        Assert.Equal(
-            approved ? "page 20; view 20; results 20" : "page -; view -; results -", await ShownAsync(u.Worker, s, m).ConfigureAwait(true));
+        Assert.Equal(after, await ShownAsync(u.Worker, s, m).ConfigureAwait(true));
     }
 
     /// <summary>The number of the first row on the page, in the report view of the table and in the view of the results.</summary>
