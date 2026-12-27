@@ -51,7 +51,7 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError } from '@/shared/ui/notify';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { HeaderRowPending, headSlotRef } from '@/features/documents/header/headSlots';
-import { useProjectCurrentPeriodDefault } from '@/features/documents/useProjectCurrentPeriodDefault';
+import { currentProjectPeriodKey, useProjectCurrentPeriodDefault } from '@/features/documents/useProjectCurrentPeriodDefault';
 import {
   isYearLayout,
   yearAggregatePeriodState,
@@ -844,8 +844,11 @@ function DocumentPageBody(): JSX.Element {
   // відхилення (`periodRejected`) не обов'язкове: досить, що календар завантажено і періоду в ньому немає.
   // Лише за межами діапазону календаря (до першого / після останнього): пропуск усередині не редірект.
   // Без циклу: `nearestPeriod` повертає період із календаря, тож після переходу умова хибна. Порожній календар - `null`.
+  // A link without a month goes to the current month of the project (`useProjectCurrentPeriodDefault`): today, which stands in for it until the
+  // calendar comes, may lie outside the calendar, and the month nearest to it is not the current one.
   const nearestValid =
     projectPeriods !== undefined &&
+    (urlPeriod !== null || currentProjectPeriodKey(calendar.data?.periods) === null) &&
     projectPeriods.length > 0 &&
     (periodKey < projectPeriods[0]! ||
       periodKey > projectPeriods[projectPeriods.length - 1]! ||
