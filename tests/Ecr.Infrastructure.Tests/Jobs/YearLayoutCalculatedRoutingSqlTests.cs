@@ -583,7 +583,8 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests(SqlServerFixture
                 formulaId, dependsOnKind: 0, world.Doc.TableDefId, rowKey: null, world.Doc.MonthColumnDefIds[m - 1],
                 filterJson: null, periodOffset: null, sortOrder: order++));
             dependencies.Add(FormulaDependency.ForFormula(
-                formulaId, dependsOnKind: 0, world.Doc.TableDefId, rowKey: null, world.Doc.ColumnDefIds[1],
+                formulaId, dependsOnKind: 0, world.Doc.TableDefId, rowKey: null,
+                world.Chain && m > 1 ? world.CalcMonth[m - 1] : world.Doc.ColumnDefIds[1],
                 filterJson: null, periodOffset: null, sortOrder: order++));
         }
 
@@ -633,7 +634,7 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests(SqlServerFixture
 
         for (var m = 1; m <= 12; m++)
         {
-            AddFormula(table, MonthFormulaBase + m, world.CalcMonth[m], $"[M{m}] * [IN]");
+            AddFormula(table, MonthFormulaBase + m, world.CalcMonth[m], world.Chain && m > 1 ? $"[M{m}] + [CM{m - 1}]" : $"[M{m}] * [IN]");
         }
 
         AddFormula(table, TotalFormulaId, world.Total, "[CM9]");
@@ -715,5 +716,6 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests(SqlServerFixture
         IReadOnlyDictionary<int, TestPeriodInstance> Others,
         Dictionary<int, int> CalcMonth,
         int Total,
-        IMetadataCache Metadata);
+        IMetadataCache Metadata,
+        bool Chain = false);
 }
