@@ -53,7 +53,10 @@ public sealed partial class GasCompositionService(
     ILogger<GasCompositionService>? logger = null,
 
     // The recalculation of the dependent documents, in the transaction of the change; `null` (a direct constructor) - queued after it.
-    IRecalcOutbox? outbox = null)
+    IRecalcOutbox? outbox = null,
+
+    // H06: asks for the locked months once more right before the commit; `null` - only with a direct constructor.
+    LockedMonthsAtCommit? atCommit = null)
 {
     /// <summary>Подія журналу безпеки: одна на дію людини.</summary>
     public const string ChangedEventType = "GasCompositionChanged";
@@ -824,6 +827,8 @@ public sealed partial class GasCompositionService(
         {
             GasCompositionRules.RequireUnlocked(range, locked);
         }
+
+        atCommit?.Add(ids.All, list);
     }
 
     private async Task<(GasVersionRecord Version, IReadOnlyList<GasVersionRecord> Timeline)> FindVersionAsync(

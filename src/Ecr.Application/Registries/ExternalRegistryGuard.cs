@@ -56,6 +56,7 @@ public static class ExternalRegistryGuard
     /// <param name="edits">Як дістати зміни записів (викликається лише для довідника факелів).</param>
     /// <param name="flaring">Запобіжник із контейнера.</param>
     /// <param name="ct">Скасування.</param>
+    /// <param name="willWrite"><c>false</c> - only a check (dryRun): refused like the write, but waits for nobody.</param>
     /// <remarks>
     /// ⛔ Виклик — у КОЖНОМУ загальному писачі записів, що кличе <see cref="EnsureManualEditAllowed"/> (upsert, пакет, CSV,
     /// видалення, вікно чинності, перенесення, виведення/відновлення, очищення) — сторож
@@ -66,7 +67,8 @@ public static class ExternalRegistryGuard
         RegistryDef definition,
         Func<Task<IReadOnlyCollection<FlaringRegistryEdit>>> edits,
         FlaringRegistryLock? flaring,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool willWrite = true)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(edits);
@@ -82,7 +84,7 @@ public static class ExternalRegistryGuard
                 $"Довідник «{definition.Code}» під запобіжником факелів, а обробник зібрано без FlaringRegistryLock.");
         }
 
-        await flaring.EnsureEditAllowedAsync(definition, await edits().ConfigureAwait(false), ct).ConfigureAwait(false);
+        await flaring.EnsureEditAllowedAsync(definition, await edits().ConfigureAwait(false), ct, willWrite).ConfigureAwait(false);
     }
 
     /// <summary>Відмовляє, якщо записи довідника синхронізуються з AF.</summary>

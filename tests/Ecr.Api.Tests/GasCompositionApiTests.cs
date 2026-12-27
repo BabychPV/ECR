@@ -15,6 +15,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -295,6 +296,187 @@ public sealed class GasCompositionApiTests(SqlServerFixture sql)
             await using var db = Context();
             await db.RegistryUses.Where(u => u.SourceKind == RegistryUse.TemplateFormulaSource && formulas.Contains(u.SourceId)).ExecuteDeleteAsync();
         }
+    }
+
+    /// <summary>
+    /// The change has found no month in its way and is about to write; at this moment a sheet that reads the composition is submitted and
+    /// approved. The change is asked about once more before its commit and is refused.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H06")]
+    public async Task A_month_approved_after_the_change_was_allowed_refuses_it_before_the_commit()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var editor = await SignedInAsync(app, ["GasComposition.View", "GasComposition.Edit"]);
+        var created = await OkAsync(await editor.PostAsJsonAsync(Url("streams"), Stream($"Late stream {Guid.NewGuid():N}"[..30])), app);
+        var streamEntryId = created.GetProperty("stream").GetProperty("id").GetInt64();
+        var first = await OkAsync(await editor.PostAsJsonAsync(Url($"streams/{streamEntryId}/versions"),
+            Version("Winter", "2026-01-01", ("Methane", 97m))), app);
+        var versionId = Assert.Single(Versions(first, "Winter")).GetProperty("id").GetInt64();
+
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(rowCount: 1);
+        var formulaId = await ReaderAsync(doc, await CompositionIdAsync(), "MOL_PCT", submit: false);
+        try
+        {
+            await using var holding = Context();
+            await using var lists = await HoldListsAsync(holding);
+            var change = editor.PutAsJsonAsync(Url($"versions/{versionId}"), Update("2026-01-01", ("Methane", 90m)));
+            Assert.True(await IsStoppedByAsync(holding, change), "The change did not come to its first write.");
+            await using (var approving = Context())
+            {
+                var sheet = new ApprovalState(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value);
+                sheet.Submit(1, DateTime.UtcNow);
+                sheet.Approve(1, DateTime.UtcNow);
+                approving.ApprovalStates.Add(sheet);
+                await approving.SaveChangesAsync();
+            }
+
+            await lists.RollbackAsync();
+
+            using var answer = await change;
+            await AssertProblemAsync(answer, HttpStatusCode.Conflict, GasCompositionRules.LockedKey);
+            var now = await OkAsync(await editor.GetAsync(Url($"streams/{streamEntryId}")), app);
+            var version = Assert.Single(Assert.Single(now.GetProperty("cases").EnumerateArray()).GetProperty("versions").EnumerateArray());
+            Assert.Equal(97m, Dec(Assert.Single(version.GetProperty("components").EnumerateArray()).GetProperty("molPct")));
+        }
+        finally
+        {
+            // The database is shared: an approved month that reads the composition would refuse the changes of the other tests.
+            await using var db = Context();
+            await db.RegistryUses.Where(u => u.SourceKind == RegistryUse.TemplateFormulaSource && u.SourceId == formulaId).ExecuteDeleteAsync();
+        }
+    }
+
+    /// <summary>
+    /// A long save of a list of the flares (an import) is under way. Whoever approves a month that reads the list does not wait for it; the
+    /// save is refused in the end, because the month was approved with the list as it was.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H06")]
+    public async Task An_approval_does_not_wait_for_a_long_save_of_a_flare_list()
+        => await OnFlareListAsync(async (editor, list, entry) =>
+        {
+            var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(rowCount: 1);
+            await ReaderAsync(doc, list.Id, "AF_NAME", submit: true);
+
+            await using var holding = Context();
+            await using var lists = await HoldListsAsync(holding);
+            var change = RenameAsync(editor, list, entry);
+            Assert.True(await IsStoppedByAsync(holding, change), "The save did not come to its first write.");
+
+            await using (var approving = Context())
+            {
+                await using var approval = await approving.Database.BeginTransactionAsync();
+                var waited = await Record.ExceptionAsync(() => new SheetEditGate(approving, new SheetEditGatePolicy(TimeSpan.FromSeconds(2)))
+                    .EnterSubmitAsync(doc.DocumentId, doc.SheetDefId, doc.PeriodKey, CancellationToken.None));
+                Assert.True(waited is null, $"The approval waits for the save of the list: {waited?.Message}");
+                var sheet = await approving.ApprovalStates.SingleAsync(s => s.DocumentId == doc.DocumentId);
+                sheet.Approve(1, DateTime.UtcNow);
+                await approving.SaveChangesAsync();
+                await approval.CommitAsync();
+            }
+
+            await lists.RollbackAsync();
+
+            using var answer = await change;
+            await AssertProblemAsync(answer, HttpStatusCode.Conflict, GasCompositionRules.LockedKey);
+        });
+
+    /// <summary>The check of the grid while somebody types writes nothing: it answers at once, also while a month is being approved.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H06")]
+    public async Task A_check_of_the_grid_does_not_wait_for_an_approval()
+        => await OnFlareListAsync(async (editor, list, entry) =>
+        {
+            var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(rowCount: 1);
+            await ReaderAsync(doc, list.Id, "AF_NAME", submit: true);
+            await using var approving = Context();
+            await using var approval = await approving.Database.BeginTransactionAsync();
+            await new SheetEditGate(approving).EnterSubmitAsync(doc.DocumentId, doc.SheetDefId, doc.PeriodKey, CancellationToken.None);
+
+            var check = editor.PostAsJsonAsync(
+                new Uri($"/api/v1/registries/{list.Code}/entries/batch?dryRun=true", UriKind.Relative),
+                new { items = new[] { new { clientRowId = "n", op = "upsert", code = "NEW", values = new Dictionary<string, object?>() } } });
+            var waited = await SheetIsWaitedForAsync(check);
+            await approval.RollbackAsync();
+
+            using var answer = await check;
+            Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+            Assert.False(waited, "A check that writes nothing waits for the approval.");
+        });
+
+    /// <summary>A list with the role of the locations of the flares, for one test: one registry holds a role, and it is given back.</summary>
+    private async Task OnFlareListAsync(Func<HttpClient, RegistryDef, RegistryEntry, Task> test)
+    {
+        using var app = new EcrApiFactory(sql);
+        using var editor = await SignedInAsync(app, ["Registry.View", "Registry.EditData", "GasComposition.Edit"]);
+        await using var arrange = Context();
+        var list = new RegistryDef(
+            EcrCode.Create($"FLR_{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}"), Text("Flares"), isTemporal: false);
+        arrange.RegistryDefs.Add(list);
+        await arrange.SaveChangesAsync();
+        var entry = new RegistryEntry(list.Id, EcrCode.Create("HP"), Text("Before"), 1, DateTime.UtcNow);
+        arrange.RegistryEntries.Add(entry);
+        await arrange.SaveChangesAsync();
+
+        const string role = FlaringRegistryLock.LocationRole;
+        var previous = await arrange.RegistryDefs.Where(d => d.SystemRole == role).Select(d => (int?)d.Id).SingleOrDefaultAsync();
+        await SetRoleAsync(arrange, previous, null);
+        await SetRoleAsync(arrange, list.Id, role);
+        try
+        {
+            await test(editor, list, entry);
+        }
+        finally
+        {
+            await SetRoleAsync(arrange, list.Id, null);
+            await SetRoleAsync(arrange, previous, role);
+        }
+    }
+
+    private static Task<HttpResponseMessage> RenameAsync(HttpClient editor, RegistryDef list, RegistryEntry entry)
+        => editor.PostAsJsonAsync(
+            new Uri($"/api/v1/registries/{list.Code}/entries", UriKind.Relative),
+            new
+            {
+                id = entry.Id,
+                registryDefId = list.Id,
+                code = "HP",
+                display = new { values = new Dictionary<string, string> { ["en"] = "After" } },
+                parentEntryId = (long?)null,
+                values = new Dictionary<string, object?>(),
+            });
+
+    /// <summary>Holds the rows of the lists with a role: a save reads and checks, and stops at its first write.</summary>
+    private static async Task<IDbContextTransaction> HoldListsAsync(EcrDbContext holding)
+    {
+        var transaction = await holding.Database.BeginTransactionAsync();
+        await holding.Database.ExecuteSqlRawAsync(
+            "DECLARE @id int; SELECT @id = Id FROM cfg.RegistryDef WITH (UPDLOCK, ROWLOCK) WHERE SystemRole IS NOT NULL;");
+        return transaction;
+    }
+
+    private static async Task<bool> IsStoppedByAsync(EcrDbContext holding, Task change)
+    {
+        for (var attempt = 0; attempt < 200 && !change.IsCompleted; attempt++)
+        {
+            var stopped = await holding.Database
+                .SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID").SingleAsync();
+            if (stopped > 0)
+            {
+                return true;
+            }
+
+            await Task.Delay(50);
+        }
+
+        return false;
     }
 
     /// <summary><c>true</c> - somebody waits for the lock of a sheet; <c>false</c> - the change ended without that.</summary>

@@ -23,7 +23,7 @@ namespace Ecr.Infrastructure.Persistence;
 public sealed class UnitOfWork(
     EcrDbContext db, IClock? clock = null, Application.Common.ICurrentUser? currentUser = null,
     Application.Security.AdminBypassRecorder? bypass = null,
-    Application.Registries.FlaringEditsAtCommit? flaring = null) : IUnitOfWork
+    Application.Registries.LockedMonthsAtCommit? lockedMonths = null) : IUnitOfWork
 {
     // ⚠ Годинник необов'язковий лише для тестів, що будують одиницю роботи
     // руками (`new UnitOfWork(db)`, їх десятки); контейнер завжди підставляє
@@ -902,18 +902,19 @@ public sealed class UnitOfWork(
                     checkpoint.Restore();
                 }
 
+                // H06: approvals of months that read a changed list - before this transaction holds anything, and without holding them after.
+                if (lockedMonths is { HasEdits: true })
+                {
+                    await using var wait = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+                    await lockedMonths.WaitForApprovalsAsync(ct).ConfigureAwait(false);
+                }
+
                 await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
 
                 // Повтор стратегії починає транзакцію з нуля: довідники першої спроби вже відкочено.
                 ChangedRegistries.Clear();
                 await TranslatingLockWaitAsync(async () =>
                 {
-                    // H06: approvals of months that read a changed list of the flares - before the transaction holds anything.
-                    if (flaring is not null)
-                    {
-                        await flaring.WaitForApprovalsAsync(ct).ConfigureAwait(false);
-                    }
-
                     await operation(ct).ConfigureAwait(false);
 
                     // ⛔ D1-03: мітка `DataChangedAt` — перед самим комітом, а не на початку запису.
@@ -932,10 +933,11 @@ public sealed class UnitOfWork(
     /// <summary>Останнє перед комітом: мітка змінених довідників (D1-03) і подія обходів адміністратора (AC-45).</summary>
     private async Task BeforeCommitAsync(CancellationToken ct)
     {
-        // H06: the months a changed list of the flares may not touch, once more, after the approvals under way.
-        if (flaring is not null)
+        // H06: the months a changed list of the flares or of the gas composition may not touch, once more, after the approvals under way.
+        // Before the stamp of the lists: that one has to be as near to the commit as it can.
+        if (lockedMonths is { HasEdits: true })
         {
-            await flaring.EnsureUnlockedAsync(ct).ConfigureAwait(false);
+            await lockedMonths.EnsureUnlockedAsync(ct).ConfigureAwait(false);
         }
 
         await RestampRegistryDataChangesAsync(ct).ConfigureAwait(false);
