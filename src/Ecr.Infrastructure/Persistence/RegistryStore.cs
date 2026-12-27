@@ -1199,7 +1199,7 @@ public sealed class RegistryStore(EcrDbContext db, IClock? clock = null) : IRegi
             var current = CurrentMethodologyVersions
                 .Of(
                     await readers.ListMethodologyVersionsAsync([registryDefId], ct).ConfigureAwait(false),
-                    [.. months.Select(m => m.Start)])
+                    [.. months.Select(m => (m.Start, m.End))])
                 .Select(v => v.Version.Id).ToHashSet();
             var versionIds = methodologyHits.Select(h => h.SourceId).Where(current.Contains).Distinct().ToList();
             var versions = await (
