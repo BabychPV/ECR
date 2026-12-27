@@ -114,6 +114,12 @@ public sealed partial class RemovedFormulaMoveTests
         }
 
         await PublishAsync(db, s, FormulaScope.Column, stays: false, yearLayout).ConfigureAwait(false);
+
+        // Only a column of formulas takes a typed number; one of a methodology never does.
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Formula} WHERE Id IN ({s.Doc.ColumnDefIds[1]}, {s.TargetColumns["C2"]})
+             """).ConfigureAwait(false);
         await TypeOverFormulaAsync(db, s).ConfigureAwait(false);
         Assert.Equal((null, 20m, 0), await MoveAsync(s).ConfigureAwait(false));
         await db.Database.ExecuteSqlAsync(

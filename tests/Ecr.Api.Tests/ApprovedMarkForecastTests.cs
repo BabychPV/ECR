@@ -5,6 +5,7 @@ using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -37,30 +38,26 @@ public sealed partial class ApprovedMarkForecastTests(SqlServerFixture sql)
     [Theory]
 
     // The reader of April sees another number of March.
-    [InlineData(true, 0, April, "SHR|209904", true)]
-    [InlineData(true, 0, April, "SHR|209904", false)]
+    [InlineData(true, 0, April, "SHR|209904")]
 
     // March is approved itself: its number stays and would be another one today; so April reads the same as before.
-    [InlineData(true, March, April, "MAIN|209903", true)]
-    [InlineData(true, March, April, "MAIN|209903", false)]
+    [InlineData(true, March, April, "MAIN|209903")]
 
     // The reader of March reads February, which does not move.
-    [InlineData(true, 0, March, "", true)]
-    [InlineData(true, 0, March, "", false)]
+    [InlineData(true, 0, March, "")]
 
     // The formula is the same.
-    [InlineData(false, 0, April, "", true)]
-    [InlineData(false, 0, April, "", false)]
+    [InlineData(false, 0, April, "")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F268")]
-    public async Task The_check_names_the_months_that_are_marked_after_the_move(bool otherFormula, int mainApproved, int readerApproved, string expected, bool everyRow)
+    public async Task The_check_names_the_months_that_are_marked_after_the_move(bool otherFormula, int mainApproved, int readerApproved, string expected)
     {
         using var w = await _move.ArrangeFromMonthAsync(new FromMonthOptions
         {
             Migrate = false,
             OpenPeriods = [March, April],
-            BeforeMigrateAsync = world => AddCalculationAsync(world, otherFormula, mainApproved, readerApproved, everyRow),
+            BeforeMigrateAsync = world => AddCalculationAsync(world, otherFormula, mainApproved, readerApproved),
         }).ConfigureAwait(true);
         Assert.Empty(await MarkedAsync(w).ConfigureAwait(true));
 
@@ -92,18 +89,30 @@ public sealed partial class ApprovedMarkForecastTests(SqlServerFixture sql)
             Migrate = false,
             ExtraPermission = null,
             OpenPeriods = [March, April],
-            BeforeMigrateAsync = world => AddCalculationAsync(world, otherFormula: true, mainApproved: 0, readerApproved: April),
+            BeforeMigrateAsync = async world =>
+            {
+                await AddCalculationAsync(world, otherFormula: true, mainApproved: 0, readerApproved: April).ConfigureAwait(false);
+                await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+                var role = await db.RoleAssignments.Where(a => a.UserId == world.S.UserId).Select(a => a.RoleId).SingleAsync().ConfigureAwait(false);
+                var sheet = await db.SheetDefs.Where(s => s.TemplateVersionId == world.SourceVersionId && s.Id != world.S.Doc.SheetDefId)
+                    .Select(s => s.Id).SingleAsync().ConfigureAwait(false);
+                db.ResourceGrants.Add(new ResourceGrant(role, ResourceKind.Sheet, sheet, GrantLevel.Read, isDeny: true));
+                await db.SaveChangesAsync().ConfigureAwait(false);
+            },
         }).ConfigureAwait(true);
 
-        var report = await CheckAsync(w).ConfigureAwait(true);
+        // The right was taken away after the world signed in: a server that has not read it yet asks.
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, w.S.UserName).ConfigureAwait(true);
+        var report = await CheckAsync(w, client).ConfigureAwait(true);
 
         Assert.Equal(1, report.GetProperty("approvedMarkMonths").GetInt32());
         Assert.Empty(report.GetProperty("approvedMarks").EnumerateArray());
     }
 
-    private static async Task<JsonElement> CheckAsync(FromMonthWorld w)
+    private static async Task<JsonElement> CheckAsync(FromMonthWorld w, HttpClient? client = null)
     {
-        using var response = await PostRangeAsync(w.Client, w.S, dryRun: true, "FromMonth", w.FromPeriodKey).ConfigureAwait(false);
+        using var response = await PostRangeAsync(client ?? w.Client, w.S, dryRun: true, "FromMonth", w.FromPeriodKey).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{body} {w.App.ErrorsText}");
         return JsonDocument.Parse(body).RootElement;
@@ -156,7 +165,7 @@ public sealed partial class ApprovedMarkForecastTests(SqlServerFixture sql)
         return $"reads: {string.Join("; ", reads)}\nown: {string.Join("; ", own)}\njournal: {string.Join("; ", journal)}";
     }
 
-    private async Task AddCalculationAsync(FromMonthWorld w, bool otherFormula, int mainApproved, int readerApproved, bool everyRow = true)
+    private async Task AddCalculationAsync(FromMonthWorld w, bool otherFormula, int mainApproved, int readerApproved)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var source = await AddToVersionAsync(db, w.SourceVersionId, w.S.Doc.SheetDefId, w.S.Doc.TableDefId, w.S.Doc.ColumnDefIds[1], "6 * 7")
@@ -169,19 +178,17 @@ public sealed partial class ApprovedMarkForecastTests(SqlServerFixture sql)
               WHERE ColumnDefId = {w.S.Doc.ColumnDefIds[1]} AND PeriodKey BETWEEN 209901 AND {April}
              """).ConfigureAwait(false);
 
-        if (everyRow)
-        {
-            // The world fills the first row only. Without a number in the others the first calculation after the move would write one, whatever the formula.
-            await db.Database.ExecuteSqlAsync(
-                $"""
-                 INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
-                 SELECT r.PeriodKey, r.Id, {w.S.Doc.ColumnDefIds[1]}, i.TableDefId, 42, 1, 0
-                   FROM doc.TableInstance AS i JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
-                  WHERE i.DocumentId = {w.DocumentId} AND i.TableDefId = {w.S.Doc.TableDefId}
-                    AND NOT EXISTS (SELECT 1 FROM doc.CellValue AS v
-                                     WHERE v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = {w.S.Doc.ColumnDefIds[1]})
-                 """).ConfigureAwait(false);
-        }
+        // The world fills the first row only. In the others the first calculation, whatever the formula and also of February, would write a number that was
+        // still missing, and the readers would be marked for that and not for the move.
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+             SELECT r.PeriodKey, r.Id, {w.S.Doc.ColumnDefIds[1]}, i.TableDefId, 42, 1, 0
+               FROM doc.TableInstance AS i JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+              WHERE i.DocumentId = {w.DocumentId} AND i.TableDefId = {w.S.Doc.TableDefId}
+                AND NOT EXISTS (SELECT 1 FROM doc.CellValue AS v
+                                 WHERE v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = {w.S.Doc.ColumnDefIds[1]})
+             """).ConfigureAwait(false);
 
         var document = await db.Documents.Include(d => d.Sheets).SingleAsync(d => d.Id == w.DocumentId).ConfigureAwait(false);
         document.IncludeSheet(source.Sheet);

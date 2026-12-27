@@ -42,8 +42,8 @@ describe('FormulaOverrideReasonDialog', () => {
         <FormulaOverrideReasonDialog count={1} initialReason="" kind="None" onSave={vi.fn()} onCancel={vi.fn()} />
       </MantineProvider>,
     );
-    expect(screen.getByText(/grid\.typed\.dialogTitle/)).toBeInTheDocument();
-    expect(screen.getByText(/grid\.typed\.dialogBody/)).toBeInTheDocument();
+    expect(screen.queryByText(/grid\.typed\.dialogTitle/)).not.toBeNull();
+    expect(screen.queryByText(/grid\.typed\.dialogBody/)).not.toBeNull();
   });
 
   it('понад 1000 символів — помилка поля, зберегти не можна', () => {

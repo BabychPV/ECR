@@ -261,7 +261,8 @@ public sealed partial class RemovedFormulaMoveTests
             $"""
              UPDATE doc.Project
                 SET Status = {(byte)ProjectStatus.Active}, PeriodPolicyId = {open.Id}, PeriodEnd = '2035-12-31', [Year] = NULL
-              WHERE Id = {s.Doc.ProjectId}
+              WHERE Id = {s.Doc.ProjectId};
+             UPDATE doc.Period SET ComputedGraceAt = '2035-12-31', ComputedCloseAt = '2035-12-31' WHERE ProjectId = {s.Doc.ProjectId};
              """).ConfigureAwait(true);
         var own = await db.ProjectTemplates.SingleOrDefaultAsync(t => t.ProjectId == s.Doc.ProjectId && t.TemplateId == s.Doc.TemplateId).ConfigureAwait(true)
                   ?? db.ProjectTemplates.Add(new ProjectTemplate(s.Doc.ProjectId, s.Doc.TemplateId, s.Doc.TemplateVersionId)).Entity;
