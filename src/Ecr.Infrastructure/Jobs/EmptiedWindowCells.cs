@@ -47,12 +47,20 @@ internal static class EmptiedWindowCells
 
     // Step by step, each with its rows counted: in one statement the server takes a wrong guess and reads all records anew for every table.
     private const string Tables = $"""
+        SELECT DISTINCT p.PeriodKey INTO #open FROM doc.Period AS p WHERE p.State IN (@open, @grace);
+        -- H09: only the open months, each with a seek of its own; those that are closed are not read, whatever the server expects.
+        SELECT DISTINCT v.PeriodKey, v.TableInstanceId
+          INTO #asked
+          FROM #open AS o
+         INNER LOOP JOIN ext.RowWindowValue AS v WITH (FORCESEEK (PK_RowWindowValue (PeriodKey))) ON v.PeriodKey = o.PeriodKey
+         WHERE {Asked};
+        """;
+
+    private const string OneTable = $"""
         SELECT DISTINCT v.PeriodKey, v.TableInstanceId
           INTO #asked
           FROM ext.RowWindowValue AS v
-         WHERE {Asked}
-           -- H09: the partitions of closed months are not read.
-           AND v.PeriodKey IN (SELECT p.PeriodKey FROM doc.Period AS p WHERE p.State IN (@open, @grace))
+         WHERE {Asked} AND v.PeriodKey = @period AND v.TableInstanceId = @instance;
         """;
 
     private const string EmptyCells = $"""
@@ -85,7 +93,8 @@ internal static class EmptiedWindowCells
                CASE WHEN {Failed} THEN v.FromUtc ELSE v.RetrievedAt END AS Since
           INTO #records
           FROM #tables AS w
-          JOIN ext.RowWindowValue AS v ON v.PeriodKey = w.PeriodKey AND v.TableInstanceId = w.TableInstanceId
+          JOIN ext.RowWindowValue AS v WITH (FORCESEEK (UX_RowWindowValue_Current (PeriodKey, TableInstanceId)))
+            ON v.PeriodKey = w.PeriodKey AND v.TableInstanceId = w.TableInstanceId
           JOIN ext.RowWindowMap AS m ON m.Id = v.RowWindowMapId AND m.IsActive = 1
           JOIN cfg.ColumnDef AS vc ON vc.Id = v.ColumnDefId
           JOIN cfg.ColumnDef AS mc ON mc.Id = m.TargetColumnDefId
@@ -233,8 +242,7 @@ internal static class EmptiedWindowCells
     /// <summary>Records of one table and month whose cell a person emptied since.</summary>
     internal const string OfTableSql = $"""
         SET NOCOUNT ON;
-        {Tables}
-                   AND v.PeriodKey = @period AND v.TableInstanceId = @instance;
+        {OneTable}
         {EmptyCells}
         SELECT DISTINCT w.Id, w.TableInstanceId, w.PeriodKey, w.DocumentId, w.ProjectId, w.TemplateId, w.CellPeriod, w.OfYear
         {Waiting};
@@ -243,7 +251,7 @@ internal static class EmptiedWindowCells
     /// <summary>Tables that hold such a cell. In no order: of more than the limit every one has its turn, also behind a source that keeps failing.</summary>
     internal const string TablesSql = $"""
         SET NOCOUNT ON;
-        {Tables};
+        {Tables}
         {EmptyCells}
         SELECT TOP (@take) CAST(0 AS bigint) AS Id, w.TableInstanceId, w.PeriodKey, w.DocumentId, w.ProjectId, w.TemplateId, w.CellPeriod, w.OfYear
         {Waiting}

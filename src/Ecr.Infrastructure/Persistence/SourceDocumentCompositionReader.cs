@@ -166,12 +166,11 @@ public sealed class SourceDocumentCompositionReader(
             var gaps = System.Text.Json.JsonSerializer.Serialize(
                 all.SelectMany(y => new[] { new[] { y * 100, y * 100 }, new[] { (y * 100) + 13, (y * 100) + 99 } }));
 
-            // The index of the templates does not hold the project: for one project each document of the template in the others would be looked up.
-            var ofDocuments = projectId is null ? "INDEX (IX_Document_Template), FORCESEEK" : "FORCESEEK (UQ_Document (ProjectId))";
+            // A condition of its own for the project: the index of the templates is sought by both.
             var ofProject = projectId is null ? string.Empty : "AND d.ProjectId = {4}";
             var read = await db.Database.SqlQuery<LiveInstance>(System.Runtime.CompilerServices.FormattableStringFactory.Create($$"""
                     WITH src AS (SELECT d.Id, CAST(CASE WHEN p.PeriodKind = {0} THEN 1 ELSE 0 END AS bit) AS Monthly
-                                   FROM doc.Document AS d WITH ({{ofDocuments}})
+                                   FROM doc.Document AS d WITH (INDEX (IX_Document_Template), FORCESEEK)
                                   INNER LOOP JOIN doc.Project AS p ON p.Id = d.ProjectId
                                   WHERE (d.TemplateId = {1} OR d.TemplateId IS NULL)
                                     {{ofProject}} AND p.ExcludeFromSources = 0)

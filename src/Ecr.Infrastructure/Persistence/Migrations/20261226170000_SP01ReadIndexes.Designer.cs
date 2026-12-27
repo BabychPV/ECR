@@ -886,10 +886,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex(new[] { "CalcSubjectId", "PeriodKey" }, "IX_CalculationRun_CalcSubject")
                         .HasFilter("[CalcSubjectId] IS NOT NULL");
 
-                    b.HasIndex(new[] { "PeriodKey" }, "IX_CalculationRun_CurrentMonth")
+                    b.HasIndex(new[] { "PeriodKey", "ProjectId", "DocumentId", "CalcSubjectId" }, "IX_CalculationRun_CurrentMonth")
                         .HasFilter("[Status] = 'Current'");
 
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "PeriodKey" }, "IX_CalculationRun_CurrentMonth"), new[] { "FinishedAt" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "PeriodKey", "ProjectId", "DocumentId", "CalcSubjectId" }, "IX_CalculationRun_CurrentMonth"), new[] { "FinishedAt" });
 
                     b.HasIndex(new[] { "ProjectId", "FinishedAt" }, "IX_CalculationRun_Project_FinishedAt");
 
@@ -4510,7 +4510,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("CreatedByUserId"), new[] { "ProjectId" });
 
-                    b.HasIndex("TemplateId")
+                    b.HasIndex("TemplateId", "ProjectId")
                         .HasDatabaseName("IX_Document_Template");
 
                     b.HasIndex("ProjectId", "BusinessKey")
