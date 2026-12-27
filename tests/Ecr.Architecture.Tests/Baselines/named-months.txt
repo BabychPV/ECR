@@ -6,6 +6,8 @@
 # WholeProject: the answer belongs to a right over the whole project or the system.
 # NotADocumentMonth: a sheet of a template, a month of a calculation stream, a setting, a number.
 # OwnerDecision: decided by the owner.
+text|audit.reason.versionPath|NotADocumentMonth
+text|audit.reason.versionPathCut|NotADocumentMonth
 text|coverageEvents.approvedMonth|NotADocumentMonth
 text|err.ECR-ACCS-0403.addRowMonthApproved|Echo
 text|err.ECR-ACCS-0403.addRowsMonthApproved|Echo
