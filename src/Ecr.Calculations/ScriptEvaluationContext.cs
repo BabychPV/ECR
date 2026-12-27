@@ -54,6 +54,11 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
     private int _describing;
     private int _callDepth;
 
+    // What the step being worked out read from other tables. Kept only for a run that records its steps.
+    private readonly Dictionary<(CompiledScript Script, string Alias), InstanceData> _aliasTables = [];
+    private readonly Dictionary<(CompiledScript Script, int Index), TableReadShape> _readShapes = [];
+    private TableReadLog _tableReads = new();
+
     /// <summary>
     /// ✎ Борги 27.11 (п. 4): поля рядка, які скрипт справді прочитав за ЦЕЙ прогін рядка (гілки, що виконались; виклики
     /// функцій і бібліотек) — без читань, які робить лише опис кроку для трасування (<see cref="Describe"/>).
@@ -129,8 +134,17 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
     }
 
     /// <summary>Таблиці-псевдоніми скрипта для поточного екземпляра.</summary>
-    internal void SetAliasRows(CompiledScript script, string alias, IReadOnlyList<AliasRow> rows)
-        => _aliasRows[(script, alias)] = rows;
+    internal void SetAliasRows(CompiledScript script, string alias, IReadOnlyList<AliasRow> rows, InstanceData? table = null)
+    {
+        _aliasRows[(script, alias)] = rows;
+        if (table is not null)
+        {
+            _aliasTables[(script, alias)] = table;
+        }
+    }
+
+    /// <summary>The next statement starts: what was read before it is not its own.</summary>
+    internal void ForgetTableReads() => _tableReads.Clear();
 
     // ───── область видимості змінних ─────
 
@@ -309,6 +323,9 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             return ExpressionValue.Error(ExpressionErrors.RuntimeCycle);
         }
 
+        // The value of the library is a step of its own, worked out in the middle of another one.
+        var outerReads = _tableReads;
+        _tableReads = new TableReadLog();
         _frames.Add(new Frame(library.Script, library, null));
         try
         {
@@ -330,6 +347,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
         {
             _frames.RemoveAt(_frames.Count - 1);
             _resolving.Remove(key);
+            _tableReads = outerReads;
         }
     }
 
@@ -641,6 +659,23 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             return ExpressionValue.Error(ExpressionErrors.BadReference);
         }
 
+        var value = Aggregate(aggregate, slot, rows, budget, out var taken, out var last);
+        NoteTableRead(script, index, aggregate, value, taken, last);
+        return value;
+    }
+
+    /// <param name="aggregate">Aggregate.</param>
+    /// <param name="slot">Its table.</param>
+    /// <param name="rows">Rows of the table.</param>
+    /// <param name="budget">Budget.</param>
+    /// <param name="taken">Rows that counted; one for the first value found.</param>
+    /// <param name="last">The last of them.</param>
+    private ExpressionValue Aggregate(
+        AggregateInfo aggregate, (CompiledScript Script, string Alias) slot, IReadOnlyList<AliasRow> rows, EvaluationBudget budget,
+        out int taken, out AliasRow? last)
+    {
+        taken = 0;
+        last = null;
         var arithmetic = _numeric.Arithmetic;
         var had = _currentAlias.TryGetValue(slot, out var outer);
         try
@@ -667,6 +702,8 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
                     }
                 }
 
+                taken++;
+                last = row;
                 if (aggregate.Kind == AggregateKind.Count)
                 {
                     count++;
@@ -694,6 +731,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
                 switch (aggregate.Kind)
                 {
                     case AggregateKind.First:
+                        taken = 1;
                         return value;
 
                     case AggregateKind.Sum or AggregateKind.Avg:
@@ -756,6 +794,86 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
         }
     }
 
+    /// <summary>
+    /// Notes what an aggregate read, for the step that asked. A run that records no steps pays nothing, and the answer and its budget are the
+    /// same with and without it.
+    /// </summary>
+    private void NoteTableRead(CompiledScript script, int index, AggregateInfo aggregate, ExpressionValue value, int rows, AliasRow? last)
+    {
+        if (_describing > 0 || _input.OmitTraceDetail || !_trace.RecordsFailures
+            || !_aliasTables.TryGetValue((script, aggregate.TableAlias), out var table))
+        {
+            return;
+        }
+
+        if (!_readShapes.TryGetValue((script, index), out var shape))
+        {
+            _readShapes[(script, index)] = shape = TableReadShape.Of(script, aggregate);
+        }
+
+        var columns = CodesOf(shape.Values, table);
+        var only = rows == 1 && aggregate.Value is not null ? last : null;
+        var unitId = only is not null && columns.Count == 1 && aggregate.Value is FunctionNode { Name: "$cell" or "$cellMonth" }
+            ? only.Arguments.GetValueOrDefault(columns[0])?.UnitId
+            : null;
+        _tableReads.Note(script, index, new TraceTableRead(
+            table.Reference.TableInstanceId,
+            columns,
+            CodesOf(shape.Conditions, table),
+            rows,
+            only?.RowKey,
+            TableReadLog.Shortened(Format(value)),
+            unitId is { } id ? _runtime.UnitCodes.GetValueOrDefault(id) : null));
+    }
+
+    /// <summary>Codes of the columns a read takes: for a read by month the column of that month, or the name of the field when no month is known.</summary>
+    private List<string> CodesOf(IReadOnlyList<(string Column, AstNode? Month)> columns, InstanceData table)
+    {
+        var codes = new List<string>(columns.Count);
+        foreach (var (column, monthOf) in columns)
+        {
+            var code = monthOf is not null && IsPlain(monthOf)
+                       && TryMonth(EvaluateAside(monthOf), out var month) && table.MonthColumn(column, month) is { } own
+                ? own
+                : column;
+            if (!codes.Contains(code, StringComparer.OrdinalIgnoreCase))
+            {
+                codes.Add(code);
+            }
+        }
+
+        return codes;
+    }
+
+    /// <summary>Evaluates for the record only: no field counts as read, and the budget of the row is not touched.</summary>
+    private ExpressionValue EvaluateAside(AstNode node)
+    {
+        _describing++;
+        try
+        {
+            return Evaluate(node, new EvaluationBudget(Evaluator.MaxEvaluationSteps));
+        }
+        finally
+        {
+            _describing--;
+        }
+    }
+
+    /// <summary>
+    /// Whether a month can be worked out once more for the record: not one that depends on the row of the table, and not one that would work out
+    /// a value of a library, which is a step.
+    /// </summary>
+    private bool IsPlain(AstNode month)
+        => month switch
+        {
+            LiteralNode or PeriodPropertyNode or SymbolReferenceNode { Kind: SymbolKind.Argument } => true,
+            SymbolReferenceNode { Kind: SymbolKind.Formula } symbol
+                => _frames[^1].Library is null && !symbol.Name.Contains('.', StringComparison.Ordinal),
+            UnaryNode unary => IsPlain(unary.Operand),
+            BinaryNode binary => IsPlain(binary.Left) && IsPlain(binary.Right),
+            _ => false,
+        };
+
     private static int? Compare(ExpressionValue left, ExpressionValue right, IEvaluationArithmetic arithmetic)
     {
         if (left.Type == ExpressionValueType.Number && right.Type == ExpressionValueType.Number)
@@ -778,7 +896,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
         _describing++;
         try
         {
-            return DescribeCore(expression, unitCode);
+            return _tableReads.AddTo(DescribeCore(expression, unitCode));
         }
         finally
         {

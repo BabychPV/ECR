@@ -33,7 +33,9 @@ public sealed class GetCalculationStepsHandler(
     IRowStore rows,
     IAccessDecisionService access,
     ICurrentUser currentUser,
-    IRegistryStore? registries = null)
+    IRegistryStore? registries = null,
+    IMetadataCache? metadata = null,
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Право на читання результатів розрахунку (`02-contracts.md` §9).</summary>
     public const string Permission = "Calculation.View";
@@ -89,14 +91,34 @@ public sealed class GetCalculationStepsHandler(
             : null;
         await misses.LoadAsync(shown.Select(s => s.Search?.Registry).OfType<string>(), ct).ConfigureAwait(false);
 
+        var recorded = shown.ConvertAll(s => StepTableReads.Of(s.Step));
+        var reads = new StepTableReads();
+        var key = new PeriodKey(periodKey);
+        await reads
+            .LoadAsync(recorded.SelectMany(r => r.Reads).ToList(), rows, metadata, documentId, key, currentUser.Language, ct)
+            .ConfigureAwait(false);
+        var readable = scope is not null && key.IsValid && recorded.Exists(r => r.Reads.Count > 0)
+            ? await MonthOwnerReadScope
+                .InPeriodAsync(
+                    monthRouter, metadata, documentId, key, await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false), ct)
+                .ConfigureAwait(false)
+            : scope;
+
         return new CalculationStepsDto(
             run.RunId,
             fact is null ? null : [.. fact.Recorded.Order()],
             fact is null ? null : [.. fact.NotRecorded.Order()],
             [
-                .. shown.Select(s => StepTraceJson.Describe(s.Step, hideArgumentValues: scope is not null) with
+                .. shown.Select((s, i) =>
                 {
-                    Miss = misses.Of(s.Search, profile, projectId, currentUser.Language),
+                    var (seen, hidden) = reads.Show(recorded[i].Reads, readable, currentUser.Language);
+                    return StepTraceJson.Describe(s.Step, hideArgumentValues: scope is not null) with
+                    {
+                        Miss = misses.Of(s.Search, profile, projectId, currentUser.Language),
+                        Reads = seen,
+                        ReadsHidden = hidden,
+                        ReadsLeftOut = recorded[i].LeftOut,
+                    };
                 }),
             ],
             Truncated: steps.Count > MaxSteps);
@@ -139,6 +161,9 @@ public sealed record CalculationStepsDto(
 /// <param name="SubstanceEntryId">Речовина кроку.</param>
 /// <param name="Inputs">Входи кроку, як їх бачила формула.</param>
 /// <param name="Miss">The registry search that found nothing; <c>null</c> - another error, not recorded, or this reader may not see it.</param>
+/// <param name="Reads">What the step read from other tables; <c>null</c> - nothing, or nothing this reader may see.</param>
+/// <param name="ReadsHidden">The step also read data this reader may not see. It is not named.</param>
+/// <param name="ReadsLeftOut">The step read more than its record keeps.</param>
 public sealed record CalculationStepDto(
     long Id,
     int StepOrder,
@@ -150,7 +175,10 @@ public sealed record CalculationStepDto(
     string? Masked,
     long? SubstanceEntryId,
     IReadOnlyList<CalculationStepInputDto> Inputs,
-    Dto.RegistryMissDto? Miss = null);
+    Dto.RegistryMissDto? Miss = null,
+    IReadOnlyList<CalculationStepReadDto>? Reads = null,
+    bool ReadsHidden = false,
+    bool ReadsLeftOut = false);
 
 /// <summary>✎ D-565: вхід кроку.</summary>
 /// <param name="Kind">Вид: <c>arg</c>, <c>const</c>, <c>formula</c>, <c>period</c>.</param>

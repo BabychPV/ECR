@@ -102,6 +102,7 @@ told|src/Ecr.Application/Registries/Deletion/RegistryDeletionHandler.cs|Take(10)
 told|src/Ecr.Application/Registries/GetRegistryEntryUsageHandler.cs|FindEntryDocumentsAsync(UsageResponse.PageSize)|1|the answer has a mark or the total
 told|src/Ecr.Application/Registries/GetRegistryUsageHandler.cs|FindDefinitionUsageAsync(UsageResponse.PageSize)|1|the answer has a mark or the total
 told|src/Ecr.Application/Registries/Retirement/GetRegistryValueReadersHandler.cs|Take(UsageResponse.PageSize)|1|the answer has the total
+told|src/Ecr.Application/Registries/Retirement/LibraryImporterCheck.cs|Take(MaxListed)|1|remarks of a publication; one more remark says how many are not listed
 told|src/Ecr.Application/Registries/Impact/RegistryImpactHandlers.cs|ListImpactedAsync(IRegistryImpactStore.MaxRows)|1|the answer has a mark or the total
 told|src/Ecr.Application/Registries/Keys/CheckRegistryKeyHandler.cs|Take(SampleLimit)|1|the count stands beside the examples
 told|src/Ecr.Application/Registries/Keys/RegistryKeyEmptyParts.cs|Take(SampleLimit)|1|the count stands beside the examples
@@ -160,6 +161,7 @@ told|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(NoMatchingRuleRowsShow
 told|src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs|TOP(CalculationResultStore.LimitOf)|1|refused, not cut (ECR-CALC-0422, resultsTooLarge, with document, period and ceiling): one row above the ceilings of n tables always means one table above its own (AnyTableOver)
 told|src/Ecr.Infrastructure/Persistence/CalcSubjectStore.cs|Take(ICalcSubjectStore.MaxIssues)|1|the run keeps the number of all rejected rows
 told|src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs|Take(ICalculationIssueStore.MaxPerTable)|1|issues of one table; the number of dropped ones is returned and written to the run
+bounded|src/Ecr.Infrastructure/Persistence/CalculationResultStore.Unchanged.cs|Take(MaxComparedRows + 1)|2|nothing is cut: with one row above the limit the comparison is given up (GiveUp) and the month is written whole, as without it
 told|src/Ecr.Infrastructure/Persistence/CalculationResultStore.cs|Take(take ?? LimitOf(Ceiling, filter) + 1)|1|refused, not cut (ECR-CALC-0422, resultsTooLarge, with document, period and ceiling): one row above the ceilings of n tables always means one table above its own (AnyTableOver); the read of one run (ReadRunAsync) is refused above one ceiling
 told|src/Ecr.Infrastructure/Persistence/CampaignDocumentStore.cs|Take(MaxNames)|1|the answer has a mark or the total
 told|src/Ecr.Infrastructure/Persistence/CollectionRunReader.cs|Take(MaxCoverage)|1|coverage of a run; one more is read to say that there are more

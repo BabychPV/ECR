@@ -14,7 +14,7 @@ using NSubstitute;
 namespace Ecr.Calculations.Tests.Scripting;
 
 /// <summary>Колонка таблиці стенда.</summary>
-internal sealed record StandColumn(string Code, CellDataType Type = CellDataType.Decimal, byte? Month = null);
+internal sealed record StandColumn(string Code, CellDataType Type = CellDataType.Decimal, byte? Month = null, int? UnitId = null);
 
 /// <summary>Посилання на запис довідника в комірці Lookup.</summary>
 internal sealed record StandEntry(long Id);
@@ -34,9 +34,9 @@ internal sealed class StandTable(long instanceId, int tableDefId, string code, l
 
     public List<(string Key, Dictionary<string, object?> Cells)> Rows { get; } = [];
 
-    public StandTable Column(string code, CellDataType type = CellDataType.Decimal, byte? month = null)
+    public StandTable Column(string code, CellDataType type = CellDataType.Decimal, byte? month = null, int? unitId = null)
     {
-        Columns.Add(new StandColumn(code, type, month));
+        Columns.Add(new StandColumn(code, type, month, unitId));
         return this;
     }
 
@@ -485,6 +485,11 @@ internal sealed class ScriptStand
                 if (spec.Month is { } month)
                 {
                     column.SetMonth(true, month);
+                }
+
+                if (spec.UnitId is { } unit)
+                {
+                    column.SetUnit(unit);
                 }
 
                 def.AddColumn(column);

@@ -44712,6 +44712,18 @@ export interface components {
             /** @description Причина маскування в нуль; `null` — не маскувалось. */
             masked: null | string;
             miss?: null | components["schemas"]["RegistryMissDto"];
+            /** @description What the step read from other tables; `null` - nothing, or nothing this reader may see. */
+            reads?: null | components["schemas"]["CalculationStepReadDto"][];
+            /**
+             * @description The step also read data this reader may not see. It is not named.
+             * @default false
+             */
+            readsHidden: boolean;
+            /**
+             * @description The step read more than its record keeps.
+             * @default false
+             */
+            readsLeftOut: boolean;
             /** @description Код кроку (формула чи вихід). */
             stepCode: string;
             /**
@@ -44736,6 +44748,44 @@ export interface components {
             /** @description Код одиниці. */
             unit: null | string;
             /** @description Значення текстом; `null` — порожньо або приховано від читача. */
+            value: null | string;
+        };
+        /** @description A column a step read. */
+        CalculationStepReadColumnDto: {
+            /**
+             * Format: int32
+             * @description The month it holds; `null` - it is not a column of a month.
+             */
+            month: null | number;
+            /** @description Its name in the template. */
+            name: string;
+        };
+        /** @description What a step of a calculation read from another table, one entry per read (never one per row). */
+        CalculationStepReadDto: {
+            /** @description Columns the value is made of; empty - rows were counted. */
+            columns: components["schemas"]["CalculationStepReadColumnDto"][];
+            /** @description Name of the row, when there was one and it has a name. */
+            row: null | string;
+            /**
+             * Format: int32
+             * @description Its number on the sheet, when it has no name; `null` - several rows, or the row is gone.
+             */
+            rowNumber: null | number;
+            /**
+             * Format: int32
+             * @description Rows that counted, also those with an empty cell.
+             */
+            rows: number;
+            /** @description Name of the table; `null` - the document has it no more. */
+            table: null | string;
+            /**
+             * Format: int32
+             * @description More than one - the read was repeated with different results.
+             */
+            times: number;
+            /** @description Unit of a single cell. */
+            unit: null | string;
+            /** @description What the formula got; `null` - nothing, or different values each time. */
             value: null | string;
         };
         /** @description ✎ D-565: кроки рядка в актуальному прогоні. */

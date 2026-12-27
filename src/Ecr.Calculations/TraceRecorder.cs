@@ -246,7 +246,24 @@ public sealed record TraceSource(string Methodology, int VersionId);
 /// <param name="UnitCode">Код одиниці результату; <c>null</c> — формула одиниці не оголошує.</param>
 /// <param name="Inputs">Входи в порядку першого входження у вираз.</param>
 /// <param name="Miss">Registry search the error of the step comes from; <c>null</c> - none.</param>
-public sealed record TraceDetail(string? UnitCode, IReadOnlyList<TraceInput> Inputs, RegistryMiss? Miss = null);
+/// <param name="Reads">What the step read from other tables; <c>null</c> - nothing.</param>
+/// <param name="ReadsLeftOut">The step read more than its record keeps.</param>
+public sealed record TraceDetail(
+    string? UnitCode, IReadOnlyList<TraceInput> Inputs, RegistryMiss? Miss = null, IReadOnlyList<TraceTableRead>? Reads = null,
+    bool ReadsLeftOut = false);
+
+/// <summary>One read of another table, however many rows it went over. Codes only: names and rights are asked when a person reads it.</summary>
+/// <param name="TableInstanceId">Table of the document.</param>
+/// <param name="Columns">Codes of the columns the value is made of; empty - rows were counted.</param>
+/// <param name="Conditions">Codes of the columns that decided which rows count.</param>
+/// <param name="Rows">Rows that counted, empty cells too.</param>
+/// <param name="RowKey">The row, when there was one.</param>
+/// <param name="Value">What the formula got, as text; <c>null</c> - nothing, or several different values (<see cref="Times"/>).</param>
+/// <param name="UnitCode">Unit of a single cell.</param>
+/// <param name="Times">More than one - the read was repeated and gave different answers.</param>
+public sealed record TraceTableRead(
+    long TableInstanceId, IReadOnlyList<string> Columns, IReadOnlyList<string> Conditions, int Rows, string? RowKey, string? Value,
+    string? UnitCode, int Times = 1);
 
 /// <summary>Один вхід кроку — значення з того самого контексту, що рахував формулу.</summary>
 /// <param name="Kind">Вид входу.</param>
@@ -339,6 +356,7 @@ public static class TraceJson
             }
 
             json.WriteEndArray();
+            WriteReads(json, step.Detail);
             json.WriteEndObject();
         }
 
@@ -349,6 +367,46 @@ public static class TraceJson
     /// <param name="value">Число; <c>null</c> — немає.</param>
     public static string? Format(decimal? value)
         => value?.ToString(CultureInfo.InvariantCulture);
+
+    // Only for a step that read another table: the record of every other step stays as it was.
+    private static void WriteReads(Utf8JsonWriter json, TraceDetail? detail)
+    {
+        if (detail?.Reads is { Count: > 0 } reads)
+        {
+            json.WriteStartArray("reads");
+            foreach (var read in reads)
+            {
+                json.WriteStartObject();
+                json.WriteNumber("table", read.TableInstanceId);
+                WriteCodes(json, "columns", read.Columns);
+                WriteCodes(json, "conditions", read.Conditions);
+                json.WriteNumber("rows", read.Rows);
+                json.WriteString("row", read.RowKey);
+                json.WriteString("value", read.Value);
+                json.WriteString("unit", read.UnitCode);
+                json.WriteNumber("times", read.Times);
+                json.WriteEndObject();
+            }
+
+            json.WriteEndArray();
+        }
+
+        if (detail is { ReadsLeftOut: true })
+        {
+            json.WriteBoolean("readsLeftOut", true);
+        }
+    }
+
+    private static void WriteCodes(Utf8JsonWriter json, string name, IReadOnlyList<string> codes)
+    {
+        json.WriteStartArray(name);
+        foreach (var code in codes)
+        {
+            json.WriteStringValue(code);
+        }
+
+        json.WriteEndArray();
+    }
 
     private static void WriteInput(Utf8JsonWriter json, TraceInput input)
     {
