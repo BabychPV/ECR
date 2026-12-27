@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { RegistryEntryDto } from '@/api/types';
 import { ValidityEditor } from '@/features/registries/RegistryEntryEditor';
 import { renderKeepMounted } from '@/test/closedDialogProbe';
@@ -54,5 +54,38 @@ describe('D01: validity of a registry record', () => {
     await waitFor(() => expect(save).toHaveProperty('disabled', false));
     expect(closed).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).not.toBeNull();
+  });
+
+  it('takes no date before the record is read, and then shows the dates of now', async () => {
+    let read: () => void = () => undefined;
+    const waiting = new Promise<void>((resolve) => {
+      read = resolve;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (!String(input).includes('/entries/5')) return answer({});
+        await waiting;
+        return answer({
+          id: 5, code: 'E5', displayL10n: { values: { en: 'E5' } }, parentEntryId: null, validFrom: '2026-02-01', validTo: '2027-01-01',
+          values: {}, levelCode: null, version: 'V7',
+        });
+      }),
+    );
+    renderKeepMounted(<ValidityEditor registryCode="Units" entry={Listed} onClose={vi.fn()} />);
+    await screen.findByRole('button', { name: '⟦common.save⟧' });
+    // The chunk of the date fields has time to come: it is not what keeps them away.
+    await act(async () => {
+      await import('@/shared/dates/DateInputWithStyles');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    // A date typed now would be saved with the version of a record this person has not seen.
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
+
+    read();
+    await waitFor(() =>
+      expect(screen.getAllByRole('textbox').map((field) => (field as HTMLInputElement).value)).toEqual(['2026-02-01', '2027-01-01']),
+    );
   });
 });

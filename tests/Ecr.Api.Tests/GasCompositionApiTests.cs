@@ -237,6 +237,90 @@ public sealed class GasCompositionApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// While a change of the composition waits for one approval, which is taken back in the end, another sheet that reads it is submitted and
+    /// its approval begins. The change waits for that one too and is refused: the number was approved with the composition as it was.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H06")]
+    public async Task A_sheet_submitted_while_a_change_of_the_composition_waits_is_waited_for_too()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var editor = await SignedInAsync(app, ["GasComposition.View", "GasComposition.Edit"]);
+        var created = await OkAsync(await editor.PostAsJsonAsync(Url("streams"), Stream($"Second stream {Guid.NewGuid():N}"[..30])), app);
+        var streamEntryId = created.GetProperty("stream").GetProperty("id").GetInt64();
+        var first = await OkAsync(await editor.PostAsJsonAsync(Url($"streams/{streamEntryId}/versions"),
+            Version("Winter", "2026-01-01", ("Methane", 97m))), app);
+        var versionId = Assert.Single(Versions(first, "Winter")).GetProperty("id").GetInt64();
+
+        var one = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(rowCount: 1);
+        var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(rowCount: 1);
+        var registry = await CompositionIdAsync();
+        int[] formulas =
+        [
+            await ReaderAsync(one, registry, "MOL_PCT", submit: true),
+            await ReaderAsync(other, registry, "MOL_PCT", submit: false),
+        ];
+        try
+        {
+            await using var approvingOne = Context();
+            await using var takenBack = await approvingOne.Database.BeginTransactionAsync();
+            await new SheetEditGate(approvingOne).EnterSubmitAsync(one.DocumentId, one.SheetDefId, one.PeriodKey, CancellationToken.None);
+
+            var change = editor.PutAsJsonAsync(Url($"versions/{versionId}"), Update("2026-01-01", ("Methane", 90m)));
+            await SheetIsWaitedForAsync(change);
+
+            await using var approvingOther = Context();
+            var sheet = new ApprovalState(other.DocumentId, other.SheetDefId, other.PeriodKey.Value);
+            sheet.Submit(1, DateTime.UtcNow);
+            approvingOther.ApprovalStates.Add(sheet);
+            await approvingOther.SaveChangesAsync();
+            await using var approval = await approvingOther.Database.BeginTransactionAsync();
+            await new SheetEditGate(approvingOther)
+                .EnterSubmitAsync(other.DocumentId, other.SheetDefId, other.PeriodKey, CancellationToken.None);
+            sheet.Approve(1, DateTime.UtcNow);
+            await approvingOther.SaveChangesAsync();
+
+            await takenBack.RollbackAsync();
+            await Task.WhenAny(change, Task.Delay(TimeSpan.FromSeconds(3)));
+            await approval.CommitAsync();
+
+            using var answer = await change;
+            await AssertProblemAsync(answer, HttpStatusCode.Conflict, GasCompositionRules.LockedKey);
+        }
+        finally
+        {
+            // The database is shared: an approved month that reads the composition would refuse the changes of the other tests.
+            await using var db = Context();
+            await db.RegistryUses.Where(u => u.SourceKind == RegistryUse.TemplateFormulaSource && formulas.Contains(u.SourceId)).ExecuteDeleteAsync();
+        }
+    }
+
+    /// <summary><c>true</c> - somebody waits for the lock of a sheet; <c>false</c> - the change ended without that.</summary>
+    private async Task<bool> SheetIsWaitedForAsync(Task change)
+    {
+        await using var db = Context();
+        for (var attempt = 0; attempt < 200 && !change.IsCompleted; attempt++)
+        {
+            var waiting = await db.Database.SqlQueryRaw<int>(
+                """
+                SELECT COUNT(*) AS Value FROM sys.dm_tran_locks
+                 WHERE resource_type = 'APPLICATION' AND request_status = 'WAIT' AND resource_database_id = DB_ID()
+                   AND resource_description LIKE '%sheet-edit%'
+                """).SingleAsync();
+            if (waiting > 0)
+            {
+                return true;
+            }
+
+            await Task.Delay(50);
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// The month is being closed: its state is written and not committed yet. A change of the composition of that month at this moment waits
     /// and is refused like one that comes a second later.
     /// </summary>
@@ -281,7 +365,7 @@ public sealed class GasCompositionApiTests(SqlServerFixture sql)
 
     /// <summary>
     /// The same moment for a list of the flares (locations, splits, columns): it is changed in the common editor of registries, and the
-    /// approved number was calculated with the old entry.
+    /// approved number was calculated with the old entry. While it waits, it does not keep the list from the others.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -328,7 +412,14 @@ public sealed class GasCompositionApiTests(SqlServerFixture sql)
                     parentEntryId = (long?)null,
                     values = new Dictionary<string, object?>(),
                 });
-            await Task.WhenAny(change, Task.Delay(TimeSpan.FromSeconds(3)));
+            if (await SheetIsWaitedForAsync(change))
+            {
+                await using var others = Context();
+                var held = await Record.ExceptionAsync(() => others.Database.ExecuteSqlAsync(
+                    $"SET LOCK_TIMEOUT 1000; DECLARE @id int; SELECT @id = Id FROM cfg.RegistryDef WITH (UPDLOCK, ROWLOCK) WHERE Id = {list.Id};"));
+                Assert.True(held is null, $"The save that waits for an approval keeps the list from the others: {held?.Message}");
+            }
+
             await transaction.CommitAsync();
 
             using var answer = await change;
