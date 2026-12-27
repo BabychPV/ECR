@@ -544,3 +544,31 @@ test('F49: no frame where Ctrl+C gives nothing, and only the new one after the n
   await expect(anyFrame(page)).toHaveCount(1);
   await expect(page.locator('.ecr-kept-frame')).toHaveCount(0);
 });
+
+test('F49: the frame is there after a click on plain text beside the cells and in an open menu, where Ctrl+C gives them too', async ({ page }) => {
+  const before = await chosenAndLeft(page);
+
+  await page.getByText(/grid\.status\.count/).first().click();
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
+  expect((await copied(page)).trim()).toBe(before.text);
+  await expect(anyFrame(page)).toHaveCount(1);
+
+  await page.locator('[data-grid-view-menu]').first().click();
+  await page.locator('[data-grid-view-dropdown] button').first().focus();
+  expect((await copied(page)).trim()).toBe(before.text);
+  await expect(anyFrame(page)).toHaveCount(1);
+});
+
+test('F49: a key of the table chooses another cell: one frame, on that cell, and Ctrl+C gives it', async ({ page }) => {
+  await chosenAndLeft(page);
+
+  await page.locator('revo-grid [tabindex="0"]').last().focus();
+  await page.keyboard.press('Control+End');
+  await expect(formulaBar(page)).toContainText('M10');
+  await expect(page.locator('.ecr-kept-frame')).toHaveCount(0);
+  await page.locator('[data-grid-view-menu]').first().click();
+  await closeView(page);
+
+  await expect(anyFrame(page)).toHaveCount(1);
+  expect((await copied(page)).trim()).toBe('10');
+});
