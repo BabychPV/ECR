@@ -20,6 +20,7 @@ public sealed class ArchivePortionedRemovalTests(SqlServerFixture sql)
     private const int ReturnPeriod = 204204;
     private const int SwitchPeriod = 204205;
     private const int BusyPeriod = 204206;
+    private const int FirstRunPeriod = 204207;
 
     /// <summary>More locks than this in one statement and SQL Server locks the whole table.</summary>
     private const int EscalationThreshold = 5000;
@@ -230,6 +231,58 @@ public sealed class ArchivePortionedRemovalTests(SqlServerFixture sql)
         {
             await ExecuteAsync("DROP TRIGGER IF EXISTS arc.TR_H04Switch;");
             await RestoreAsync(doc.ProjectId, SwitchPeriod);
+        }
+    }
+
+    /// <summary>
+    /// A first current run (there was none on its axis, so no row of the snapshot stands for it) cannot be committed between the check and the
+    /// mark: it would be hidden behind the archive. It waits for the end of the transfer.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "H04")]
+    public async Task A_first_run_cannot_become_current_between_the_check_and_the_mark()
+    {
+        var (doc, seed) = await ArrangeAsync(FirstRunPeriod, 0);
+        await ExecuteAsync($"""
+            CREATE TRIGGER itg.TR_H04Pause ON itg.ArchiveRun AFTER UPDATE AS
+            BEGIN
+                SET NOCOUNT ON;
+                IF EXISTS (SELECT 1 FROM inserted WHERE FromPeriodKey = {FirstRunPeriod} AND Direction = N'ToArchive' AND Status = N'Completed')
+                    EXEC sp_getapplock @Resource = N'h04.pause', @LockMode = 'Shared', @LockOwner = 'Transaction', @LockTimeout = 120000;
+            END
+            """);
+        try
+        {
+            Task transfer;
+            await using (var gate = new SqlConnection(sql.ConnectionString + ";Pooling=false"))
+            {
+                await gate.OpenAsync();
+                await using var hold = gate.CreateCommand();
+                hold.CommandText = "EXEC sp_getapplock @Resource = N'h04.pause', @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0;";
+                await hold.ExecuteNonQueryAsync();
+
+                transfer = ArchiveAsync(doc.ProjectId, FirstRunPeriod);
+                while (!transfer.IsCompleted && await ScalarAsync<int>(
+                    "SELECT COUNT(*) FROM sys.dm_tran_locks WHERE resource_type = 'APPLICATION' AND request_status = 'WAIT' AND resource_description LIKE '%h04.pause%'") == 0)
+                {
+                    await Task.Delay(100);
+                }
+
+                Assert.False(transfer.IsCompleted, "The transfer did not stop before its commit.");
+                var waited = await Record.ExceptionAsync(() => ExecuteAsync(
+                    $"SET LOCK_TIMEOUT 3000; UPDATE calc.CalculationRun SET Status = N'Current', DocumentId = NULL WHERE Id = {seed.OldRunId};"));
+                Assert.Equal(1222, Assert.IsType<SqlException>(waited).Number);
+            }
+
+            await transfer;
+            Assert.Equal(1, await CountAsync("arc.CalcSnapshotPeriod", FirstRunPeriod));
+        }
+        finally
+        {
+            await ExecuteAsync("DROP TRIGGER IF EXISTS itg.TR_H04Pause;");
+            await RestoreAsync(doc.ProjectId, FirstRunPeriod);
         }
     }
 
