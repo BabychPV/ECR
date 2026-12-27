@@ -15,8 +15,9 @@ namespace Ecr.Infrastructure.Persistence;
 /// </summary>
 /// <remarks>
 /// A fingerprint and not the numbers: it is only compared, the first one after the approval with the last one (<see cref="ApprovedReadsMark"/>), so
-/// numbers that came back leave no mark. Written only for a column that is read elsewhere, in a year with an approved sheet, and then always,
-/// whatever marks the reading months have: an older mark goes with their next run, and nothing else would tell of this change.
+/// numbers that came back leave no mark. Written only for a column that is read elsewhere, in a year with an approved sheet or one that waits for its
+/// approval, which may come before this is committed, and then always, whatever marks the reading months have: an older mark goes with their next run,
+/// and nothing else would tell of this change.
 /// </remarks>
 internal static class MonthNumbers
 {
@@ -57,9 +58,12 @@ internal static class MonthNumbers
     /// The braces of the JSON are NCHAR(123) and NCHAR(125): EF reads a brace in a raw statement as a place for a parameter.
     /// </summary>
     private static readonly string WriteSql = $"""
+        {ApprovalOrder.Enter("SELECT @document AS DocumentId")}
         IF NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
-                        WHERE a.DocumentId = @document AND a.Status = @approved AND a.PeriodKey BETWEEN @year * 100 + 1 AND @year * 100 + 99)
+                        WHERE a.DocumentId = @document AND a.Status IN (@approved, @submitted)
+                          AND a.PeriodKey BETWEEN @year * 100 + 1 AND @year * 100 + 99)
             RETURN;
+        DECLARE @written datetime2(3) = {ApprovalOrder.Moment("@now", "@document")};
 
         DECLARE @cols TABLE (C int NOT NULL, T int NOT NULL, M int NOT NULL, O nvarchar(200) NULL, S bit NULL, B int NULL, P int NULL);
         INSERT INTO @cols (C, T, M, O, S, B, P)
@@ -97,7 +101,7 @@ internal static class MonthNumbers
 
         INSERT aud.StructureChange (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, OldJson, NewJson, ChangeReason,
                                     ChangedByUserId, CorrelationId)
-        SELECT @now, @version, @entityType, k.C, @safe, @operation,
+        SELECT @written, @version, @entityType, k.C, @safe, @operation,
                NCHAR(123) + N'"numbers":"' + CONVERT(nvarchar(64), f.Was, 2) + N'"' + NCHAR(125),
                NCHAR(123) + N'"numbers":"' + CONVERT(nvarchar(64), f.IsNow, 2) + N'"' + NCHAR(125),
                CONCAT(N'{Reason}', (SELECT CONVERT(nvarchar(23), r.StartedAt, 126) FROM calc.CalculationRun AS r WHERE r.Id = @run)),
@@ -186,6 +190,7 @@ internal static class MonthNumbers
             new SqlParameter("@run", runId),
             new SqlParameter("@runs", JsonSerializer.Serialize(current.Append(runId))),
             new SqlParameter("@approved", (byte)DocumentStatus.Approved),
+            new SqlParameter("@submitted", (byte)DocumentStatus.Submitted),
         ];
         await db.Database.ExecuteSqlRawAsync(WriteSql, parameters, ct).ConfigureAwait(false);
     }

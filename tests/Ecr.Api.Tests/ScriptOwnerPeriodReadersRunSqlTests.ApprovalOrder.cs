@@ -272,4 +272,104 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
                  """)
             .ToListAsync();
     }
+
+    /// <summary>
+    /// The price of the order, in commands: an edit of a person is journalled by the statement of before, a calculation by one command too, which holds
+    /// the lock and both looks. An approval has one command more for each signature.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ApprovalOrdered)]
+    public async Task An_edit_of_a_person_pays_nothing_for_the_order_and_a_calculation_no_command_more()
+    {
+        var world = await ArrangeAsync();
+        var number = CalculatedNumber(world, "10", "12", minutes: 5);
+
+        var edit = await JournalledByAsync(world, number with { Origin = CellChangeOrigins.UserEdit });
+        var calculation = await JournalledByAsync(world, number);
+
+        Assert.DoesNotContain("approval-order", Assert.Single(edit), StringComparison.Ordinal);
+        Assert.Contains("approval-order", Assert.Single(calculation), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The pages a calculation reads for the order: the approvals of its own document, found by its index. Twelve approved months cost a lookup each, with
+    /// statistics from before them and with fresh ones.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ApprovalOrdered)]
+    public async Task The_pages_of_the_order_grow_by_a_lookup_for_each_approved_month()
+    {
+        var world = await ArrangeAsync();
+        var none = await PagesOfOneNumberAsync(world);
+        await ApproveAsync(world, 1);
+        var one = await PagesOfOneNumberAsync(world);
+        for (var month = 2; month <= 12; month++)
+        {
+            await ApproveAsync(world, month);
+        }
+
+        var twelve = await PagesOfOneNumberAsync(world);
+        await using (var db = world.Builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS wf.ApprovalState WITH FULLSCAN;");
+        }
+
+        var fresh = await PagesOfOneNumberAsync(world);
+        output.WriteLine($"pages of one calculated number: no approval {none}, one month {one}, twelve {twelve}, with fresh statistics {fresh}");
+        Assert.True(one - none <= 10, $"{none} -> {one}");
+        Assert.True(twelve - one <= 11 * 4, $"{one} -> {twelve}");
+        Assert.True(fresh - one <= 11 * 4, $"{one} -> {fresh}");
+    }
+
+    /// <summary>The commands that write one entry into the journal, in a transaction.</summary>
+    private static async Task<List<string>> JournalledByAsync(World world, CellChangeRecord change)
+    {
+        await using var db = world.Builder.CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var connection = db.Database.GetDbConnection();
+        var texts = new List<string>();
+        using (var counter = new SqlClientCommandCounter(new CommandTally(), command =>
+               {
+                   if (!ReferenceEquals(command.Connection, connection))
+                   {
+                       return false;
+                   }
+
+                   texts.Add(command.CommandText);
+                   return true;
+               }))
+        {
+            await new AuditWriter(db).WriteCellChangesAsync([change], default);
+            counter.AssertObserved();
+        }
+
+        await transaction.CommitAsync();
+        return texts;
+    }
+
+    /// <summary>The logical reads of one entry of a calculation, the least of five: a page of the journal may split.</summary>
+    private static async Task<long> PagesOfOneNumberAsync(World world)
+    {
+        await using var db = world.Builder.CreateContext();
+        await db.Database.OpenConnectionAsync();
+        var least = long.MaxValue;
+        for (var i = 0; i < 5; i++)
+        {
+            var pages = new SessionPages();
+            pages.Start(db.Database.GetDbConnection());
+            await using (var transaction = await db.Database.BeginTransactionAsync())
+            {
+                await new AuditWriter(db).WriteCellChangesAsync([CalculatedNumber(world, "10", "12", minutes: 5)], default);
+                await transaction.CommitAsync();
+            }
+
+            least = Math.Min(least, pages.Stop());
+        }
+
+        return least;
+    }
 }

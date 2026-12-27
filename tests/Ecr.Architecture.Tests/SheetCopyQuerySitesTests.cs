@@ -306,8 +306,10 @@ public sealed partial class SheetCopyQuerySitesTests
             "F210: the versions of all approved sheets, originals and copies; a changed value counts only in the copy the formula reads (0 is the original)",
         ["src/Ecr.Infrastructure/Persistence/BindingCondition.cs"] =
             "the row that a condition of a binding is asked about: its values are looked for in the copy the caller names (0 - the original)",
+        ["src/Ecr.Infrastructure/Persistence/ApprovalOrder.cs"] =
+            "the last approval of a document, of whatever sheet, original or copy: what a calculation writes gets a moment after it",
         ["src/Ecr.Infrastructure/Persistence/MonthNumbers.cs"] =
-            "fx-approved-month-later-input: whether the year has ANY approved sheet, the original or a copy: then changed numbers are written down; "
+            "fx-approved-month-later-input: whether the year has ANY sheet that is approved or waits for it, the original or a copy: then changed numbers are written down; "
             + "the instance of a result only says its table, the original or a copy alike",
         ["src/Ecr.Infrastructure/Persistence/RecalculatedAfterSubmissionMark.cs"] =
             "B79: позначка «перераховано після подання» — рядок стану СВОЄЇ копії (кореляція …:{аркуш}#{копія}:{період}; NULL — оригінал)",
