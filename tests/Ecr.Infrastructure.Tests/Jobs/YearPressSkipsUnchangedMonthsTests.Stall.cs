@@ -12,14 +12,20 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 {
     private const string LongCommandsSql =
         """
+        -- Only the commands of this database: the text of another one opens it (PlanCacheForeignDatabaseTests).
+        DECLARE @own TABLE (session_id smallint NOT NULL, request_id int NOT NULL, sql_handle varbinary(64) NOT NULL);
+        INSERT @own (session_id, request_id, sql_handle)
+        SELECT session_id, request_id, sql_handle
+          FROM sys.dm_exec_requests
+         WHERE database_id = DB_ID() AND session_id <> @@SPID AND total_elapsed_time > 8000 AND sql_handle IS NOT NULL;
         SELECT CONCAT(N'session ', r.session_id, N', ', r.total_elapsed_time, N' ms, cpu ', r.cpu_time, N' ms, pages ', r.logical_reads,
                       N', waits for ', ISNULL(r.wait_type, N'nothing'), N' ', r.wait_resource, N', blocked by ', r.blocking_session_id,
                       N', memory asked ', g.requested_memory_kb, N' KB, granted ', g.granted_memory_kb, N' KB: ',
                       SUBSTRING(q.text, r.statement_start_offset / 2 + 1, 1500))
-          FROM sys.dm_exec_requests AS r
-         CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) AS q
+          FROM @own AS o
+          JOIN sys.dm_exec_requests AS r ON r.session_id = o.session_id AND r.request_id = o.request_id AND r.sql_handle = o.sql_handle
+         CROSS APPLY sys.dm_exec_sql_text(o.sql_handle) AS q
           LEFT JOIN sys.dm_exec_query_memory_grants AS g ON g.session_id = r.session_id AND g.request_id = r.request_id
-         WHERE r.database_id = DB_ID() AND r.session_id <> @@SPID AND r.total_elapsed_time > 8000
         """;
 
     /// <summary>Runs a step of the job; when the database stalls, the error names the commands that were running for more than eight seconds.</summary>
