@@ -46,7 +46,7 @@ let seq = 0;
 const MaxDocuments = 100;
 
 /** Puts the entry of a document last and drops the first ones over the limit. */
-function keep<T>(store: Map<number, T>, documentId: number, value: T): void {
+export function keepLast<T>(store: Map<number, T>, documentId: number, value: T): void {
   store.delete(documentId);
   store.set(documentId, value);
   for (const oldest of store.keys()) {
@@ -60,7 +60,7 @@ function addCells(store: Map<number, SavedCells>, documentId: number, added: rea
   const keyOf = (cell: SavedCell): string => JSON.stringify([cell.tableInstanceId, cell.periodKey, cell.rowKey, cell.columnCode]);
   const again = new Set(added.map(keyOf));
   const others = (store.get(documentId) ?? empty).cells.filter((cell) => !again.has(keyOf(cell)));
-  keep(store, documentId, { seq, cells: [...others, ...added] });
+  keepLast(store, documentId, { seq, cells: [...others, ...added] });
 }
 
 /** Takes the cells saved up to `upTo` away; `false` - there are none. */
@@ -97,7 +97,7 @@ export function noteSavedCells(
   const added = rows.flatMap((row) => row.cells.map((cell) => ({ tableInstanceId, periodKey, rowKey: row.rowKey, columnCode: cell.columnCode, seq })));
   addCells(byDocument, documentId, added);
   addCells(calcByDocument, documentId, added);
-  keep(savedAtByDocument, documentId, Date.now());
+  keepLast(savedAtByDocument, documentId, Date.now());
   notify();
 }
 
@@ -106,7 +106,7 @@ export function noteSavedCells(
  * for the consequences as after a cell save. There are no cells to mark as "being re-checked".
  */
 export function noteDocumentChanged(documentId: number): void {
-  keep(savedAtByDocument, documentId, Date.now());
+  keepLast(savedAtByDocument, documentId, Date.now());
 }
 
 /** When the document data was last changed in this tab (`Date.now()`); `null` — it was not. */
