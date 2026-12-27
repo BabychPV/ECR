@@ -96,6 +96,16 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                                                   AND c.DocumentId = @document AND c.PeriodKey = @period AND c.Origin = N'{CellChangeOrigins.Recalculation}'
         """;
 
+    // ⛔ What a column is, and its namesake in the version of the question, are found by their keys. With a plan made while the tables were small the server read
+    // the columns of ALL template versions for each column of a record: with 300 versions 1,025,239 pages and 57 s instead of 110 pages for five columns.
+    private const string ColumnById = "WITH (FORCESEEK (PK_ColumnDef (Id)))";
+    private const string TableById = "WITH (FORCESEEK (PK_TableDef (Id)))";
+    private const string SheetById = "WITH (FORCESEEK (PK_SheetDef (Id)))";
+    private const string SheetByCode = "WITH (FORCESEEK (UQ_SheetDef (TemplateVersionId, Code)))";
+    private const string TableByCode = "WITH (FORCESEEK (UQ_TableDef (SheetDefId, Code)))";
+    private const string ColumnByCode = "WITH (FORCESEEK (UQ_ColumnDef (TableDefId, Code)))";
+    private const string ColumnOfTable = "WITH (FORCESEEK (UQ_ColumnDef (TableDefId)))";
+
     private static readonly string Sql = $"""
         SET NOCOUNT ON;
         DECLARE @unknown bit = 0;
@@ -117,9 +127,9 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
         DECLARE @version int;
         SELECT TOP (1) @version = s.TemplateVersionId
           FROM @c AS c
-          JOIN cfg.ColumnDef AS d ON d.Id = c.Id
-          JOIN cfg.TableDef AS t ON t.Id = d.TableDefId
-          JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+          JOIN cfg.ColumnDef AS d {ColumnById} ON d.Id = c.Id
+          JOIN cfg.TableDef AS t {TableById} ON t.Id = d.TableDefId
+          JOIN cfg.SheetDef AS s {SheetById} ON s.Id = t.SheetDefId
         OPTION (LOOP JOIN, FORCE ORDER);
         DECLARE @byCalculation bit = CASE WHEN EXISTS (SELECT 1 FROM @c WHERE Calculated = 1) THEN 1 ELSE 0 END;
 
@@ -156,8 +166,8 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
         UPDATE c
            SET Since = IIF(@known < @from, @known, IIF(@known IS NULL, '0001-01-01', @from))
           FROM @c AS c
-          JOIN cfg.ColumnDef AS d ON d.Id = c.Id
-          JOIN cfg.TableDef AS t ON t.Id = d.TableDefId
+          JOIN cfg.ColumnDef AS d {ColumnById} ON d.Id = c.Id
+          JOIN cfg.TableDef AS t {TableById} ON t.Id = d.TableDefId
          WHERE c.Calculated = 1 AND (t.SheetDefId <> @sheet OR EXISTS (SELECT 1 FROM @t AS e WHERE e.SheetDefId <> @sheet))
         OPTION (LOOP JOIN);
         SELECT @first = MIN(c.Since) FROM @c AS c HAVING COUNT(*) > 0;
@@ -212,12 +222,12 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                   FROM (SELECT DISTINCT TOP (@scan) c.ColumnDefId AS Id     -- TOP: first the few columns, then what they are
                           FROM ({Calculations}) AS p
                           JOIN {CalculatedRecords}) AS o
-                  JOIN cfg.ColumnDef AS d ON d.Id = o.Id
-                  JOIN cfg.TableDef AS t ON t.Id = d.TableDefId
-                  JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
-                  LEFT JOIN cfg.SheetDef AS s2 ON s2.TemplateVersionId = @version AND s2.Code = s.Code
-                  LEFT JOIN cfg.TableDef AS t2 ON t2.SheetDefId = s2.Id AND t2.Code = t.Code
-                  LEFT JOIN cfg.ColumnDef AS n ON n.TableDefId = t2.Id AND n.Code = d.Code AND n.IsDeleted = 0
+                  JOIN cfg.ColumnDef AS d {ColumnById} ON d.Id = o.Id
+                  JOIN cfg.TableDef AS t {TableById} ON t.Id = d.TableDefId
+                  JOIN cfg.SheetDef AS s {SheetById} ON s.Id = t.SheetDefId
+                  LEFT JOIN cfg.SheetDef AS s2 {SheetByCode} ON s2.TemplateVersionId = @version AND s2.Code = s.Code
+                  LEFT JOIN cfg.TableDef AS t2 {TableByCode} ON t2.SheetDefId = s2.Id AND t2.Code = t.Code
+                  LEFT JOIN cfg.ColumnDef AS n {ColumnByCode} ON n.TableDefId = t2.Id AND n.Code = d.Code AND n.IsDeleted = 0
                 OPTION (LOOP JOIN);
                 IF EXISTS (SELECT 1 FROM @m WHERE IsNow IS NULL) SET @unknown = 1;
                 ELSE IF EXISTS (SELECT 1 FROM @m AS m JOIN @c AS a ON a.Id = m.IsNow AND a.Calculated = 1)
@@ -263,20 +273,20 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
             INSERT INTO @m (Kind, Was, IsNow)
             SELECT 0, d.Id, n.Id
               FROM (SELECT DISTINCT w.ColumnDefId AS Id FROM @w AS w) AS o
-              JOIN cfg.ColumnDef AS d ON d.Id = o.Id AND NOT EXISTS (SELECT 1 FROM @c AS c WHERE c.Id = o.Id)
-              JOIN cfg.TableDef AS t ON t.Id = d.TableDefId
-              JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId AND s.TemplateVersionId <> @version
-              LEFT JOIN cfg.SheetDef AS s2 ON s2.TemplateVersionId = @version AND s2.Code = s.Code
-              LEFT JOIN cfg.TableDef AS t2 ON t2.SheetDefId = s2.Id AND t2.Code = t.Code
-              LEFT JOIN cfg.ColumnDef AS n ON n.TableDefId = t2.Id AND n.Code = d.Code AND n.IsDeleted = 0
+              JOIN cfg.ColumnDef AS d {ColumnById} ON d.Id = o.Id AND NOT EXISTS (SELECT 1 FROM @c AS c WHERE c.Id = o.Id)
+              JOIN cfg.TableDef AS t {TableById} ON t.Id = d.TableDefId
+              JOIN cfg.SheetDef AS s {SheetById} ON s.Id = t.SheetDefId AND s.TemplateVersionId <> @version
+              LEFT JOIN cfg.SheetDef AS s2 {SheetByCode} ON s2.TemplateVersionId = @version AND s2.Code = s.Code
+              LEFT JOIN cfg.TableDef AS t2 {TableByCode} ON t2.SheetDefId = s2.Id AND t2.Code = t.Code
+              LEFT JOIN cfg.ColumnDef AS n {ColumnByCode} ON n.TableDefId = t2.Id AND n.Code = d.Code AND n.IsDeleted = 0
             OPTION (LOOP JOIN);
             INSERT INTO @m (Kind, Was, IsNow)
             SELECT 1, t.Id, t2.Id
               FROM (SELECT DISTINCT r.TableDefId AS Id FROM @r AS r) AS o
-              JOIN cfg.TableDef AS t ON t.Id = o.Id
-              JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
-              LEFT JOIN cfg.SheetDef AS s2 ON s2.TemplateVersionId = @version AND s2.Code = s.Code
-              LEFT JOIN cfg.TableDef AS t2 ON t2.SheetDefId = s2.Id AND t2.Code = t.Code
+              JOIN cfg.TableDef AS t {TableById} ON t.Id = o.Id
+              JOIN cfg.SheetDef AS s {SheetById} ON s.Id = t.SheetDefId
+              LEFT JOIN cfg.SheetDef AS s2 {SheetByCode} ON s2.TemplateVersionId = @version AND s2.Code = s.Code
+              LEFT JOIN cfg.TableDef AS t2 {TableByCode} ON t2.SheetDefId = s2.Id AND t2.Code = t.Code
             OPTION (LOOP JOIN);
             IF EXISTS (SELECT 1 FROM @m WHERE IsNow IS NULL) SET @unknown = 1;
             DELETE FROM @m WHERE Kind = 0 AND IsNow NOT IN (SELECT c.Id FROM @c AS c);
@@ -297,7 +307,7 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                               FROM (SELECT o.Was, o.IsNow, a.Calculated, a.Since, d.DataType
                                       FROM @m AS o
                                      INNER LOOP JOIN @c AS a ON a.Id = o.IsNow
-                                     INNER LOOP JOIN cfg.ColumnDef AS d ON d.Id = o.IsNow
+                                     INNER LOOP JOIN cfg.ColumnDef AS d {ColumnById} ON d.Id = o.IsNow
                                      WHERE o.Kind = 0) AS m
                              INNER HASH JOIN @w AS w ON w.ColumnDefId = m.Was AND w.ByCalculation <= m.Calculated) AS v
                       LEFT LOOP JOIN doc.TableRow AS tr ON tr.PeriodKey = @period AND tr.Id = v.TableRowId
@@ -314,7 +324,7 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                     SELECT CAST({CellLine} AS tinyint), r.RowKey, c.Id
                       FROM @r AS r
                       JOIN @m AS m ON m.Kind = 1 AND m.Was = r.TableDefId
-                      INNER LOOP JOIN cfg.ColumnDef AS d ON d.TableDefId = m.IsNow
+                      INNER LOOP JOIN cfg.ColumnDef AS d {ColumnOfTable} ON d.TableDefId = m.IsNow
                       JOIN @c AS c ON c.Id = d.Id
                       LEFT LOOP JOIN doc.TableInstance AS ti ON ti.PeriodKey = @period AND ti.Id = r.TableInstanceId
                      WHERE ti.SheetCopyId IS NULL AND NOT (r.IsNew = 1 AND r.IsGone = 1)
