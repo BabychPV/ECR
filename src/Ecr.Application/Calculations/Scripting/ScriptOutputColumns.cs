@@ -19,17 +19,14 @@ public static class ScriptOutputColumns
     /// <summary>Row condition of an automatic binding: the whole table.</summary>
     public const string WholeTable = "{}";
 
-    /// <summary>
-    /// Columns of a table named by the script that take the output. Not one with a single value for the year: the publication of the template and a binding
-    /// made by hand refuse it too, and with one approved month it would hold back the number of the year.
-    /// </summary>
+    /// <summary>Columns of a table named by the script that take the output.</summary>
     /// <param name="table">Table.</param>
     /// <param name="outputCode">Output.</param>
     /// <param name="monthNames">Which name each month column of the table holds.</param>
     public static IEnumerable<LiveColumn> Of(LiveTable table, string outputCode, MonthColumnNames monthNames)
     {
         ArgumentNullException.ThrowIfNull(table);
-        return table.Columns.Where(c => !c.IsOnceForYear && IsColumnOf(outputCode, c, monthNames));
+        return table.Columns.Where(c => IsColumnOf(outputCode, c, monthNames));
     }
 
     /// <summary>

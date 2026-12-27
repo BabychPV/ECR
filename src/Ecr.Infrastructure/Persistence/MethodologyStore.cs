@@ -977,10 +977,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                 l.TableDefId,
                 l.TableCode,
                 [.. columns.Where(c => c.TableDefId == l.TableDefId)
-                    .Select(c => new LiveColumn(c.Id, c.Code, c.DataType, c.IsMonthColumn, c.MonthNumber, c.UnitId)
-                    {
-                        IsOnceForYear = Application.Templates.PublishChecks.HasOneValueForYear(l.Layout, l.LayoutKind, c.IsMonthColumn),
-                    })],
+                    .Select(c => new LiveColumn(c.Id, c.Code, c.DataType, c.IsMonthColumn, c.MonthNumber, c.UnitId))],
                 [.. aliases.Where(a => a.TableDefId == l.TableDefId).Select(a => a.Alias).Distinct(StringComparer.OrdinalIgnoreCase)])
             {
                 MonthLinks = [.. aliases.Where(a => a.TableDefId == l.TableDefId).Select(a => new Domain.Services.MonthLink(a.Alias, a.MonthNumber, a.ColumnDefId))],
