@@ -50,6 +50,7 @@ public sealed partial class ReaderMonthMarks(
     /// <param name="IsCommon">It belongs to no month and is kept in the first one.</param>
     /// <param name="OfYearVersion">So says the layout of the version; otherwise the setting, and only in a project that goes by months.</param>
     /// <param name="Frozen">The version is no draft.</param>
+    /// <param name="Defaults">Columns of the table with a default: codes, <see cref="ChangedNames.AnyColumn"/> for a month column; <c>null</c> - none.</param>
     private sealed record WrittenColumn(int Id, string Code, string TableCode, bool IsCommon, bool OfYearVersion, bool Frozen, string? Defaults);
 
     private sealed record ColumnOfVersion(int Id, int TemplateVersionId);

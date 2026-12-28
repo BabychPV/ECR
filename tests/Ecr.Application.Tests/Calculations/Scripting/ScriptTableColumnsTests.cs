@@ -48,7 +48,7 @@ public sealed class ScriptTableColumnsTests
         var tables = ScriptTableColumns.Of(Head + "output O1 : t = Sum(G.V) + Count(H);", NumericMode.Strict, isLibrary: false);
 
         Assert.NotNull(tables);
-        Assert.Equal(["V"], tables["t2"]);
+        Assert.Equal("V", Assert.Single(tables["t2"]!));
         Assert.Null(tables["T3"]);
     }
 
