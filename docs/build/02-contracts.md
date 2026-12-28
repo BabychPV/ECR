@@ -9349,9 +9349,14 @@ reopened, or a person leaves the approved one.
 
 - `GET /api/v1/me/permit-tasks?limit=` (1..200, 50 by default) → `PermitTasksDto { items: [{ id, number, typeCode, typeNameL10n, endsOn, endsInDays }], hasMore }`.
 - `endsOn` is the first day the permit is not in force, `endsInDays` counts to it: zero or less - it has ended. The earliest end first; 30 days ahead.
-- Used: the last permit of a header field or of a live row in a document whose project is not archived and still has an open period that the end concerns.
-- Replacement: an active permit of the same type and number that lasts longer, or another permit that follows this one in the same place of the document.
-  A draft is not a replacement. Nothing is stored: two commands, no database object of its own.
-- A template of the year layout keeps the permit of a row in the first month: it is the permit of the whole year. A copy of a sheet counts by itself;
-  a row added after an approval counts like the others.
-- `IPermitTaskStore`: the port of this question. It only reads, one command for any number of permits.
+- Asked by who opens permits (`Registry.View`) and may write them: `Registry.EditData`, or a grant to write the registry of the type. With a grant on
+  another registry the list is empty; without any it is `403`.
+- Used: the permit is the last word of a header field or of a live row in a document whose project is not archived and still has an open period that the
+  end concerns. Not used: a closed month, a row deleted or a permit cleared in a later month, a sheet left out of the document, a removed sheet, table,
+  column or field. A later row where no permit was chosen yet doesn't count against it.
+- Replacement: an active permit of the same type and number that lasts longer than the 30 days, or another permit that follows this one in the same
+  place of the document, also after a move that renamed the column. A draft, and a renewal that has ended or ends within the 30 days, is none.
+- A place the reader may not see (sheet, table, column, month, the registry in the project) doesn't name its permit: the rule of `GET /permits/{id}/usages`.
+- A template of the year layout keeps the permit of a row in the first month: it is the permit of the whole year, also after that month is closed. A copy
+  of a sheet counts by itself; a row added after an approval counts like the others.
+- `IPermitTaskStore`: the port of this question. It only reads, one command for any number of permits; no database object of its own.

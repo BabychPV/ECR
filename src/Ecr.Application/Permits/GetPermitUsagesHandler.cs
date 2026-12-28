@@ -1,4 +1,4 @@
-﻿// src/Ecr.Application/Permits/GetPermitUsagesHandler.cs
+// src/Ecr.Application/Permits/GetPermitUsagesHandler.cs
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Errors;
@@ -121,10 +121,7 @@ public sealed class GetPermitUsagesHandler(
                 scopes[item.DocumentId] = scope;
             }
 
-            var periods = page.ItemPeriods[i] ?? [];
-            var readable = item.TableCode is { } table
-                ? periods.Where(p => scope.CanReadColumnCodeIn(table, item.FieldCode, new PeriodKey(p))).ToList()
-                : [];
+            var readable = item.TableCode is { } table ? ReadablePeriods(scope, table, item.FieldCode, page.ItemPeriods[i] ?? []) : [];
             if (readable.Count > 0)
             {
                 // ⛔ B136: посилання запису історії рядка — на найраніший ВИДИМИЙ читачу період, а не місяць validFrom.
@@ -145,6 +142,18 @@ public sealed class GetPermitUsagesHandler(
             Items = kept,
         };
     }
+
+    /// <summary>
+    /// In which of the periods the reader sees a cell that holds a permit; in none - the place is not named. One rule for "Where used" and for the
+    /// permits of "My tasks".
+    /// </summary>
+    /// <param name="scope">What the reader sees of the document.</param>
+    /// <param name="tableCode">Table.</param>
+    /// <param name="columnCode">Column.</param>
+    /// <param name="periods">Periods of the place.</param>
+    internal static List<int> ReadablePeriods(
+        Security.DocumentReadScope scope, string tableCode, string columnCode, IEnumerable<int> periods)
+        => [.. periods.Where(p => scope.CanReadColumnCodeIn(tableCode, columnCode, new PeriodKey(p)))];
 
     private static BusinessRuleException Invalid(string messageKey, string message)
         => new(ErrorCodes.RequestInvalid, message, new Dictionary<string, object?> { ["messageKey"] = messageKey });

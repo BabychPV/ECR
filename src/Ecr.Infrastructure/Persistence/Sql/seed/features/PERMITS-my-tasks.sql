@@ -2,8 +2,22 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'myTasks.permits.ended', N'ru', N'Срок истёк {days} дн. назад'),
-    (N'myTasks.permits.ended', N'kz', N'Мерзімі {days} күн бұрын бітті'),
+    (N'myTasks.permits.ended.one', N'ru', N'Срок истёк {count} день назад'),
+    (N'myTasks.permits.ended.few', N'ru', N'Срок истёк {count} дня назад'),
+    (N'myTasks.permits.ended.many', N'ru', N'Срок истёк {count} дней назад'),
+    (N'myTasks.permits.ended.other', N'ru', N'Срок истёк {count} дн. назад'),
+    (N'myTasks.permits.ended.one', N'kz', N'Мерзімі {count} күн бұрын бітті'),
+    (N'myTasks.permits.ended.few', N'kz', N'Мерзімі {count} күн бұрын бітті'),
+    (N'myTasks.permits.ended.many', N'kz', N'Мерзімі {count} күн бұрын бітті'),
+    (N'myTasks.permits.ended.other', N'kz', N'Мерзімі {count} күн бұрын бітті'),
+    (N'myTasks.permits.endsIn.one', N'ru', N'Заканчивается через {count} день'),
+    (N'myTasks.permits.endsIn.few', N'ru', N'Заканчивается через {count} дня'),
+    (N'myTasks.permits.endsIn.many', N'ru', N'Заканчивается через {count} дней'),
+    (N'myTasks.permits.endsIn.other', N'ru', N'Заканчивается через {count} дн.'),
+    (N'myTasks.permits.endsIn.one', N'kz', N'{count} күннен кейін аяқталады'),
+    (N'myTasks.permits.endsIn.few', N'kz', N'{count} күннен кейін аяқталады'),
+    (N'myTasks.permits.endsIn.many', N'kz', N'{count} күннен кейін аяқталады'),
+    (N'myTasks.permits.endsIn.other', N'kz', N'{count} күннен кейін аяқталады'),
     (N'myTasks.permits.endedToday', N'ru', N'Не действует с сегодняшнего дня'),
     (N'myTasks.permits.endedToday', N'kz', N'Бүгіннен бастап күшінде емес'),
     (N'myTasks.permits.part', N'ru', N'Показаны первые {count}, самые срочные сверху. Есть и другие.'),
@@ -17,7 +31,14 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'myTasks.permits.ended', N'en', N'Ended {days} days ago', 1),
+    (N'myTasks.permits.ended.one', N'en', N'Ended {count} day ago', 1),
+    (N'myTasks.permits.ended.few', N'en', N'Ended {count} days ago', 1),
+    (N'myTasks.permits.ended.many', N'en', N'Ended {count} days ago', 1),
+    (N'myTasks.permits.ended.other', N'en', N'Ended {count} days ago', 1),
+    (N'myTasks.permits.endsIn.one', N'en', N'Ends in {count} day', 1),
+    (N'myTasks.permits.endsIn.few', N'en', N'Ends in {count} days', 1),
+    (N'myTasks.permits.endsIn.many', N'en', N'Ends in {count} days', 1),
+    (N'myTasks.permits.endsIn.other', N'en', N'Ends in {count} days', 1),
     (N'myTasks.permits.endedToday', N'en', N'Not in force from today', 1),
     (N'myTasks.permits.part', N'en', N'The first {count} are shown, the most urgent on top. There are more.', 1),
     (N'myTasks.permits.error', N'en', N'Could not load the permits to renew.', 1)

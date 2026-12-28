@@ -3,6 +3,7 @@ import { Anchor, Card, Group, Text } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
+import { formatCount } from '@/shared/format/plural';
 import { permitHref } from '@/features/permits/list/permitsListModel';
 import { MyTasksSection } from './MyTasksSection';
 import { permitTaskItems, usePermitTasks, type PermitTaskItem } from './usePermitTasks';
@@ -26,7 +27,7 @@ export function ExpiringPermitsSection({
 
   if (tasks.error !== null) {
     return (
-      <Text size="sm" c="dimmed" mb="md" data-testid="my-tasks-permits-error">
+      <Text size="sm" c="dimmed" mb="md" role="alert" data-testid="my-tasks-permits-error">
         {t('myTasks.permits.error')}{' '}
         <Anchor component="button" type="button" size="sm" onClick={() => void tasks.refetch()}>
           {t('common.retry')}
@@ -79,8 +80,8 @@ export function ExpiringPermitsSection({
 
 /** `endsInDays` counts to the first day the permit is not in force: zero is today. */
 function endText(item: PermitTaskItem): string {
-  if (item.endsInDays > 0) return t('permits.list.endsIn', { days: item.endsInDays });
+  if (item.endsInDays > 0) return formatCount(item.endsInDays, 'myTasks.permits.endsIn');
   if (item.endsInDays === 0) return t('myTasks.permits.endedToday');
 
-  return t('myTasks.permits.ended', { days: -item.endsInDays });
+  return formatCount(-item.endsInDays, 'myTasks.permits.ended');
 }

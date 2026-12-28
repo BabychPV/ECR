@@ -35,12 +35,12 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
             output.WriteLine(command.ReplaceLineEndings(" ")[..Math.Min(command.Length, 160)]);
         }
 
-        // Its own commands are two: the types of permits, then one batch; the others read the profile of the caller.
+        // Its own commands are two: the types of permits, then one batch; the others read the profile of the caller and the limits of the documents.
         Assert.Equal(one, ten);
         Assert.Equal(2, ten.Count(c => c.Contains("PermitTypeDef", StringComparison.Ordinal) || c.Contains("@permit", StringComparison.Ordinal)));
-        Assert.True(ten.Count <= 5, $"The request sent {ten.Count} commands.");
+        Assert.True(ten.Count <= 6, $"The request sent {ten.Count} commands.");
 
-        // About 1500 of the pages are the temporary tables of the batch; a permit adds about 70.
+        // Most of the pages are the temporary tables of the batch.
         Assert.True(tenPages is > 0 and < 5_000, $"Ten permits read {tenPages} pages.");
         Assert.True(tenPages - onePages < 9 * 200, $"One permit read {onePages} pages, ten read {tenPages}.");
     }
@@ -62,12 +62,14 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
         output.WriteLine($"{many.Count} commands, {pages} pages, {clock.ElapsedMilliseconds} ms with two requests and two readings");
 
         Assert.Equal(few, many);
-        Assert.True(pages is > 0 and < 30_000, $"Two permits read {pages} pages.");
+        Assert.True(pages is > 0 and < 12_000, $"Two permits read {pages} pages.");
     }
+
     /// <summary>The commands of the second request of a person (the first one reads the profile), and the pages of the batch.</summary>
     private async Task<(List<string> Commands, long Pages)> CostAsync(MyPermitTasksApiTests.Kit kit, int expected)
     {
-        using var app = new EcrApiFactory(sql);
+        // The template of the test is a draft, whose structure is kept for this window only: a slow machine would read it again in between.
+        using var app = new EcrApiFactory(sql, revisionWindow: TimeSpan.FromMinutes(10));
         using var client = await MyPermitTasksApiTests.Kit.SignInAsync(app, kit.Editor).ConfigureAwait(false);
         var url = new Uri("/api/v1/me/permit-tasks", UriKind.Relative);
         using (var warm = await client.GetAsync(url).ConfigureAwait(false))
@@ -104,7 +106,7 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
         var store = new PermitTaskStore(db);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         async Task<int> ReadAsync()
-            => (await store.ListAsync([kit.Registry], [kit.Document.ProjectId], today, today.AddDays(30), 51, CancellationToken.None).ConfigureAwait(false)).Count;
+            => (await store.ListAsync([kit.Registry], [kit.Document.ProjectId], today, today.AddDays(30), false, CancellationToken.None).ConfigureAwait(false)).Count;
         await db.Database.OpenConnectionAsync().ConfigureAwait(false);
         await ReadAsync().ConfigureAwait(false);
         var session = (await db.Database.SqlQueryRaw<int>("SELECT CAST(@@SPID AS int) AS Value").ToListAsync().ConfigureAwait(false)).Single();

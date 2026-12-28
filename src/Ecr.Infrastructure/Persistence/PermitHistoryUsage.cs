@@ -60,6 +60,56 @@ internal static class PermitHistoryUsage
                 [tableDefId], ct).ConfigureAwait(false))!
             .Select(p => p.TableDefId).Distinct()];
 
+    private const string LaterNames = """
+
+                         UNION ALL
+                        SELECT l.SourceId, rn.ToColumnDefId, 0
+                          FROM @linked AS l
+                          JOIN cfg.ColumnRename AS rn ON rn.FromColumnDefId = l.Id
+                         WHERE l.Step = @step
+        """;
+
+    /// <summary>
+    /// T-SQL that fills <c>@linked (SourceId, Id, Step, ByCode)</c>: a column (<c>SourceId</c>) and what it is in the versions of its template,
+    /// itself included. Removed columns are there too: who asks decides about them. A column found by its code is not asked for the same code again
+    /// (<c>ByCode</c>): it came with all of them, and with fifty versions that would be fifty times the same answer.
+    /// </summary>
+    /// <param name="columns">A question for the ids of the columns.</param>
+    /// <param name="renamedLater">
+    /// Also what the columns were renamed to later. The history of permits has the ids of the newest version, so older names are enough for it; a
+    /// cell of an older month has the older ones.
+    /// </param>
+    internal static string LinkedColumns(string columns, bool renamedLater = false)
+        => $"""
+            DECLARE @linked TABLE (SourceId int NOT NULL, Id int NOT NULL, Step int NOT NULL, ByCode bit NOT NULL, PRIMARY KEY (SourceId, Id));
+            INSERT @linked (SourceId, Id, Step, ByCode) SELECT c.Id, c.Id, 0, 0 FROM ({columns}) AS c(Id);
+            DECLARE @added int = @@ROWCOUNT, @step int = 0;
+            WHILE @added > 0
+            BEGIN
+                INSERT @linked (SourceId, Id, Step, ByCode)
+                SELECT x.SourceId, x.Id, @step + 1, MAX(x.ByCode)
+                  FROM (SELECT l.SourceId, c2.Id, 1 AS ByCode
+                          FROM @linked AS l
+                          JOIN cfg.ColumnDef AS c ON c.Id = l.Id
+                          JOIN cfg.TableDef AS t ON t.Id = c.TableDefId
+                          JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                          JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                          JOIN cfg.TemplateVersion AS v2 ON v2.TemplateId = v.TemplateId
+                          JOIN cfg.SheetDef AS s2 ON s2.TemplateVersionId = v2.Id AND s2.Code = s.Code
+                          JOIN cfg.TableDef AS t2 ON t2.SheetDefId = s2.Id AND t2.Code = t.Code
+                          JOIN cfg.ColumnDef AS c2 ON c2.TableDefId = t2.Id AND c2.Code = c.Code
+                         WHERE l.Step = @step AND l.ByCode = 0
+                         UNION ALL
+                        SELECT l.SourceId, rn.FromColumnDefId, 0
+                          FROM @linked AS l
+                          JOIN cfg.ColumnRename AS rn ON rn.ToColumnDefId = l.Id
+                         WHERE l.Step = @step{(renamedLater ? LaterNames : string.Empty)}) AS x
+                 WHERE NOT EXISTS (SELECT 1 FROM @linked AS k WHERE k.SourceId = x.SourceId AND k.Id = x.Id)
+                 GROUP BY x.SourceId, x.Id;
+                SELECT @added = @@ROWCOUNT, @step += 1;
+            END;
+            """;
+
     /// <summary>
     /// The columns step by step: the same codes in the other versions, then what they were renamed from, until nothing new is found.
     /// <paramref name="columns"/> is the question for the ids of the columns, {0} in it is <paramref name="ids"/> as JSON.
@@ -68,32 +118,7 @@ internal static class PermitHistoryUsage
         => JsonSerializer.Serialize(await db.Database
             .SqlQuery<ColumnTable>(FormattableStringFactory.Create(
                 $"""
-                DECLARE @linked TABLE (SourceId int NOT NULL, Id int NOT NULL, Step int NOT NULL, PRIMARY KEY (SourceId, Id));
-                INSERT @linked (SourceId, Id, Step) SELECT c.Id, c.Id, 0 FROM ({columns}) AS c(Id);
-                DECLARE @added int = @@ROWCOUNT, @step int = 0;
-                WHILE @added > 0
-                BEGIN
-                    INSERT @linked (SourceId, Id, Step)
-                    SELECT DISTINCT x.SourceId, x.Id, @step + 1
-                      FROM (SELECT l.SourceId, c2.Id
-                              FROM @linked AS l
-                              JOIN cfg.ColumnDef AS c ON c.Id = l.Id
-                              JOIN cfg.TableDef AS t ON t.Id = c.TableDefId
-                              JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
-                              JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
-                              JOIN cfg.TemplateVersion AS v2 ON v2.TemplateId = v.TemplateId
-                              JOIN cfg.SheetDef AS s2 ON s2.TemplateVersionId = v2.Id AND s2.Code = s.Code
-                              JOIN cfg.TableDef AS t2 ON t2.SheetDefId = s2.Id AND t2.Code = t.Code
-                              JOIN cfg.ColumnDef AS c2 ON c2.TableDefId = t2.Id AND c2.Code = c.Code
-                             WHERE l.Step = @step
-                             UNION ALL
-                            SELECT l.SourceId, rn.FromColumnDefId
-                              FROM @linked AS l
-                              JOIN cfg.ColumnRename AS rn ON rn.ToColumnDefId = l.Id
-                             WHERE l.Step = @step) AS x
-                     WHERE NOT EXISTS (SELECT 1 FROM @linked AS k WHERE k.SourceId = x.SourceId AND k.Id = x.Id);
-                    SELECT @added = @@ROWCOUNT, @step += 1;
-                END;
+                {LinkedColumns(columns)}
                 SELECT DISTINCT l.SourceId AS ColumnDefId, c.TableDefId
                   FROM @linked AS l
                   JOIN cfg.ColumnDef AS c ON c.Id = l.Id

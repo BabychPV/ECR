@@ -44,6 +44,9 @@ public sealed class ListMyPermitTasksHandler(
     /// <summary>Rows of an answer at most.</summary>
     public const int MaxLimit = 200;
 
+    /// <summary>Resources of the grants on registries. Who may write another registry than those of permits gets an empty list, not a refusal.</summary>
+    private static readonly string RegistryGrants = $"{ResourceKind.Registry}:";
+
     /// <summary>Reads the tasks of the caller.</summary>
     /// <param name="limit">How many rows, 1..200.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -56,7 +59,8 @@ public sealed class ListMyPermitTasksHandler(
             .Where(t => RegistryAccess.CanAccess(profile, RenewPermitHandler.Permission, GrantLevel.Write, t.HeaderRegistryDefId)
                         && RegistryAccess.CanAccess(profile, ListPermitsHandler.Permission, GrantLevel.Read, t.HeaderRegistryDefId))
             .ToDictionary(t => t.HeaderRegistryDefId);
-        if (mine.Count == 0 && !PermissionCheck.IsGranted(profile, RenewPermitHandler.Permission))
+        if (mine.Count == 0 && !PermissionCheck.IsGranted(profile, RenewPermitHandler.Permission)
+            && !profile.Grants.Any(g => g.Value >= GrantLevel.Write && g.Key.StartsWith(RegistryGrants, StringComparison.Ordinal)))
         {
             throw RegistryAccess.Denied(RenewPermitHandler.Permission);
         }
@@ -69,10 +73,24 @@ public sealed class ListMyPermitTasksHandler(
 
         var take = Math.Clamp(limit ?? DefaultLimit, 1, MaxLimit);
         var today = DateOnly.FromDateTime(clock.UtcNow);
-        var rows = await store.ListAsync(mine.Keys, projects, today, today.AddDays(DaysAhead), take + 1, ct).ConfigureAwait(false);
+        var places = (await store.ListAsync(
+                mine.Keys, projects, today, today.AddDays(DaysAhead), eachDocument: profile.HasDocumentParticipations, ct).ConfigureAwait(false))
+            .Where(p => !RegistryAccess.IsDeniedIn(profile, p.RegistryDefId, p.ProjectId))
+            .ToList();
+        var cells = places.Where(p => p.TableCode is not null).Select(p => p.DocumentId).Distinct().ToList();
+        var scopes = cells.Count == 0
+            ? new Dictionary<long, DocumentReadScope>()
+            : await access.ReadScopesAsync(profile, cells, ct).ConfigureAwait(false);
+
+        // A permit is named by any of its places that the reader sees; the header is seen by everybody who sees the document.
+        bool Seen(PermitTaskPlace place)
+            => place is not { TableCode: { } table, ColumnCode: { } column, PeriodKey: { } period }
+               || (scopes.TryGetValue(place.DocumentId, out var scope)
+                   && GetPermitUsagesHandler.ReadablePeriods(scope, table, column, [period]).Count > 0);
+        var rows = places.Where(Seen).DistinctBy(p => p.PermitId).Take(take + 1).ToList();
         return new PermitTasksDto(
             [.. rows.Take(take).Select(r => new PermitTaskItemDto(
-                r.Id, r.Number, mine[r.RegistryDefId].Code, mine[r.RegistryDefId].NameL10n.Values, r.EndsOn, r.EndsOn.DayNumber - today.DayNumber))],
+                r.PermitId, r.Number, mine[r.RegistryDefId].Code, mine[r.RegistryDefId].NameL10n.Values, r.EndsOn, r.EndsOn.DayNumber - today.DayNumber))],
             rows.Count > take);
     }
 }
