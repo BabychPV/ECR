@@ -30,6 +30,9 @@ public sealed partial class MethodologyScriptEndToEndTests
         try
         {
             await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+
+            // The wait is over while the other publication still waits.
+            Assert.True(await db.RecalcOutbox.AnyAsync(i => i.DedupKey == key && i.DispatchedAt == null).ConfigureAwait(true));
         }
         finally
         {
