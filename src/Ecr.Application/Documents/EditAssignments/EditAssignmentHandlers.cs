@@ -657,7 +657,11 @@ public sealed class UpsertEditAssignmentHandler(
                 }
 
                 // Лист — лише тим, у кого є адреса; recipients: null (розсилка всім) заборонено.
-                foreach (var id in newlyAssigned)
+                var readers = newlyAssigned.Count == 0
+                    ? new HashSet<int>()
+                    : await EditAssignmentAccess
+                        .WhoWillSeeAsync(access, newlyAssigned, document, p.Snapshot, result, innerCt).ConfigureAwait(false);
+                foreach (var id in newlyAssigned.Where(readers.Contains))
                 {
                     if (users.TryGetValue(id, out var u) && !string.IsNullOrWhiteSpace(u.Email))
                     {
@@ -918,7 +922,8 @@ public sealed class FillEditAssignmentHandler(
                 .GetUsersAsync([assignment.DelegatedByUserId], innerCt).ConfigureAwait(false);
             if (assignment.DelegatedByUserId != userId
                 && owners.TryGetValue(assignment.DelegatedByUserId, out var owner)
-                && !string.IsNullOrWhiteSpace(owner.Email))
+                && !string.IsNullOrWhiteSpace(owner.Email)
+                && (await EditAssignmentAccess.WhoSeesAsync(access, [owner.Id], assignment, innerCt).ConfigureAwait(false)).Contains(owner.Id))
             {
                 await outbox.EnqueueAsync(
                     FilledNotification,
@@ -1103,7 +1108,8 @@ public sealed class ValidateEditAssignmentHandler(
 
             var users = await store.GetUsersAsync(assignment.Recipients.Select(r => r.UserId).ToList(), innerCt)
                 .ConfigureAwait(false);
-            foreach (var r in assignment.Recipients)
+            var readers = await EditAssignmentAccess.WhoSeesAsync(access, [.. users.Keys], assignment, innerCt).ConfigureAwait(false);
+            foreach (var r in assignment.Recipients.Where(r => readers.Contains(r.UserId)))
             {
                 if (users.TryGetValue(r.UserId, out var u) && !string.IsNullOrWhiteSpace(u.Email))
                 {
@@ -1245,7 +1251,8 @@ public sealed class ReturnEditAssignmentHandler(
 
             var users = await store.GetUsersAsync(returned.Select(r => r.UserId).ToList(), innerCt)
                 .ConfigureAwait(false);
-            foreach (var r in returned)
+            var readers = await EditAssignmentAccess.WhoSeesAsync(access, [.. users.Keys], assignment, innerCt).ConfigureAwait(false);
+            foreach (var r in returned.Where(r => readers.Contains(r.UserId)))
             {
                 if (users.TryGetValue(r.UserId, out var u) && !string.IsNullOrWhiteSpace(u.Email))
                 {
