@@ -36,6 +36,27 @@ public sealed class SourceViewsSyncTests
         Assert.Empty(SourceEventSyncJob.QueryOf(view, 5, From, From.AddDays(1), []).Attributes);
     }
 
+    /// <summary>
+    /// F338.5: an entity with a code of its own keeps the name of the view in its path. Mutation: <c>QueryOf</c> with <c>entity.Code</c> - the first case is red
+    /// in both ways of reading; <c>NameInSource</c> without the look at the kind, or at the shape of the path - the last two are red.
+    /// </summary>
+    [Theory]
+    [Trait("Finding", "F338")]
+    [InlineData(SourceEntityKind.TemplateView, "Flare_Manual_V", "Flare_Manual_V")]
+    [InlineData(SourceEntityKind.TemplateView, null, "OWN_CODE")]
+    [InlineData(SourceEntityKind.TemplateView, " ", "OWN_CODE")]
+    [InlineData(SourceEntityKind.TemplateView, @"\\Server\Db\Unit", "OWN_CODE")]
+    [InlineData(SourceEntityKind.EventTemplate, "Flare", "OWN_CODE")]
+    public void A_view_is_asked_for_by_its_own_name(SourceEntityKind kind, string? path, string asked)
+    {
+        var entity = new SourceEntity(5, "OWN_CODE", RegistrySourceKind.External, kind);
+        entity.Describe(null, path);
+        var roles = new SourceRoleRead(SourceReadMethod.View, null, []);
+
+        Assert.Equal(asked, SourceEventSyncJob.QueryOf(entity, 5, From, From.AddDays(1), []).Template);
+        Assert.Equal(asked, SourceEventSyncJob.QueryOf(entity, 5, From, From.AddDays(1), [], roles).Template);
+    }
+
     [Fact]
     [Trait("Requirement", "ФВ-13.13")]
     public void Відмова_вʼюхи_немає_розпізнається_лише_за_своїм_ключем()

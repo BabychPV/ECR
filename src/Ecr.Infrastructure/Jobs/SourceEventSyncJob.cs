@@ -537,7 +537,7 @@ public sealed partial class SourceEventSyncJob(
         {
             // ✎ integ-pi-source-wizard lane 3: атрибути — з ролей (обрані колонки) І з полів/звуження мапінгів (огляд #1144
             // MED-1: без них наявні SourceEventMap тихо отримували «невідомо»); адаптер читає обидва набори.
-            return new SourceEventQuery(dataSourceId, entity.Id, entity.Code, from, to, attributes, EntityKind: entity.Kind, Roles: roles);
+            return new SourceEventQuery(dataSourceId, entity.Id, entity.NameInSource(), from, to, attributes, EntityKind: entity.Kind, Roles: roles);
         }
 
         if (entity.KeyAttribute is { } key
@@ -547,7 +547,7 @@ public sealed partial class SourceEventSyncJob(
             attributes = [.. attributes, new SourceEventAttributeRef(key, SourceEventAttributeScope.Event)];
         }
 
-        return new SourceEventQuery(dataSourceId, entity.Id, entity.Code, from, to, attributes, EntityKind: entity.Kind);
+        return new SourceEventQuery(dataSourceId, entity.Id, entity.NameInSource(), from, to, attributes, EntityKind: entity.Kind);
     }
 
     /// <summary>

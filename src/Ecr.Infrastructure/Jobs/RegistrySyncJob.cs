@@ -913,7 +913,7 @@ public sealed class RegistrySyncJob(
         // PI-FLOW-C2 (AC-7): вʼюха Element/wide чи запит за шаблоном — рядок = елемент, колонки = атрибути.
         // null — транспорт рядків для цього виду не дає, далі наявний шлях (перелік + поточні значення).
         var rows = await adapter
-            .ReadEntityRowsAsync(new SourceRowsQuery(dataSourceId, entity.Kind, entity.Code, attributes), ct)
+            .ReadEntityRowsAsync(new SourceRowsQuery(dataSourceId, entity.Kind, entity.NameInSource(), attributes), ct)
             .ConfigureAwait(false);
         if (rows is not null)
         {
