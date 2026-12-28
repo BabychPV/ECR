@@ -65,6 +65,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
             migrationBuilder.DropIndex(name: "IX_CellPermitPart_Result", schema: "doc", table: "CellPermitPart");
 
+            migrationBuilder.Sql(ColumnStatisticsSql.Drop("doc.CellPermitPart", "MethodologyId", "OutputCode", "SubstanceEntryId"));
             migrationBuilder.DropColumn(name: "MethodologyId", schema: "doc", table: "CellPermitPart");
             migrationBuilder.DropColumn(name: "OutputCode", schema: "doc", table: "CellPermitPart");
             migrationBuilder.DropColumn(name: "SubstanceEntryId", schema: "doc", table: "CellPermitPart");
