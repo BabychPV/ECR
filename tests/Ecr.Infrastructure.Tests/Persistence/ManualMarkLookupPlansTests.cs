@@ -70,6 +70,12 @@ public sealed class ManualMarkLookupPlansTests(SqlServerFixture sql, ITestOutput
         await AskAsync(question, db, recorder, doc, keys);
         await transaction.RollbackToSavepointAsync("asked");
 
+        // One mark in the month, and the server knows it: with statistics left to chance the plan without the key was wrong in one run and right in the next.
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO doc.CellFormulaOverride (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt, SourceKind, BindingId)
+            VALUES ({Month}, {-Others - 1}, {typed}, -1, N'Mark of another', {user}, '2026-11-03', 0, NULL);
+            UPDATE STATISTICS doc.CellFormulaOverride WITH FULLSCAN;
+            """);
         var few = await StepsAsync(db, transaction, recorder);
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO doc.CellFormulaOverride (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt, SourceKind, BindingId)
