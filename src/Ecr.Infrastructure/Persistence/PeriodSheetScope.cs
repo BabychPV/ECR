@@ -169,7 +169,7 @@ internal static partial class PeriodSheetScope
 
     /// <summary>
     /// ✎ perf-live-doc96: заготовка версій для переліків — <see cref="SqlStateSheetDefId"/> з версією періоду з табличної
-    /// змінної <c>@pssVer</c> (<see cref="SqlMonthVersionTable(string)"/>) замість виклику функцій на кожну пару «рядок складу × аркуш».
+    /// змінної <c>@pssVer</c> (<see cref="SqlMonthVersionTableOfProjects"/>) замість виклику функцій на кожну пару «рядок складу × аркуш».
     /// </summary>
     /// <param name="sheetAlias">Псевдонім <c>doc.DocumentSheet</c>.</param>
     /// <param name="documentAlias">Псевдонім <c>doc.Document</c> того самого документа.</param>
@@ -235,11 +235,15 @@ internal static partial class PeriodSheetScope
     /// (проєкт, шаблон) документів — тією самою функцією, що й <see cref="SqlStateSheetDefId"/>. Без фігурних дужок.
     /// </summary>
     /// <param name="periodVariable">Змінна періоду пакета, напр. <c>@pssPeriod</c>.</param>
-    public static string SqlMonthVersionTable(string periodVariable)
-        => MonthVersionTable(periodVariable, "doc.Document");
+    /// <param name="projectTable">Table variable with a column <c>v</c>: the projects asked for, others are not looked at.</param>
+    public static string SqlMonthVersionTableOfProjects(string periodVariable, string projectTable)
+    {
+        RequireTableVariable(projectTable);
+        return MonthVersionTable(periodVariable, $"doc.Document WHERE ProjectId IN (SELECT v FROM {projectTable})");
+    }
 
     /// <summary>
-    /// perf-doc-list-load: <see cref="SqlMonthVersionTable(string)"/> for the pairs of the given documents only (a list page,
+    /// perf-doc-list-load: <see cref="SqlMonthVersionTableOfProjects"/> for the pairs of the given documents only (a list page,
     /// a document card). The rule and the shape of <c>@pssVer</c> are the same.
     /// </summary>
     /// <param name="periodVariable">Period variable of the batch, e.g. <c>@pssPeriod</c>.</param>

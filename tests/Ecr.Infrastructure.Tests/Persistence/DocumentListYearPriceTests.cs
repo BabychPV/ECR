@@ -22,6 +22,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// (<c>SqlStateSheetDefIdForVersion</c> in <c>PeriodSheetScope.SqlStateSheetDefIdYearTable</c>): a cell costs 30 to 38 pages at every size,
 /// so its limit turns red, not the comparison of sizes. Read the documents of the strip from
 /// <c>doc.Document</c> without <c>@pssProjects</c>: the small project pays for the 1,000 documents, on SQL Server 2025 (88 pages for a cell).
+/// The same for one month: two or three pages for each of the 1,000, on SQL Server 2019 too.
 /// Take <c>FORCESEEK</c> off <c>doc.DocumentSheet</c> in the strip, or its index: the same project beside them costs 78 pages for a cell instead of 19, there too.
 /// Take <c>NameOverrideL10n</c> out of the index: the archive looks each cell's sheet up in the table, 10 pages for a cell instead of 8, on SQL Server 2025.
 /// </remarks>

@@ -30,7 +30,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <remarks>
 /// Мутації: рахувати межі над рядками журналу (прибрати <c>DISTINCT</c> у <c>LateEditColumns</c>) чи вертати пари в SQL
 /// (<c>VisibleSheetsAsync</c> → підзапит <c>HiddenParticipantSheetRows</c>) → перший/другий тест червоні; повернути
-/// <c>JOIN OPENJSON({participantHiddenJson})</c> у зведення → третій; тексти формул знову на кожен період чи мовний
+/// <c>JOIN OPENJSON({lists})</c> у зведення → третій; тексти формул знову на кожен період чи мовний
 /// <c>LIKE</c> → четвертий; кешувати чернетку чи версію незакоміченӧї публікації → п'ятий; розбирати формули на кожну
 /// збірку графа → шостий.
 /// </remarks>
@@ -199,7 +199,9 @@ public sealed class B25ReaderBoundsQueryShapeTests(SqlServerFixture sql)
         await using var db = sql.CreateContext(recorder);
         var restrictions = new SummaryRestrictions(
             [], [], new ParticipantSummaryScope(
-                [seen.DocumentId], [], [.. Enumerable.Range(0, 500).Select(i => (seen.DocumentId, $"HID{i}"))]));
+                [seen.DocumentId], [],
+                // The last one is the first one again for the server: the key of the table variable must not stumble over it.
+                [.. Enumerable.Range(0, 500).Select(i => (seen.DocumentId, $"HID{i}")), (seen.DocumentId, "hid0")]));
 
         _ = await new DocumentListSummaryStore(db).SummarizeAsync(null, Period, [], restrictions, 1, CancellationToken.None);
         _ = await new DocumentListSummaryStore(db).SummarizeYearAsync(null, Year, [], restrictions, 1, CancellationToken.None);
@@ -208,18 +210,19 @@ public sealed class B25ReaderBoundsQueryShapeTests(SqlServerFixture sql)
         Assert.Equal(2, summaries.Count);
         Assert.All(summaries, t =>
         {
-            // JSON із кодами аркушів розбирається рівно двічі — у вставках табличних змінних, а не в корельованих підзапитах.
-            Assert.Equal(2, t.Split("c nvarchar(200) '$.c'", StringSplitOptions.None).Length - 1);
-            Assert.Contains("JOIN @participantHidden", t, StringComparison.Ordinal);
+            // JSON із кодами аркушів розбирається рівно раз — у вставці табличної змінної, а не в корельованих підзапитах.
+            Assert.Equal(1, t.Split("c nvarchar(200) '$.C'", StringSplitOptions.None).Length - 1);
+            Assert.Contains("JOIN @hidden hp", t, StringComparison.Ordinal);
         });
     }
 
     /// <summary>
     /// b29 role-scope-lows (AC-1, LOW огляду role-sheet-scope): переліки межі читача (проєкти, власні, надання, заборонені,
-    /// звужена роль) у смузі за період і за рік — у табличних змінних; у головному запиті OPENJSON лишається лише приєднання
-    /// ключів «без погодження» смуги періоду. Доти — по OPENJSON на кожну перевірку рядка документа (13 у смузі року).
+    /// звужена роль) у смузі за період і за рік — в ОДНІЙ табличній змінній з ключем; у головному запиті OPENJSON лишається лише
+    /// приєднання ключів «без погодження» смуги періоду.
+    /// F330: each table variable costs the strip some milliseconds, so their number is held too. Доти — по OPENJSON на кожну перевірку рядка документа (13 у смузі року).
     /// </summary>
-    /// <remarks>Мутація: повернути будь-який <c>IN (SELECT … FROM OPENJSON({projectsJson}) …)</c> у предикат — червоний.</remarks>
+    /// <remarks>Мутація: повернути будь-який <c>IN (SELECT … FROM OPENJSON({lists}) …)</c> у предикат — червоний.</remarks>
     [Fact]
     public async Task Смуга_тримає_переліки_межі_читача_в_табличних_змінних_а_не_в_предикаті_рядка()
     {
@@ -235,13 +238,15 @@ public sealed class B25ReaderBoundsQueryShapeTests(SqlServerFixture sql)
 
         var summaries = recorder.Texts.Where(t => t.Contains("SheetsTotal", StringComparison.Ordinal)).ToList();
         Assert.Equal(2, summaries.Count);
+        int[] tables = [4, 6];   // The list, the hidden sheets, the projects and the versions; for a year also two for the sheets by version.
+        Assert.Equal(tables, summaries.Select(t => t.Split(" TABLE (", StringSplitOptions.None).Length - 1));
         Assert.All(summaries, t =>
         {
             var main = t[t.IndexOf("AS Draft", StringComparison.Ordinal)..];
             Assert.True(
                 main.Split("OPENJSON", StringSplitOptions.None).Length - 1 <= 1,
                 "OPENJSON у головному запиті смуги: " + (main.Split("OPENJSON", StringSplitOptions.None).Length - 1));
-            Assert.Contains("FROM @projects", t, StringComparison.Ordinal);
+            Assert.Contains("FROM @list", main, StringComparison.Ordinal);
         });
 
         // Документ свого проєкту лишається в смузі (поведінка та сама).
