@@ -136,6 +136,65 @@ public sealed partial class MyPermitTasksApiTests
         Assert.Equal([("NOTHING-FOLLOWS", 6), ("LAST-OF-HISTORY", 7)], (await kit.TasksAsync(kit.Editor).ConfigureAwait(true)).Tasks);
     }
 
+    /// <summary>
+    /// The new version gives the old code to another column. The renamed column is the old one only in the project whose move renamed it, and two
+    /// columns of one version are never the same place: what one of them says does not end the need of the other.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F295")]
+    public async Task A_new_column_under_the_old_code_is_another_place(bool renamedByThisProject)
+    {
+        var kit = await Kit.CreateAsync(sql).ConfigureAwait(true);
+        var next = await kit.PermitAsync("NEXT", 400).ConfigureAwait(true);
+        var before = await kit.UseInRowBeforeAsync(await kit.PermitAsync("IN-THE-OLD-COLUMN", 6).ConfigureAwait(true)).ConfigureAwait(true);
+        await kit.MoveCurrentMonthAsync(newColumnUnderOldCode: true, renamedByThisProject).ConfigureAwait(true);
+        var both = await kit.UseInNewColumnAsync(await kit.PermitAsync("IN-THE-NEW-COLUMN", 5).ConfigureAwait(true)).ConfigureAwait(true);
+        await kit.FollowInRowAsync(both, next, -20).ConfigureAwait(true);
+        await kit.UseInNewColumnAsync(next, before).ConfigureAwait(true);
+
+        Assert.Equal(
+            renamedByThisProject ? [("IN-THE-NEW-COLUMN", 5), ("IN-THE-OLD-COLUMN", 6)] : [("IN-THE-NEW-COLUMN", 5)],
+            (await kit.TasksAsync(kit.Editor).ConfigureAwait(true)).Tasks);
+    }
+
+    /// <summary>Only a project of months keeps a table once a year: every quarter has a permit of its own, and a closed one needs none.</summary>
+    [Theory]
+    [InlineData(TableLayoutKind.PerPeriodInstance)]
+    [InlineData(TableLayoutKind.MonthsInRows)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F295")]
+    public async Task A_quarter_of_a_year_layout_has_its_own_permit(TableLayoutKind layout)
+    {
+        var kit = await Kit.CreateAsync(sql).ConfigureAwait(true);
+        await kit.UseInRowBeforeAsync(await kit.PermitAsync("CLOSED-QUARTER", 5).ConfigureAwait(true)).ConfigureAwait(true);
+        await kit.UsedAsync("OPEN-QUARTER", 6).ConfigureAwait(true);
+        await kit.LayoutAsync(layout).ConfigureAwait(true);
+        await kit.KeepTheYearOnceAsync().ConfigureAwait(true);
+        await kit.QuartersAsync().ConfigureAwait(true);
+        await kit.CloseMonthBeforeAsync().ConfigureAwait(true);
+
+        Assert.Equal([("OPEN-QUARTER", 6)], (await kit.TasksAsync(kit.Editor).ConfigureAwait(true)).Tasks);
+    }
+
+    /// <summary>A permit column of a month belongs to that month: what the first month has in it is a leftover.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F295")]
+    public async Task A_permit_column_of_a_month_counts_in_that_month()
+    {
+        var kit = await Kit.CreateAsync(sql).ConfigureAwait(true);
+        await kit.UsedAsync("ITS-MONTH", 5).ConfigureAwait(true);
+        await kit.UseInRowBeforeAsync(await kit.PermitAsync("LEFTOVER", 6).ConfigureAwait(true)).ConfigureAwait(true);
+        await kit.LayoutAsync(TableLayoutKind.MonthsInColumns).ConfigureAwait(true);
+        await kit.ColumnOfTheCurrentMonthAsync().ConfigureAwait(true);
+        await kit.KeepTheYearOnceAsync().ConfigureAwait(true);
+
+        Assert.Equal([("ITS-MONTH", 5)], (await kit.TasksAsync(kit.Editor).ConfigureAwait(true)).Tasks);
+    }
+
     /// <summary>What is not shown in the document is not used by it: a sheet left out, a column or a header field removed from the template.</summary>
     [Theory]
     [InlineData("sheet left out")]
@@ -176,6 +235,25 @@ public sealed partial class MyPermitTasksApiTests
     {
         /// <summary>The table and the permit column of the current month after <see cref="MoveCurrentMonthAsync"/>.</summary>
         private (int Table, int Column)? _moved;
+
+        /// <summary>The column that has the old code of the permit column in the new version.</summary>
+        private int _newColumn;
+
+        public Task QuartersAsync()
+            => RunAsync($"UPDATE doc.Project SET PeriodKind = {(byte)PeriodKind.Quarterly} WHERE Id = {Document.ProjectId}");
+
+        public Task ColumnOfTheCurrentMonthAsync()
+            => RunAsync($"UPDATE cfg.ColumnDef SET IsMonthColumn = 1, MonthNumber = {Today.Month} WHERE Id = {_ids.Column}");
+
+        /// <summary>The permit in the current month, in the column that got the old code. Returns the key of the row.</summary>
+        public async Task<string> UseInNewColumnAsync(long permit, string? row = null)
+        {
+            var renamed = _moved;
+            _moved = (renamed!.Value.Table, _newColumn);
+            var key = await UseInRowAsync(permit, row: row).ConfigureAwait(false);
+            _moved = renamed;
+            return key;
+        }
 
         public Task LayoutAsync(TableLayoutKind layout)
             => RunAsync($"UPDATE cfg.TableDef SET LayoutKind = {(byte)layout} WHERE Id = {Document.TableDefId}");
@@ -232,7 +310,7 @@ public sealed partial class MyPermitTasksApiTests
         }
 
         /// <summary>The current month goes to a new version of the template, where the permit column has another code.</summary>
-        public async Task MoveCurrentMonthAsync()
+        public async Task MoveCurrentMonthAsync(bool newColumnUnderOldCode = false, bool renamedByThisProject = true)
         {
             await using var db = _sql.CreateContext();
             var version = new TemplateVersion(Document.TemplateId, "2.0.0", 1, DateTime.UtcNow);
@@ -249,12 +327,27 @@ public sealed partial class MyPermitTasksApiTests
             column.SetLookup(_ids.Registry);
             db.ColumnDefs.Add(column);
             await db.SaveChangesAsync().ConfigureAwait(false);
+            if (newColumnUnderOldCode)
+            {
+                var old = await db.ColumnDefs.Where(c => c.Id == _ids.Column).Select(c => c.Code).SingleAsync().ConfigureAwait(false);
+                var other = new ColumnDef(table.Id, EcrCode.Create(old), Text("Second permit"), 2, CellDataType.Lookup);
+                other.SetLookup(_ids.Registry);
+                db.ColumnDefs.Add(other);
+                await db.SaveChangesAsync().ConfigureAwait(false);
+                _newColumn = other.Id;
+            }
+
             db.ColumnRenames.Add(new ColumnRename(_ids.Column, column.Id));
-            db.ColumnRenameProjects.Add(new ColumnRenameProject(_ids.Column, column.Id, Document.ProjectId));
+            db.ColumnRenameProjects.Add(new ColumnRenameProject(_ids.Column, column.Id, renamedByThisProject ? Document.ProjectId : int.MaxValue));
             db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(Document.ProjectId, Document.TemplateId, Document.PeriodKey.Value, version.Id));
             await db.SaveChangesAsync().ConfigureAwait(false);
             await RunAsync($"""
-                UPDATE doc.TableInstance SET TableDefId = {table.Id} WHERE PeriodKey = {Document.PeriodKey.Value} AND Id = {Document.TableInstanceId}
+                UPDATE doc.TableInstance SET TableDefId = {table.Id} WHERE PeriodKey = {Document.PeriodKey.Value} AND Id = {Document.TableInstanceId};
+                INSERT doc.ProjectTemplateVersion (ProjectId, TemplateId, FromPeriodKey, TemplateVersionId)
+                SELECT {Document.ProjectId}, {Document.TemplateId}, {_before.PeriodKey.Value}, {Document.TemplateVersionId}
+                 WHERE NOT EXISTS (SELECT 1 FROM doc.ProjectTemplateVersion WHERE ProjectId = {Document.ProjectId} AND TemplateVersionId = {Document.TemplateVersionId});
+                UPDATE doc.ProjectTemplate SET CurrentTemplateVersionId = {version.Id} WHERE ProjectId = {Document.ProjectId} AND TemplateId = {Document.TemplateId};
+                UPDATE doc.Project SET TemplateVersionId = {version.Id} WHERE Id = {Document.ProjectId};
                 """).ConfigureAwait(false);
             _moved = (table.Id, column.Id);
         }
