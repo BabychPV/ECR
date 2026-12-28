@@ -3,6 +3,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -59,7 +60,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         var (s, b, u) = await UnseenStandAsync(app, calculate: true).ConfigureAwait(true);
         if (comparison)
         {
-            // 40 - 4 and 20 - 4 against the one row of the second sheet.
+            // 40 - 4 and 20 - 4 against the one row of the other table.
             await AddResultComparisonAsync(s, b, tolerance: 20).ConfigureAwait(true);
         }
         else
@@ -118,6 +119,10 @@ public sealed partial class MethodologyScriptEndToEndTests
             EcrCode.Create(ResultRule), s.Document.TableDefId, other.Document.TableDefId, TableRelationKind.Check, "{}");
         relation.Update(s.Document.TableDefId, other.Document.TableDefId, TableRelationKind.Check, "{}", map, 0, true);
         await using var db = s.Builder.CreateContext();
+
+        // The submission of a sheet compares the tables of that sheet.
+        await db.TableDefs.Where(t => t.Id == other.Document.TableDefId)
+            .ExecuteUpdateAsync(x => x.SetProperty(t => t.SheetDefId, s.Document.SheetDefId).SetProperty(t => t.Ordinal, 90)).ConfigureAwait(false);
         db.TableRelations.Add(relation);
         await db.SaveChangesAsync().ConfigureAwait(false);
     }

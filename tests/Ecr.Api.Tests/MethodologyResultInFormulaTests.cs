@@ -52,9 +52,9 @@ public sealed class MethodologyResultInFormulaTests(SqlServerFixture sql)
                 Url($"/api/v1/template-versions/{draft.VersionId}/relations/REL"),
                 new
                 {
-                    sourceTableDefId = draft.TableId, targetTableDefId = draft.TableId, relationKind = "Rollup",
+                    sourceTableDefId = draft.TableId, targetTableDefId = draft.OtherTableId, relationKind = "Rollup",
                     matchJson = """{"keys":[{"source":"NUM","target":"NUM"}]}""",
-                    mapJson = """{"sourceColumn":"RES","targetColumn":"OUT","aggregate":"sum"}""",
+                    mapJson = """{"sourceColumn":"RES","targetColumn":"TOTAL","aggregate":"sum"}""",
                     onSourceChange = 0, isActive = true,
                 }),
             "err.ECR-TMPL-0422.relationReadsMethodologyResult");
@@ -77,7 +77,7 @@ public sealed class MethodologyResultInFormulaTests(SqlServerFixture sql)
                           join t in db.TableDefs on s.Id equals t.SheetDefId
                           join c in db.ColumnDefs on t.Id equals c.TableDefId
                           where c.Code == "OUT"
-                          select new Draft(v.TemplateId, v.Id, t.Id, c.Id)).SingleAsync();
+                          select new Draft(v.TemplateId, v.Id, t.Id, c.Id, 0)).SingleAsync();
 
         var publish = Url($"/api/v1/template-versions/{copy.VersionId}/publish");
         await RefusedAsync(await client.PostAsJsonAsync(publish, new { reason = "copy" }), Key);
@@ -145,6 +145,13 @@ public sealed class MethodologyResultInFormulaTests(SqlServerFixture sql)
             new ColumnDef(table.Id, EcrCode.Create("RES"), Name("Result"), 2, CellDataType.Calculated),
             target);
         db.RowDefs.Add(new RowDef(table.Id, RowKey.Create("R1"), 1, Name("R1"), RowKind.Item));
+        var other = new TableDef(sheet.Id, EcrCode.Create($"O{tag}"), Name("Other"), 2, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        db.TableDefs.Add(other);
+        await db.SaveChangesAsync();
+        db.ColumnDefs.AddRange(
+            new ColumnDef(other.Id, EcrCode.Create("NUM"), Name("Number"), 1, CellDataType.Decimal),
+            new ColumnDef(other.Id, EcrCode.Create("TOTAL"), Name("Total"), 2, CellDataType.Decimal));
+        db.RowDefs.Add(new RowDef(other.Id, RowKey.Create("R1"), 1, Name("R1"), RowKind.Item));
         await db.SaveChangesAsync();
 
         if (published)
@@ -157,10 +164,10 @@ public sealed class MethodologyResultInFormulaTests(SqlServerFixture sql)
             await db.SaveChangesAsync();
         }
 
-        return new Draft(template.Id, version.Id, table.Id, target.Id);
+        return new Draft(template.Id, version.Id, table.Id, target.Id, other.Id);
     }
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
 
-    private sealed record Draft(int TemplateId, int VersionId, int TableId, int ColumnId);
+    private sealed record Draft(int TemplateId, int VersionId, int TableId, int ColumnId, int OtherTableId = 0);
 }

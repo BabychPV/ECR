@@ -102,7 +102,7 @@ public sealed class MethodologyResultReadsTests
         var methodologies = Substitute.For<IMethodologyStore>();
         methodologies.GetColumnResultBindingsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns([]);
         var shown = new ShownResults(methodologies, Substitute.For<ICalculationResultStore>(), router: null);
-        var instances = new[] { 1L, 2L }.Select(id => (new TableInstanceRef(id, 7, main.Id, version.Id, 202601), main, snapshot)).ToList();
+        var instances = Enumerable.Range(1, 2).Select(id => (new TableInstanceRef(id, 7, main.Id, version.Id, 202601), main, snapshot)).ToList();
 
         var cells = await Ecr.Application.Validation.ResultsInRules.ReadAsync(
             shown, new Ecr.Application.Validation.ValidationEngine(Engine), documentId: 7, new PeriodKey(202601), instances,
