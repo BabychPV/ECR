@@ -487,8 +487,19 @@ public sealed class ExcelImporter(
                 : null;
         }
 
+        var storedCells = new Lazy<Dictionary<(long Instance, long RowId, int ColumnId), CellValueData>>(() => slices
+            .SelectMany(s => s.Value, (s, c) => (Instance: s.Key, Cell: c))
+            .ToDictionary(x => (x.Instance, x.Cell.Address.TableRowId, x.Cell.Address.ColumnDefId), x => x.Cell.Value));
+        CellValueData? StoredOf(ImportCellAddress cell)
+        {
+            var instance = instanceOf[(cell.TableDefId, cell.SheetCopyId)];
+            return rowIds.TryGetValue(instance, out var ids) && ids.TryGetValue(cell.RowKey, out var rowId)
+                ? storedCells.Value.GetValueOrDefault((instance, rowId, cell.ColumnDefId))
+                : null;
+        }
+
         var parts = await splitCells
-            .FindAsync(documentId, period, snapshot, tables, writes, RowPermitOf, canReadColumn, ct).ConfigureAwait(false);
+            .FindAsync(documentId, period, snapshot, tables, writes, RowPermitOf, canReadColumn, ct, StoredOf).ConfigureAwait(false);
         if (parts.Count == 0)
         {
             return diffs;

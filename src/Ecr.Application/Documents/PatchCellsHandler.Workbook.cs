@@ -329,10 +329,12 @@ public sealed partial class PatchCellsHandler
         // ✎ Rule (h) and feature (j) j3: an imported value counts like an entered one — the workbook path runs the same
         // permit checks as the grid write: months the permit (history-aware) does not cover are refused (ECR-CELL-4223
         // permitNotCoveringMonths), and a month the row shares between two permits must be split (ECR-CELL-4225).
+        // The preview names such cells; a workbook previewed before the template asked for the value, or before somebody entered it, gets here.
         foreach (var item in active)
         {
             await BlamedAsync(item.Id, async () =>
                 {
+                    await EnsureRequiredValuesKeptAsync(item.Context, item.Request, item.Planned, previous, ct).ConfigureAwait(false);
                     await EnsurePermitValidityCoversDataAsync(item.Context, item.Planned, previous, ct).ConfigureAwait(false);
                     await EnsureSharedMonthsAreSplitAsync(item.Context, item.Planned, previous, item.Request.Origin, ct)
                         .ConfigureAwait(false);
