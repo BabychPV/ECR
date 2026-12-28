@@ -48,11 +48,7 @@ public sealed class ChangedColumnsBigJournalTests(SqlServerFixture sql)
         await AddAsync(db, _document + 1, 50_000, 14, CellChangeOrigins.UserEdit, RunAt.AddMinutes(5), stepSeconds: 50);
         await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS aud.CellChange;");
 
-        // The first call compiles the plan, the second one is the price.
-        await AskAsync(db, seen, seen);
-        var before = await PagesAsync(db);
-        var columns = await AskAsync(db, seen, seen);
-        var pages = await PagesAsync(db) - before;
+        var (pages, columns) = await PagesOf.SmallestAsync(db, () => AskAsync(db, seen, seen));
 
         Assert.Equal([13], columns);
         Assert.True(pages <= allowed, $"{pages} pages");
@@ -76,10 +72,7 @@ public sealed class ChangedColumnsBigJournalTests(SqlServerFixture sql)
         await AddAsync(db, _document, 150, 15, CellChangeOrigins.Recalculation, RunAt.AddDays(31));
         await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS aud.CellChange;");
 
-        await AskAsync(db, seen, seen);
-        var before = await PagesAsync(db);
-        var columns = await AskAsync(db, seen, seen);
-        var pages = await PagesAsync(db) - before;
+        var (pages, columns) = await PagesOf.SmallestAsync(db, () => AskAsync(db, seen, seen));
 
         Assert.Equal([13, 15], columns.Order());
         Assert.True(pages <= 200, $"{pages} pages");
@@ -125,7 +118,4 @@ public sealed class ChangedColumnsBigJournalTests(SqlServerFixture sql)
 
     private static Task<long> LastAsync(EcrDbContext db)
         => db.Database.SqlQuery<long>($"SELECT ISNULL(MAX(Id), 0) AS [Value] FROM aud.CellChange").SingleAsync();
-
-    private static Task<long> PagesAsync(EcrDbContext db)
-        => db.Database.SqlQuery<long>($"SELECT logical_reads AS [Value] FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
 }

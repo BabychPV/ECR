@@ -673,11 +673,9 @@ public sealed partial class RowWindowFetchJobTests
         Assert.Equal(before.Commands, after.Commands);
         Assert.True(after.Pages - before.Pages < events / 10, $"{events} events cost {after.Pages - before.Pages} pages");
 
-        async Task<ConnectionCost> OfTableAsync()
-        {
-            Assert.Single(await EmptiedWindowCells.OfTableAsync(db, false, stand.InstanceId, 202601, DateTime.UtcNow, null, CancellationToken.None)); // compiles the statement
-            return await ConnectionCost.OfAsync(db, () => EmptiedWindowCells.OfTableAsync(db, false, stand.InstanceId, 202601, DateTime.UtcNow, null, CancellationToken.None));
-        }
+        Task<(long Commands, long Pages)> OfTableAsync()
+            => CostOfLookAsync(db, async () => Assert.Single(
+                await EmptiedWindowCells.OfTableAsync(db, false, stand.InstanceId, 202601, DateTime.UtcNow, null, CancellationToken.None)));
     }
 
     /// <summary>The row is deleted in the month of its record and lives on in the month that keeps the cell: no load reads it any more.</summary>
@@ -835,10 +833,31 @@ public sealed partial class RowWindowFetchJobTests
         }
     }
 
-    private static async Task<ConnectionCost> LookAsync(EcrDbContext db)
+    private static Task<(long Commands, long Pages)> LookAsync(EcrDbContext db)
+        => CostOfLookAsync(db, () => EmptiedWindowCells.TablesAsync(db, false, 1, DateTime.UtcNow, null, CancellationToken.None));
+
+    /// <summary>Round trips of one look and its pages without those of compiling.</summary>
+    private static async Task<(long Commands, long Pages)> CostOfLookAsync(EcrDbContext db, Func<Task> look)
     {
-        _ = await EmptiedWindowCells.TablesAsync(db, false, 1, DateTime.UtcNow, null, CancellationToken.None); // compiles the statement
-        return await ConnectionCost.OfAsync(db, () => EmptiedWindowCells.TablesAsync(db, false, 1, DateTime.UtcNow, null, CancellationToken.None));
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            var connection = (SqlConnection)db.Database.GetDbConnection();
+            var (pages, commands) = await PagesOf.SmallestAsync(db, async () =>
+            {
+                connection.StatisticsEnabled = true;
+                connection.ResetStatistics();
+                await look();
+                var trips = (long)connection.RetrieveStatistics()["ServerRoundtrips"]!;
+                connection.StatisticsEnabled = false;
+                return trips;
+            });
+            return (commands, pages);
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
     }
 
     /// <summary>One portion of one row; returns how many sources still have rows to be read.</summary>

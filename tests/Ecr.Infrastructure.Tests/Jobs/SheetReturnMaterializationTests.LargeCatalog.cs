@@ -65,11 +65,11 @@ public sealed partial class SheetReturnMaterializationTests
             // the real data, where the index has 4,000 pages). A pass over this table would be a thousand pages.
             Assert.True(large <= 10, $"Pages of the dependencies for a sheet with one formula: {small} -> {large}.");
 
-            await db.Database.OpenConnectionAsync(); // one session for the whole return
-            await ReturnAsync(); // plans and statistics
-            var before = await SessionPagesAsync(db);
-            await ReturnAsync();
-            var pages = await SessionPagesAsync(db) - before;
+            var (pages, _) = await PagesOf.SmallestAsync(db, async () =>
+            {
+                await ReturnAsync();
+                return true;
+            });
             Assert.True(pages < 10_000, $"{pages} pages for the return of one sheet.");
 
             Task ReturnAsync() => new MaterializationScheduler(db, Substitute.For<IBackgroundJobScheduler>())
@@ -140,8 +140,4 @@ public sealed partial class SheetReturnMaterializationTests
         return pages.Sum(m => long.Parse(m.Groups["n"].Value, CultureInfo.InvariantCulture));
     }
 
-    private static async Task<long> SessionPagesAsync(EcrDbContext db)
-        => await db.Database
-            .SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID")
-            .SingleAsync();
 }

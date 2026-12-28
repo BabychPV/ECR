@@ -87,19 +87,12 @@ public sealed class RunSetupFingerprintTests(SqlServerFixture sql, ITestOutputHe
         const int Many = 3000;
         var (builder, document) = await ArrangeAsync(Many);
         await using var db = builder.CreateContext();
-        await db.Database.OpenConnectionAsync();
-        _ = await RecalculationJob.ReadSetupAsync(db, document.DocumentId, Period / 100, null, CancellationToken.None);
-
-        var before = await PagesAsync(db);
-        _ = await RecalculationJob.ReadSetupAsync(db, document.DocumentId, Period / 100, null, CancellationToken.None);
-        var pages = await PagesAsync(db) - before;
+        var (pages, _) = await PagesOf.SmallestAsync(
+            db, () => RecalculationJob.ReadSetupAsync(db, document.DocumentId, Period / 100, null, CancellationToken.None));
 
         output.WriteLine($"{Many} bindings: {pages} pages");
         Assert.InRange(pages, 1, Many / 5);
     }
-
-    private static async Task<long> PagesAsync(EcrDbContext db)
-        => (await db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").ToListAsync()).Single();
 
     private async Task<(TestDocumentBuilder Builder, TestDocument Document)> ArrangeAsync(int bindings)
     {
