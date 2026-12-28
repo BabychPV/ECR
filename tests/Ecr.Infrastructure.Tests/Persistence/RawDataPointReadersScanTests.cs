@@ -168,18 +168,27 @@ public sealed class RawDataPointReadersScanTests(SqlServerFixture sql, ITestOutp
 
         await RunAsync(); // розігрів: оновлення статистики після масової вставки
         await ReadsAsync(OldFormAsync);
+        var since = await ServerTimeAsync();
         var after = await RunAsync();
         Assert.Equal(1, after.Kept);
+
+        // A read of the foreign rows comes back in every run. What the server does once and bills to whoever comes by (new statistics, a new
+        // plan) does not: the smaller of two runs is what the filter costs.
+        var again = await RunAsync();
+        Assert.Equal(1, again.Kept);
+        var statements = await StatementsSinceAsync(since);
+        var afterReads = Math.Min(after.Reads, again.Reads);
 
         // What reading the foreign rows costs is measured here, on the same rows: hundreds of pages. The limit is a tenth of it. The session
         // also counts the other questions of the scheduler, over tables all classes share, and an index that has grown a level: a few
         // pages more are no read of the foreign rows.
         var foreignPages = await ReadsAsync(OldFormAsync) - oldFormBefore;
-        output.WriteLine($"Filter: {before.Reads} -> {after.Reads} pages; the old form without the path: {foreignPages} pages more.");
+        output.WriteLine($"Filter: {before.Reads} -> {after.Reads}, {again.Reads} pages; the old form without the path: {foreignPages} pages more.");
         Assert.True(foreignPages >= 100, $"The old form reads only {foreignPages} pages more after {ForeignRows} foreign rows: the check proves nothing.");
         Assert.True(
-            after.Reads - before.Reads <= foreignPages / 10,
-            $"Filter: {before.Reads} -> {after.Reads} pages after {ForeignRows} rows of a foreign path; reading these rows costs {foreignPages}.");
+            afterReads - before.Reads <= foreignPages / 10,
+            $"Filter: {before.Reads} -> {after.Reads}, {again.Reads} pages after {ForeignRows} rows of a foreign path; reading these rows costs "
+            + $"{foreignPages}. The statements that read most in their last run (what is missing went into plans and statistics):\n{statements}");
 
         // The filter as it was before R2a: the entity and the time without the path, for a time without points. With a point it may stop at the
         // first one, wherever that stands; to say "none" it has to read every row of the entity. The hint names the only index that knows it.
@@ -259,6 +268,29 @@ public sealed class RawDataPointReadersScanTests(SqlServerFixture sql, ITestOutp
         await action(db);
         return await SessionReadsAsync() - before;
     }
+
+    private async Task<DateTime> ServerTimeAsync()
+    {
+        await using var db = sql.CreateContext();
+        return await db.Database.SqlQuery<DateTime>($"SELECT CAST(SYSDATETIME() AS datetime2(3)) AS Value").SingleAsync();
+    }
+
+    /// <summary>Pages and text of the statements of this database that ran since then, those that read most first.</summary>
+    private async Task<string> StatementsSinceAsync(DateTime since)
+    {
+        await using var db = sql.CreateContext();
+        var lines = await db.Database.SqlQuery<string>(
+            $"""
+             SELECT TOP (10) CONCAT(q.last_logical_reads, N' pages: ', REPLACE(REPLACE(LEFT(SUBSTRING(t.text, q.statement_start_offset / 2 + 1, 4000), 300), CHAR(13), N' '), CHAR(10), N' ')) AS Value
+               FROM sys.dm_exec_query_stats AS q
+              CROSS APPLY sys.dm_exec_sql_text(q.sql_handle) AS t
+              CROSS APPLY sys.dm_exec_plan_attributes(q.plan_handle) AS a
+              WHERE a.attribute = N'dbid' AND CAST(a.value AS int) = DB_ID() AND q.last_execution_time >= {since}
+              ORDER BY q.last_logical_reads DESC
+             """).ToListAsync();
+        return string.Join('\n', lines);
+    }
+
     private async Task InsertForeignRowsAsync(int entityId, long runId, string path)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
