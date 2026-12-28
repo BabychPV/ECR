@@ -31,7 +31,7 @@ public sealed record EventTableMonthContent(
 /// <param name="Language">Language of the marks.</param>
 public sealed record EventMonthsRequest(
     long DocumentId, int PeriodKey, TemplateVersionSnapshot Snapshot, IReadOnlyCollection<int> HiddenTables,
-    IReadOnlyCollection<int> HiddenColumns, NamedMonths Months, bool TellsOutOfDate, string? Language);
+    IReadOnlyCollection<int> HiddenColumns, Security.NamedMonths Months, bool TellsOutOfDate, string? Language);
 
 /// <summary>
 /// The rows of the tables of source events in every month of the year. The page shows such a table a month at a time and a file is made for one

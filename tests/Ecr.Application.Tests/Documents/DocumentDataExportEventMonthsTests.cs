@@ -3,12 +3,12 @@ using System.Text;
 using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
-using Ecr.Application.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using NSubstitute;
 using Xunit;
+using NamedMonths = Ecr.Application.Security.NamedMonths;
 
 namespace Ecr.Application.Tests.Documents;
 

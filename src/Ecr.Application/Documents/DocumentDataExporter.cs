@@ -546,7 +546,7 @@ public sealed class DocumentDataExporter(
         var byMonth = months[0].PeriodKey is not null;
         var columns = months.SelectMany(t => t.Columns).DistinctBy(c => c.Code, StringComparer.Ordinal).ToList();
         var text = new StringBuilder();
-        text.Append(CsvFormat.Row([.. byMonth ? [PeriodHeader] : Array.Empty<string>(), RowKeyHeader, .. columns.Select(c => c.Code)]));
+        text.Append(CsvFormat.Row([.. byMonth ? new[] { PeriodHeader } : Array.Empty<string>(), RowKeyHeader, .. columns.Select(c => c.Code)]));
         foreach (var (table, (key, values)) in months.SelectMany(t => t.Rows.Select(r => (t, r))))
         {
             if (table.PeriodKey is { } month)
