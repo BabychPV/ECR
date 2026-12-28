@@ -10,6 +10,7 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { previewDatasetDraft, type DatasetPreview } from './api';
 import { isYearMonth, type DatasetSpec } from './draftModel';
 import { sourceTitle } from './MappingMatrix';
+import { PreviewRebuildNotice } from './ViewsRebuildNotice';
 import { YearMonthInput } from './YearMonthInput';
 
 /** How many rows the preview asks for: enough to see the data shape, and not a sample of the whole dataset. */
@@ -166,7 +167,12 @@ export function DatasetPreviewPanel({
           </Button>
         </Group>
         <ErrorAlert error={preview.error} />
-        {preview.data !== undefined && !preview.isPending && <PreviewTable preview={preview.data} />}
+        {preview.data !== undefined && !preview.isPending && (
+          <>
+            <PreviewRebuildNotice state={preview.data} />
+            <PreviewTable preview={preview.data} />
+          </>
+        )}
       </Stack>
     </Card>
   );

@@ -49,21 +49,27 @@ public sealed partial class ReportViewGenerator(
     /// <remarks>
     /// A step of the job (<see cref="Infrastructure.Jobs.ReportViewsJob"/>): what is current already isn't made again (the run over all templates at the start and
     /// the job of a template often follow each other), and there is time for the largest template, because nobody waits for the answer.
-    /// F60: a version that has a column this one does not have is made again as well: from now on a document can be approved without that column and
-    /// moved there. Views that ask for the column already are left as they are.
     /// </remarks>
-    public async Task GenerateVersionViewsAsync(int templateVersionId, CancellationToken ct)
+    public Task GenerateVersionViewsAsync(int templateVersionId, CancellationToken ct)
+        => RunAsync(templateVersionId, templateViews: true, stableViews: false, stableTemplateId: null, onlyIfChanged: true, ct, background: true);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// From now on a document can be approved without that column and moved there. Views that ask for the column already are left as they are.
+    /// </remarks>
+    public async Task<IReadOnlyList<int>> OtherVersionsAsync(IReadOnlyCollection<int> templateVersionIds, CancellationToken ct)
     {
-        await RunAsync(templateVersionId, templateViews: true, stableViews: false, stableTemplateId: null, onlyIfChanged: true, ct, background: true)
-            .ConfigureAwait(false);
-        var others = await db.Database.SqlQuery<int>($"SELECT TemplateVersionId AS Value FROM rpt.fn_VersionsWithMoreColumns({templateVersionId})")
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        foreach (var other in others.Order())
+        ArgumentNullException.ThrowIfNull(templateVersionIds);
+        var others = new SortedSet<int>();
+        foreach (var id in templateVersionIds)
         {
-            await RunAsync(other, templateViews: true, stableViews: false, stableTemplateId: null, onlyIfChanged: true, ct, background: true)
-                .ConfigureAwait(false);
+            others.UnionWith(await db.Database.SqlQuery<int>($"SELECT TemplateVersionId AS Value FROM rpt.fn_VersionsWithMoreColumns({id})")
+                .ToListAsync(ct)
+                .ConfigureAwait(false));
         }
+
+        others.ExceptWith(templateVersionIds);
+        return [.. others];
     }
 
     /// <inheritdoc />
@@ -74,6 +80,10 @@ public sealed partial class ReportViewGenerator(
     /// <inheritdoc />
     public Task GenerateAllAsync(bool onlyIfChanged, CancellationToken ct)
         => RunAsync(null, templateViews: true, stableViews: true, stableTemplateId: null, onlyIfChanged, ct);
+
+    /// <inheritdoc />
+    public Task GenerateAllAsync(bool onlyIfChanged, Func<bool, Task> stableDone, CancellationToken ct)
+        => RunAsync(null, templateViews: true, stableViews: true, stableTemplateId: null, onlyIfChanged, ct, stableDone: stableDone);
 
     /// <summary>
     /// ✎ P-4b P3: стеля команди прогону по ВСІХ шаблонах, секунди. F13 на великому бекапі: генерація на старті впала на
@@ -103,9 +113,10 @@ public sealed partial class ReportViewGenerator(
     /// <param name="onlyIfChanged">AN-155d.</param>
     /// <param name="ct">Скасування.</param>
     /// <param name="background">A step of the job: the time limit is the one of the run over all templates.</param>
+    /// <param name="stableDone">Not <c>null</c> - the stable views go first, then this, then the views of the versions (F336).</param>
     private async Task RunAsync(
         int? templateVersionId, bool templateViews, bool stableViews, int? stableTemplateId, bool onlyIfChanged, CancellationToken ct,
-        bool background = false)
+        bool background = false, Func<bool, Task>? stableDone = null)
     {
         // ✎ Q-17 (QA3 D5): холодна генерація З прапором (~600 в'юх з приєднаннями власників) на живій базі може тривати
         // понад 60 с (41 с у тихій системі, 60 с — стеля команди за конкуренції) → SqlException, `reportviews` = Degraded.
@@ -130,16 +141,9 @@ public sealed partial class ReportViewGenerator(
             // (одна задовга таблиця не лишає без вʼюх решту), але перша помилка кидається викликачу.
             SqlException? first = null;
             (int Code, string Reason)? blocked = null;
-            if (templateViews)
+            if (templateViews && stableDone is null)
             {
-                try
-                {
-                    await GenerateVersionedAsync(templateVersionId, routed, onlyIfChanged, background, ct).ConfigureAwait(false);
-                }
-                catch (SqlException ex)
-                {
-                    first = ex;
-                }
+                await VersionedAsync().ConfigureAwait(false);
             }
 
             if (stableViews)
@@ -153,6 +157,25 @@ public sealed partial class ReportViewGenerator(
                     {
                         LogStartupViews(logger, skipped ? "пропущено: входи не змінилися" : "перегенеровано");
                     }
+                }
+                catch (SqlException ex)
+                {
+                    first ??= ex;
+                }
+            }
+
+            // The stable views read nothing of a single version: they are made from cfg.*, and the names of the others are worked out, not looked up.
+            if (stableDone is not null)
+            {
+                await stableDone(blocked is null && first?.Number is null or NameClashError or CannotMakeError).ConfigureAwait(false);
+                await VersionedAsync().ConfigureAwait(false);
+            }
+
+            async Task VersionedAsync()
+            {
+                try
+                {
+                    await GenerateVersionedAsync(templateVersionId, routed, onlyIfChanged, background, ct).ConfigureAwait(false);
                 }
                 catch (SqlException ex)
                 {
@@ -226,6 +249,12 @@ public sealed partial class ReportViewGenerator(
     /// (<c>05-rpt-views.sql</c>); у прогоні «усі шаблони» — рядок <see cref="BlockedAction"/>.
     /// </summary>
     public const int BlockedError = 50424;
+
+    /// <summary>Two views would have one name; the other views are made.</summary>
+    private const int NameClashError = 50409;
+
+    /// <summary>A table that cannot be made into a view; the others are made.</summary>
+    private const int CannotMakeError = 50422;
 
     /// <summary>✎ PSS-10: дія в результаті <c>rpt.usp_GenerateStableViews</c> для шаблону, чиї вʼюхи лишилися старими.</summary>
     public const string BlockedAction = "Blocked";

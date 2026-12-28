@@ -8480,7 +8480,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   `rpt.usp_GenerateDatasetViews @DatasetId = NULL` (не кидає на набір: повертає рядки `ViewName, Action, Warning`, де
   `Action` ∈ `Created | Altered | Unchanged | Kept | Blocked | Busy`; вʼюху, яку створила не вона, не чіпає),
   `rpt.usp_DescribeDatasetSource` (чи є стабільна вʼюха і які в неї колонки), `rpt.usp_DatasetViewState` (стан вʼюх:
-  `Current | Missing | Stale | Foreign` — картка `reportdatasets` на `/health/ready`, жовта, коли опублікована редакція
+  `Current | Missing | Stale | Foreign | Rebuilding | RebuildFailed` (the last two, F336: the view is the published one, but
+  the report views it reads are being built again, or their last rebuild did not finish; from `rpt.fn_ReportViewRebuilds`, which
+  reads the queue; the list and the preview say it as `viewsRebuildingSince` / `viewsRebuildFailedAt`) — картка `reportdatasets` на `/health/ready`, жовта, коли опублікована редакція
   не має своєї вʼюхи), `rpt.usp_PreviewDataset` (перші рядки
   ЧЕРНЕТКИ або редакції, проєкт обовʼязковий, `@Top` 1…1000). Довідкова вʼюха `rpt.v_DatasetColumn` — підписи колонок
   опублікованих наборів для авторів звітів.

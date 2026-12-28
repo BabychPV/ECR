@@ -48594,6 +48594,16 @@ export interface components {
             columns: string[];
             /** @description Значення за порядком колонок. */
             rows: unknown[][];
+            /**
+             * Format: date-time
+             * @description When (UTC) the last rebuild of these views ended without finishing. `null` - it finished, or runs now.
+             */
+            viewsRebuildFailedAt?: null | string;
+            /**
+             * Format: date-time
+             * @description Since when (UTC) the report views the rows come from are being built again: new documents may be missing here. `null` - they are not.
+             */
+            viewsRebuildingSince?: null | string;
         };
         /** @description Підсумок останньої нічної перевірки «рядки поза межею» для одного набору. */
         DatasetRangeCheck: {
@@ -60125,6 +60135,18 @@ export interface components {
             publishedRevision: null | number;
             /** @description Коди шаблонів, які читає діюча редакція (без неї — чернетка). */
             templates: string[];
+            /**
+             * Format: date-time
+             * @description When (UTC) the last rebuild of these views ended without finishing: new documents may be missing until it is repeated. `null` - it
+             *     finished, or runs now.
+             */
+            viewsRebuildFailedAt?: null | string;
+            /**
+             * Format: date-time
+             * @description Since when (UTC) the report views of one of its templates are being built again: until this ends, new documents may be missing.
+             *     `null` - they are not.
+             */
+            viewsRebuildingSince?: null | string;
         };
         /**
          * @description Вид відповідності «джерело × колонка набору». Закритий перелік, не мова виразів.

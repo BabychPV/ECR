@@ -34,6 +34,7 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             .Select(s => new { s.RevisionId, s.TemplateCode })
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
+        var rebuilds = await ViewRebuildsAsync(ct).ConfigureAwait(false);
 
         var result = new List<ReportDatasetListItem>(datasets.Count);
         foreach (var d in datasets)
@@ -50,11 +51,31 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
                 continue;
             }
 
+            var (since, failedAt) = ReportViewRebuild.Of(rebuilds, d.IsActive ? codes : []);
             result.Add(new ReportDatasetListItem(
-                d.Id, d.Code, d.NameL10n.Values, d.Consumer, d.IsActive, published?.Revision, published?.PublishedAt, draft is not null, codes));
+                d.Id, d.Code, d.NameL10n.Values, d.Consumer, d.IsActive, published?.Revision, published?.PublishedAt, draft is not null, codes)
+            {
+                ViewsRebuildingSince = since,
+                ViewsRebuildFailedAt = failedAt,
+            });
         }
 
         return result;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ReportViewRebuild>> ViewRebuildsAsync(CancellationToken ct)
+    {
+        var rows = await db.Database
+            .SqlQuery<ReportViewRebuild>($"SELECT TemplateCode, RebuildingSince, FailedAt FROM rpt.fn_ReportViewRebuilds()")
+            .ToListAsync(ct).ConfigureAwait(false);
+        return
+        [
+            .. rows.Select(r => new ReportViewRebuild(
+                r.TemplateCode,
+                r.RebuildingSince is { } since ? DateTime.SpecifyKind(since, DateTimeKind.Utc) : null,
+                r.FailedAt is { } failedAt ? DateTime.SpecifyKind(failedAt, DateTimeKind.Utc) : null)),
+        ];
     }
 
     /// <inheritdoc />

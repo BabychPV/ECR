@@ -156,3 +156,13 @@ GRANT EXECUTE ON OBJECT::rpt.usp_CheckDatasetJoin TO [<SERVICE_ACCOUNT>];
   other years cost nothing.
 - ⚠ A report that filters such a data set by one month finds nothing for the other months. Take "Rows by month" for it, if that form splits the months of the table. The check of a data
   set refuses bounds inside a year for such a table, and the preview says the same.
+
+## Report views that are being rebuilt (F336)
+
+After a publication, a move to another version and an update of the program the report views are built again in the background. Until this
+ends, new documents may be missing in reports. The page of the report datasets, the preview and `/health/ready` (`reportdatasets`) now say so,
+with the time it began. If the rebuild failed, was cancelled or its process was killed, they say that it did not finish; the page Jobs has the
+reason and the restart, and the next start of the program builds what is missing. The views that reports read and the datasets are built first,
+the views of older template versions last. The job writes how long each step took: `ReportViewsJob: template10: stable views took 41.0 s.`
+
+No new rights: the new function `rpt.fn_ReportViewRebuilds` is read through `db_datareader`. SSRS views are not changed.

@@ -9,6 +9,7 @@ import { PageHeader } from '@/shared/ui/PageHeader';
 import { can, useSession } from '@/shared/session/useSession';
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { useReportDatasets, type ReportDatasetListItem } from '@/features/reportDatasets/api';
+import { ListRebuildNotice } from '@/features/reportDatasets/ViewsRebuildNotice';
 import { DatasetLifecycleDialog } from '@/features/reportDatasets/DatasetLifecycleDialog';
 import { stateBadgeProps } from '@/features/reportDatasets/neutralBadge';
 import { datasetEditorPath } from '@/features/reportDatasets/datasetPaths';
@@ -188,6 +189,8 @@ export function ReportDatasetsPage(): JSX.Element {
       )}
 
       {acting !== null && <DatasetLifecycleDialog dataset={acting.item} mode={acting.mode} onClose={() => setActing(null)} />}
+
+      {datasets.data !== undefined && <ListRebuildNotice items={datasets.data} />}
 
       {hasAny && (
         <Box data-list-filters="">
