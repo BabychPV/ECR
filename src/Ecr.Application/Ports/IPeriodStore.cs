@@ -63,6 +63,16 @@ public interface IPeriodStore
     /// <param name="ct">Токен скасування.</param>
     public Task LockProjectCalendarAsync(int projectId, CancellationToken ct) => Task.CompletedTask;
 
+    /// <summary>F328: the row of the project for its archiving: waits for every write that has asked "is it archived" and has not ended.</summary>
+    /// <remarks>
+    /// Those writes keep a shared lock (<c>IDocumentStore.IsProjectArchivedUnderLockAsync</c>), which the lock of
+    /// <see cref="LockProjectCalendarAsync"/> lets pass. What the archiving judges is read after this call. Without a default on purpose:
+    /// a store that doesn't lock would archive a year with a sheet nobody approved.
+    /// </remarks>
+    /// <param name="projectId">The project.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task LockProjectForArchivingAsync(int projectId, CancellationToken ct);
+
     /// <summary>Додає нові періоди календаря.</summary>
     public void AddRange(IEnumerable<Period> periods);
 

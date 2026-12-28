@@ -205,7 +205,8 @@ public static class ProjectArchiving
 
             // F325: a move to another version locks the row of the project; until it ends, neither its sheets nor its states are to be judged. After the
             // months, as the update of this row below and the job of the months do it, and only now: what is refused above doesn't take this lock.
-            await ports.Periods.LockProjectCalendarAsync(projectId, innerCt).ConfigureAwait(false);
+            // F328: exclusive, so a submission that has asked "is it archived" and has not ended is waited for here, before the sheets are judged.
+            await ports.Periods.LockProjectForArchivingAsync(projectId, innerCt).ConfigureAwait(false);
             if (await ports.Periods.IsVersionMoveUnfinishedAsync(projectId, innerCt).ConfigureAwait(false))
             {
                 if (mode == ArchiveMode.Automatic)

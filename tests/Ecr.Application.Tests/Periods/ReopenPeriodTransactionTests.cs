@@ -615,6 +615,9 @@ public sealed class ReopenPeriodTransactionTests(SqlServerFixture sql)
             long documentId, IReadOnlyCollection<int> sheetDefIds, int periodKey, CancellationToken ct)
             => inner.HasReopenedSheetAsync(documentId, sheetDefIds, periodKey, ct);
 
+        public Task LockProjectForArchivingAsync(int projectId, CancellationToken ct)
+            => inner.LockProjectForArchivingAsync(projectId, ct);
+
         public Task<bool> IsProjectArchivedOrArchivingAsync(int projectId, CancellationToken ct)
             => inner.IsProjectArchivedOrArchivingAsync(projectId, ct);
 

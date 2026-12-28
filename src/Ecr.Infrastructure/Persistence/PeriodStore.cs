@@ -123,6 +123,28 @@ public sealed class PeriodStore(
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// <c>XLOCK</c> doesn't stop an ordinary reading of the project: under row versioning it takes no lock. Who does wait: the readings with
+    /// a hint (<c>ArchivedProjectLock</c>, <c>CalcSubjectStore</c>, the <c>UPDLOCK</c> of a creation, a move, a purge, a rollover, the
+    /// templates and the access mode of the project) and the inserts of rows that refer to the project.
+    /// </remarks>
+    public async Task LockProjectForArchivingAsync(int projectId, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "LockProjectForArchivingAsync called outside a transaction: the project row lock would be released immediately.");
+        }
+
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            DECLARE @locked int;
+            SELECT @locked = Id FROM doc.Project WITH (XLOCK, HOLDLOCK, ROWLOCK) WHERE Id = {projectId};
+            """,
+            ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public void AddRange(IEnumerable<Period> periods) => db.Periods.AddRange(periods);
 
     /// <inheritdoc />

@@ -1,4 +1,5 @@
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -24,23 +25,34 @@ public static class ArchivingRace
         await archive.Database
             .ExecuteSqlAsync($"UPDATE doc.Project SET Status = {(int)ProjectStatus.Archived} WHERE Id = {projectId}")
             .ConfigureAwait(false);
-        var session = await archive.Database.SqlQuery<int>($"SELECT CAST(@@SPID AS int) AS Value").SingleAsync().ConfigureAwait(false);
+        return await CommittedWhileWaitedForAsync(connectionString, archive, write).ConfigureAwait(false);
+    }
 
-        var writing = write();
+    /// <summary>Starts the other action, waits until the open transaction of <paramref name="first"/> blocks it, commits and gives its result.</summary>
+    /// <param name="connectionString">Database of the test.</param>
+    /// <param name="first">Context with an open transaction, all of whose writes are done.</param>
+    /// <param name="second">The action that must wait.</param>
+    public static async Task<T> CommittedWhileWaitedForAsync<T>(string connectionString, EcrDbContext first, Func<Task<T>> second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+
+        var session = await first.Database.SqlQuery<int>($"SELECT CAST(@@SPID AS int) AS Value").SingleAsync().ConfigureAwait(false);
+        var waiting = second();
         var until = DateTime.UtcNow.AddSeconds(30);
-        await using (var watch = builder.CreateContext())
+        await using (var watch = new TestDocumentBuilder(connectionString).CreateContext())
         {
             while (await watch.Database
                        .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM sys.dm_exec_requests WHERE blocking_session_id = {session}")
                        .SingleAsync().ConfigureAwait(false) == 0)
             {
-                Assert.False(writing.IsCompleted, "The write did not wait for the row of the project.");
+                Assert.False(waiting.IsCompleted, "The action did not wait for the row of the project.");
                 Assert.True(DateTime.UtcNow < until, "Nobody waits for the row of the project.");
                 await Task.Delay(50).ConfigureAwait(false);
             }
         }
 
-        await transaction.CommitAsync().ConfigureAwait(false);
-        return await writing.ConfigureAwait(false);
+        await first.Database.CommitTransactionAsync().ConfigureAwait(false);
+        return await waiting.ConfigureAwait(false);
     }
 }

@@ -307,7 +307,7 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
 
     /// <summary>F325: archiving waits for a move to another version and judges what the move has left; a move that has begun and not ended holds the archive off.</summary>
     /// <remarks>
-    /// Mutation: drop <c>LockProjectCalendarAsync</c> in <c>ProjectArchiving.ArchiveAsync</c> - the year is archived with a submitted sheet nobody approved; drop the
+    /// Mutation: drop <c>LockProjectForArchivingAsync</c> in <c>ProjectArchiving.ArchiveAsync</c> - the year is archived with a submitted sheet nobody approved; drop the
     /// question for the mark - the last part is red.
     /// </remarks>
     [Fact]
@@ -355,14 +355,91 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
         await ExecuteAsync($"UPDATE doc.Project SET ExternalSettingsJson = NULL WHERE Id = {chain.ProjectId}");
         Assert.True((await ArchiveAsync(ArchiveMode.Automatic)).Archived);
 
-        async Task<ProjectArchivingResult> ArchiveAsync(ArchiveMode mode)
+        Task<ProjectArchivingResult> ArchiveAsync(ArchiveMode mode) => ArchiveLaterAsync(builder, chain.ProjectId, mode);
+    }
+
+    /// <summary>
+    /// F328: a write that was first and has not ended is waited for, and the archiving judges what it has left. A submission holds the year
+    /// off; a deletion of the returned document lets it go; tables of a first opening are there before the year is archived.
+    /// </summary>
+    /// <remarks>
+    /// Mutation: <c>LockProjectCalendarAsync</c> (<c>UPDLOCK</c>) in <c>ProjectArchiving.ArchiveAsync</c> - "submission" is red: the sheets are
+    /// judged before the wait, and the year is archived with a sheet nobody approved.
+    /// </remarks>
+    [Theory]
+    [InlineData("submission", ArchiveMode.Automatic)]
+    [InlineData("submission", ArchiveMode.Manual)]
+    [InlineData("deletion", ArchiveMode.Automatic)]
+    [InlineData("opening", ArchiveMode.Automatic)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Archiving_waits_for_a_write_that_was_first_and_sees_what_it_has_left(string what, ArchiveMode mode)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var chain = await builder.BuildAsync(ct: CancellationToken.None);
+        await using var db = builder.CreateContext();
+        await SheetAsync(db, chain, chain.DocumentId, DocumentStatus.Approved);
+        var other = what == "deletion"
+            ? await DocumentAsync(db, chain, DocumentStatus.Draft)
+            : await NeverOpenedDocumentAsync(db, chain);
+        await ExecuteAsync($"""
+            UPDATE doc.Project SET Status = {(int)ProjectStatus.Active} WHERE Id = {chain.ProjectId};
+            UPDATE doc.Period SET State = {(int)PeriodState.Closed} WHERE ProjectId = {chain.ProjectId};
+            """);
+
+        await using var first = builder.CreateContext();
+        await using var transaction = await first.Database.BeginTransactionAsync();
+        switch (what)
         {
-            await using var own = builder.CreateContext();
-            var periods = new PeriodStore(own);
-            return await ProjectArchiving.ArchiveAsync(
-                new ProjectArchivingPorts(periods, new UnitOfWork(own), new DocumentPeriodReopenStore(own), new ArchiveReadinessStore(own), null, null, null),
-                (await periods.FindProjectAsync(chain.ProjectId, CancellationToken.None))!, mode, 1, "f325", Now.AddYears(5), CancellationToken.None);
+            case "submission":
+                Assert.False(await new DocumentStore(first).IsProjectArchivedUnderLockAsync(other, CancellationToken.None));
+                var state = new ApprovalState(other, chain.SheetDefId, chain.PeriodKey.Value);
+                state.Submit(1, Now);
+                first.ApprovalStates.Add(state);
+                await first.SaveChangesAsync();
+                break;
+            case "deletion":
+                var deletion = new DocumentDeletionStore(first);
+                Assert.Equal(ProjectStatus.Active, (await deletion.LockFreezeFactsAsync(other, CancellationToken.None)).ProjectStatus);
+                await deletion.DeleteAsync(other, CancellationToken.None);
+                break;
+            default:
+                var rows = new RowStore(first, new BulkCellLoader(sql.ConnectionString, 1000), new TestClock(Now));
+                Assert.Equal(1, await rows.EnsureTableInstancesAsync(other, chain.PeriodKey, CancellationToken.None));
+                break;
         }
+
+        var archiving = await ArchivingRace.CommittedWhileWaitedForAsync(
+            sql.ConnectionString, first, () => Record.ExceptionAsync(async () =>
+            {
+                var result = await ArchiveLaterAsync(builder, chain.ProjectId, mode);
+                Assert.Equal(what != "submission", result.Archived);
+            }));
+
+        if (mode == ArchiveMode.Manual)
+        {
+            Assert.Equal(
+                "err.ECR-PRD-0409.archiveSubmittedNotApproved",
+                Assert.IsType<ConcurrencyConflictException>(archiving).Details!["messageKey"]);
+        }
+        else
+        {
+            Assert.Null(archiving);
+        }
+
+        Assert.Equal(
+            (int)(what == "submission" ? ProjectStatus.Active : ProjectStatus.Archived),
+            await ScalarAsync<int>($"SELECT Status FROM doc.Project WHERE Id = {chain.ProjectId}"));
+        Assert.Equal(what == "opening" ? 1 : 0, await ScalarAsync<int>($"SELECT COUNT(*) FROM doc.TableInstance WHERE DocumentId = {other}"));
+    }
+
+    private static async Task<ProjectArchivingResult> ArchiveLaterAsync(TestDocumentBuilder builder, int projectId, ArchiveMode mode)
+    {
+        await using var own = builder.CreateContext();
+        var periods = new PeriodStore(own);
+        return await ProjectArchiving.ArchiveAsync(
+            new ProjectArchivingPorts(periods, new UnitOfWork(own), new DocumentPeriodReopenStore(own), new ArchiveReadinessStore(own), null, null, null),
+            (await periods.FindProjectAsync(projectId, CancellationToken.None))!, mode, 1, "f325", Now.AddYears(5), CancellationToken.None);
     }
 
     private static ArchiveReadinessFacts Facts(ArchiveReadinessData data)
