@@ -15,15 +15,16 @@ namespace Ecr.TestKit;
 public static class PartitionBounds
 {
     /// <summary>
-    /// The far borders of the shared test database: most tests write their rows in 2097, 2098 and 2099. Each of these years gets a partition
-    /// of its own, 209912 too (the largest load of the tests), and nothing stands after 210001.
+    /// The far borders of the shared test database: the tests write their rows in the years from 2091 on, most of them in 2097, 2098 and 2099. Each
+    /// year gets a partition of its own, 209912 too (the largest load of the tests), and nothing stands after 210001.
     /// </summary>
     /// <remarks>
     /// Without them all these rows lie in the last partition, and the first test that archives an earlier far year (2089, 2092) splits it:
     /// the server moves every row with all indexes in one transaction, and the log grows past the limit of the collection
-    /// (measured 27.12: 56 to 168 MB in one split).
+    /// (measured 27.12: 56 to 168 MB in one split). The same with a gap between two borders: with nothing from 2090 to 2097 a split for 2090
+    /// moved the rows of the six years above it (28.12: 88 to 216 MB). A split is one statement, so portions with a checkpoint are no way out.
     /// </remarks>
-    public static readonly IReadOnlyList<int> FarBorders = [209001, 209701, 209801, 209901, 209912, 210001];
+    public static readonly IReadOnlyList<int> FarBorders = [209001, 209101, 209201, 209301, 209401, 209501, 209601, 209701, 209801, 209901, 209912, 210001];
 
     /// <summary>Adds <see cref="FarBorders"/>; costs nothing while the database is empty.</summary>
     /// <param name="connectionString">The test database.</param>
