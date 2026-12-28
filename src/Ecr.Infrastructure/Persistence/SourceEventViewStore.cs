@@ -369,7 +369,7 @@ public sealed class SourceEventViewStore(
                 from d in db.Documents.AsNoTracking()
                 where documentIds.Contains(d.Id)
                 join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                select new { d.Id, d.BusinessKey, p.TimeZoneId })
+                select new { d.Id, d.BusinessKey, p.TimeZoneId, p.PeriodKind })
             .ToDictionaryAsync(x => x.Id, ct)
             .ConfigureAwait(false);
 
@@ -414,7 +414,10 @@ public sealed class SourceEventViewStore(
                         columns.GetValueOrDefault(f.TargetColumnDefId)?.Code,
                         f.SourceAttribute,
                         f.AttributeScope,
-                        columns.GetValueOrDefault(f.TargetColumnDefId)?.IsMonthColumn == true))]))];
+                        columns.GetValueOrDefault(f.TargetColumnDefId)?.IsMonthColumn == true))])
+            {
+                PeriodKind = documents[m.DocumentId].PeriodKind,
+            })];
     }
 
     private static void BindFilter(SqlCommand command, int mapId, PiEventFilter filter)

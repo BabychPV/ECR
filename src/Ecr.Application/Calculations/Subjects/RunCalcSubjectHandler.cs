@@ -1,8 +1,10 @@
 // src/Ecr.Application/Calculations/Subjects/RunCalcSubjectHandler.cs
 using System.Globalization;
 using Ecr.Application.Errors;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
 
 namespace Ecr.Application.Calculations.Subjects;
@@ -385,6 +387,7 @@ public sealed class RunCalcSubjectHandler(
             ["messageKey"] = key,
             ["code"] = subjectCode,
             ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+            [UiStringResolver.PeriodKindDetail] = nameof(PeriodKind.Monthly),
             ["year"] = (periodKey / 100).ToString(CultureInfo.InvariantCulture),
         };
         if (projectCode is not null)
@@ -586,6 +589,7 @@ public sealed class RunCalcSubjectHandler(
                 ["messageKey"] = NoResultsKey,
                 ["code"] = subject.Code,
                 ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                [UiStringResolver.PeriodKindDetail] = nameof(PeriodKind.Monthly),
                 ["sourceRows"] = sourceRows.ToString(CultureInfo.InvariantCulture),
                 ["rowsRejected"] = evaluation.RowsRejected.ToString(CultureInfo.InvariantCulture),
                 ["rowsWithoutVersion"] = evaluation.RowsWithoutVersion.ToString(CultureInfo.InvariantCulture),
@@ -601,6 +605,7 @@ public sealed class RunCalcSubjectHandler(
                 ["messageKey"] = key,
                 ["code"] = subjectCode,
                 ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                [UiStringResolver.PeriodKindDetail] = nameof(PeriodKind.Monthly),
             });
 }
 

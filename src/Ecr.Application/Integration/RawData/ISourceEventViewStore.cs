@@ -92,7 +92,11 @@ public sealed record PiEventMap(
     string TableCode,
     string TimeZoneId,
     bool IsActive,
-    IReadOnlyList<PiEventMapField> Fields);
+    IReadOnlyList<PiEventMapField> Fields)
+{
+    /// <summary>Kind of the periods of the document's project: 202602 is a month, a quarter or a year.</summary>
+    public Domain.Enums.PeriodKind PeriodKind { get; init; }
+}
 
 /// <summary>Поле мапінгу подій.</summary>
 /// <param name="ColumnDefId">Колонка.</param>

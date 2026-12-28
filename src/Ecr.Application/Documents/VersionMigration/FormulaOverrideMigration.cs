@@ -192,6 +192,7 @@ public static class FormulaOverrideMigration
     /// <param name="target">Target version.</param>
     /// <param name="periodKeys">Months of the project.</param>
     /// <param name="source">Source version.</param>
+    /// <param name="kind">Kind of the periods of the project; <c>null</c> - months.</param>
     public static IEnumerable<VersionMigrationItem> NotOnYearSheet(
         IReadOnlyList<ProjectFormulaOverride> kept, IReadOnlyDictionary<int, int> columnMap, TemplateVersionSnapshot target,
         IReadOnlyList<int> periodKeys, TemplateVersionSnapshot source, Domain.Enums.PeriodKind? kind = null)

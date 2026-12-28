@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { apiFetch, EcrApiError } from '@/api/client';
 import type { JobStatus } from '@/api/types';
+import { useProjectPeriodName } from '@/features/projects/projectPeriodName';
 import { isCalculationResultsQuery } from '@/features/methodologies/calculationResultsKey';
 import { PollMs, badgeStateOf } from '@/features/workflow/jobFollow';
 import { humanizeJobId } from '@/features/workflow/jobLabel';
@@ -199,6 +200,7 @@ export function RegistryImpactPage(): JSX.Element {
     enabled: code !== '',
   });
 
+  const periodName = useProjectPeriodName((impact.data?.items.length ?? 0) > 0);
   const refreshAfterRecalculation = useCallback((): void => {
     void client.invalidateQueries({ queryKey: impactKey(code) });
     void client.invalidateQueries({ predicate: isCalculationResultsQuery });
@@ -342,7 +344,7 @@ export function RegistryImpactPage(): JSX.Element {
                           {item.businessKey}
                         </Anchor>
                       </Table.Td>
-                      <Table.Td>{item.periodKey}</Table.Td>
+                      <Table.Td>{periodName(item.periodKey, item)}</Table.Td>
                       <Table.Td>
                         <StatusBadge kind="period" state={item.periodState} />
                       </Table.Td>

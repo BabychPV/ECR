@@ -92,6 +92,7 @@ public interface IEditAssignmentManagementStore
 /// <param name="CreatedByUserId">Автор документа («власник»).</param>
 /// <param name="ProjectStatus">Стан проєкту (архів — лише читання).</param>
 /// <param name="IsArchiving">Проєкт архівується.</param>
+/// <param name="PeriodKind">Kind of the periods of the project: 202602 is a month, a quarter or a year.</param>
 public sealed record EditAssignmentDocumentRef(
     long Id, int ProjectId, string BusinessKey, int CreatedByUserId, ProjectStatus ProjectStatus, bool IsArchiving,
     PeriodKind PeriodKind = PeriodKind.Monthly);

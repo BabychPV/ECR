@@ -3,10 +3,12 @@ using System.Globalization;
 using Ecr.Application.Calculations.Dto;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
 
 namespace Ecr.Application.Calculations.Subjects;
@@ -227,6 +229,7 @@ public sealed partial class CalcSubjectService(
                         ["messageKey"] = CompositionStaleKey,
                         ["code"] = subject.Code,
                         ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                        [UiStringResolver.PeriodKindDetail] = nameof(PeriodKind.Monthly),
                     });
             case CalcSubjectApproveOutcome.LastRunFailed:
                 throw OutdatedRefusal(subject, periodKey, ApproveLastRunFailedKey, "its last run failed, the numbers come from an earlier one");
@@ -247,6 +250,7 @@ public sealed partial class CalcSubjectService(
                         ["messageKey"] = NotCalculatedKey,
                         ["code"] = subject.Code,
                         ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                        [UiStringResolver.PeriodKindDetail] = nameof(PeriodKind.Monthly),
                     });
         }
 
@@ -266,6 +270,7 @@ public sealed partial class CalcSubjectService(
                 ["code"] = subject.Code,
                 ["shadowOf"] = subject.ShadowOfCode,
                 ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                [UiStringResolver.PeriodKindDetail] = nameof(PeriodKind.Monthly),
             });
 
     /// <summary>✎ sync-months-outside-project: key — the last run failed: the earlier numbers are not approved.</summary>
@@ -286,6 +291,7 @@ public sealed partial class CalcSubjectService(
                 ["messageKey"] = key,
                 ["code"] = subject.Code,
                 ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                [UiStringResolver.PeriodKindDetail] = nameof(PeriodKind.Monthly),
             });
 
     private async Task EnsureHasProjectAsync(CalcSubjectInfo subject, int periodKey, CancellationToken ct)
