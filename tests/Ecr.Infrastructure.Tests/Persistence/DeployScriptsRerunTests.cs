@@ -264,7 +264,10 @@ public sealed class DeployScriptsRerunTests
             UNION ALL
             SELECT N'db|rcsi=' + CAST(is_read_committed_snapshot_on AS nvarchar(1))
                  + N'|snapshot=' + CAST(snapshot_isolation_state AS nvarchar(1))
-            FROM sys.databases WHERE database_id = DB_ID();
+            FROM sys.databases WHERE database_id = DB_ID()
+            UNION ALL
+            SELECT N'dsc|' + name{C} + N'|' + ISNULL(CONVERT(nvarchar(60), value){C}, N'')
+            FROM sys.database_scoped_configurations;
             """.Replace("{C}", " COLLATE DATABASE_DEFAULT", StringComparison.Ordinal));
 
     /// <summary>

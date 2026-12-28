@@ -522,7 +522,7 @@ public sealed partial class EndpointCoverageTests
                 "health.database.rcsi", "health.database.archiveBatchSize", "health.database.filegroups",
                 "health.database.missingFilegroups", "health.database.partitionsAhead",
                 "health.database.limitations", "health.database.rawDataPointRows",
-                "health.database.rawDataPointWarnRows",
+                "health.database.rawDataPointWarnRows", "health.database.ceFeedbackForExpressions",
             ],
             "Підпис поля /health/db (FieldLabelKeys)."),
 

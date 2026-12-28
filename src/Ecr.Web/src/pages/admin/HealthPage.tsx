@@ -655,6 +655,7 @@ const FieldLabelKeys: Record<string, string> = {
   effectiveMode: 'health.database.effectiveMode',
   majorVersion: 'health.database.majorVersion',
   rcsi: 'health.database.rcsi',
+  ceFeedbackForExpressions: 'health.database.ceFeedbackForExpressions',
   archiveBatchSize: 'health.database.archiveBatchSize',
   filegroups: 'health.database.filegroups',
   missingFilegroups: 'health.database.missingFilegroups',

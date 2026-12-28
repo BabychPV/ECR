@@ -41,6 +41,9 @@ public sealed class DatabaseHealthCheck(
     /// <summary>The script that enables RCSI (deployment runs it BEFORE the application starts).</summary>
     internal const string RcsiScript = "Sql/06-rcsi.sql";
 
+    /// <summary>F139: field with the state of <c>CE_FEEDBACK_FOR_EXPRESSIONS</c>; deployment switches it off.</summary>
+    internal const string ExpressionFeedbackField = "ceFeedbackForExpressions";
+
     /// <summary>Filegroups without which the physical model does not work.</summary>
     private static readonly string[] RequiredFilegroups =
         ["DATA_HOT", "DATA_ARCHIVE", "AUDIT", "INDEXES"];
@@ -100,6 +103,13 @@ public sealed class DatabaseHealthCheck(
             // `sys.filegroups` above.
             var rcsi = await ReadCommittedSnapshotOnAsync(cancellationToken).ConfigureAwait(false);
             data["rcsi"] = rcsi;
+
+            // F139: information only, never a status. No field on a server that does not know the setting.
+            if (await ExpressionFeedbackOnAsync(cancellationToken).ConfigureAwait(false) is { } feedback)
+            {
+                data[ExpressionFeedbackField] = feedback;
+            }
+
             data["limitations"] = await LimitationsAsync(rcsi, cancellationToken).ConfigureAwait(false);
 
             if (!rcsi)
@@ -318,6 +328,18 @@ public sealed class DatabaseHealthCheck(
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         return flags.Count > 0 && flags[0] == 1;
+    }
+
+    /// <summary>Whether <c>CE_FEEDBACK_FOR_EXPRESSIONS</c> is on; <c>null</c> - the server does not know it (before 2025).</summary>
+    private async Task<bool?> ExpressionFeedbackOnAsync(CancellationToken cancellationToken)
+    {
+        var flags = await db.Database
+            .SqlQueryRaw<int>(
+                "SELECT CASE WHEN CONVERT(nvarchar(60), value) IN (N'0', N'OFF') THEN 0 ELSE 1 END AS Value "
+                + "FROM sys.database_scoped_configurations WHERE name = N'CE_FEEDBACK_FOR_EXPRESSIONS'")
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        return flags.Count > 0 ? flags[0] == 1 : null;
     }
 
     /// <summary>Скільки меж партиціонування лежить попереду поточного періоду.</summary>

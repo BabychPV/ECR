@@ -5,6 +5,7 @@ using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using NSubstitute;
 using Xunit;
@@ -56,6 +57,15 @@ public sealed class DatabaseHealthRcsiLiveTests(SqlServerFixture sql)
         // ⛔ До U18 тут стояло `false` з проби і статус «RCSI is disabled.».
         Assert.Equal(true, result.Data["rcsi"]);
         Assert.NotEqual("RCSI is disabled.", result.Description);
+
+        // F139: information only. The field exists exactly where the server knows the setting, and deployment switched it off.
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        await db.Database.OpenConnectionAsync();
+        command.CommandText =
+            "SELECT COUNT(*) FROM sys.database_scoped_configurations WHERE name = N'CE_FEEDBACK_FOR_EXPRESSIONS';";
+        var known = (int)(await command.ExecuteScalarAsync())! == 1;
+        Assert.Equal(known, result.Data.TryGetValue(DatabaseHealthCheck.ExpressionFeedbackField, out var feedback));
+        Assert.Equal(known ? false : null, (bool?)feedback);
 
         var limitations = Assert.IsAssignableFrom<IReadOnlyList<string>>(result.Data["limitations"]);
         Assert.DoesNotContain(limitations, l => l.StartsWith("RCSI is disabled", StringComparison.Ordinal));
