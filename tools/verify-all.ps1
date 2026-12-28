@@ -402,12 +402,14 @@ Step 'Тести Infrastructure (Reporting)' {
 # частина 2 = ЗАПЕРЕЧЕННЯ тих самих чотирьох префіксів (решта, ≈ 760 с). Об'єднання фільтрів = колишній
 # ~Persistence., а друга частина — точне доповнення першої, тож клас не випадає й не дублюється;
 # сторожі CiCoreShardsTests і CiPersistenceStepTests.
+# 2026-12-28 (full run 52222815135): part 2 took 35.7 minutes of tests and its job was stopped at 40; part 1 took 23.2. The classes from E to N went to part 1:
+# 1654 s and 1655 s of tests by that run, about 34 and 33 minutes for a job on a runner as slow as that one, about 25 on a usual one.
 Step 'Тести Infrastructure (Persistence 1)' {
     if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
 
     & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
         --logger 'console;verbosity=normal' `
-        --filter '(FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.A|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.B|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.C|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.D)'
+        --filter '(FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.A|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.B|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.C|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.D|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.E|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.F|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.G|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.H|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.I|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.J|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.L|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.M|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.N)'
 }
 
 Step 'Тести Infrastructure (Persistence 2)' {
@@ -415,7 +417,7 @@ Step 'Тести Infrastructure (Persistence 2)' {
 
     & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
         --logger 'console;verbosity=normal' `
-        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.A&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.B&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.C&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.D'
+        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.A&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.B&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.C&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.D&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.E&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.F&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.G&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.H&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.I&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.J&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.L&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.M&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.N'
 }
 
 # ⛔ `Ecr.Api.Tests` — ЧОТИРМА кроками (✎ 2026-10-12), щоб конвеєр гнав їх
