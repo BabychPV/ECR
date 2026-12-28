@@ -1,6 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/DocumentRoleScopeQuery.cs
 
-using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 
@@ -57,12 +56,4 @@ internal static class DocumentRoleScopeQuery
 
         return documents;
     }
-
-    /// <summary>JSON для сирого SQL: проєкти області, пари «проєкт, код» (<c>c</c> = <c>null</c> — будь-який аркуш) і власні.</summary>
-    /// <param name="scope">Межа; <c>null</c> — порожні масиви (умова в SQL істинна для всіх).</param>
-    public static (string Projects, string Sheets, string Owned, int Reader) Json(DocumentRoleScope? scope)
-        => (JsonSerializer.Serialize(scope?.ProjectIds ?? []),
-            JsonSerializer.Serialize((scope?.Sheets ?? []).Select(s => new { p = s.ProjectId, c = s.SheetCode })),
-            JsonSerializer.Serialize(scope?.OwnedProjectIds ?? []),
-            scope?.ReaderUserId ?? 0);
 }
