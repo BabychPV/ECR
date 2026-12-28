@@ -291,6 +291,64 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// A report of one document without a month reads its own results, not those of others: calc.CalculationResult is the biggest table the views read, and
+    /// with the month first in the key of the index a document alone could not be looked for.
+    /// </summary>
+    [Fact]
+    public async Task A_report_of_a_document_without_a_month_does_not_read_the_results_of_others()
+    {
+        const int results = 300;
+        const int others = 20_000;
+        var doc = await FirstAsync(LivePeriod);
+        await GrowAsync(doc, results);
+        var other = await SecondAsync(LivePeriod);
+        var code = $"F169{Guid.NewGuid():N}"[..16].ToUpperInvariant();
+        string[] reports = ["ResultId, Value, OutputCode, RunFinishedAt", "ResultId, Value, SheetNameL10n, RowNameL10n, PermitNumber"];
+        var before = new List<Dictionary<string, long>>();
+        foreach (var columns in reports)
+        {
+            before.Add(await ReadOfResultsAsync(columns));
+        }
+
+        try
+        {
+            await ExecuteAsync($"""
+                INSERT INTO calc.CalculationResult
+                    (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, SubstanceEntryId, OutputCode, Value, UnitId, TableInstanceId)
+                SELECT NEXT VALUE FOR calc.CalculationResultSeq, s.CalculationRunId, s.MethodologyVersionId, s.PeriodKey, s.DocumentId, CONCAT(N'{code}_', n.No),
+                       s.SubstanceEntryId, s.OutputCode, n.No, s.UnitId, s.TableInstanceId
+                  FROM (SELECT TOP (1) * FROM calc.CalculationResult WHERE PeriodKey = {LivePeriod} AND DocumentId = {other.DocumentId}) AS s
+                 CROSS JOIN (SELECT TOP ({others}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS No FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
+                UPDATE STATISTICS calc.CalculationResult;
+                """);
+
+            foreach (var (columns, less) in reports.Zip(before))
+            {
+                var more = await ReadOfResultsAsync(columns);
+                Assert.True(
+                    more.Values.Sum() - less.Values.Sum() <= others / 10,
+                    $"{columns}: {results} results shown, rows read {Most(less)}; beside {others} results of others {Most(more)}");
+            }
+        }
+        finally
+        {
+            // The other tests of the class count what is read of this table.
+            await ExecuteAsync($"""
+                DELETE FROM calc.CalculationResult WHERE PeriodKey = {LivePeriod} AND DocumentId = {other.DocumentId} AND SourceRowKey LIKE N'{code}[_]%';
+                UPDATE STATISTICS calc.CalculationResult;
+                """);
+        }
+
+        async Task<Dictionary<string, long>> ReadOfResultsAsync(string columns)
+        {
+            var (_, steps) = await CostAsync(columns, doc.DocumentId, results);
+            var read = steps.Where(s => s.Key.Contains(" [CalculationResult] ", StringComparison.Ordinal)).ToDictionary();
+            Assert.NotEmpty(read);
+            return read;
+        }
+    }
+
     private static LocalizedText Named(string name)
         => new(Languages.ToDictionary(language => language, language => $"{name} {language}"));
 

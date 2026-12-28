@@ -2040,8 +2040,9 @@ GO
 -- а не міграція (поза моделлю EF). ✎ 2026-11-12 CRY01: Kind і TableInstanceId — у КЛЮЧІ (раніше Kind не було,
 -- TableInstanceId — в INCLUDE, D-401): сторінка огляду за рік шукає до виходів однієї таблиці (синтетика:
 -- 3 671 → 768 читань), а не читає всі числа документа. Перебудова наявного індексу — DROP_EXISTING, офлайн.
+-- ✎ 2026-12-28: DocumentId — перший, PeriodKey — другий: звіт за документом без місяця не читає всю таблицю.
 CREATE INDEX IX_CalculationResult_DocRun
-    ON calc.CalculationResult (PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId)
+    ON calc.CalculationResult (DocumentId, PeriodKey, CalculationRunId, Kind, TableInstanceId)
     INCLUDE (MethodologyVersionId, OutputCode, SourceRowKey, Value, UnitId, SubstanceEntryId)
     ON ps_ByPeriodKey(PeriodKey);
 GO

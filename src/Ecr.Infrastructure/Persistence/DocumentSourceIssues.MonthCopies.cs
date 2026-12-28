@@ -137,7 +137,7 @@ internal sealed partial class DocumentSourceIssues
                                                  AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
                                                                   WHERE own.Status = N'Current' AND own.ProjectId = d.ProjectId AND own.PeriodKey = y.Y * 100 + n.N
                                                                     AND own.DocumentId = y.D)) AS cr
-                                 INNER LOOP JOIN calc.CalculationResult AS own WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                                 INNER LOOP JOIN calc.CalculationResult AS own WITH (FORCESEEK (IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)))
                                        ON own.PeriodKey = cr.PeriodKey AND own.DocumentId = y.D AND own.CalculationRunId = cr.Id) AS res
                                ON pg.PeriodKey = res.PeriodKey AND pg.Id = res.TableInstanceId AND pg.D = res.D AND pg.Routed = 0)
                                ON rd.TableDefId = pg.T AND rd.RowKey = res.SourceRowKey)

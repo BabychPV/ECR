@@ -2549,6 +2549,7 @@ Enterprise; Standard і Express переписують таблицю. Коже�
 |---|---|---|---|---|
 | `IX_CalculationResult_DocRun` (R5-Q1-02, `47e92166`, після RC16) | `07-partition-tables.sql` | `(PeriodKey, DocumentId, CalculationRunId)` з INCLUDE (`MethodologyVersionId`, `OutputCode`, `SourceRowKey`, `Value`, `UnitId`, `SubstanceEntryId`), вирівняний по `ps_ByPeriodKey`: за обсягом близький до самої таблиці | **офлайн** (гілки `ONLINE` у скрипті немає) | офлайн |
 | `IX_CalculationResult_DocRun`, ключ CRY01 (✎ 2026-11-12) | `07-partition-tables.sql` | `DROP_EXISTING` у `(PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId)`, INCLUDE без `TableInstanceId`: **перебудова** наявного індексу — один раз на кожній базі, оновлюваній з версії до CRY01 (заміняє перебудову D-401) | **офлайн** | офлайн |
+| `IX_CalculationResult_DocRun`, документ перший (✎ 2026-12-28, пачка 23) | `07-partition-tables.sql` | `DROP_EXISTING` у `(DocumentId, PeriodKey, CalculationRunId, Kind, TableInstanceId)`, INCLUDE той самий: **перебудова** наявного індексу - один раз на кожній базі, оновлюваній з пачки 22 чи старішої (база до CRY01 перебудовується відразу сюди, теж один раз). Звіт за документом без місяця більше не читає всю таблицю. На час перебудови потрібне місце на другий такий індекс, а в `tempdb` - на сортування | **офлайн** | офлайн |
 | `IX_CalculationResult_Version` (`f7eda9da`, є в RC16) | `07-partition-tables.sql` | `(MethodologyVersionId, PeriodKey)` з INCLUDE (`CalculationRunId`, `DocumentId`), вирівняний по `ps_ByPeriodKey` | **офлайн** | офлайн |
 | `IX_CalculationResult_Run`, `IX_CalculationStep_Run`, `IX_CalculationInput_Run` (✎ 2026-11-20, `D-560`, PSS-01) | `07-partition-tables.sql` | `(CalculationRunId)` на трьох таблицях, вирівняні по `ps_ByPeriodKey`, PAGE: видалення прогону й перевірка FK при видаленні рядка `calc.CalculationRun` (п. 4.2). Вузькі (~20 байт на рядок), але побудова читає всю таблицю: стенд Land — `calc.CalculationStep` 45,9 ГБ / 11,7 млн рядків | `ONLINE = ON` (гілка за `EngineEdition` 3, 5, 8) | офлайн: запис у таблицю чекає до кінця побудови |
 | `IX_CalculationResult_Substance`, `IX_CalculationStep_Substance` (✎ 2026-11-30, calc-speedup-2 AC-3) | `07-partition-tables.sql` | `(SubstanceEntryId)` з фільтром `SubstanceEntryId IS NOT NULL`, вирівняні по `ps_ByPeriodKey`, PAGE: перевірка посилань при видаленні довідника. Побудова один раз читає всю таблицю (на стенді Land `calc.CalculationStep` — найбільша таблиця бази). Фільтрований індекс: запис у ці таблиці з `sqlcmd` — лише з `-I` | `ONLINE = ON` (гілка за `EngineEdition` 3, 5, 8) | офлайн: запис у таблицю чекає до кінця побудови |
@@ -2561,7 +2562,7 @@ Enterprise; Standard і Express переписують таблицю. Коже�
 визначає для `IX_CalculationResult_DocRun`/`IX_CalculationResult_Version`: `CREATE NONCLUSTERED INDEX` іде без
 `WITH (ONLINE = ON)` і на Enterprise теж (виняток — три індекси `*_Run` `D-560`, з гілкою `ONLINE`). Кожен індекс
 будується **один раз** — на першому оновленні бази, де його ще немає (`IF NOT EXISTS`):
-`IX_CalculationResult_DocRun` — на кожній базі, оновлюваній з RC16 чи старішої версії;
+`IX_CalculationResult_DocRun` — на кожній базі, оновлюваній з RC16 чи старішої версії (його перебудови - окремі рядки таблиці);
 `IX_CalculationResult_Version` — лише на базі, старішій за RC16; індекси `*_Run` — на кожній базі, оновлюваній з
 версії до `D-560`. До `D-560` історія прогонів не видалялася (ЗБР-1), тож таблиці тримають усю історію, і
 тривалість росте з її обсягом; після першого прибирання (п. 4.2) вони в рази менші. `sqlcmd` кроку 2
@@ -3290,6 +3291,11 @@ dotnet ef migrations script 20261226170000_SP01ReadIndexes 20261225230000_FD01Fo
 2. Виконайте скрипт і збережіть його вивід: у ньому перелік налаштувань, які зникають.
    ```powershell
    sqlcmd -S <сервер> -d <база> -E -b -I -f 65001 -i migration-back.sql -o migration-back.log
+   ```
+   Потім приберіть індекс результатів розрахунку. У новій версії в нього інший порядок колонок; скрипт попередньої версії цього не помічає й лишив би його
+   таким, а її запити, які називають колонки індексу, відмовляли б. Коли індексу немає, крок 4 будує його заново у старому порядку (офлайн, п. 8.2):
+   ```sql
+   DROP INDEX IF EXISTS IX_CalculationResult_DocRun ON calc.CalculationResult;
    ```
    Від цього кроку до кінця кроку 4 служби не запускайте: подання звітів і тригери нової версії читають колонки, яких уже немає
    (помилка 207), а подання результатів розрахунку шукають за індексом, якого вже немає (помилка 308). Звіти SSRS у цей час теж не відкривайте:

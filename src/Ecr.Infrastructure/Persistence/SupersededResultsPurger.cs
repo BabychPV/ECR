@@ -517,7 +517,7 @@ internal sealed partial class SupersededResultsPurger(
                 }
 
                 // ⚠ Для результатів документного прогону - ще DocumentId: seek по IX_CalculationResult_DocRun
-                // (PeriodKey, DocumentId, CalculationRunId). Кроки й входи цього індексу не мають - кластерне вікно.
+                // (DocumentId, PeriodKey, CalculationRunId). Кроки й входи цього індексу не мають - кластерне вікно.
                 var where = new StringBuilder($"t.CalculationRunId IN ({ids})");
                 if (group.Key.DocumentId is { } documentId && table == ResultTable)
                 {
