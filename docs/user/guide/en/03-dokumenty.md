@@ -24,9 +24,9 @@ The list shows the reports of your projects for the selected year. One document 
    - the counter button “Needs recalculation” — the number of documents that need recalculation.
 4. The row of counters: “Draft”, “Partly submitted”, “Submitted”, “Approved”, “With issues” (in the example: 1 document partly submitted and 1 with issues).
 5. At the right above the table — the switch between “Table” and “Board”.
-6. “Month cells” — the key to the colored cells, described below.
+6. “Period boxes” — the key to the colored cells, described below.
 
-## 3.2. The table and the month cells
+## 3.2. The table and the period boxes
 
 The table columns:
 
@@ -39,7 +39,7 @@ The table columns:
 - “Version” — the template version;
 - the eye icon — quick look (section 3.4).
 
-Each month cell shows the state of that month. The explanations are given above the table:
+Each period box shows the state of that period: of a month, or of a quarter or the whole year in a project that has those. The explanations are given above the table:
 
 - “Open”;
 - “Late (flagged)”;
