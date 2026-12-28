@@ -211,7 +211,11 @@ export function LanguageSwitcher(): JSX.Element | null {
 }
 
 /** Prefixes of query keys whose responses contain localized server text (CL-29). */
-const LOCALIZED_QUERY_KEYS: readonly (readonly string[])[] = [['health'], ['jobs'], ['jobs-summary'], ['job']];
+const LOCALIZED_QUERY_KEYS: readonly (readonly string[])[] = [
+  ['health'], ['jobs'], ['jobs-summary'], ['job'],
+  // The structure of a template version: the symbols of the units of its columns.
+  ['templates', 'version'],
+];
 
 /** Applies the chosen language: remembers the choice and fetches the catalog (`D-134`). */
 function applyLanguage(value: string, queryClient: QueryClient): void {
