@@ -294,3 +294,28 @@ describe('C1-01 · приховані сітки «одна таблиця» н�
     stop();
   });
 });
+
+/** F337: a recalculation of the year changes what a table of source events shows in the month on the screen, whose period is another one. */
+describe('invalidateSlices with a table of source events', () => {
+  it('re-reads the month on the screen; an ordinary table of another period stays', async () => {
+    const January = 209901;
+    const months = [{ periodKey: January, tableInstanceId: 1 }, { periodKey: 209903, tableInstanceId: 3 }];
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['document-tables', DocumentId, January], [
+      { sheetDefId: 1, tableInstanceId: 1, monthInstances: months }, { sheetDefId: 1, tableInstanceId: 2, monthInstances: null },
+    ]);
+    const reads: number[] = [];
+    const stops = [3, 4].map((id) =>
+      new QueryObserver(client, {
+        queryKey: queryKeys.slices.one(id, 209903),
+        queryFn: () => { reads.push(id); return Promise.resolve(id); },
+      }).subscribe(() => undefined));
+    await vi.waitFor(() => expect(reads).toHaveLength(2));
+    reads.length = 0;
+
+    await invalidateSlices(client, { documentId: DocumentId, periodKey: January });
+
+    expect(reads).toEqual([3]);
+    stops.forEach((stop) => stop());
+  });
+});

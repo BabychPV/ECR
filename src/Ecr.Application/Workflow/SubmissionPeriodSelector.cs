@@ -117,6 +117,35 @@ public static class SubmissionPeriodSelector
     }
 
     /// <summary>
+    /// The months of a sheet that has no month columns but has a table of source events, which holds its own rows in every month. An entry has
+    /// no column: it is the state of the sheet in that month and nothing else.
+    /// </summary>
+    /// <param name="calendar">Calendar of the project with the states of the sheet.</param>
+    /// <param name="sheet">Sheet.</param>
+    /// <param name="year">Year on screen.</param>
+    /// <param name="eventTables">Tables of source events.</param>
+    /// <param name="canReadTable">Whether the reader sees a table.</param>
+    public static IReadOnlyList<MonthColumnStatusDto> EventTableMonths(
+        SubmissionCalendar calendar, SheetDef sheet, int year, IReadOnlySet<int> eventTables, Func<int, bool> canReadTable)
+    {
+        ArgumentNullException.ThrowIfNull(calendar);
+        ArgumentNullException.ThrowIfNull(sheet);
+        ArgumentNullException.ThrowIfNull(eventTables);
+        ArgumentNullException.ThrowIfNull(canReadTable);
+
+        var table = sheet.Tables.Where(t => !t.IsDeleted && eventTables.Contains(t.Id) && canReadTable(t.Id)).OrderBy(t => t.Ordinal).FirstOrDefault();
+        return table is null
+            ? []
+            :
+            [
+                .. calendar.Periods
+                    .Where(p => p.PeriodKey / 100 == year && p.PeriodKey % 100 is >= 1 and <= 12)
+                    .OrderBy(p => p.PeriodKey)
+                    .Select(p => new MonthColumnStatusDto(table.Id, string.Empty, (byte)(p.PeriodKey % 100), p.PeriodKey, p.SheetStatus)),
+            ];
+    }
+
+    /// <summary>
     /// ✎ W15z M4: місяць кожної місячної колонки аркуша — факт шаблону (<c>IsMonthColumn</c>/<c>MonthNumber</c>), без
     /// календаря: річний проєкт (HSE400, <c>PeriodKind.Yearly</c>) статусів <see cref="MonthColumns"/> не має, а посилання на
     /// місяць його річного документа мусить знайти колонку. Схована таблиця (S6) не віддається.

@@ -10,6 +10,7 @@ import { useTableStatus } from '@/features/documents/api';
 import { attentionForPeriod, useAttentionFocus, useTableAttention, type TableAttention } from '@/features/grid/rowAttentionStore';
 import { formatDateOnly } from '@/shared/format/dateOnly';
 import { usePeriodName } from '@/features/documents/documentPeriod';
+import { periodOfTable, type PageTable } from '@/features/documents/tablesByMonth';
 import { yearLabel } from '@/features/documents/yearLayout';
 import { t } from '@/shared/i18n';
 import { keptRead } from '@/shared/ui/keptRead';
@@ -118,7 +119,7 @@ export interface DocumentInspectorProps {
    */
   readonly yearLayout?: boolean;
   /** Document structure from `GET …/tables` — ONLY tables visible to the person. */
-  readonly tables: readonly DocumentTableDto[];
+  readonly tables: readonly PageTable[];
   /** Issues of the last validation; `null` — not validated. */
   readonly messages: readonly ValidationFindingDto[] | null;
   /** Navigate to the issue address (`FR-5.6`) — the same action as on the page. */
@@ -152,7 +153,7 @@ export interface DocumentInspectorProps {
   /** Sheet states of the page month: missing inputs of a submitted sheet are not issues. */
   readonly sheetStates?: Readonly<Record<string, string>> | undefined;
   /** ✎ D-584: navigate to a table row/cell (calculation reasons, required cells). */
-  readonly onRevealCell?: ((tableInstanceId: number, rowKey: string, columnCode: string | null) => void) | undefined;
+  readonly onRevealCell?: ((tableInstanceId: number, rowKey: string, columnCode: string | null, month?: number) => void) | undefined;
   /**
    * "Open HSE400" of the month — the source template document (`templateCode` from the server; `null` — any document source);
    * `false` — document not found.
@@ -387,7 +388,7 @@ export function DocumentInspector({
         onSelectFinding(target.finding);
         break;
       case 'cell':
-        onRevealCell?.(target.tableInstanceId, target.rowKey, target.columnCode);
+        onRevealCell?.(target.tableInstanceId, target.rowKey, target.columnCode, target.periodKey);
         break;
       case 'source':
         onOpenSource?.(target.documentId, target.periodKey);
@@ -434,11 +435,13 @@ export function DocumentInspector({
 
   const cell = useInspectedCell();
   const cellTable =
-    cell === null || cell.periodKey !== periodKey
+    cell === null
       ? undefined
-      : tables.find((table) => table.tableInstanceId === cell.tableInstanceId);
+      : tables.find((table) => table.tableInstanceId === cell.tableInstanceId && periodOfTable(table, periodKey) === cell.periodKey);
   // ⛔ A cell of another document, period or a table that is not here is not this cell.
   const shownCell = cellTable === undefined ? null : cell;
+  // F337: a cell of a table of source events has the history and the state of its own month.
+  const cellPeriod = shownCell?.periodKey ?? periodKey;
   // ✎ UAT 08.11 (d5) / DOCUX 27.11: "<row, as in the formula bar> · Column: <name>".
   const shownAddress =
     shownCell === null
@@ -588,7 +591,7 @@ export function DocumentInspector({
             <Tabs.Panel value="info" className="ecr-insp-body">
               <InfoTab
                 documentId={documentId}
-                periodKey={periodKey}
+                periodKey={cellPeriod}
                 cell={shownCell}
                 table={cellTable}
                 {...(yearLayout ? { year: { messages } } : {})}
@@ -843,7 +846,7 @@ function HistoryTab({
       </Box>
 
       {effective === 'cell' ? (
-        <CellHistory documentId={documentId} periodKey={periodKey} cell={cell} />
+        <CellHistory documentId={documentId} periodKey={cell?.periodKey ?? periodKey} cell={cell} />
       ) : (
         <SheetLog documentId={documentId} periodKey={periodKey} sheet={sheet} onOpenCell={onOpenCell} year={yearLayout} />
       )}

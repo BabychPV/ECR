@@ -21,7 +21,7 @@ export type TableStatus = components['schemas']['TableStatusDto'];
  * client code for exactly the `/api/v1/…` literals together with a function nearby; a prefix extracted into a
  * helper would make the action "unreachable from the UI" for the guard.
  */
-function tableStatus(documentId: number, periodKey: number): Promise<TableStatus[]> {
+export function tableStatus(documentId: number, periodKey: number): Promise<TableStatus[]> {
   return apiFetch<TableStatus[]>(
     `/api/v1/documents/${String(documentId)}/tables/status?periodKey=${String(periodKey)}`,
   );

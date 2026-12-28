@@ -1,7 +1,8 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useMediaQuery } from '@mantine/hooks';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useTableStatus } from '@/features/documents/api';
+import { tableStatus, useTableStatus } from '@/features/documents/api';
+import { tableStatusKey } from '@/features/documents/tableStatusKey';
 import { usePeriodName } from '@/features/documents/documentPeriod';
 import { headSlotRef } from '@/features/documents/header/headSlots';
 import { countByTable, issuesOfSheet } from '@/features/calculationIssues/calculationIssuesModel';
@@ -21,6 +22,7 @@ import { Icon, tableName } from './tableNavigatorParts';
 import { TableNavigator } from './TableNavigatorSlot';
 import { buildTableTree, findByKey, lastTableStorageKey, resolveTable, tableUrlKey } from './tableTreeModel';
 import type { DocumentTableDto } from '@/api/types';
+import { isByMonth, periodOfTable } from '@/features/documents/tablesByMonth';
 import { publishShownTable } from './shownTable';
 import { PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
@@ -109,6 +111,13 @@ export function SheetWorkspace({
   const [tableKey, setTableKey] = useUrlState('table');
   const [fullParam, setFullParam] = useUrlState(FullParam);
   const status = useTableStatus(documentId, periodKey);
+  // F337: what is filled in and wrong in a table of source events is counted for the month it shows.
+  const eventMonth = tables.map((table) => periodOfTable(table, periodKey)).find((own) => own !== periodKey) ?? null;
+  const monthStatus = useQuery({
+    queryKey: tableStatusKey(documentId, eventMonth ?? periodKey),
+    queryFn: () => tableStatus(documentId, eventMonth ?? periodKey),
+    enabled: eventMonth !== null,
+  });
   const periodName = usePeriodName();
   // LIVE-REFRESH B2/B3: "Refresh" (Shift+F5) and the polite banner about other users' changes on this sheet.
   const live = useSheetLiveRefresh({ documentId, periodKey, tables });
@@ -135,7 +144,13 @@ export function SheetWorkspace({
   const navigatorOpen = narrow ? openNarrow : !hiddenWide;
   const full = fullParam === '1' && view !== 'all';
 
-  const items = useMemo(() => buildTableTree(tables, status.data), [tables, status.data]);
+  const statuses = useMemo(() => {
+    if (eventMonth === null || status.data === undefined) return status.data;
+    const events = new Set(tables.filter(isByMonth).map((table) => table.tableDefId));
+
+    return [...status.data.filter((row) => !events.has(row.tableDefId)), ...(monthStatus.data ?? []).filter((row) => events.has(row.tableDefId))];
+  }, [eventMonth, status.data, monthStatus.data, tables]);
+  const items = useMemo(() => buildTableTree(tables, statuses), [tables, statuses]);
 
   // AN-69: "rows without a rule" marks in the tree. A sheet is the original or one copy, so the copy is taken from the tables;
   // the request is the same as in the page panel (one key - one request), a read error here silently means no marks.
@@ -171,7 +186,7 @@ export function SheetWorkspace({
   const selected = resolveTable(tableKey, tables, {
     remembered: pinned?.sheet === sheetIdentity ? pinned.key : remembered,
     issueCounts,
-    statuses: status.data,
+    statuses,
   });
   const selectedId = selected?.tableInstanceId;
   const hintsReady = !status.isPending && !issuesQuery.isPending;
@@ -457,7 +472,7 @@ export function SheetWorkspace({
                 {full && <span ref={headSlotRef.changesFull} style={{ display: 'contents' }} />}
                 {full && (
                   <span className="ecr-full-context" data-testid="sheet-full-context">
-                    {sheetName} · {periodName(periodKey)}
+                    {sheetName} · {periodName(selected === undefined ? periodKey : periodOfTable(selected, periodKey))}
                   </span>
                 )}
                 <GridKeyHint readOnly={readOnly} />

@@ -49,6 +49,8 @@ export interface GridFormulaBarProps {
    * `ownerPeriodKey` = the period of its month; another column gives `null`. Not set means `null` for all (as before).
    */
   readonly columnMonths?: ReadonlyMap<string, MonthOfColumn>;
+  /** The rows belong to the month `periodKey` whatever their columns (a table of source events). */
+  readonly ownMonth?: boolean;
   /** ✎ DOCUX: value display by the same rule as the cell (`Lookup` shows the record name, not the id). */
   readonly displayOf?: (columnCode: string, value: unknown) => string | null;
   /** Cells of a submitted month whose value isn't the submitted one any more. */
@@ -86,7 +88,7 @@ export function GridFormulaBar(props: GridFormulaBarProps): JSX.Element {
     publishInspectedCell({
       tableInstanceId: props.tableInstanceId,
       periodKey: props.periodKey,
-      ownerPeriodKey: props.columnMonths?.get(model.columnCode)?.periodKey ?? null,
+      ownerPeriodKey: props.columnMonths?.get(model.columnCode)?.periodKey ?? (props.ownMonth === true ? props.periodKey : null),
       rowKey: model.rowKey,
       rowLabel: model.rowLabel,
       columnCode: model.columnCode,

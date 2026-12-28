@@ -49753,6 +49753,11 @@ export interface components {
              * @description Стеля кількості рядків; `null` — без стелі.
              */
             maxDynamicRows: null | number;
+            /**
+             * @description Source events are written into this table of a year document, each into the month it happened in, so every month has its own rows: the
+             *     months that already have an instance and that the reader may see. `null` - an ordinary table, the same for the whole year.
+             */
+            monthInstances?: null | components["schemas"]["TableMonthInstanceDto"][];
             permitBinding?: null | components["schemas"]["DocumentTablePermitBindingDto"];
             rowExclusion?: null | components["schemas"]["TableRowExclusionDto"];
             /** @description Код аркуша; він же ключ у `DocumentSummary.SheetStates`. */
@@ -64718,6 +64723,19 @@ export interface components {
          * @enum {unknown}
          */
         TableLayoutKind: "MonthsInColumns" | "MonthsInRows" | "Static" | "PerPeriodInstance";
+        /** @description A month of a table that has its own rows in every month. */
+        TableMonthInstanceDto: {
+            /**
+             * Format: int32
+             * @description Month.
+             */
+            periodKey: number;
+            /**
+             * Format: int64
+             * @description The table in that month.
+             */
+            tableInstanceId: number;
+        };
         /** @description doc-server-paging (PR 1): Options `Documents:Paging` and the page size derived for one table. */
         TablePagingDto: {
             /**

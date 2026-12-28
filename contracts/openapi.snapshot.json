@@ -15046,6 +15046,16 @@
               "integer"
             ]
           },
+          "monthInstances": {
+            "description": "Source events are written into this table of a year document, each into the month it happened in, so every month has its own rows: the\nmonths that already have an instance and that the reader may see. `null` - an ordinary table, the same for the whole year.",
+            "items": {
+              "$ref": "#/components/schemas/TableMonthInstanceDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "permitBinding": {
             "oneOf": [
               {
@@ -46981,6 +46991,26 @@
           "Static",
           "PerPeriodInstance"
         ]
+      },
+      "TableMonthInstanceDto": {
+        "description": "A month of a table that has its own rows in every month.",
+        "properties": {
+          "periodKey": {
+            "description": "Month.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "tableInstanceId": {
+            "description": "The table in that month.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "periodKey",
+          "tableInstanceId"
+        ],
+        "type": "object"
       },
       "TablePagingDto": {
         "description": "doc-server-paging (PR 1): Options `Documents:Paging` and the page size derived for one table.",

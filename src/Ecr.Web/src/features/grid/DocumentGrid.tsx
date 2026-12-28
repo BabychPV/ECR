@@ -426,6 +426,9 @@ interface DocumentGridProps {
    */
   sheetState?: string | undefined;
 
+  /** F337: the rows are of the month `periodKey` and no other (a table of source events in a year document). */
+  ownMonth?: boolean;
+
   /**
    * Whether the user adds rows.
    *
@@ -589,6 +592,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     periodEnd = null,
     readOnly: pageReadOnly,
     sheetState,
+    ownMonth = false,
     allowsDynamicRows,
     maxDynamicRows,
     navigateTo = null,
@@ -1989,9 +1993,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       order: tableInstanceId,
       labelOffset: labeledForNeeds ? 1 : 0,
       // ✎ DOCUX L9: the column month — so that "Submit: April" counts only its own empty cells.
-      cells: needsCells.map((cell) => ({ ...cell, ownerPeriodKey: columnMonths.get(cell.columnCode)?.periodKey ?? null })),
+      cells: needsCells.map((cell) => ({ ...cell, ownerPeriodKey: columnMonths.get(cell.columnCode)?.periodKey ?? (ownMonth ? periodKey : null) })),
     });
-  }, [needsCells, tableInstanceId, tableDefId, periodKey, labeledForNeeds, columnMonths]);
+  }, [needsCells, tableInstanceId, tableDefId, periodKey, labeledForNeeds, columnMonths, ownMonth]);
   useEffect(() => () => clearNeedsInput(tableInstanceId, periodKey), [tableInstanceId, periodKey]);
   useEffect(() => installNeedsInputKeys(), []);
   const needsHeader = useMemo(
@@ -4165,6 +4169,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           labelProp={RowLabelProp}
           pending={pending}
           columnMonths={columnMonths}
+          ownMonth={ownMonth}
           displayOf={displayOf}
           changedSince={changedSince}
         />

@@ -26,6 +26,8 @@ export interface SheetLogTarget {
   readonly tableCode: string;
   readonly rowKey: string;
   readonly columnCode: string;
+  /** Month of the edit. */
+  readonly periodKey?: number;
 }
 
 /** /** How many characters of a process comment are shown in the row (the full text is in `title`). */
@@ -339,7 +341,7 @@ function CellEditRow({
         type="button"
         className="ecr-insp-hist ecr-insp-hist-open"
         title={`${t('document.validationGoTo')}: ${addressChip(rowKey, columnCode)}`}
-        onClick={() => onOpenCell({ sheetCode, tableCode, rowKey, columnCode })}
+        onClick={() => onOpenCell({ sheetCode, tableCode, rowKey, columnCode, ...(month === null ? {} : { periodKey: item.periodKey }) })}
       >
         {body}
       </button>

@@ -91,6 +91,8 @@ interface DocumentActionBarProps {
   readonly decideMonth?: number | null;
   /** The month chosen in the address of the page (yearly document); absent — the bar keeps its own choice. */
   readonly monthInAddress?: MonthInAddress | null;
+  /** The month the header names (year document): a table of source events shows the same one. */
+  readonly onShownMonth?: ((periodKey: number) => void) | undefined;
   /** ✎ D-6: `?decide` was applied (or the sheet changed) — the page removes it from the address. */
   readonly onDecideConsumed?: () => void;
   /** ✎ B143 (B75): a template without submission and approval — no state chip and no process row («Nothing to do»). */
@@ -148,6 +150,7 @@ export function DocumentActionBar({
   yearLayout = false,
   decideMonth = null,
   monthInAddress = null,
+  onShownMonth,
   onDecideConsumed,
   workflowOff = false,
   periods = NoPeriods,
@@ -231,6 +234,9 @@ export function DocumentActionBar({
       actions.monthBanner?.periodKey ??
       (actions.monthStates.some((m) => m.periodKey === periodKey) ? periodKey : (actions.monthStates[0]?.periodKey ?? null)))
     : periodKey;
+  useEffect(() => {
+    if (month.active && shownMonth !== null) onShownMonth?.(shownMonth);
+  }, [month.active, shownMonth, onShownMonth]);
   const shownStatus: string | null = month.active
     ? (actions.monthStates.find((m) => m.periodKey === shownMonth)?.status ?? null)
     : state;
