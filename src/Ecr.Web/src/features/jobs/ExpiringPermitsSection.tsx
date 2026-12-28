@@ -5,6 +5,7 @@ import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { formatCount } from '@/shared/format/plural';
 import { permitHref } from '@/features/permits/list/permitsListModel';
+import { keptRead } from '@/shared/ui/keptRead';
 import { MyTasksSection } from './MyTasksSection';
 import { permitTaskItems, usePermitTasks, type PermitTaskItem } from './usePermitTasks';
 
@@ -12,7 +13,8 @@ import { permitTaskItems, usePermitTasks, type PermitTaskItem } from './usePermi
  * F295 (was AC-22): the "Permits to renew" block of the "My tasks" drawer - the ended permits on top, then the nearest end.
  *
  * Whose task it is, what is used and what is replaced is decided by the server; the block shows nothing to who may not renew permits, and
- * nothing when all is in order. A failure is visible with a retry, like in the neighbouring blocks: the button counts these rows.
+ * nothing when all is in order. A failure is visible with a retry, like in the neighbouring blocks: the button counts these rows. A list that
+ * could not be read again stays under the notice (F322); a refusal takes it away.
  */
 export function ExpiringPermitsSection({
   opened,
@@ -25,7 +27,8 @@ export function ExpiringPermitsSection({
   const { mine, query: tasks } = usePermitTasks(opened);
   if (!mine) return null;
 
-  if (tasks.error !== null) {
+  const { lost, notice } = keptRead(tasks);
+  if (lost !== null) {
     return (
       <Text size="sm" c="dimmed" mb="md" role="alert" data-testid="my-tasks-permits-error">
         {t('myTasks.permits.error')}{' '}
@@ -37,7 +40,7 @@ export function ExpiringPermitsSection({
   }
 
   const items = permitTaskItems(tasks.data);
-  if (items.length === 0) return null;
+  if (items.length === 0) return notice;
   const more = tasks.data?.hasMore === true;
 
   return (
@@ -46,6 +49,7 @@ export function ExpiringPermitsSection({
       title={t('myTasks.permits.title')}
       count={`${String(items.length)}${more ? '+' : ''}`}
     >
+      {notice}
       {items.map((item) => (
         <Card withBorder padding="xs" key={item.id} data-expiring-permit={item.id}>
           <Group justify="space-between" wrap="nowrap" gap="xs">

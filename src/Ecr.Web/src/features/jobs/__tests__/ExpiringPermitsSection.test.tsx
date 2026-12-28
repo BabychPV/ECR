@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -32,7 +32,7 @@ const task = (id: number, number: string, endsInDays: number) => ({
 
 const due = [task(4, 'KZ-ENDED', -12), task(5, 'KZ-TODAY', 0), task(3, 'KZ-10', 10)];
 
-function show(answer: unknown, options: { status?: number; onNavigate?: () => void } = {}): void {
+function show(answer: unknown, options: { status?: number; onNavigate?: () => void } = {}): QueryClient {
   vi.stubGlobal(
     'fetch',
     vi.fn((input: RequestInfo | URL) => {
@@ -46,15 +46,18 @@ function show(answer: unknown, options: { status?: number; onNavigate?: () => vo
       );
     }),
   );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <MantineProvider theme={testTheme}>
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider client={client}>
         <MemoryRouter>
           <ExpiringPermitsSection opened onNavigate={options.onNavigate} />
         </MemoryRouter>
       </QueryClientProvider>
     </MantineProvider>,
   );
+
+  return client;
 }
 
 const block = (): Element | null => document.querySelector('[data-testid="my-tasks-permits"]');
@@ -164,6 +167,33 @@ describe('ExpiringPermitsSection (F295)', () => {
 
     show({ title: 'failed' }, { status: 500 });
     await waitFor(() => expect(document.querySelector('[data-testid="my-tasks-permits-error"][role="alert"]')).not.toBeNull());
+  });
+
+  it('keeps the list under a notice when it could not be read again; a refusal takes it away (F322)', async () => {
+    const client = show({ items: due, hasMore: false });
+    await waitFor(() => expect(block()).not.toBeNull());
+    const rows = (): number => document.querySelectorAll('[data-expiring-permit]').length;
+    const notices = (): number => document.querySelectorAll('[data-not-read-again]').length;
+    const failure = (): Element | null => document.querySelector('[data-testid="my-tasks-permits-error"]');
+    expect(notices()).toBe(0);
+
+    const fail = async (status: number): Promise<void> => {
+      vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(
+        JSON.stringify({ title: 'Ill', status, errorCode: 'ECR-SYS-0500', correlationId: 'c' }),
+        { status, headers: { 'Content-Type': 'application/json' } },
+      ))));
+      await act(() => client.refetchQueries());
+    };
+
+    await fail(503);
+    await waitFor(() => expect(notices()).toBe(1));
+    expect(rows()).toBe(due.length);
+    expect(failure()).toBeNull();
+
+    await fail(403);
+    await waitFor(() => expect(failure()).not.toBeNull());
+    expect(rows()).toBe(0);
+    expect(notices()).toBe(0);
   });
 
   it('leaves the mark of the Permits page at 120 days', () => {
