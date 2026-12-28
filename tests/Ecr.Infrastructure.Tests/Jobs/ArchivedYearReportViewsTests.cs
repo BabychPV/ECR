@@ -105,37 +105,46 @@ public sealed partial class ArchivedYearReportViewsTests(SqlServerFixture sql)
 
         // 5. Права: обліковий запис SSRS читає архівний рік КРІЗЬ вʼюху (ланцюг власності), а arc.* напряму — ні.
         await ArchiveAsync(doc.ProjectId);
-        await using (var connection = new SqlConnection(sql.ConnectionString))
+        try
         {
-            await connection.OpenAsync();
-            await RunAsync(connection, """
-                IF USER_ID(N'rpt_probe') IS NULL CREATE USER rpt_probe WITHOUT LOGIN;
-                ALTER ROLE rpt_reader ADD MEMBER rpt_probe;
-                """);
-            await RunAsync(connection, "EXECUTE AS USER = N'rpt_probe';");
-            try
+            await using (var connection = new SqlConnection(sql.ConnectionString))
             {
-                await using var read = connection.CreateCommand();
-                read.CommandText =
-                    $"SELECT COUNT(*) FROM rpt.[{stable}] WHERE _DocumentId = {doc.DocumentId} AND _PeriodKey = {Period} "
-                    + $"AND _IsArchived = 1 AND [{column}] = 5.25";
-                Assert.Equal(1, Convert.ToInt32(await read.ExecuteScalarAsync(), CultureInfo.InvariantCulture));
+                await connection.OpenAsync();
+                await RunAsync(connection, """
+                    IF USER_ID(N'rpt_probe') IS NULL CREATE USER rpt_probe WITHOUT LOGIN;
+                    ALTER ROLE rpt_reader ADD MEMBER rpt_probe;
+                    """);
+                await RunAsync(connection, "EXECUTE AS USER = N'rpt_probe';");
+                try
+                {
+                    await using var read = connection.CreateCommand();
+                    read.CommandText =
+                        $"SELECT COUNT(*) FROM rpt.[{stable}] WHERE _DocumentId = {doc.DocumentId} AND _PeriodKey = {Period} "
+                        + $"AND _IsArchived = 1 AND [{column}] = 5.25";
+                    Assert.Equal(1, Convert.ToInt32(await read.ExecuteScalarAsync(), CultureInfo.InvariantCulture));
 
-                await using var direct = connection.CreateCommand();
-                direct.CommandText = "SELECT COUNT(*) FROM arc.CellValue";
-                var denied = await Assert.ThrowsAsync<SqlException>(() => direct.ExecuteScalarAsync());
-                Assert.Equal(229, denied.Number);
+                    await using var direct = connection.CreateCommand();
+                    direct.CommandText = "SELECT COUNT(*) FROM arc.CellValue";
+                    var denied = await Assert.ThrowsAsync<SqlException>(() => direct.ExecuteScalarAsync());
+                    Assert.Equal(229, denied.Number);
+                }
+                finally
+                {
+                    await RunAsync(connection, "REVERT;");
+                }
             }
-            finally
-            {
-                await RunAsync(connection, "REVERT;");
-            }
+
+            // ⛔ Сторож ланцюга власності: схеми вʼюх, гарячих і архівних таблиць мають ОДНОГО власника. Інакше rpt_reader
+            // отримає 229 на архівній гілці.
+            Assert.Equal(1, await ScalarAsync<int>(
+                "SELECT COUNT(DISTINCT principal_id) FROM sys.schemas WHERE name IN (N'rpt', N'doc', N'arc')"));
         }
-
-        // ⛔ Сторож ланцюга власності: схеми вʼюх, гарячих і архівних таблиць мають ОДНОГО власника. Інакше rpt_reader
-        // отримає 229 на архівній гілці.
-        Assert.Equal(1, await ScalarAsync<int>(
-            "SELECT COUNT(DISTINCT principal_id) FROM sys.schemas WHERE name IN (N'rpt', N'doc', N'arc')"));
+        finally
+        {
+            // The month is the shared database's: while it is archived, no project of its year can be created.
+            await ExecuteAsync(
+                $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period}");
+        }
     }
 
     private async Task<(int Rows, int Archived, decimal Value)> StableAsync(string view, string column, long documentId)

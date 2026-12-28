@@ -19,27 +19,28 @@ public sealed partial class RestoreYearTests
     [Trait("Finding", "H10")]
     public async Task The_undo_of_a_failed_return_and_an_edit_of_the_same_row_both_end()
     {
-        // A month of its own: the failed return leaves it in the archive, where it would stop the next test that archives the same month.
+        // A month of its own: the failed return leaves it in the archive until the finally below.
         const int period = 208101;
         await PartitionBounds.EnsureAsync(sql.ConnectionString, period, period);
         var doc = await DocumentAsync(period);
         await CellAsync(doc, 0, 1, 77m);
         await CellAsync(doc, 1, 2, 88m);
+        Task? restore = null;
         await ArchiveAsync(doc.ProjectId, period, period);
-        await ExecuteAsync($"""
-            CREATE TRIGGER doc.TR_RestoreFailTest ON doc.CellValue AFTER INSERT AS
-            BEGIN
-                SET NOCOUNT ON;
-                IF EXISTS (SELECT 1 FROM inserted WHERE PeriodKey = {period} AND ValueNumeric = 88)
-                BEGIN
-                    WAITFOR DELAY '00:00:02';
-                    THROW 50999, N'Artificial failure of the insert of a cell (test).', 1;
-                END;
-            END
-            """);
         try
         {
-            var restore = RestoreAsync(doc.ProjectId, period, period, batchSize: 1);
+            await ExecuteAsync($"""
+                CREATE TRIGGER doc.TR_RestoreFailTest ON doc.CellValue AFTER INSERT AS
+                BEGIN
+                    SET NOCOUNT ON;
+                    IF EXISTS (SELECT 1 FROM inserted WHERE PeriodKey = {period} AND ValueNumeric = 88)
+                    BEGIN
+                        WAITFOR DELAY '00:00:02';
+                        THROW 50999, N'Artificial failure of the insert of a cell (test).', 1;
+                    END;
+                END
+                """);
+            restore = RestoreAsync(doc.ProjectId, period, period, batchSize: 1);
             Assert.True(await UntilAsync(() => CountAsync("doc.CellValue", period), 1), "The first cell of the year was not returned.");
 
             string? edit = null;
@@ -72,7 +73,7 @@ public sealed partial class RestoreYearTests
         }
         finally
         {
-            await ExecuteAsync("DROP TRIGGER doc.TR_RestoreFailTest;");
+            await ReturnAfterAllAsync(doc, period, restore);
         }
     }
 
@@ -92,21 +93,22 @@ public sealed partial class RestoreYearTests
         var doc = await DocumentAsync(period);
         await CellAsync(doc, 0, 1, 77m);
         await CellAsync(doc, 1, 2, 88m);
+        Task? restore = null;
         await ArchiveAsync(doc.ProjectId, period, period);
-        await ExecuteAsync($"""
-            CREATE TRIGGER doc.TR_RestoreFailTest ON doc.CellValue AFTER INSERT AS
-            BEGIN
-                SET NOCOUNT ON;
-                IF EXISTS (SELECT 1 FROM inserted WHERE PeriodKey = {period} AND ValueNumeric = 88)
-                BEGIN
-                    WAITFOR DELAY '00:00:02';
-                    THROW 50999, N'Artificial failure of the insert of a cell (test).', 1;
-                END;
-            END
-            """);
         try
         {
-            var restore = RestoreAsync(doc.ProjectId, period, period, batchSize: 1);
+            await ExecuteAsync($"""
+                CREATE TRIGGER doc.TR_RestoreFailTest ON doc.CellValue AFTER INSERT AS
+                BEGIN
+                    SET NOCOUNT ON;
+                    IF EXISTS (SELECT 1 FROM inserted WHERE PeriodKey = {period} AND ValueNumeric = 88)
+                    BEGIN
+                        WAITFOR DELAY '00:00:02';
+                        THROW 50999, N'Artificial failure of the insert of a cell (test).', 1;
+                    END;
+                END
+                """);
+            restore = RestoreAsync(doc.ProjectId, period, period, batchSize: 1);
             Assert.True(await UntilAsync(() => CountAsync("doc.CellValue", period), 1), "The first cell of the year was not returned.");
 
             await using var calculation = new SqlConnection(sql.ConnectionString);
@@ -131,8 +133,35 @@ public sealed partial class RestoreYearTests
         }
         finally
         {
-            await ExecuteAsync("DROP TRIGGER doc.TR_RestoreFailTest;");
+            await ReturnAfterAllAsync(doc, period, restore);
         }
+    }
+
+    /// <summary>
+    /// The month goes back for good, also when the test has failed: waits for the return of the test, takes the failing trigger away, undoes the edit (a number
+    /// that differs from the archive stops a return, 50011) and returns the month as the product does.
+    /// </summary>
+    private async Task ReturnAfterAllAsync(TestDocument doc, int period, Task? restore)
+    {
+        if (restore is not null)
+        {
+            try
+            {
+                await restore;
+            }
+            catch (SqlException)
+            {
+                // The failure the test has asked for.
+            }
+        }
+
+        await ExecuteAsync($"""
+            DROP TRIGGER IF EXISTS doc.TR_RestoreFailTest;
+            UPDATE d SET ValueNumeric = a.ValueNumeric
+              FROM doc.CellValue AS d JOIN arc.CellValue AS a ON a.PeriodKey = d.PeriodKey AND a.TableRowId = d.TableRowId AND a.ColumnDefId = d.ColumnDefId
+             WHERE d.PeriodKey = {period} AND d.TableRowId IN ({doc.RowIds[0]}, {doc.RowIds[1]});
+            """);
+        await RestoreAsync(doc.ProjectId, period, period);
     }
 
     private static async Task<bool> UntilAsync(Func<Task<int>> read, int expected)

@@ -33,15 +33,19 @@ public sealed class FarPartitionBordersTests(SqlServerFixture sql, ITestOutputHe
             var cs = database.ConnectionString;
             await ExecuteAsync(cs, "CREATE TABLE dbo.FarRows (PeriodKey int NOT NULL, Id int NOT NULL, Filler char(200) NOT NULL) ON ps_ByPeriodKey (PeriodKey);");
 
-            // The control: rows of 2099 in the last partition, a split for 2089 moves them all.
+            // The control: rows of 2095 and 2099 in the last partition, a split for 2089 moves them all.
             await FillAsync(cs);
             var before = await LogBytesOfAsync(cs, () => PartitionBounds.EnsureAsync(cs, 208901, 208901));
 
-            // The same rows and a new split below them, now with the far borders added while the table was empty.
+            // The same rows and new splits below them and just above a far border, now with the far borders added while the table was empty.
             await ExecuteAsync(cs, "TRUNCATE TABLE dbo.FarRows;");
             await PartitionBounds.AddFarBordersAsync(cs);
             await FillAsync(cs);
-            var after = await LogBytesOfAsync(cs, () => PartitionBounds.EnsureAsync(cs, 208801, 208801));
+            var after = await LogBytesOfAsync(cs, async () =>
+            {
+                await PartitionBounds.EnsureAsync(cs, 208801, 208801);
+                await PartitionBounds.EnsureAsync(cs, 209006, 209006);
+            });
 
             output.WriteLine($"log of the split: {before / 1024} KB without the far borders, {after / 1024} KB with them");
             Assert.True(before > 10_000_000, $"the control wrote only {before} bytes: the rows were not moved, the test proves nothing");
@@ -55,7 +59,7 @@ public sealed class FarPartitionBordersTests(SqlServerFixture sql, ITestOutputHe
 
     private static Task FillAsync(string cs) => ExecuteAsync(cs, $"""
         INSERT INTO dbo.FarRows (PeriodKey, Id, Filler)
-        SELECT TOP ({Rows}) 209901 + (ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) % 11), ROW_NUMBER() OVER (ORDER BY (SELECT NULL)), 'x'
+        SELECT TOP ({Rows}) IIF(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) % 2 = 0, 209501, 209901) + (ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) % 11), ROW_NUMBER() OVER (ORDER BY (SELECT NULL)), 'x'
           FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b;
         """);
 
