@@ -32,10 +32,10 @@ public sealed partial class ArchivedYearRowsRunSqlTests(SqlServerFixture sql, IT
     private const int OtherRows = 110_000;
 
     /// <summary>
-    /// Pages of <c>arc.TableRow</c> for a year of 100 tables beside 220,000 rows of others: one pass over the compressed columns. A pass or
-    /// a look-up of rows for each table takes thousands.
+    /// Pages of <c>arc.TableRow</c> for one table: a seek in the index that holds all that is read. A pass over the archive or a look-up of each
+    /// row takes hundreds, also for two tables.
     /// </summary>
-    private const int MostPages = 1_000;
+    private const int PagesOfTable = 10;
 
     private static int _year = 2040;
 
@@ -157,15 +157,17 @@ public sealed partial class ArchivedYearRowsRunSqlTests(SqlServerFixture sql, IT
     }
 
     /// <summary>
-    /// The pages do not follow the rows of others, and the part of the archive with another year is left out. With the statistics of a small
-    /// archive as well as with new ones: the server does not choose another way of reading.
+    /// The pages follow the asked tables, not the rows of others: for a year and for two tables of one month, which a pass over the month made dearer.
+    /// With the statistics of a small archive as well as with new ones: the server does not choose another way of reading.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_year_beside_many_other_rows_is_one_pass_over_its_own_months(bool freshStatistics)
+    [InlineData(10, 10, true)]
+    [InlineData(10, 10, false)]
+    [InlineData(2, 1, true)]
+    [InlineData(2, 1, false)]
+    public async Task The_pages_follow_the_asked_tables_and_not_the_archive(int tables, int months, bool freshStatistics)
     {
-        var own = await SeedAsync(tables: 10, months: 10);
+        var own = await SeedAsync(tables, months);
         await ExecuteAsync("UPDATE STATISTICS arc.TableRow;");
         var alone = await CostAsync(own);
         await AddOthersAsync(own.Year);
@@ -179,8 +181,9 @@ public sealed partial class ArchivedYearRowsRunSqlTests(SqlServerFixture sql, IT
 
         var report = $"alone {alone}, beside {2 * OtherRows} rows of others {beside}";
         output.WriteLine(report);
-        Assert.True(alone.Pages is > 0 and <= MostPages && beside.Pages is > 0 and <= MostPages, report);
-        Assert.True(beside.SkippedParts > 0, report);
+        var most = tables * months * PagesOfTable;
+        Assert.True(alone.Pages > 0 && alone.Pages <= most && beside.Pages > 0 && beside.Pages <= most, $"{report}, at most {most}");
+        Assert.Equal((1, 1), (alone.Commands, beside.Commands));
     }
 
     /// <summary>What the store did before: a month without live rows is read from the archive one table after another.</summary>
@@ -279,8 +282,7 @@ public sealed partial class ArchivedYearRowsRunSqlTests(SqlServerFixture sql, IT
 
         return new Cost(
             recorder.Commands.Count,
-            messages.SelectMany(m => Reads().Matches(m)).Sum(m => Number(m, 1) + Number(m, 2)),
-            messages.SelectMany(m => Skipped().Matches(m)).Sum(m => Number(m, 1)));
+            messages.SelectMany(m => Reads().Matches(m)).Sum(m => Number(m, 1) + Number(m, 2)));
 
         static long Number(Match match, int group) => long.Parse(match.Groups[group].Value, CultureInfo.InvariantCulture);
     }
@@ -336,15 +338,12 @@ public sealed partial class ArchivedYearRowsRunSqlTests(SqlServerFixture sql, IT
     [GeneratedRegex(@"Table 'TableRow'\. Scan count \d+, logical reads (\d+).*?lob logical reads (\d+)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Reads();
 
-    [GeneratedRegex(@"Table 'TableRow'\. Segment reads \d+, segment skipped (\d+)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex Skipped();
-
     /// <summary>The tables of the document in each month of its archived year.</summary>
     private sealed record Seed(int Year, long DocumentId, Dictionary<int, IReadOnlyList<long>> Tables);
 
-    private sealed record Cost(int Commands, long Pages, long SkippedParts)
+    private sealed record Cost(int Commands, long Pages)
     {
-        public override string ToString() => $"{Commands} commands, {Pages} pages, {SkippedParts} parts left out";
+        public override string ToString() => $"{Commands} commands, {Pages} pages";
     }
 
     /// <summary>Keeps the commands that read the rows of the archive.</summary>
