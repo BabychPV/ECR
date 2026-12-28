@@ -723,8 +723,9 @@ internal static class MaterializationTargets
         // матеріалізувати» вона й не потрібна.
         // ✎ D-603: «матеріалізований» — і мапінг-якір чинної прив'язки комірки (значення PI закритого періоду
         // зберігається, відповідь 11).
-        // The seek is named with the path: by its statistics the server may also take all points of the entity, or of the table, and
-        // look for the mapped ones among them.
+        // One pair at a time, each step by a named key: the paths of its entity, for each path its first point in the period. TOP (1) in an APPLY
+        // keeps that order. As an EXISTS over a join the server could first work out the points of every mapped path of every entity, once for all
+        // pairs, however few were asked for. The times have the type of the column, so that they are part of the search.
         var hits = await db.Database
             .SqlQueryRaw<RawPointHit>("""
                 SELECT b.SourceEntityId, b.ProjectId, b.PeriodKey
@@ -732,20 +733,21 @@ internal static class MaterializationTargets
                      WITH (SourceEntityId int '$.e',
                            ProjectId int '$.p',
                            PeriodKey int '$.k',
-                           StartUtc datetime2(7) '$.s',
-                           EndUtc datetime2(7) '$.t') AS b
-                WHERE EXISTS (SELECT 1
-                              FROM ext.EntityFieldMap AS m
-                              JOIN ext.RawDataPoint AS r WITH (FORCESEEK (UQ_RawDataPoint (SourceEntityId, SourcePath)))
-                                ON r.SourceEntityId = m.SourceEntityId
-                               AND r.SourcePath = m.SourceField
+                           StartUtc datetime2(3) '$.s',
+                           EndUtc datetime2(3) '$.t') AS b
+                CROSS APPLY (SELECT TOP (1) m.Id
+                               FROM ext.EntityFieldMap AS m WITH (FORCESEEK (UQ_EntityFieldMap (SourceEntityId)))
+                              CROSS APPLY (SELECT TOP (1) r.Id
+                                             FROM ext.RawDataPoint AS r WITH (FORCESEEK (UQ_RawDataPoint (SourceEntityId, SourcePath, [Timestamp])))
+                                            WHERE r.SourceEntityId = m.SourceEntityId
+                                              AND r.SourcePath = m.SourceField
+                                              AND r.[Timestamp] >= b.StartUtc
+                                              AND r.[Timestamp] < b.EndUtc) AS point
                               WHERE m.SourceEntityId = b.SourceEntityId
                                 AND m.IsActive = 1
                                 AND ((m.TargetRowKey IS NOT NULL AND m.TargetColumnDefId IS NOT NULL)
-                                     OR EXISTS (SELECT 1 FROM ext.CellSourceBinding AS cb
-                                                 WHERE cb.EntityFieldMapId = m.Id AND cb.IsActive = 1))
-                                AND r.[Timestamp] >= b.StartUtc
-                                AND r.[Timestamp] < b.EndUtc)
+                                     OR EXISTS (SELECT 1 FROM ext.CellSourceBinding AS cb WITH (FORCESEEK (IX_CellSourceBinding_Map (EntityFieldMapId)))
+                                                 WHERE cb.EntityFieldMapId = m.Id AND cb.IsActive = 1))) AS hit
                 """,
                 pairsJson)
             .ToListAsync(ct)
