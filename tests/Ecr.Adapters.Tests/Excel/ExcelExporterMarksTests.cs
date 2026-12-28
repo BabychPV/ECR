@@ -111,13 +111,18 @@ public sealed class ExcelExporterMarksTests(ITestOutputHelper output)
         {
         }
 
+        var bytes = new Dictionary<bool, long>();
         foreach (var marked in new[] { false, true, false, true })
         {
             var world = new World(FormulaScope.Column, 90, 100, typedRow: 5) { Marked = marked, WithReader = marked };
             var watch = Stopwatch.StartNew();
             await using var file = await world.FileAsync();
             output.WriteLine($"marks {marked}: {watch.ElapsedMilliseconds} ms, {file.Length} bytes");
+            bytes[marked] = file.Length;
         }
+
+        // Else the two times would be of the same workbook.
+        Assert.True(bytes[true] > bytes[false], $"with marks {bytes[true]} bytes, without {bytes[false]}");
     }
 
     private sealed class World
