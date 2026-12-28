@@ -128,6 +128,10 @@ public sealed partial class DenyLeakGuardTests
             (1, "B79, квіз людини 16.11 («і користувач має побачити чому»): код аркуша-ЧИТАЧА, чиї затверджені місяці залежать від стовпця; DependentMonthsLocked — ОСТАННЄ правило, ПІСЛЯ гранта на стовпець і рядок (NoGrant перемагає), тож читач із забороною на цю колонку цієї деталі не отримує; код аркуша — структура шаблону, не колонка і не значення; аркуш, якого користувач не бачить, — питання до AU в листі готовності"),
         ["src/Ecr.Application/Integration/RawData/PiEventDataHandler.cs | деталь eventMapId | mapId.Value.ToString(CultureInfo.InvariantCulture)"] =
             (1, "D-465: ехо параметра запиту mapId (ідентифікатор мапінгу) адміністратору інтеграції ПІСЛЯ права Integration.View/Manage; не колонка і не значення комірки"),
+        ["src/Ecr.Application/Documents/CalculationYear/CalculationYearExport.cs | текст | MonthNames[m.Month - 1]"] =
+            (1, "Name of a month of the calendar, a heading of the workbook of results; not a refusal and not a value of a cell."),
+        ["src/Ecr.Application/Documents/EditAssignments/EditAssignmentHandlers.cs | текст | HeaderSheetLayout.PeriodLabel(p, periodKind.ToString())"] =
+            (1, "Name of the period of the handover in its own mail; the mail goes only to those who see it."),
         ["src/Ecr.Application/Documents/EditAssignments/EditAssignmentHandlers.cs | деталь sheetCodes | own.VisibleSheetCodes"] =
             (1, "коди аркушів, які передавач САМ бачить (DocumentReadScope.CanReadSheetCode) і не може писати; схований аркуш не називається, а лише дає перевищення без імені"),
         ["src/Ecr.Application/Consistency/GetConsistencyIssuesHandler.cs | деталь severity | severity.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)"] =
