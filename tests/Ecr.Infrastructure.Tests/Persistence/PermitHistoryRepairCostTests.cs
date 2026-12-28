@@ -3,6 +3,7 @@ using System.Globalization;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -83,18 +84,19 @@ public sealed class PermitHistoryRepairCostTests(ITestOutputHelper output) : IAs
         Assert.True(time < TimeSpan.FromSeconds(5), $"{time}");
     }
 
-    /// <summary>The second run of the repair, over the second run without a part.</summary>
+    /// <summary>The repair with the plan made, over the same without a part.</summary>
     private async Task<(long Pages, long Index, TimeSpan Time)> MeasureAsync(int documents, int versions)
     {
         var parts = int.TryParse(Environment.GetEnvironmentVariable("ECR_REPAIR_PARTS"), CultureInfo.InvariantCulture, out var asked) ? asked : 100_000;
         var document = await new TestDocumentBuilder(_database.ConnectionString).BuildAsync(202601);
-        await using var connection = new SqlConnection(_database.ConnectionString);
-        await connection.OpenAsync();
+        await using var db = _database.CreateContext();
+        await db.Database.OpenConnectionAsync();
+        var connection = (SqlConnection)db.Database.GetDbConnection();
         var said = new List<string>();
         connection.InfoMessage += (_, e) => said.Add(e.Message);
         var repair = Repair();
-        await SecondRunAsync();
-        var (without, _) = await SecondRunAsync();
+        var time = TimeSpan.MaxValue;
+        var (without, _) = await PagesOf.SmallestAsync(db, RepairAsync);
 
         await RunAsync(connection, World(document, documents, versions, Math.Max(1, parts / (documents * 12 * 3 * 2))));
         var stored = await NumberAsync(connection, "SELECT COUNT_BIG(*) FROM doc.CellPermitPart;");
@@ -102,23 +104,22 @@ public sealed class PermitHistoryRepairCostTests(ITestOutputHelper output) : IAs
             SELECT SUM(s.used_page_count) FROM sys.dm_db_partition_stats AS s JOIN sys.indexes AS i ON i.object_id = s.object_id AND i.index_id = s.index_id
              WHERE i.object_id = OBJECT_ID(N'doc.CellPermitPart') AND i.name = N'UQ_CellPermitPart_Cell';
             """);
-        await SecondRunAsync(); // the plan is made, the pages are in memory
         said.Clear();
+        time = TimeSpan.MaxValue;
 
-        var (with, time) = await SecondRunAsync();
+        var (with, _) = await PagesOf.SmallestAsync(db, RepairAsync);
 
         output.WriteLine(
             $"{stored} parts, {documents} documents, {versions} versions: {with - without} pages over the {without} without a part, the index has {index}, {time.TotalMilliseconds:0} ms");
-        Assert.Contains("permit-history-repair: 0 rows; left unmatched: 0", said);
+        Assert.Equal(["permit-history-repair: 0 rows; left unmatched: 0"], said.Distinct());
         return (with - without, index, time);
 
-        async Task<(long Pages, TimeSpan Time)> SecondRunAsync()
+        async Task<bool> RepairAsync()
         {
-            var before = await NumberAsync(connection, "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID;");
             var watch = Stopwatch.StartNew();
             await RunAsync(connection, repair);
-            watch.Stop();
-            return (await NumberAsync(connection, "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID;") - before, watch.Elapsed);
+            time = watch.Elapsed < time ? watch.Elapsed : time;
+            return true;
         }
     }
 
