@@ -197,6 +197,24 @@ describe('E06: one total for each unit', () => {
     expect(totals.get('OCT')).toEqual({ sum: '2', count: 2 });
   });
 
+  it('F310: the sum of selected cells is the total under the column - no late row of the approved month, no subtotal beside its rows', () => {
+    const late = { ...row('r4', { OWN: '100', OCT: '1' }), addedAfterApproval: true } as RowDto;
+    const balance = { ...row('b', { OWN: '3', OCT: '3' }), rowKind: 'Balance' } as RowDto;
+    const own = [{ ...Columns[2], leavesLateRowsOut: true } as ColumnDto, column(4, 'OCT')];
+    const view = slice(own, [...Rows, late, balance]);
+    const totals = columnTotals(view);
+    const of = (columnIndex: number) => selectionStats(selected(view, columnIndex, columnIndex));
+
+    expect(of(0)).toMatchObject({ count: totals.get('OWN')?.count, sum: totals.get('OWN')?.sum });
+    expect(of(0)).toMatchObject({ count: 3, sum: '3' });
+    expect(wholeColumnStats(selected(view, 0, 0), totals)).toEqual(of(0));
+    // Another month counts the late row, but its only other number is the balance.
+    expect(of(1)).toBeNull();
+    // Nothing but subtotals selected: the person asked for their sum.
+    const subtotals = slice(own, [balance, { ...balance, rowKey: 'b2' }]);
+    expect(selectionStats(selected(subtotals, 0, 0))).toMatchObject({ count: 2, sum: '6' });
+  });
+
   it('the second row of totals is told from the first one when it is selected (what is copied)', () => {
     const container = document.createElement('div');
     const onTotals = vi.fn();

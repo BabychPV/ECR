@@ -1,8 +1,9 @@
 import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { cellKey } from './permissions';
-import { addendOf, isTotalableColumn, scaledOf, showsTotal, unitOf, unscale, type ColumnTotal, type TotalsEdit } from './gridTotals';
+import { addendOf, isCounted, isTotalableColumn, scaledOf, showsTotal, unitOf, unscale, type ColumnTotal, type TotalsEdit } from './gridTotals';
 import { isPlaceholderRow } from './paging/pagedSource';
 import type { GridSelection } from './selection';
+import { isDataRow } from './tableQueryBasics';
 
 /** Summary of selected numeric cells (UI-23). */
 export interface SelectionStats {
@@ -106,6 +107,9 @@ export const hasRowsNotLoaded = ({ slice, range }: SelectionStatsInput): boolean
  * E06: numbers of different units are not added together: one sum for each unit, that of the column or of the row (`unitOf`), as in the
  * totals row.
  *
+ * F310: the same rows as under the column. A row added after the approval is in no sum of the months that leave it out (`isCounted`). A balance or
+ * a group row already holds the sum of others, so it counts only when nothing but such rows is selected.
+ *
  * ⚠ `null` — no summary: a single-cell selection (the mockup then shows
  * the table size) or fewer than two numbers in the range.
  */
@@ -121,6 +125,7 @@ export function selectionStats(input: SelectionStatsInput): SelectionStats | nul
     slice.columns.filter((column) => isTotalableColumn(column)).map((column) => [column.code, column]),
   );
   const byUnit = new Map<number | null, UnitAddends>();
+  const hasDataRow = slice.rows.slice(Math.max(0, range.fromRow), range.toRow + 1).some(isDataRow);
 
   for (let columnIndex = range.fromColumn; columnIndex <= range.toColumn; columnIndex += 1) {
     const prop = columns[columnIndex]?.prop;
@@ -130,7 +135,7 @@ export function selectionStats(input: SelectionStatsInput): SelectionStats | nul
     for (let rowIndex = range.fromRow; rowIndex <= range.toRow; rowIndex += 1) {
       const row = slice.rows[rowIndex];
       const model = rows[rowIndex];
-      if (row === undefined || model === undefined) continue;
+      if (row === undefined || model === undefined || (hasDataRow && !isDataRow(row)) || !isCounted(row, column)) continue;
 
       const valueOf = (code: string): unknown => {
         const edit = pending?.get(cellKey(row.rowKey, code));
