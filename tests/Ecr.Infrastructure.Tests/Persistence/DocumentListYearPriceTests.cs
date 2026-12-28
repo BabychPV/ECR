@@ -69,9 +69,9 @@ public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
         try
         {
             var project = await ArrangeAsync(own, documents: 3, sheets: 20, otherVersions: 0);
-            var alone = await MeasureAsync(own, project, documents: 3, sheets: 20);
+            var alone = await MeasureProjectAsync(own, project, documents: 3, sheets: 20);
             await ArrangeAsync(own, documents: 1000, sheets: 20, otherVersions: 0);
-            var beside = await MeasureAsync(own, project, documents: 3, sheets: 20);
+            var beside = await MeasureProjectAsync(own, project, documents: 3, sheets: 20);
             var numbers = string.Join('\n', alone.Concat(beside));
             for (var i = 0; i < alone.Count; i++)
             {
@@ -86,9 +86,9 @@ public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
     }
 
     private async Task<List<Cost>> MeasureAsync(SqlServerFixture own, int documents, int sheets, int otherVersions)
-        => await MeasureAsync(own, await ArrangeAsync(own, documents, sheets, otherVersions), documents, sheets);
+        => await MeasureProjectAsync(own, await ArrangeAsync(own, documents, sheets, otherVersions), documents, sheets);
 
-    private async Task<List<Cost>> MeasureAsync(SqlServerFixture own, int project, int documents, int sheets)
+    private async Task<List<Cost>> MeasureProjectAsync(SqlServerFixture own, int project, int documents, int sheets)
     {
         var cells = documents * sheets * Months;
         return
