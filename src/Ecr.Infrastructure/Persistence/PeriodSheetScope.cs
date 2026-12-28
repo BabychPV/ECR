@@ -407,14 +407,15 @@ internal static partial class PeriodSheetScope
     /// that version with the same code (<c>st</c>; <c>NULL</c>: there is none). <c>@pssOwnY</c>: documents of which no sheet at all is found in the
     /// version; they keep their own sheets.
     /// </summary>
-    /// <remarks><c>FORCESEEK</c>: by <c>IX_DocumentSheet_Document</c>. Going by the average size of a project, the server reads the sheets of all documents, for a small one too.</remarks>
+    /// <remarks><c>FORCESEEK</c>: by <c>IX_DocumentSheet_Document</c>. Going by the average size of a project, the server reads the sheets of all documents, for a small one too.
+    /// On <c>doc.Document</c>: by project. Beside some thousands of documents of other projects the server went through all of them first.</remarks>
     private const string YearSheetTables = """
         DECLARE @pssMapY TABLE (v int NOT NULL, own int NOT NULL, st int NULL, PRIMARY KEY (v, own));
         INSERT INTO @pssMapY (v, own, st)
         SELECT pss_k.v, pss_k.SheetDefId, pss_sp.Id
         FROM (SELECT DISTINCT pss_y.v, pss_s.SheetDefId
               FROM (SELECT DISTINCT p, t, ISNULL(v, -1) AS v FROM @pssVerY) pss_y
-              JOIN doc.Document pss_d ON pss_d.ProjectId = pss_y.p AND ISNULL(pss_d.TemplateId, -1) = pss_y.t
+              JOIN doc.Document pss_d WITH (FORCESEEK) ON pss_d.ProjectId = pss_y.p AND ISNULL(pss_d.TemplateId, -1) = pss_y.t
               JOIN doc.DocumentSheet pss_s WITH (FORCESEEK) ON pss_s.DocumentId = pss_d.Id) pss_k
         JOIN cfg.SheetDef pss_own ON pss_own.Id = pss_k.SheetDefId
         LEFT JOIN cfg.SheetDef pss_sp ON pss_sp.TemplateVersionId = pss_k.v AND pss_sp.Code = pss_own.Code AND pss_sp.IsDeleted = 0;
@@ -422,7 +423,7 @@ internal static partial class PeriodSheetScope
         INSERT INTO @pssOwnY (d, v)
         SELECT pss_d.Id, pss_y.v
         FROM (SELECT DISTINCT p, t, ISNULL(v, -1) AS v FROM @pssVerY) pss_y
-        JOIN doc.Document pss_d ON pss_d.ProjectId = pss_y.p AND ISNULL(pss_d.TemplateId, -1) = pss_y.t
+        JOIN doc.Document pss_d WITH (FORCESEEK) ON pss_d.ProjectId = pss_y.p AND ISNULL(pss_d.TemplateId, -1) = pss_y.t
         WHERE NOT EXISTS (SELECT 1 FROM doc.DocumentSheet pss_xs WITH (FORCESEEK)
                           JOIN @pssMapY pss_xm ON pss_xm.v = pss_y.v AND pss_xm.own = pss_xs.SheetDefId
                           WHERE pss_xs.DocumentId = pss_d.Id AND pss_xm.st IS NOT NULL);
