@@ -260,8 +260,9 @@ BEGIN
                    ORDER BY a.StartedAt DESC, a.Id DESC) AS r;
 
     DECLARE @left nvarchar(1000);
-    SELECT @left = STRING_AGG(CAST(m.PeriodKey AS nvarchar(10)), N', ') WITHIN GROUP (ORDER BY m.PeriodKey)
-      FROM @months AS m WHERE m.IsAsked = 0 AND m.IsArchived <> @ToArchive;
+    -- Not STRING_AGG: SQL Server 2016 has none.
+    SET @left = STUFF((SELECT CONCAT(N', ', m.PeriodKey) FROM @months AS m
+                        WHERE m.IsAsked = 0 AND m.IsArchived <> @ToArchive ORDER BY m.PeriodKey FOR XML PATH(N'')), 1, 2, N'');
     IF @left IS NULL RETURN;
 
     -- The call that keeps the year whole. To the archive: all months outside of it, in one range; when archived months lie between them, the year

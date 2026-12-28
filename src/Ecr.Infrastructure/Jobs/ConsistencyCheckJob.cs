@@ -722,16 +722,24 @@ public sealed class ConsistencyCheckJob(
     /// or a project that got its months in an archived year, may have. The nightly transfer leaves such a year alone, so the finding names the call
     /// that ends it: the rest follows when it is one range and every project in it is archived, otherwise the year comes back.
     /// </summary>
-    /// <remarks>Price: one read of the journal and one of <c>doc.Period</c> per run; nothing more while no year is in the archive.</remarks>
+    /// <remarks>Price: two reads of the journal and one of <c>doc.Period</c> in the years it names; one read while no year was ever archived.</remarks>
     private async Task<List<ConsistencyIssue>> PartlyArchivedYearsAsync(CancellationToken ct)
     {
-        if (!await db.ArchiveRuns.AsNoTracking().AnyAsync(r => r.Status == "Completed" && r.Direction == ArchiveRun.ToArchive, ct).ConfigureAwait(false))
+        var moved = await db.ArchiveRuns.AsNoTracking()
+            .Where(r => r.Status == "Completed" && r.Direction == ArchiveRun.ToArchive)
+            .GroupBy(_ => 1)
+            .Select(g => new { From = g.Min(r => r.FromPeriodKey), To = g.Max(r => r.ToPeriodKey) })
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (moved is null)
         {
             return [];
         }
 
+        var firstKey = moved.From / 100 * 100;
+        var lastKey = (moved.To / 100 * 100) + 99;
         var months = await (from period in db.Periods.AsNoTracking()
                             join project in db.Projects.AsNoTracking() on period.ProjectId equals project.Id
+                            where period.PeriodKeyValue >= firstKey && period.PeriodKeyValue <= lastKey
                             group project by period.PeriodKeyValue into g
                             orderby g.Key
                             select new
