@@ -25,6 +25,9 @@ public sealed class JobProgressHotQueriesScanTests(SqlServerFixture sql)
     private const int ForeignRows = 8_000;
     private const int Slack = 8;
 
+    /// <summary>Foreign rows there before the first reading: the indexes have their depth already, and a search by a key costs the same later.</summary>
+    private const int RowsBefore = 8_000;
+
     private readonly string _tag = Guid.NewGuid().ToString("N")[..8];
 
     [Fact]
@@ -53,19 +56,24 @@ public sealed class JobProgressHotQueriesScanTests(SqlServerFixture sql)
             return (reads, status!.Total, status.Succeeded, status.Failed);
         }
 
-        var before = await MeasureAsync();
-        Assert.Equal((3, 2, 1), (before.Total, before.Succeeded, before.Failed));
-
-        // Чужі рядки: інші батьки + рядки без Payload (історія звичайних задач).
-        await ExecAsync($$"""
+        // Чужі рядки: інші батьки. Перша порція - ДО заміру «до»: на майже порожній таблиці кожен пошук за ключем коштує одну
+        // сторінку, а після росту - по сторінці на рівень дерева (13 -> 25 без жодного читання чужих рядків).
+        Task ForeignAsync(string prefix, int count) => ExecAsync($$"""
             INSERT itg.JobProgress (JobId, JobCode, [Percent], State, StartedAt, UpdatedAt, Lane, AvailableAt, TargetKey, Payload)
-            SELECT TOP ({{ForeignRows}}) N'foreign-{{_tag}}-' + CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS nvarchar(10)),
+            SELECT TOP ({{count}}) N'{{prefix}}-{{_tag}}-' + CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS nvarchar(10)),
                    N'recalc', 100, N'Succeeded', DATEADD(DAY, -2, SYSUTCDATETIME()), DATEADD(DAY, -2, SYSUTCDATETIME()),
                    'recalc', SYSUTCDATETIME(),
-                   N'IRecalculationJob~doc9~f{{_tag}}' + CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS nvarchar(10)),
+                   N'IRecalculationJob~doc9~{{prefix}}{{_tag}}' + CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS nvarchar(10)),
                    N'{"fanOutParentJobId":"other-' + CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) % 500 AS nvarchar(5)) + N'"}'
             FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b
             """);
+
+        await ForeignAsync("base", RowsBefore);
+        await MeasureAsync();
+        var before = await MeasureAsync();
+        Assert.Equal((3, 2, 1), (before.Total, before.Succeeded, before.Failed));
+
+        await ForeignAsync("foreign", ForeignRows);
 
         await MeasureAsync(); // розігрів: оновлення статистики після масової вставки
         var after = await MeasureAsync();

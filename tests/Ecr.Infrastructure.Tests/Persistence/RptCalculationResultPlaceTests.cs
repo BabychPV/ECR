@@ -541,9 +541,18 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql, ITestOu
               FROM #sample AS s
              CROSS JOIN (SELECT TOP ({rows}) ti.Id, n.No FROM doc.TableInstance AS ti CROSS JOIN #n AS n
                           WHERE ti.PeriodKey = {doc.PeriodKey.Value} AND ti.DocumentId = {doc.DocumentId} ORDER BY n.No, ti.Id) AS p;
-            UPDATE STATISTICS calc.CalculationResult;
-            UPDATE STATISTICS cfg.RowDef;
+            UPDATE STATISTICS calc.CalculationResult WITH FULLSCAN;
+            UPDATE STATISTICS cfg.RowDef WITH FULLSCAN;
+            -- The other tables of the report too: what other tests left in their statistics would choose the plan, and the rows it reads.
+            {string.Concat(JoinedTables.Select(t => $"UPDATE STATISTICS {t} WITH FULLSCAN;"))}
             """);
+
+    private static readonly string[] JoinedTables =
+    [
+        "doc.Document", "doc.DocumentSheet", "doc.TableInstance", "doc.TableRow", "doc.CellValue", "doc.PermitSegment", "wf.ApprovalState",
+        "cfg.TableDef", "cfg.SheetDef", "cfg.ColumnDef", "cfg.TemplateVersion", "dic.RegistryEntry", "calc.CalculationRun", "calc.Methodology",
+        "calc.MethodologyVersion",
+    ];
 
     /// <summary>The steps that grew most, in rows for each added result: a table that is read again for each one stands first, by name.</summary>
     private static string Grown(Dictionary<string, long> less, Dictionary<string, long> more, int added)
