@@ -22,11 +22,22 @@ export function issueWarningCount(data: CalculationIssues | null | undefined, mo
       ? (data.formulaErrorTotal ?? data.formulaErrors.length)
       : data.formulaErrors.filter((row) => inMonth(row as { monthNumber?: number | null })).length
     : 0;
-  // D-616: what has changed since an approval is shown in Issues and not counted, nor is it here.
+  // D-616: a source changed since an approval is not counted; the dialog says it in a line of its own (`sourceChangedPeriods`).
   const sources = Array.isArray(data.sourceIssues) ? data.sourceIssues.filter((issue) => issue.kind !== 'SourceChangedAfterApproval').length : 0;
   const compositions = Array.isArray(data.compositions)
     ? data.compositions.filter((issue) => month === null || issue.periodKey % 100 === month).length
     : 0;
 
   return rules + formulas + sources + compositions;
+}
+
+/**
+ * Months of the document whose source has changed since their approval (D-616). The submit and approve dialogs name them and count nothing: who
+ * approves has to know it. With `yearLayout` all months of the year, not only the one that is decided: its numbers may read the others.
+ */
+export function sourceChangedPeriods(data: CalculationIssues | null | undefined, periodKey: number, yearLayout: boolean): readonly number[] {
+  const changed = Array.isArray(data?.sourceIssues) ? data.sourceIssues.filter((issue) => issue.kind === 'SourceChangedAfterApproval') : [];
+  const year = Math.trunc(periodKey / 100) * 100;
+
+  return [...new Set(changed.map((issue) => (yearLayout ? year + issue.monthNumber : periodKey)))].sort((a, b) => a - b);
 }

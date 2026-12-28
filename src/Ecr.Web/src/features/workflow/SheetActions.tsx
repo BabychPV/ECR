@@ -19,7 +19,7 @@ import { onlyOtherMonths, OwedKind } from '@/features/documents/calcStatus/calcS
 import { afterFormulasText } from '@/features/documents/calcStatus/afterFormulasText';
 import { useJobFollowed } from '@/features/documents/calcStatus/followedJobs';
 import { calculationIssuesKey, calculationIssuesYearKey, getCalculationIssues } from '@/features/calculationIssues/api';
-import { issueWarningCount } from './issueWarning';
+import { issueWarningCount, sourceChangedPeriods } from './issueWarning';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import { refreshSheetWorkflow } from './refreshSheetWorkflow';
 import { useStatusStale } from './statusStale';
@@ -2049,7 +2049,12 @@ export function useSheetActions({
 
   // ✎ fx-doc-workflow-ux AC-1 (A-05): "Calculated with issues" - the Submit/Approve dialogs say how many; not a block.
   const issueCount = issueWarningCount(issuesCache.data, yearLayout ? askedPeriod % 100 : null);
-  const issueConsequences = issueCount > 0 ? [{ text: t('workflow.confirmIssues', { count: String(issueCount) }) }] : undefined;
+  const changedPeriods = sourceChangedPeriods(issuesCache.data, askedPeriod, yearLayout);
+  const issueLines = [
+    ...(issueCount > 0 ? [{ text: t('workflow.confirmIssues', { count: String(issueCount) }) }] : []),
+    ...(changedPeriods.length > 0 ? [{ text: t('workflow.confirmSourceChanged', { periods: changedPeriods.map((key) => periodLabel(key)).join(', ') }) }] : []),
+  ];
+  const issueConsequences = issueLines.length > 0 ? issueLines : undefined;
 
   const dialogs = (
     <>
