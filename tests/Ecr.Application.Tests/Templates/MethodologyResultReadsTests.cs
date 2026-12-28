@@ -98,7 +98,7 @@ public sealed class MethodologyResultReadsTests
         rule.Update(rule.Severity, rule.Scope, rule.Expression, rule.MessageL10n, rule.ColumnDefId, active);
         var snapshot = new TemplateVersionSnapshot(
             version.Id, 0, [.. version.Sheets], version.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Columns).ToDictionary(c => c.Id),
-            new Dictionary<(int, string), RowDef>());
+            version.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Rows).ToDictionary(r => (r.TableDefId, r.RowKeyValue)));
         var methodologies = Substitute.For<IMethodologyStore>();
         methodologies.GetColumnResultBindingsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns([]);
         var shown = new ShownResults(methodologies, Substitute.For<ICalculationResultStore>(), router: null);

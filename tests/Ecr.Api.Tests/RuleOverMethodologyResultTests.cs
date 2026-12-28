@@ -120,9 +120,13 @@ public sealed partial class MethodologyScriptEndToEndTests
         relation.Update(s.Document.TableDefId, other.Document.TableDefId, TableRelationKind.Check, "{}", map, 0, true);
         await using var db = s.Builder.CreateContext();
 
-        // The submission of a sheet compares the tables of that sheet.
+        // The submission of a sheet compares the tables of that sheet. A published version keeps its tables where they are: a draft for the move.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE cfg.TemplateVersion SET Status = {(int)TemplateVersionStatus.Draft} WHERE Id = {s.Document.TemplateVersionId};").ConfigureAwait(false);
         await db.TableDefs.Where(t => t.Id == other.Document.TableDefId)
             .ExecuteUpdateAsync(x => x.SetProperty(t => t.SheetDefId, s.Document.SheetDefId).SetProperty(t => t.Ordinal, 90)).ConfigureAwait(false);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE cfg.TemplateVersion SET Status = {(int)TemplateVersionStatus.Published} WHERE Id = {s.Document.TemplateVersionId};").ConfigureAwait(false);
         db.TableRelations.Add(relation);
         await db.SaveChangesAsync().ConfigureAwait(false);
     }

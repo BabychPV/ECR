@@ -150,7 +150,7 @@ public sealed class MethodologyResultInFormulaTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
         db.ColumnDefs.AddRange(
             new ColumnDef(other.Id, EcrCode.Create("NUM"), Name("Number"), 1, CellDataType.Decimal),
-            new ColumnDef(other.Id, EcrCode.Create("TOTAL"), Name("Total"), 2, CellDataType.Decimal));
+            new ColumnDef(other.Id, EcrCode.Create("TOTAL"), Name("Total"), 2, CellDataType.Formula));
         db.RowDefs.Add(new RowDef(other.Id, RowKey.Create("R1"), 1, Name("R1"), RowKind.Item));
         await db.SaveChangesAsync();
 
