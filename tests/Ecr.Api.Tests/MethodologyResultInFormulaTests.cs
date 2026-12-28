@@ -148,14 +148,16 @@ public sealed class MethodologyResultInFormulaTests(SqlServerFixture sql)
         var other = new TableDef(sheet.Id, EcrCode.Create($"O{tag}"), Name("Other"), 2, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
         db.TableDefs.Add(other);
         await db.SaveChangesAsync();
-        db.ColumnDefs.AddRange(
-            new ColumnDef(other.Id, EcrCode.Create("NUM"), Name("Number"), 1, CellDataType.Decimal),
-            new ColumnDef(other.Id, EcrCode.Create("TOTAL"), Name("Total"), 2, CellDataType.Formula));
+        var total = new ColumnDef(other.Id, EcrCode.Create("TOTAL"), Name("Total"), 2, CellDataType.Formula);
+        db.ColumnDefs.AddRange(new ColumnDef(other.Id, EcrCode.Create("NUM"), Name("Number"), 1, CellDataType.Decimal), total);
         db.RowDefs.Add(new RowDef(other.Id, RowKey.Create("R1"), 1, Name("R1"), RowKind.Item));
         await db.SaveChangesAsync();
 
         if (published)
         {
+            var ofOther = new FormulaDef(other.Id, FormulaScope.Column, "[NUM] + 1", ExpressionDialect.Template);
+            ofOther.AssignColumn(total.Id);
+            db.FormulaDefs.Add(ofOther);
             var formula = new FormulaDef(table.Id, FormulaScope.Column, "[RES] * 2", ExpressionDialect.Template);
             formula.AssignColumn(target.Id);
             db.FormulaDefs.Add(formula);

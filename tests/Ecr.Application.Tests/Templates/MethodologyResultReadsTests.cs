@@ -88,9 +88,11 @@ public sealed class MethodologyResultReadsTests
     [InlineData("[NOTE] > 0", true, false)]
     [InlineData("[RES] >", true, false)]
     [InlineData("[RES] > 0", false, false)]
-    public async Task Results_are_read_for_the_rules_that_name_one(string expression, bool active, bool read)
+    [InlineData("[R1].[RES] > 0", true, true, TableRowMode.Mixed)]
+    public async Task Results_are_read_for_the_rules_that_name_one(
+        string expression, bool active, bool read, TableRowMode mode = TableRowMode.Fixed)
     {
-        var (version, main) = Version(calculatedRow: true);
+        var (version, main) = Version(calculatedRow: true, mode);
         var rule = new ValidationRule(
             main.Id, EcrCode.Create("R"), ValidationSeverity.Warning, scope: 1, expression,
             new LocalizedText(new Dictionary<string, string> { ["en"] = "R" }));
@@ -180,11 +182,12 @@ public sealed class MethodologyResultReadsTests
     }
 
     /// <summary>Main (fixed), Other (fixed) and Free (people add rows), each with a column that a methodology fills.</summary>
-    private static (TemplateVersion Version, TableDef Main) Version(bool calculatedRow)
+    private static (TemplateVersion Version, TableDef Main) Version(
+        bool calculatedRow, TableRowMode mode = TableRowMode.Fixed)
     {
         var builder = new TemplateBuilder();
         var sheet = builder.Sheet("Air");
-        var main = builder.Table(sheet, "Main");
+        var main = builder.Table(sheet, "Main", mode);
         builder.Column(main, "Jan", isMonthColumn: true);
         builder.Column(main, "NOTE");
         builder.Column(main, "RES", CellDataType.Calculated);

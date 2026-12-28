@@ -205,14 +205,18 @@ public sealed class ValidationEngine(IFormulaEngine formulaEngine)
         return cells;
     }
 
-    /// <summary>F335: whether an active rule reads what a methodology fills; a broken rule reads nothing.</summary>
+    /// <summary>F335: whether an active rule reads what a methodology fills, or may: not all of its reads are known (a row named in a table where people add rows). A broken rule reads nothing.</summary>
     /// <param name="rule">Rule of the table.</param>
     /// <param name="table">Table of the rule.</param>
     /// <param name="results">Results of the template version.</param>
-    internal bool ReadsResult(ValidationRule rule, TableDef table, Templates.MethodologyResultReads results)
+    /// <param name="snapshot">Template version of the table.</param>
+    internal bool ReadsResult(
+        ValidationRule rule, TableDef table, Templates.MethodologyResultReads results,
+        Domain.Entities.Configuration.TemplateVersionSnapshot snapshot)
         => rule.IsActive
-           && ParseRule(rule.Expression).Expression is { } parsed
-           && results.Find(parsed.Root, new Templates.ExpressionSite(table.Id, null, rule.ColumnDefId)).Count > 0;
+           && ParseRule(rule.Expression) is { IsSuccess: true, Expression: { } parsed }
+           && (results.Find(parsed.Root, new Templates.ExpressionSite(table.Id, null, rule.ColumnDefId)).Count > 0
+               || CellReads(rule, table, snapshot) is null);
 
     /// <summary>
     /// Які поля довідника читають правила таблиці через <c>REGFIELD</c>:

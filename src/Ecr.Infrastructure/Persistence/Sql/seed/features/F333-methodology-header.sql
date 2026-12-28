@@ -9,7 +9,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'expr.headerInMethodology', N'kz', N'Әдістеме құжаттың тақырыбын алмайды, сондықтан «{field}» оқылмайды. Үлгіге HDR.{field} формуласы бар баған қосып, сол бағанды оқыңыз.'),
     (N'publish.problem.headerInFormula', N'ru', N'Формула {formula}: методология не получает шапку документа, поэтому прочитать «{field}» нельзя. Добавьте в шаблон колонку с формулой HDR.{field} и читайте эту колонку.'),
     (N'publish.problem.headerInFormula', N'kz', N'{formula} формуласы: әдістеме құжаттың тақырыбын алмайды, сондықтан «{field}» оқылмайды. Үлгіге HDR.{field} формуласы бар баған қосып, сол бағанды оқыңыз.')
-       ) AS v ([Key], Lang, Val);
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
 GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope

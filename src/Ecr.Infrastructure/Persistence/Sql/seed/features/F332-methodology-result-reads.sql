@@ -12,7 +12,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-TMPL-0422.relationReadsMethodologyResult', N'kz', N'{relationCode} байланысы: «{table}» кестесінің «{column}» бағанын әдістеме толтырады, ал қосындылайтын байланыс оның нәтижелерін көрмейді. Бұл қосындыны әдістемеде жасаңыз.'),
     (N'expr.sourceTableResultColumns', N'ru', N'Месячные колонки {columns} таблицы «{table}» шаблона «{template}» заполняет методология, и {function} её результатов не видит. Читайте введённые значения и сделайте этот расчёт в методологии.'),
     (N'expr.sourceTableResultColumns', N'kz', N'«{template}» үлгісінің «{table}» кестесіндегі {columns} айлық бағандарын әдістеме толтырады, ал {function} оның нәтижелерін көрмейді. Енгізілген мәндерді оқып, бұл есептеуді әдістемеде жасаңыз.')
-       ) AS v ([Key], Lang, Val);
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
 GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope

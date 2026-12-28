@@ -50,7 +50,7 @@ internal static class ResultsInRules
                 reads[instance.TemplateVersionId] = ofVersion = new MethodologyResultReads(snapshot);
             }
 
-            if (table.ValidationRules.Any(rule => engine.ReadsResult(rule, table, ofVersion)))
+            if (table.ValidationRules.Any(rule => engine.ReadsResult(rule, table, ofVersion, snapshot)))
             {
                 wanted.Add(Shown(instance, table, rowIds, cells));
             }
