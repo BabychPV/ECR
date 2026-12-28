@@ -1,5 +1,5 @@
-import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type JSX, type KeyboardEvent } from 'react';
-import { ActionIcon, Box, Button, Checkbox, Group, Select, Stack, Table, Text, TextInput, UnstyledButton } from '@mantine/core';
+import { lazy, memo, startTransition, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type JSX, type KeyboardEvent } from 'react';
+import { ActionIcon, Box, Button, Checkbox, Group, Loader, NativeSelect, Select, Stack, Table, Text, TextInput, UnstyledButton } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import type { RemovedNotice } from './ColumnBulkBar';
 import { allChecked, applyCheck, NoChecked, pruneChecked, type CheckedColumns } from './columnChecks';
@@ -208,16 +208,19 @@ const MatrixRow = memo(
           </Group>
         </Table.Th>
         <Table.Td>
-          <Select
-            size="xs"
-            miw={110}
-            aria-label={t('reportDatasets.matrix.kindOf', { column: column.code })}
-            allowDeselect={false}
-            readOnly={readOnly}
-            data={KindOptions}
-            value={column.kind}
-            onChange={(value) => api.updateKind(column.code, kindOf(value))}
-          />
+          {/* The list of the browser, not of the library: that one was more than half of the time a row takes to draw. */}
+          {readOnly ? (
+            <Text size="sm">{column.kind}</Text>
+          ) : (
+            <NativeSelect
+              size="xs"
+              miw={110}
+              aria-label={t('reportDatasets.matrix.kindOf', { column: column.code })}
+              data={KindOptions}
+              value={column.kind}
+              onChange={(event) => api.updateKind(column.code, kindOf(event.currentTarget.value))}
+            />
+          )}
         </Table.Td>
         {maps.map((map, index) => {
           const cell: CellRef = { column: column.code, source: index + 1 };
@@ -371,6 +374,28 @@ const AddColumnRow = memo(function AddColumnRow({
   );
 });
 
+/** Rows drawn with the page and in each next part, and the height of one that is not drawn yet, px. */
+const RowsAtOnce = 24;
+const RowHeight = 39;
+
+/**
+ * How many rows are drawn. A dataset of five hundred columns took seconds in one piece, and the page had neither its headings nor an
+ * answer to a click until the last row; now the rows come in parts, and a click goes between them.
+ */
+function useDrawnRows(total: number): number {
+  const [drawn, setDrawn] = useState(RowsAtOnce);
+  const waiting = drawn < total;
+  useEffect(() => {
+    if (waiting) startTransition(() => setDrawn(drawn + RowsAtOnce));
+  }, [waiting, drawn]);
+
+  // Once everything is there, a column added later is drawn at once with the others.
+  const [complete, setComplete] = useState(!waiting);
+  if (!waiting && !complete) setComplete(true);
+
+  return complete ? total : Math.min(drawn, total);
+}
+
 /**
  * The table body and the «new column» row. The description is taken from the store, not from props.
  *
@@ -399,10 +424,12 @@ const MatrixBody = memo(function MatrixBody({
 }): JSX.Element {
   const { spec, dragCode, dropCode } = useStoreValue(store, (value) => value);
   const last = spec.columns.length - 1;
+  const drawn = useDrawnRows(spec.columns.length);
+  const width = spec.sources.length + (readOnly ? 2 : 3) + (bulk ? 1 : 0);
   return (
     <>
       <Table.Tbody>
-        {spec.columns.map((column, rowIndex) => (
+        {spec.columns.slice(0, drawn).map((column, rowIndex) => (
           <MatrixRow
             key={column.code}
             column={column}
@@ -418,9 +445,21 @@ const MatrixBody = memo(function MatrixBody({
             api={api}
           />
         ))}
+        {drawn < spec.columns.length && (
+          <Table.Tr data-matrix-rest={spec.columns.length - drawn}>
+            <Table.Td colSpan={width} h={(spec.columns.length - drawn) * RowHeight} style={{ verticalAlign: 'top' }}>
+              <Group gap="xs">
+                <Loader size="xs" aria-hidden="true" />
+                <Text size="sm" c="dimmed">
+                  {t('reportDatasets.matrix.rowsComing', { drawn, total: spec.columns.length })}
+                </Text>
+              </Group>
+            </Table.Td>
+          </Table.Tr>
+        )}
         {spec.columns.length === 0 && (
           <Table.Tr>
-            <Table.Td colSpan={spec.sources.length + (readOnly ? 2 : 3) + (bulk ? 1 : 0)}>
+            <Table.Td colSpan={width}>
               <Text size="sm" c="dimmed">
                 {t('reportDatasets.matrix.noColumns')}
               </Text>
