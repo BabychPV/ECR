@@ -664,9 +664,7 @@ function InspectorTriggers({
       leftSection={
         <Glyph
           d={
-            notesOnly
-              ? 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.5v.5'
-              : totals.document === 0 && checked
+            totals.document === 0 && checked && !notesOnly
               ? 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l3 3 5-6'
               : 'M12 4l9 16H3zM12 10v4M12 17v.5'
           }

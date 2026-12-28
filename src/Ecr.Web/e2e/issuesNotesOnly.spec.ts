@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test';
 import { openDocument, type DocumentWorld } from './documentWorld';
 
 /**
- * D-616: with nothing but lines for information the Issues button has a sign and no number, in the wide head and in the narrow one, where only the
- * sign stays of it. The narrow one took the "0" from the style sheet. Made-up data in a real browser (`documentWorld.ts`): no stand is needed.
+ * D-616: with nothing but lines for information the Issues button has no number: its text says so, and the narrow head, where only the
+ * icon stays of it, has a dot in place of the number. The style sheet drew a "0" there. Made-up data in a real browser (`documentWorld.ts`): no stand is needed.
  */
 test.setTimeout(240_000);
 
@@ -19,7 +19,7 @@ const world = (submittedBy?: string): DocumentWorld => ({
 const finding = { severity: 'Warning', ruleCode: 'HRS', message: 'Hours exceed the period', tableDefId: 1, rowKey: 'R1', columnCode: 'VAL', blocksSave: false };
 
 for (const head of ['wide', 'narrow'] as const) {
-  test(`${head} head: a sign without a number, and the number with a counted issue`, async ({ page }, info) => {
+  test(`${head} head: no number for notes only, and the number with a counted issue`, async ({ page }, info) => {
     await page.setViewportSize({ width: head === 'wide' ? 2200 : 1366, height: 768 });
     let messages: unknown[] = [];
     await openDocument(page, world(head === 'wide' ? undefined : 'Person'), 'en');
@@ -36,14 +36,20 @@ for (const head of ['wide', 'narrow'] as const) {
       await expect(issues).toHaveAttribute('data-inspector-issues', counted ? '1' : '0', { timeout: 100_000 });
       await expect(issues).toHaveAccessibleName(counted ? '1 issue' : 'Issues: notes only');
       await page.waitForTimeout(700);
-      const [after, label] = await issues.evaluate((button) => [
+      const [after, dot, label] = await issues.evaluate((button) => [
         getComputedStyle(button, '::after').content,
+        getComputedStyle(button, '::after').width,
         getComputedStyle(button.querySelector('.mantine-Button-label')!).fontSize,
       ]);
       expect(label === '0px', 'the narrow head keeps the sign only').toBe(head === 'narrow');
       expect(after.includes('0'), after).toBe(false);
-      if (head === 'narrow' && counted) expect(after).toContain('1');
-      await page.screenshot({ path: info.outputPath(`${head}-${counted ? 'counted' : 'notes'}.png`) });
+      if (head === 'narrow') expect(counted ? after.includes('1') : dot === '6px', `${after} ${String(dot)}`).toBe(true);
+      for (const width of head === 'narrow' ? [1366, 1600] : [2200]) {
+        await page.setViewportSize({ width, height: 768 });
+        await page.waitForTimeout(700);
+        await page.screenshot({ path: info.outputPath(`${String(width)}-${counted ? 'counted' : 'notes'}.png`) });
+      }
+      await page.setViewportSize({ width: head === 'wide' ? 2200 : 1366, height: 768 });
     }
   });
 }

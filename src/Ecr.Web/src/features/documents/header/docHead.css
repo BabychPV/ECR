@@ -503,6 +503,15 @@
   content: attr(data-inspector-issues) / '';
 }
 
+/* Only lines for information (D-616): a dot where the number stands, so the button is known as the same one. */
+.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5'], [data-fit='6']) [data-inspector-notes]::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 .ecr-doc-left:is([data-fit='5'], [data-fit='6']) + .ecr-doc-right button {
   padding-inline: calc(var(--mantine-spacing-xs) / 2);
 }
