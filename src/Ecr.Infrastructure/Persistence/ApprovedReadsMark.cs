@@ -968,7 +968,10 @@ internal static partial class ApprovedReadsMark
             => _sheetsWithNumbersOfOneMonth.Contains(sheetDefId) ? new PeriodKey(periodKey).Sequence : 0;
 
         /// <summary>Methodologies that read a table by name, per set of tables.</summary>
-        public Dictionary<string, HashSet<int>> Readers { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, IReadOnlyList<ReadTableReader>> Readers { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>The columns a bound methodology takes from a table it reads by name; <c>null</c> - not known.</summary>
+        public Dictionary<(int MethodologyId, string TableCode), IReadOnlySet<string>?> TableColumns { get; } = [];
 
         /// <summary>For which months the scripts read a column, by methodology; asked for only if one may read a later month.</summary>
         public Dictionary<int, Dictionary<string, MonthIndexes>?>? Indexes { get; set; }
@@ -1055,7 +1058,7 @@ internal static partial class ApprovedReadsMark
 
     /// <summary>What a change reaches.</summary>
     /// <param name="Columns">The changed columns and those made of them.</param>
-    /// <param name="Readers">Methodologies that read one of their tables by name.</param>
+    /// <param name="Readers">Bound methodologies that read one of them by the name of its table.</param>
     /// <param name="Consumers">Methodologies that take the results of a methodology that fills one of them.</param>
     private sealed record Reach(List<ColumnDef> Columns, HashSet<int> Readers, HashSet<int> Consumers);
 
@@ -1077,14 +1080,17 @@ internal static partial class ApprovedReadsMark
         {
             var current = version.Columns.Where(c => affected.Contains(c.Id)).ToList();
             var currentTables = current.Select(c => c.TableDefId).ToHashSet();
-            string[] codes = [.. version.Tables.Where(t => currentTables.Contains(t.Id)).Select(t => t.Code).Distinct().Order(StringComparer.Ordinal)];
+            var codeOf = version.Tables.Where(t => currentTables.Contains(t.Id)).ToDictionary(t => t.Id, t => t.Code);
+            string[] codes = [.. codeOf.Values.Distinct().Order(StringComparer.Ordinal)];
             var key = string.Join('\n', codes);
-            if (!version.Readers.TryGetValue(key, out var readers))
+            if (!version.Readers.TryGetValue(key, out var ofTables))
             {
-                version.Readers[key] = readers = (await runtime.GetReadersOfTablesAsync(codes, ct).ConfigureAwait(false))
-                    .Select(r => r.MethodologyId)
-                    .ToHashSet();
+                version.Readers[key] = ofTables = await runtime.GetReadersOfTablesAsync(codes, ct).ConfigureAwait(false);
             }
+
+            var readers = await ReadersOfAsync(
+                    runtime, version, ofTables, current.ToLookup(c => codeOf[c.TableDefId], StringComparer.OrdinalIgnoreCase), ct)
+                .ConfigureAwait(false);
 
             var producers = version.Bound.Where(b => affected.Contains(b.ColumnDefId)).Select(b => b.MethodologyId).ToHashSet();
             var consumers = edges.Where(e => producers.Contains(e.ToMethodologyId)).Select(e => e.FromMethodologyId).ToHashSet();
@@ -1102,5 +1108,32 @@ internal static partial class ApprovedReadsMark
 
             affected.UnionWith(next);
         }
+    }
+
+    /// <summary>
+    /// F338.1: the bound methodologies that take one of the columns from a table they read by name. A script whose columns are not known takes any.
+    /// </summary>
+    private static async Task<HashSet<int>> ReadersOfAsync(
+        ScriptRuntimeStore runtime, VersionReads version, IReadOnlyList<ReadTableReader> ofTables, ILookup<string, ColumnDef> columns, CancellationToken ct)
+    {
+        var bound = version.Bound.Select(b => b.MethodologyId).ToHashSet();
+        var readers = ofTables.Where(r => bound.Contains(r.MethodologyId)).ToList();
+        var known = version.TableColumns.Keys.Select(k => k.MethodologyId).ToHashSet();
+        var missing = readers.Select(r => r.MethodologyId).Where(id => !known.Contains(id)).Distinct().ToList();
+        if (missing.Count > 0)
+        {
+            foreach (var (table, taken) in await runtime.GetTableColumnsAsync(missing, ct).ConfigureAwait(false))
+            {
+                version.TableColumns[table] = taken;
+            }
+        }
+
+        return
+        [
+            .. readers
+                .Where(r => version.TableColumns.GetValueOrDefault((r.MethodologyId, r.TableCode.ToUpperInvariant())) is not { } taken
+                            || columns[r.TableCode].Any(c => taken.Contains(c.Code) || version.Names[c.Id].Any(taken.Contains)))
+                .Select(r => r.MethodologyId),
+        ];
     }
 }
