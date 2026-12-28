@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ColumnDto, UnitRef } from '@/api/types';
 import { differsInPrefix, pastedIdentifier } from '../pastedIdentifier';
@@ -41,8 +43,12 @@ describe('a pasted unit', () => {
   });
 });
 
-it('differsInPrefix looks at prefixes only', () => {
-  expect(differsInPrefix('Mg', 'mg')).toBe(true);
-  expect(differsInPrefix('KG', 'kg')).toBe(false);
-  expect(differsInPrefix('mg/M3', 'mg/m3')).toBe(false);
+it('differsInPrefix looks at prefixes only, as the server does', () => {
+  const pairs = JSON.parse(readFileSync(resolve(__dirname, '../../../../../../tests/Ecr.TestKit/Fixtures/unit-code-case.json'), 'utf-8')) as {
+    another: [string, string][];
+    same: [string, string][];
+  };
+  expect(pairs.another.filter(([written, listed]) => !differsInPrefix(written, listed))).toEqual([]);
+  expect(pairs.same.filter(([written, listed]) => differsInPrefix(written, listed))).toEqual([]);
+  expect(pairs.another.length * pairs.same.length).toBeGreaterThan(0);
 });

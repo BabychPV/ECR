@@ -6,6 +6,7 @@ import { Link, useParams } from 'react-router-dom';
 import { EcrApiError } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import { isExternalRegistry, isGasCompositionRegistryCode } from '@/features/registries/externalRegistry';
+import { unitTextsOf } from '@/features/grid/pastedIdentifier';
 import { useSaveWithReaders } from '@/features/registries/readers/useSaveWithReaders';
 import { useSystemRegistryCodes } from '@/features/registries/systemRegistryCodes';
 import { RegistryExportButton } from '@/features/registries/export/RegistryExportButton';
@@ -255,7 +256,9 @@ export function RegistryDataPage(): JSX.Element {
         else if ('part' in hit) cuts.push({ text: cell.text.trim(), part: hit.part });
         else onEdit(rowKey, field.code, hit.id, hit.display);
       } else if (field.dataType === 'Unit') {
-        const unit = units.data?.find((u) => u.code.toLowerCase() === cell.text.toLowerCase());
+        // The same reading as in a document: `Mg` is not taken for `mg`, nor one of two units that differ in case alone.
+        const found = units.data === undefined ? [] : unitTextsOf(units.data).find(cell.text.trim());
+        const unit = found.length === 1 ? units.data?.find((u) => u.id === found[0]) : undefined;
         if (unit === undefined) misses += 1;
         else onEdit(rowKey, field.code, String(unit.id), unit.code);
       } else if (field.dataType === 'Bool') {

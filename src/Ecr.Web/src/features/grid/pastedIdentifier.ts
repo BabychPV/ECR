@@ -124,7 +124,7 @@ const Prefixed = /^(?:g|t|m|l|s|n|w|wh|j|v|va|var|a|ah|pa|bar|hz|k|mol|cal|eq|bq
 
 /**
  * Whether two unit texts that differ in case alone are different units by the rules of SI: the case of a prefix that exists in both, milli and mega,
- * pico and peta. A prefix starts a symbol, also in a compound (`kg/MJ`), and stands before the symbol of a unit, so `M3` is still `m3`, `PPM` is `ppm`.
+ * pico and peta (the server: `UnitCodeCase.cs`). A prefix starts a symbol, also in a compound (`kg/MJ`), and stands before the symbol of a unit, so `M3` is still `m3`, `PPM` is `ppm`.
  */
 export function differsInPrefix(written: string, listed: string): boolean {
   return [...written.matchAll(/(?<!\p{L})[mp]/giu)].some(({ 0: prefix, index }) => prefix !== listed[index] && Prefixed.test(written.slice(index + 1)));
