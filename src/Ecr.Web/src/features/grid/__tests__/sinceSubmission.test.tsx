@@ -8,6 +8,7 @@ import { createQueryClient } from '@/app/queryClient';
 import type { ColumnDto, DocumentTableDto, TableSliceDto } from '@/api/types';
 import { headSlotRef } from '@/features/documents/header/headSlots';
 import { NoticeLine, NoticeList } from '@/features/documents/notices/NoticeLine';
+import type { PageTable } from '@/features/documents/tablesByMonth';
 import { submissionTargetKey } from '@/features/workflow/api';
 import { currentCellNavigation, clearCellNavigation } from '../cellNavigation';
 import { NoLocalFlags } from '../cellState';
@@ -15,8 +16,9 @@ import { gridColumns } from '../DocumentGrid';
 import { publishFocus, resetFocus } from '../focusStore';
 import { GridFormulaBar } from '../GridFormulaBar';
 import { SheetWorkspace } from '../SheetWorkspace';
-import { sinceSubmissionMark } from '../SinceSubmission';
+import SinceSubmission, { sinceSubmissionMark } from '../SinceSubmission';
 import { sinceSubmissionKey } from '../sinceSubmissionKey';
+import { sinceSubmissionCellKey, useSinceSubmissionCells } from '../sinceSubmissionMarks';
 
 /**
  * fx-source-changed-cells-in-grid: a cell whose value is not the submitted one any more is framed in the table while its month is
@@ -158,6 +160,92 @@ describe('the sheet asks once and says how many cells changed', () => {
 });
 
 /** The button left of «Discussion»; the page gives it the place, here a plain element does. */
+describe('a table of source events that shows another month (F337)', () => {
+  const Month = 202605;
+  let ofMonth: typeof answer;
+  let refused: number | null;
+
+  beforeEach(() => {
+    // Row R1 of T2 is in both months: the mark of the wrong month would stand on the same address.
+    answer = { cells: [changed('T1', 'R1', 'C1', '12.4'), changed('T2', 'R1', 'C1', '1')], moreCells: false, resultsNotCompared: 2 };
+    ofMonth = {
+      cells: [
+        { ...changed('T1', 'R2', 'C1', '7'), periodKey: Month },
+        { ...changed('T2', 'R5', 'C1', '5'), periodKey: Month },
+      ],
+      moreCells: false,
+      resultsNotCompared: 2,
+    };
+    refused = null;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : String(input);
+      asked.push(url);
+      const month = url.includes(`periodKey=${String(Month)}`);
+
+      return new Response(JSON.stringify(month ? ofMonth : answer), {
+        status: month && refused !== null ? refused : 200, headers: { 'Content-Type': 'application/json' },
+      });
+    }));
+  });
+
+  function Marks({ code }: { readonly code: string }): JSX.Element {
+    return <output data-testid={`marks-${code}`}>{[...(useSinceSubmissionCells(code)?.keys() ?? [])].join(' ')}</output>;
+  }
+
+  function marks(shown: number): (next: number) => void {
+    const client = new QueryClient();
+    const page = (month: number): JSX.Element => {
+      const events: PageTable = month === Period ? table(2) : { ...table(2), tableInstanceId: 502, shownPeriodKey: month };
+
+      return (
+        <MantineProvider>
+          <QueryClientProvider client={client}>
+            <SinceSubmission documentId={1} periodKey={Period} tables={[table(1), events]} />
+            <Marks code="T1" />
+            <Marks code="T2" />
+          </QueryClientProvider>
+        </MantineProvider>
+      );
+    };
+    const view = render(page(shown));
+
+    return (next) => view.rerender(page(next));
+  }
+
+  it('has the marks of the month it shows, the other tables those of the page; «next» goes to its rows', async () => {
+    marks(Month);
+
+    await waitFor(() => expect(screen.getByTestId('marks-T2').textContent).toBe(sinceSubmissionCellKey('R5', 'C1')));
+    expect(screen.getByTestId('marks-T1').textContent).toBe(sinceSubmissionCellKey('R1', 'C1'));
+    expect(asked).toHaveLength(2);
+
+    fireEvent.click(screen.getByTestId('since-submission-next'));
+    fireEvent.click(screen.getByTestId('since-submission-next'));
+    expect(currentCellNavigation()).toMatchObject({ tableInstanceId: 502, rowKey: 'R5' });
+  });
+
+  it('back on the month of the page: its own marks again', async () => {
+    const show = marks(Month);
+    await waitFor(() => expect(screen.getByTestId('marks-T2').textContent).toBe(sinceSubmissionCellKey('R5', 'C1')));
+
+    show(Period);
+    await waitFor(() => expect(screen.getByTestId('marks-T2').textContent).toBe(sinceSubmissionCellKey('R1', 'C1')));
+  });
+
+  it('marks of that month that did not load are said, and only they are asked for again', async () => {
+    refused = 500;
+    marks(Month);
+    const retry = await screen.findByTestId('since-submission-retry');
+    expect(screen.getByTestId('marks-T2').textContent).toBe('');
+
+    refused = null;
+    asked = [];
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByTestId('marks-T2').textContent).toBe(sinceSubmissionCellKey('R5', 'C1')));
+    expect(asked).toHaveLength(1);
+  });
+});
+
 describe('on the document page', () => {
   function documentPage(address = ''): void {
     render(

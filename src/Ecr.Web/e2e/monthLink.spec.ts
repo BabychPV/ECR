@@ -42,7 +42,8 @@ interface World {
   readonly year: number;
 }
 
-async function arrange(request: APIRequestContext, yearly: boolean): Promise<World> {
+/** `second` - a code of one more table of months on the sheet, with a row of its own. */
+async function arrange(request: APIRequestContext, yearly: boolean, second?: string): Promise<World> {
   const year = new Date().getUTCFullYear() - 1;
   const stamp = `${String(Date.now())}${randomBytes(2).toString('hex')}`;
   const template = await ok<{ templateId: number }>(
@@ -64,6 +65,16 @@ async function arrange(request: APIRequestContext, yearly: boolean): Promise<Wor
   const columnUrl = (code: string): string => `${base}/tables/${String(table.id)}/columns/${code}`;
   if (!yearly) await ok(await request.put(columnUrl('VAL'), { data: column(0, 'Value', null) }), 'column');
   for (let m = 1; yearly && m <= 12; m += 1) await ok(await request.put(columnUrl(`M${String(m).padStart(2, '0')}`), { data: column(m, `Month ${String(m).padStart(2, '0')}`, m) }), 'month column');
+  if (second !== undefined) {
+    const more = await ok<{ id: number }>(
+      await request.put(`${base}/sheets/WATER/tables/${second}`, {
+        data: { nameL10n: { en: 'Pumps' }, ordinal: 1, layoutKind: 'MonthsInColumns', rowMode: 'Dynamic', maxDynamicRows: 20 },
+      }), 'second table');
+    for (let m = 1; m <= 12; m += 1) {
+      const code = String(m).padStart(2, '0');
+      await ok(await request.put(`${base}/tables/${String(more.id)}/columns/M${code}`, { data: column(m, `Pump ${code}`, m) }), 'column of the second table');
+    }
+  }
   await ok(await request.post(`${base}/publish`, { data: { reason: 'e2e: link to a month' } }), 'publish');
 
   const policy = await ok<{ id: number }>(
@@ -85,12 +96,15 @@ async function arrange(request: APIRequestContext, yearly: boolean): Promise<Wor
     await request.post('/api/v1/documents', { data: { projectId: project.projectId, sheetDefIds: [sheetDefId], templateVersionId: version.versionId } }), 'document');
   const api = `/api/v1/documents/${String(document.documentId)}`;
   let instance = 0;
+  let other = 0;
   for (let m = 12; m >= 1; m -= 1) {
-    const tables = await ok<{ tableInstanceId: number }[]>(await request.get(`${api}/tables?periodKey=${String(year * 100 + m)}`), 'tables');
-    instance = tables[0]?.tableInstanceId ?? 0;
+    const tables = await ok<{ tableInstanceId: number; tableCode: string }[]>(await request.get(`${api}/tables?periodKey=${String(year * 100 + m)}`), 'tables');
+    instance = tables.find((one) => one.tableCode === 'METERS')?.tableInstanceId ?? 0;
+    other = tables.find((one) => one.tableCode === second)?.tableInstanceId ?? 0;
   }
   // One row: the grid has a cell of the month to go to.
   await ok(await request.post(`${api}/rows`, { data: { tableInstanceId: instance, rowKey: 'METER_1' } }), 'row');
+  if (second !== undefined) await ok(await request.post(`${api}/rows`, { data: { tableInstanceId: other, rowKey: 'PUMP_1' } }), 'row of the second table');
   for (const m of [1, 2, 3]) await post(request, `${api}/submit`, { sheetDefId, periodKey: year * 100 + m, acknowledgeWarnings: true }, `submit ${String(m)}`);
   const card = await ok<{ businessKey: string }>(await request.get(`${api}?periodKey=${String(year * 100 + 1)}`), 'card');
 
@@ -208,6 +222,26 @@ test('monthLink: a month chosen in the strip while the table is still on its way
   await page.waitForTimeout(2_000);
   await expect(december, 'and it stays there').toBeInViewport({ ratio: 0.9 });
   await expect(page.locator('[data-year-link-notice]')).toHaveCount(0);
+});
+
+// F338.3: the month is chosen while another table is shown; the table opened afterwards must not stand on its first columns.
+test('monthLink: a table shown for the first time after a month was chosen opens on that month and takes no focus', async ({ page }) => {
+  await ok(await page.request.post('/api/v1/login/local', { data: Admin }), 'sign-in');
+  const world = await arrange(page.request, true, 'PUMPS');
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto(`/documents/${String(world.documentId)}?periodKey=${String(world.year * 100 + 2)}&sheet=WATER&table=METERS`);
+  await expectMonth(page, world, 2);
+  const header = (text: string) => page.locator('revo-grid revogr-header .rgHeaderCell').filter({ hasText: text });
+  await expect(header('Month 02')).toBeInViewport({ timeout: 60_000 });
+  await page.getByTestId('document-month-strip').locator(`[data-action-month="${String(world.year * 100 + 12)}"]`).click();
+  await expect(header('Month 12')).toBeInViewport({ ratio: 0.9, timeout: 15_000 });
+
+  await page.locator('[data-tree-table]').filter({ hasText: 'Pumps' }).click();
+  await expect(header('Pump 12'), 'the column of December in the second table').toBeInViewport({ ratio: 0.9, timeout: 60_000 });
+  await page.waitForTimeout(2_000);
+  await expect(header('Pump 12'), 'and it stays there').toBeInViewport({ ratio: 0.9 });
+  await expectMonth(page, world, 12);
+  expect(await page.evaluate(() => document.activeElement?.closest('revo-grid') === null), 'the focus is not taken into the table').toBe(true);
 });
 
 // The month names another period than the anchor of the year, and the layout is known only with the first answer about the document: the card and

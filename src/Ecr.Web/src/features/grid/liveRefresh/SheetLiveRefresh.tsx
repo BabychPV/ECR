@@ -76,7 +76,11 @@ export function useSheetLiveRefresh({ documentId, periodKey, tables }: SheetLive
           await refreshByPeriod(client, periodKey, tablesRef.current, only);
         }
         // The numbers are new, so are the frames of those that aren't the submitted ones (a sheet that isn't submitted has no such query).
-        if (sheetDefId !== null) void client.invalidateQueries({ queryKey: sinceSubmissionKey(documentId, periodKey, sheetDefId, sheetCopyId) });
+        if (sheetDefId !== null) {
+          for (const month of new Set([periodKey, ...tablesRef.current.map((table) => periodOfTable(table, periodKey))])) {
+            void client.invalidateQueries({ queryKey: sinceSubmissionKey(documentId, month, sheetDefId, sheetCopyId) });
+          }
+        }
       } finally {
         inFlight.current = false;
         setBusy(false);
