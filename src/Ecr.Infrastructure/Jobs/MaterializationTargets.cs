@@ -723,9 +723,10 @@ internal static class MaterializationTargets
         // матеріалізувати» вона й не потрібна.
         // ✎ D-603: «матеріалізований» — і мапінг-якір чинної прив'язки комірки (значення PI закритого періоду
         // зберігається, відповідь 11).
-        // One pair at a time, each step by a named key: the paths of its entity, for each path its first point in the period. TOP (1) in an APPLY
+        // One pair at a time, each step by a key: the paths of its entity, for each path its first point in the period. TOP (1) in an APPLY
         // keeps that order. As an EXISTS over a join the server could first work out the points of every mapped path of every entity, once for all
-        // pairs, however few were asked for. The times have the type of the column, so that they are part of the search.
+        // pairs, however few were asked for. The times have the type of the column, so that they are part of the search. The key of the points has no
+        // name here: one key only serves entity + path + time, and its index may be made anew under another name (RawDataReader, plan R2b).
         var hits = await db.Database
             .SqlQueryRaw<RawPointHit>("""
                 SELECT b.SourceEntityId, b.ProjectId, b.PeriodKey
@@ -738,7 +739,7 @@ internal static class MaterializationTargets
                 CROSS APPLY (SELECT TOP (1) m.Id
                                FROM ext.EntityFieldMap AS m WITH (FORCESEEK (UQ_EntityFieldMap (SourceEntityId)))
                               CROSS APPLY (SELECT TOP (1) r.Id
-                                             FROM ext.RawDataPoint AS r WITH (FORCESEEK (UQ_RawDataPoint (SourceEntityId, SourcePath, [Timestamp])))
+                                             FROM ext.RawDataPoint AS r WITH (FORCESEEK)
                                             WHERE r.SourceEntityId = m.SourceEntityId
                                               AND r.SourcePath = m.SourceField
                                               AND r.[Timestamp] >= b.StartUtc
