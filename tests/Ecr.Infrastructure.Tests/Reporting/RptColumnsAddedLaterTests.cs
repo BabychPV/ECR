@@ -1,10 +1,14 @@
+using System.Data.Common;
+using System.Xml.Linq;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Reporting;
 
@@ -17,7 +21,7 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait("Requirement", "F60")]
-public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql)
+public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private static readonly DateTime Now = new(2026, 3, 1, 9, 0, 0, DateTimeKind.Utc);
 
@@ -44,6 +48,26 @@ public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql)
           JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
           JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.TemplateId = {0}
          CROSS APPLY rpt.fn_ColumnsAddedLater(td.Id) AS n
+        """;
+
+    /// <summary>The body the function had before it counted: a search in each other version for each column.</summary>
+    private const string SearchForEachColumn = """
+         (@TableDefId int)
+        RETURNS TABLE
+        AS
+        RETURN
+        SELECT cd.Id AS ColumnDefId, cd.Code
+          FROM cfg.TableDef AS td
+          JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+          JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.WorkflowMode <> 1
+          JOIN cfg.ColumnDef AS cd ON cd.TableDefId = td.Id AND cd.IsDeleted = 0 AND cd.IsMonthColumn = 0
+         WHERE td.Id = @TableDefId
+           AND EXISTS (SELECT 1 FROM cfg.TemplateVersion AS e
+                        WHERE e.TemplateId = tv.TemplateId AND e.Id <> tv.Id AND e.Status IN (1, 2)
+                          AND NOT EXISTS (SELECT 1 FROM cfg.SheetDef AS es
+                                            JOIN cfg.TableDef AS et ON et.SheetDefId = es.Id AND et.Code = td.Code AND et.IsDeleted = 0
+                                            JOIN cfg.ColumnDef AS ec ON ec.TableDefId = et.Id AND ec.Code = cd.Code AND ec.IsDeleted = 0
+                                           WHERE es.TemplateVersionId = e.Id AND es.Code = sd.Code AND es.IsDeleted = 0));
         """;
 
     /// <summary>A column missing in one of the versions is found; a deleted one counts as missing; a draft is not asked; a month never comes.</summary>
@@ -118,6 +142,87 @@ public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql)
 
         Assert.True(searches > limit, $"The rows do not show a search for each column: it costs {searches} pages more, the limit is {limit}");
         Assert.True(function <= limit, $"{many - few} columns more cost {function} pages, a search for each of them {searches}; the limit is {limit}");
+    }
+
+    /// <summary>
+    /// The server never has to ask "is this column missing in that version" for each pair of the two (an anti semi join in the plan). For a small template
+    /// it answers that cheaply, by a hash, so pages do not tell the two texts apart; for 27 versions it searched, and that was half of the time of the
+    /// generation. So the plan is judged. The same judge looks at the former body, made here as a function of its own: it has to find the question there.
+    /// </summary>
+    [Fact]
+    public async Task The_plan_does_not_ask_for_each_column_in_each_version()
+    {
+        const int versions = 12;
+        const int columns = 45;
+
+        await using var db = sql.CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var template = await TemplateAsync(db, "P");
+        for (var v = 1; v <= versions; v++)
+        {
+            await VersionAsync(db, template, $"{v}.0.0.0", published: true, sheet: "S", [.. Enumerable.Range(1, columns).Select(i => $"C{i}")]);
+        }
+
+        const string function = "rpt.fn_ColumnsAddedLater";
+        var former = $"dbo.fn_FormerColumnsAddedLater_{_tag}";
+        await using (var create = Command(db, transaction, $"CREATE FUNCTION {former}{SearchForEachColumn}"))
+        {
+            await create.ExecuteNonQueryAsync();
+        }
+
+        var ofTheFormer = OfTheFunction.Replace(function, former, StringComparison.Ordinal);
+        var installed = await BodyAsync(db, transaction, function);
+        output.WriteLine($"pages: {await PagesAsync(db, OfTheFunction, template)}, with the former body {await PagesAsync(db, ofTheFormer, template)}");
+        output.WriteLine($"installed in {db.Database.GetDbConnection().Database}: {installed}");
+
+        Assert.Contains("NOT EXISTS", await BodyAsync(db, transaction, former), StringComparison.Ordinal);
+        Assert.True(await QuestionsAsync(db, transaction, ofTheFormer, template) > 0, "The judge does not see the question in the former body");
+        var questions = await QuestionsAsync(db, transaction, OfTheFunction, template);
+        Assert.True(questions == 0, $"The plan asks {questions} time(s) for each column in each version; the function installed is: {installed}");
+    }
+
+    /// <summary>How many anti semi joins the actual plan has.</summary>
+    private static async Task<int> QuestionsAsync(EcrDbContext db, IDbContextTransaction transaction, string query, int templateId)
+    {
+        await using var command = Command(db, transaction, $"SET STATISTICS XML ON; {query.Replace("{0}", "@template", StringComparison.Ordinal)}; SET STATISTICS XML OFF;");
+        var template = command.CreateParameter();
+        template.ParameterName = "@template";
+        template.Value = templateId;
+        command.Parameters.Add(template);
+        XDocument? plan = null;
+        await using var reader = await command.ExecuteReaderAsync();
+        do
+        {
+            while (await reader.ReadAsync())
+            {
+                if (reader.GetValue(0) is string text && text.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
+                {
+                    plan = XDocument.Parse(text);
+                }
+            }
+        }
+        while (await reader.NextResultAsync());
+
+        Assert.NotNull(plan);
+        var steps = plan.Descendants().Where(e => e.Name.LocalName == "RelOp").ToList();
+        Assert.NotEmpty(steps);
+        return steps.Count(e => ((string?)e.Attribute("LogicalOp") ?? "").Contains("Anti Semi", StringComparison.Ordinal));
+    }
+
+    /// <summary>The text of a function as the database has it.</summary>
+    private static async Task<string> BodyAsync(EcrDbContext db, IDbContextTransaction transaction, string function)
+    {
+        await using var command = Command(db, transaction, $"SELECT m.definition FROM sys.sql_modules AS m WHERE m.object_id = OBJECT_ID(N'{function}')");
+        return Assert.IsType<string>(await command.ExecuteScalarAsync());
+    }
+
+    private static DbCommand Command(EcrDbContext db, IDbContextTransaction transaction, string text)
+    {
+        var command = db.Database.GetDbConnection().CreateCommand();
+        command.Transaction = transaction.GetDbTransaction();
+        command.CommandTimeout = 120;
+        command.CommandText = text;
+        return command;
     }
 
     /// <summary>Pages the session reads for a query that finds nothing; the first run is left out, it makes the plan and the statistics.</summary>
