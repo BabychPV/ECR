@@ -63,7 +63,8 @@ public sealed partial class MoveFormulaMapTests(SqlServerFixture sql)
 
     /// <summary>
     /// 3,000 formulas of other templates are read once and never compared with those of the document: the pages grow by their own ones and by a
-    /// look-up each at most. The old statement is the control: it joins the whole table with itself.
+    /// look-up each at most. The old statement is the control: it joins the whole table with itself. The formulas are read by one scan of the table or by one seek
+    /// for each of the three tables of the move (<c>IX_FormulaDef_Table</c>): STATISTICS IO counts both as scans.
     /// </summary>
     [Fact]
     public async Task Formulas_of_other_templates_are_read_once()
@@ -80,10 +81,12 @@ public sealed partial class MoveFormulaMapTests(SqlServerFixture sql)
         var large = await PairsAsync(s, DocumentVersionMigrationStore.FormulaMapSql);
 
         Assert.Equal(small.Pairs, large.Pairs);
-        Assert.Equal(1, large.ScansOfFormulas);
+        const int tablesOfMove = 3;
+        Assert.InRange(large.ScansOfFormulas, 1, tablesOfMove);
         Assert.True(large.Pages - small.Pages <= 4 * others, $"{small.Pages} -> {large.Pages} pages");
         Assert.True(small.Pages <= 80 * s.Formulas, $"{small.Pages} pages for {s.Formulas} formulas of each version");
-        Assert.True((await PairsAsync(s, OldSql)).ScansOfFormulas > 1, "the old statement joins the table with itself");
+        var old = (await PairsAsync(s, OldSql)).ScansOfFormulas;
+        Assert.True(old > tablesOfMove, $"The old statement joins the table with itself: {old} scans");
     }
 
     /// <summary>A document without a stored error pairs nothing and doesn't read the formulas.</summary>

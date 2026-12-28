@@ -3151,13 +3151,13 @@ public sealed partial class DocumentVersionMigrationStore(
             INSERT @formulaTables (Id)
             SELECT o FROM @tableMap UNION SELECT n FROM @tableMap UNION SELECT t FROM @columnMap UNION SELECT t FROM @monthColumnMap;
 
-            -- The table of the formulas has no index by table: it is read once. The hash join is named: left to choose, the server read it once for each table.
+            -- Sought by table (IX_FormulaDef_Table), or read once if the server finds that cheaper; either way no formula is compared with all others.
             DECLARE @formulas TABLE (Id int PRIMARY KEY, TableDefId int NOT NULL, Scope tinyint NOT NULL, ColumnDefId int NOT NULL, RowDefId int NOT NULL,
                                      IsDeleted bit NOT NULL);
             INSERT @formulas (Id, TableDefId, Scope, ColumnDefId, RowDefId, IsDeleted)
             SELECT f.Id, f.TableDefId, f.Scope, ISNULL(f.ColumnDefId, 0), ISNULL(f.RowDefId, 0), f.IsDeleted
-            FROM   @formulaTables t
-            INNER HASH JOIN cfg.FormulaDef f ON f.TableDefId = t.Id;
+            FROM   cfg.FormulaDef f
+            WHERE  f.TableDefId IN (SELECT t.Id FROM @formulaTables t);
 
             DECLARE @targetFormulas TABLE (TableDefId int NOT NULL, Scope tinyint NOT NULL, ColumnDefId int NOT NULL, RowDefId int NOT NULL, Id int NOT NULL,
                                            PRIMARY KEY (TableDefId, Scope, ColumnDefId, RowDefId));
