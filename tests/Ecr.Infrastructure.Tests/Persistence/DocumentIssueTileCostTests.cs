@@ -20,7 +20,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
 /// perf-issue-tile: what the counter «With issues» above the list costs for 1,000 documents of one year: about 140 pages for a document with
-/// twelve checked months, 62 for a clean one and 152 for one with formula errors, whatever the number of documents (SQL Server 2025). A call for no document reads 86; as a command
+/// twelve checked months, 62 for a clean one and 152 for one with formula errors, whatever the number of documents (SQL Server 2025). A call for no document reads 5; as a command
 /// it was 5,600 (the table variables were made and dropped each time). With the first 4,000
 /// characters of each check kept in a table variable it was 315 and 325: each of them filled a page of its own.
 /// </summary>
@@ -35,7 +35,7 @@ public sealed class DocumentIssueTileCostTests(ITestOutputHelper output)
     private const int PagesOfOne = 200;
 
     /// <summary>One document by the plan made for a thousand: about 700 pages.</summary>
-    private const int PagesOfOneByTheSharedPlan = 1_000;
+    private const int PagesOfOneByTheSharedPlan = 850;
 
     /// <summary>
     /// A document of a thousand by the plan made for none or for one: 247 pages instead of 118. Such a plan looks every row up by itself, so it reads
@@ -223,12 +223,15 @@ public sealed class DocumentIssueTileCostTests(ITestOutputHelper output)
         _ = await DocumentIssueCounts.WithIssuesJsonAsync(db, new NoRule(), null, [], [id], IssueMonths.Year(First / 100), CancellationToken.None);
         await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO OFF;");
         var plan = await db.Database.SqlQueryRaw<string>("""
-            SELECT TOP (1) CAST(p.query_plan AS nvarchar(max)) AS Value
+            SET NOCOUNT ON;
+            DECLARE @dearest TABLE (h varbinary(64), a int, z int);
+            INSERT @dearest
+            SELECT TOP (1) q.plan_handle, q.statement_start_offset, q.statement_end_offset
               FROM sys.dm_exec_procedure_stats AS s
-              JOIN sys.dm_exec_query_stats AS q ON q.sql_handle = s.sql_handle AND q.plan_handle = s.plan_handle
-             CROSS APPLY sys.dm_exec_text_query_plan(s.plan_handle, q.statement_start_offset, q.statement_end_offset) AS p
+              JOIN sys.dm_exec_query_stats AS q ON q.plan_handle = s.plan_handle
              WHERE s.database_id = DB_ID() AND s.object_id = OBJECT_ID({0})
-             ORDER BY q.last_logical_reads DESC
+             ORDER BY q.last_logical_reads DESC;
+            SELECT CAST(p.query_plan AS nvarchar(max)) AS Value FROM @dearest AS d CROSS APPLY sys.dm_exec_text_query_plan(d.h, d.a, d.z) AS p
             """, DocumentIssueCounts.Procedure).ToListAsync();
         return string.Join('\n', said.Concat(plan));
     }

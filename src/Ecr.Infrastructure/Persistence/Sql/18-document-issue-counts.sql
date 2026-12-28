@@ -93,17 +93,17 @@ BEGIN
     JOIN wf.ValidationResult v ON v.Id = c.id
     CROSS APPLY (SELECT CAST(v.MessagesJson AS nvarchar(4000)) COLLATE DATABASE_DEFAULT AS head) t
     WHERE c.found > 0 OR @issueSources <> N'[]';
-    DECLARE @saved TABLE (
-        d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, counts nvarchar(4000) COLLATE DATABASE_DEFAULT NULL,
-        rowsAt int NOT NULL, PRIMARY KEY (d, p));
-    INSERT INTO @saved (d, p, id, counts, rowsAt)
+    -- Whether its counts are taken, and where its rows start; the counts end two characters before. The text stays in @heads alone: a second copy of
+    -- 4,000 characters made SQL Server 2019 set 1,500 pages aside for it, for one document too.
+    DECLARE @saved TABLE (d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, counted bit NOT NULL, rowsAt int NOT NULL, PRIMARY KEY (d, p));
+    INSERT INTO @saved (d, p, id, counted, rowsAt)
     SELECT e.d, e.p, e.id,
            -- The first version also counted the gates about the source, which are read live now: where there is a source, the
            -- findings are counted instead, until the next check of the month.
            CASE WHEN f.at > 0
                  AND (LEFT(e.head, LEN(@issueSavedStart) + 1) = N'[' + @issueSavedStart
                       OR NOT EXISTS (SELECT 1 FROM @sources k WHERE k.d = e.d AND k.p = e.p))
-                THEN SUBSTRING(e.head, 2, f.at - 2) END,
+                THEN 1 ELSE 0 END,
            f.at + 1
     FROM @heads e
     CROSS APPLY (SELECT CASE WHEN LEFT(e.head, LEN(@issueCountsMarker) + 1) = N'[' + @issueCountsMarker
@@ -114,8 +114,9 @@ BEGIN
     INSERT INTO @sheets (d, p, s, e, w, ie, iw, se, sw)
     SELECT q.d, q.p, m.s, m.e, m.w, m.ie, m.iw, ISNULL(m.se, 0), ISNULL(m.sw, 0)
     FROM @saved q
-    CROSS APPLY OPENJSON(q.counts, '$.IssueCounts.sheets') WITH (s int, e int, w int, ie int, iw int, se int, sw int) m
-    WHERE q.counts IS NOT NULL;
+    JOIN @heads h ON h.d = q.d AND h.p = q.p
+    CROSS APPLY OPENJSON(CASE WHEN q.counted = 1 THEN SUBSTRING(h.head, 2, q.rowsAt - 3) END, '$.IssueCounts.sheets') WITH (s int, e int, w int, ie int, iw int, se int, sw int) m
+    WHERE q.counted = 1;
 
     -- A check without the counts: from its findings.
     DECLARE @findings TABLE (
@@ -123,7 +124,7 @@ BEGIN
         isError int NOT NULL, isInput int NOT NULL, isEmpty int NOT NULL, isShared int NOT NULL,
         n int NOT NULL,   -- how many issues the finding stands for
         INDEX ix CLUSTERED (d, p, t, r));   -- a kept plan may be one made for no document: each look-up has to be a seek
-    IF EXISTS (SELECT 1 FROM @saved s JOIN @checks c ON c.d = s.d AND c.p = s.p WHERE s.counts IS NULL AND c.found > 0)
+    IF EXISTS (SELECT 1 FROM @saved s JOIN @checks c ON c.d = s.d AND c.p = s.p WHERE s.counted = 0 AND c.found > 0)
     BEGIN
         INSERT INTO @findings (d, p, t, r, isError, isInput, isEmpty, isShared, n)
         SELECT q.d, q.p, m.TableDefId, m.RowKey, CASE WHEN m.Severity = 2 THEN 1 ELSE 0 END,
@@ -139,7 +140,7 @@ BEGIN
             Severity int '$.Severity', RuleCode nvarchar(max) '$.RuleCode', TableDefId int '$.TableDefId',
             RowKey nvarchar(100) '$.RowKey', MessageKey nvarchar(400) '$.MessageKey',
             Shared nvarchar(20) '$.Params.sharedByYear', More nvarchar(20) '$.Params.count') m
-        WHERE q.counts IS NULL
+        WHERE q.counted = 0
           AND m.TableDefId IS NOT NULL
           AND m.RuleCode NOT IN (N'FORMULA-ERROR', N'ISSUES-OUTDATED')
           AND (m.MessageKey IS NULL
@@ -307,10 +308,12 @@ BEGIN
     IF @issueExact = 1
     BEGIN
         INSERT INTO @rows (d, p, txt)
-        SELECT q.d, q.p, SUBSTRING(v.MessagesJson, q.rowsAt, CAST(JSON_VALUE(q.counts, '$.IssueCounts.rows') AS int))
+        SELECT q.d, q.p, SUBSTRING(v.MessagesJson, q.rowsAt, n.length)
         FROM @saved q
+        JOIN @heads h ON h.d = q.d AND h.p = q.p
+        CROSS APPLY (SELECT CAST(JSON_VALUE(CASE WHEN q.counted = 1 THEN SUBSTRING(h.head, 2, q.rowsAt - 3) END, '$.IssueCounts.rows') AS int) AS length) n
         JOIN wf.ValidationResult v ON v.Id = q.id
-        WHERE q.counts IS NOT NULL AND CAST(JSON_VALUE(q.counts, '$.IssueCounts.rows') AS int) > LEN(@issueRowsMarker) + 3
+        WHERE q.counted = 1 AND n.length > LEN(@issueRowsMarker) + 3
           AND EXISTS (SELECT 1 FROM @problems y
                       WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind NOT IN (N'StepError', N'CompositionSum', N'YearResultHeld', N'YearResultMissing', N'YearResultOutdated'));
         DELETE o FROM @problems o
@@ -445,9 +448,11 @@ BEGIN
     FROM (
         SELECT k.d, k.na + k.ms AS errors, 0 AS warnings FROM @sources k WHERE k.na + k.ms > 0
         UNION ALL
-        SELECT q.d, 0, CAST(JSON_VALUE(q.counts, '$.IssueCounts.src.n') AS int)
+        SELECT q.d, 0, CAST(n.waiting AS int)
         FROM @saved q
-        WHERE JSON_VALUE(q.counts, '$.IssueCounts.src.n') > N'0'
+        JOIN @heads h ON h.d = q.d AND h.p = q.p
+        CROSS APPLY (SELECT JSON_VALUE(CASE WHEN q.counted = 1 THEN SUBSTRING(h.head, 2, q.rowsAt - 3) END, '$.IssueCounts.src.n') AS waiting) n
+        WHERE n.waiting > N'0'
         UNION ALL
         SELECT c.d, 0 AS errors, 0 AS warnings FROM @checks c
         UNION ALL
