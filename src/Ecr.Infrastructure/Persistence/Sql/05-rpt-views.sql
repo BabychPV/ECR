@@ -5288,16 +5288,19 @@ OUTER APPLY (SELECT MIN(own.PeriodKey) AS MonthKey
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
 -- The same permit in the archive, looked for by the keys of 12-archive-tables.sql: the row's own month, then the months of the year from the last one back
 -- until one has a permit. A report costs what it shows, not what the archive holds. Worked out for the whole archive at once (F249), it grew with every
--- archived year, and a report of a list of documents worked it out anew for each shown row (E09).
+-- archived year, and a report of a list of documents worked it out anew for each shown row (E09). The keys are named: asked with a list of documents,
+-- SQL Server 2019 read all rows of the archive once instead, 21,702 for a hundred shown.
 OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
-               FROM arc.CellValue AS oc
+               FROM arc.CellValue AS oc WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
               WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL
                 AND ISNULL(om.MonthKey, r.PeriodKey) = r.PeriodKey
               ORDER BY oc.ValueRegistryEntryId DESC) AS bo
 OUTER APPLY (SELECT TOP (1) b.ValueRegistryEntryId
-               FROM arc.TableInstance AS bi
-               JOIN arc.TableRow AS br ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.RowKey = r.RowKey AND br.IsDeleted = 0
-               JOIN arc.CellValue AS b ON b.PeriodKey = br.PeriodKey AND b.TableRowId = br.Id AND b.ColumnDefId = rp.ColumnDefId AND b.IsEmpty = 0
+               FROM arc.TableInstance AS bi WITH (FORCESEEK (IX_arc_TableInstance_Document (DocumentId, TableDefId)))
+               JOIN arc.TableRow AS br WITH (FORCESEEK (IX_arc_TableRow_Instance (PeriodKey, TableInstanceId, RowKey)))
+                 ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.RowKey = r.RowKey AND br.IsDeleted = 0
+               JOIN arc.CellValue AS b WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
+                 ON b.PeriodKey = br.PeriodKey AND b.TableRowId = br.Id AND b.ColumnDefId = rp.ColumnDefId AND b.IsEmpty = 0
                                       AND b.ValueRegistryEntryId IS NOT NULL
               WHERE bo.ValueRegistryEntryId IS NULL AND bi.DocumentId = d.Id AND bi.TableDefId = td.Id AND EXISTS (SELECT bi.SheetCopyId INTERSECT SELECT ti.SheetCopyId)
                 AND bi.PeriodKey BETWEEN ISNULL(om.MonthKey, cv.PeriodKey / 100 * 100) AND ISNULL(om.MonthKey, cv.PeriodKey / 100 * 100 + 99)
@@ -5615,16 +5618,19 @@ OUTER APPLY (SELECT MIN(own.PeriodKey) AS MonthKey
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
 -- The same permit in the archive, looked for by the keys of 12-archive-tables.sql: the row's own month, then the months of the year from the last one back
 -- until one has a permit. A report costs what it shows, not what the archive holds. Worked out for the whole archive at once (F249), it grew with every
--- archived year, and a report of a list of documents worked it out anew for each shown row (E09).
+-- archived year, and a report of a list of documents worked it out anew for each shown row (E09). The keys are named: asked with a list of documents,
+-- SQL Server 2019 read all rows of the archive once instead, 21,702 for a hundred shown.
 OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
-               FROM arc.CellValue AS oc
+               FROM arc.CellValue AS oc WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
               WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL
                 AND ISNULL(om.MonthKey, r.PeriodKey) = r.PeriodKey
               ORDER BY oc.ValueRegistryEntryId DESC) AS bo
 OUTER APPLY (SELECT TOP (1) b.ValueRegistryEntryId
-               FROM arc.TableInstance AS bi
-               JOIN arc.TableRow AS br ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.RowKey = r.RowKey AND br.IsDeleted = 0
-               JOIN arc.CellValue AS b ON b.PeriodKey = br.PeriodKey AND b.TableRowId = br.Id AND b.ColumnDefId = rp.ColumnDefId AND b.IsEmpty = 0
+               FROM arc.TableInstance AS bi WITH (FORCESEEK (IX_arc_TableInstance_Document (DocumentId, TableDefId)))
+               JOIN arc.TableRow AS br WITH (FORCESEEK (IX_arc_TableRow_Instance (PeriodKey, TableInstanceId, RowKey)))
+                 ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.RowKey = r.RowKey AND br.IsDeleted = 0
+               JOIN arc.CellValue AS b WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
+                 ON b.PeriodKey = br.PeriodKey AND b.TableRowId = br.Id AND b.ColumnDefId = rp.ColumnDefId AND b.IsEmpty = 0
                                       AND b.ValueRegistryEntryId IS NOT NULL
               WHERE bo.ValueRegistryEntryId IS NULL AND bi.DocumentId = d.Id AND bi.TableDefId = td.Id AND EXISTS (SELECT bi.SheetCopyId INTERSECT SELECT ti.SheetCopyId)
                 AND bi.PeriodKey BETWEEN ISNULL(om.MonthKey, cv.PeriodKey / 100 * 100) AND ISNULL(om.MonthKey, cv.PeriodKey / 100 * 100 + 99)
