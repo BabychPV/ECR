@@ -1951,7 +1951,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
         """;
 
     /// <summary>The approved sheets of a document in a month; asked beside the run, since a month without one has approved sheets too.</summary>
-    /// <remarks>By the document: left to itself the server may start from every approved sheet of the database (<c>IX_ApprovalState_Status</c>).</remarks>
+    /// <remarks>By the document, in the one index that has all it needs: which one the server takes is not left to its guess.</remarks>
     private static string ApprovedSheets(string document, string period) => $"""
         STUFF((SELECT CONCAT(N',', a.SheetDefId)
                  FROM wf.ApprovalState AS a WITH (FORCESEEK (IX_ApprovalState_Document (DocumentId, PeriodKey)))
