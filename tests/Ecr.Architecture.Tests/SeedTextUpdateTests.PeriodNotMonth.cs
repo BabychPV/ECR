@@ -72,7 +72,7 @@ public sealed partial class SeedTextUpdateTests
             "calcResults.allMonths", "calcResults.allMonthsHint", "calcResults.drawer.*", "calcResults.exportIntro", "calcResults.exportLongHint",
             "calcResults.exportPivot", "calcResults.gridLabel", "calcResults.legend.picked", "calcResults.notAdditive", "calcResults.subtitle",
             "calcResults.totalOf", "document.strip.label", "documents.months", "documents.strip.legend", "documents.yearOnlyNote",
-            "documents.yearStripLabel", "health.facts.hse400Source.approvedMonths",
+            "documents.yearStripLabel",
         ],
     };
 
