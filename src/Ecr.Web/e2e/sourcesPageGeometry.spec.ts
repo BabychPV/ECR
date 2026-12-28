@@ -146,6 +146,20 @@ async function noSideways(page: Page, where: string): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${where}: the page goes sideways`).toBeLessThanOrEqual(0);
 }
 
+/** A text for a screen reader takes no place on the screen: a table title of its own, the words beside the number of a connection. */
+async function hiddenStaysHidden(page: Page, where: string): Promise<void> {
+  const shown = await page.locator('[data-sources-pane] caption, [data-sources-nav] .ecr-src-count').evaluateAll((elements) =>
+    elements
+      .filter((element) => {
+        const rect = element.getBoundingClientRect();
+
+        return element.tagName === 'CAPTION' ? rect.height > 1 : rect.width > 48;
+      })
+      .map((element) => element.textContent ?? ''),
+  );
+  expect(shown, `${where}: texts for a screen reader are on the screen`).toEqual([]);
+}
+
 /** Every text of `texts` is inside its own box and inside the window. */
 async function whole(texts: Locator, where: string): Promise<void> {
   const cut = await texts.evaluateAll((elements) =>
@@ -199,6 +213,7 @@ test.describe('sourcesPageGeometry: the Sources page as drawn', () => {
             await page.goto(address);
             await expect(page.locator(ready).first(), where).toBeVisible({ timeout: 30_000 });
             await noSideways(page, where);
+            await hiddenStaysHidden(page, where);
             await whole(page.locator('[data-sources-pane] th'), where);
             await whole(page.locator('[data-sources-pane] button, [data-sources-pane] [role="tab"]'), where);
           }
@@ -241,6 +256,7 @@ test.describe('sourcesPageGeometry: the Sources page as drawn', () => {
             await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', scheme);
             await page.waitForLoadState('networkidle');
             await noSideways(page, `${place} ${String(width)}`);
+            await hiddenStaysHidden(page, `${place} ${String(width)}`);
             await page.screenshot({ path: path.join(ReportDir, `sources-${place}-${String(width)}-${scheme}-ru.png`) });
           }
         }
