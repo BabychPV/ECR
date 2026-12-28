@@ -29,10 +29,14 @@ namespace Ecr.Api.Tests;
 /// not return, and the row claim of an edit always names the partition of its row, also when every edited cell belongs
 /// to another month. The rows shown and the outcome of concurrent edits stay the same.
 /// </summary>
-[Collection("SqlServer")]
+/// <remarks>
+/// A database of its own: all far months share the last partition, so the rows of other tests can make its index a level deeper between two
+/// measurements, and the claim of a row reads a page more.
+/// </remarks>
+[Collection(SqlServerOwnCollection.Name)]
 [Trait(TestCategories.Stage, TestCategories.Stage3)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
-public sealed partial class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOutputHelper output)
+public sealed partial class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOutputHelper output) : IClassFixture<SqlServerFixture>
 {
     /// <summary>How the template keeps the months of a year.</summary>
     public enum Shape

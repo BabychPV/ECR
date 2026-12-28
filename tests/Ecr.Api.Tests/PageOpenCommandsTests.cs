@@ -22,8 +22,9 @@ namespace Ecr.Api.Tests;
 /// D17: how many commands the requests of a page send when a document is opened for the first time (its template is known, the document is
 /// not). Every command is a round trip, and a page sends some thirty requests.
 /// </summary>
-[Collection("SqlServer")]
-public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
+/// <remarks>A database of its own: one document of another test whose results wait for a calculation costs the summary a command more.</remarks>
+[Collection(SqlServerOwnCollection.Name)]
+public sealed partial class PageOpenCommandsTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>
 {
     private const string Password = "Page-Open-Commands-17!";
     private const int Period = 202601;
