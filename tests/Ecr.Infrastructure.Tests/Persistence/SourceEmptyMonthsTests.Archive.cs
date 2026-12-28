@@ -22,6 +22,20 @@ public sealed partial class SourceEmptyMonthsTests
         var w = await ArrangeAsync(new Options { Layout = layout, FuelAsLookup = fuelAsLookup });
         var before = Assert.Single(await ListAsync(w));
 
+        await WhileArchivedAsync(w, async () =>
+        {
+            var after = Assert.Single(await ListAsync(w));
+
+            Assert.Equal((before.PeriodKey, before.MonthNumber, before.SourceDocumentId), (after.PeriodKey, after.MonthNumber, after.SourceDocumentId));
+            var (was, now) = (Assert.Single(before.Rows), Assert.Single(after.Rows));
+            Assert.Equal((was.TableDefId, was.RowKey, was.SheetCopyId), (now.TableDefId, now.RowKey, now.SheetCopyId));
+            Assert.Equal(was.Streams, now.Streams);
+        });
+    }
+
+    /// <summary>Moves March to the archive, does the work and brings the month back.</summary>
+    private async Task WhileArchivedAsync(EmptyWorld w, Func<Task> work)
+    {
         await using var db = sql.CreateContext();
         db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
         var project = await db.Documents.Where(d => d.Id == w.World.Land.DocumentId).Select(d => d.ProjectId).SingleAsync();
@@ -39,12 +53,7 @@ public sealed partial class SourceEmptyMonthsTests
             await db.Database.ExecuteSqlAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {project}, @FromPeriodKey = {March}, @ToPeriodKey = {March}");
             Assert.False(await db.TableInstances.AnyAsync(i => i.DocumentId == w.World.Land.DocumentId && i.PeriodKeyValue == March));
 
-            var after = Assert.Single(await ListAsync(w));
-
-            Assert.Equal((before.PeriodKey, before.MonthNumber, before.SourceDocumentId), (after.PeriodKey, after.MonthNumber, after.SourceDocumentId));
-            var (was, now) = (Assert.Single(before.Rows), Assert.Single(after.Rows));
-            Assert.Equal((was.TableDefId, was.RowKey, was.SheetCopyId), (now.TableDefId, now.RowKey, now.SheetCopyId));
-            Assert.Equal(was.Streams, now.Streams);
+            await work();
         }
         finally
         {
