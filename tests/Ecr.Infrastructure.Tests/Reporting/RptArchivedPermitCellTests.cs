@@ -102,8 +102,8 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
 
     /// <summary>
     /// F308: the parts of an archived number are read where they lie, in the archive or, of a month that is no period, in the live table. Beside the view that
-    /// knew the archive only, a report of divided cells goes through its parts at most four times as often: the rows, and for a copy in both places the look
-    /// whether the archive has it too.
+    /// knew the archive only, a report of divided cells goes through the archive at most twice as often, and four times while copies are in both places (the look
+    /// whether the archive has them too). Of the live table a cell takes its own parts, twice: a pass over the parts of all documents is over the limit.
     /// </summary>
     /// <param name="place">Where the parts lie.</param>
     /// <param name="document">Document; none: the month of a hundred other documents.</param>
@@ -113,6 +113,7 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
     [InlineData("arc", "HUNDRED", 100)]
     [InlineData("arc", "THOUSAND", 1000)]
     [InlineData("arc", null, 2000)]
+    [InlineData("doc", "HUNDRED", 100)]
     [InlineData("doc", "THOUSAND", 1000)]
     [InlineData("doc", null, 2000)]
     [InlineData("both", "THOUSAND", 1000)]
@@ -129,7 +130,7 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
 
             output.WriteLine($"{place} {document ?? "OTHER"}: {taken} rows of parts for {rows} shown, {time} ms; the archive alone {former}, {formerTime} ms");
             Assert.Equal((2 * cells, 2 * cells), (formerRows, rows));
-            Assert.InRange(taken, 2 * cells, (4 * former) + (8L * cells));
+            Assert.InRange(taken, 2 * cells, place switch { "arc" => 2 * former, "doc" => 8L * cells, _ => 4 * former });
         }
         finally
         {

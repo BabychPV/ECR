@@ -218,12 +218,13 @@ WHERE  c.SameTarget = 1
 SET @changed += @@ROWCOUNT;
 
 -- 3. Частини місяця (партиціоновані: PeriodKey у кожній умові).
--- F308: this runs at every start, so it asks for little: once through the parts for the tables that divided numbers lie in, and only where the document has also
--- another version, for the period that keeps the number (once for a column and not for a part). Usually there is no such table, and nothing more is read.
+-- F308: this runs at every start, so it asks for little: once through the parts for the tables that divided numbers lie in. Usually none is of a document with
+-- another version, and nothing more is read. A project once moved "from a month" keeps two versions for good: its parts are gone through once more, and the
+-- period that keeps the number is asked once for a column and month of the project, however many documents it has (it does not depend on them).
 DROP TABLE IF EXISTS #partTable;
 DROP TABLE IF EXISTS #partHome;
 
-SELECT x.DocumentId, x.TableDefId, s.TemplateVersionId AS RowVersionId
+SELECT x.DocumentId, x.TableDefId, s.TemplateVersionId AS RowVersionId, d.ProjectId, d.TemplateId
 INTO   #partTable
 FROM   (SELECT DISTINCT DocumentId, TableDefId FROM doc.CellPermitPart) AS x
 JOIN   doc.Document AS d   ON d.Id = x.DocumentId
@@ -239,23 +240,30 @@ IF EXISTS (SELECT 1 FROM #partTable)
 BEGIN
 
 -- The columns whose parts are not on the version of the period that keeps the number.
-SELECT k.PeriodKey, k.DocumentId, k.TableDefId, k.SheetCopyId, k.ColumnDefId, h.PeriodKey AS HomeKey, k.RowVersionId,
+SELECT k.ProjectId, k.TemplateId, k.PeriodKey, k.TableDefId, k.ColumnDefId, k.IsCopy, h.PeriodKey AS HomeKey, k.RowVersionId,
        COALESCE(ev.TemplateVersionId, pt.CurrentTemplateVersionId, pr.TemplateVersionId) AS VersionId
 INTO   #partHome
-FROM   (SELECT DISTINCT p.PeriodKey, p.DocumentId, p.TableDefId, p.SheetCopyId, p.ColumnDefId, c.RowVersionId
+FROM   (SELECT c.ProjectId, c.TemplateId, p.PeriodKey, p.TableDefId, p.ColumnDefId, IIF(p.SheetCopyId IS NULL, 0, 1) AS IsCopy, c.RowVersionId,
+               MIN(p.DocumentId) AS DocumentId, MIN(p.SheetCopyId) AS SheetCopyId
         FROM   doc.CellPermitPart AS p
-        JOIN   #partTable AS c ON c.DocumentId = p.DocumentId AND c.TableDefId = p.TableDefId) AS k
-JOIN   doc.Document AS d   ON d.Id = k.DocumentId
-JOIN   doc.Project AS pr   ON pr.Id = d.ProjectId
+        JOIN   #partTable AS c ON c.DocumentId = p.DocumentId AND c.TableDefId = p.TableDefId
+        GROUP  BY c.ProjectId, c.TemplateId, p.PeriodKey, p.TableDefId, p.ColumnDefId, IIF(p.SheetCopyId IS NULL, 0, 1), c.RowVersionId) AS k
+JOIN   doc.Project AS pr   ON pr.Id = k.ProjectId
 -- ✎ B74 P3 (D-576): шкала й версія ПАРИ проєкт × шаблон документа.
-LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = d.ProjectId AND pt.TemplateId = d.TemplateId
+LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = k.ProjectId AND pt.TemplateId = k.TemplateId
 CROSS APPLY rpt.fn_PeriodOfParts(k.PeriodKey, k.DocumentId, k.SheetCopyId, k.ColumnDefId) AS h
 OUTER APPLY (SELECT TOP (1) v.TemplateVersionId
              FROM   doc.ProjectTemplateVersion AS v
              WHERE  v.ProjectId = pr.Id AND v.FromPeriodKey <= h.PeriodKey
-               AND  (d.TemplateId IS NULL OR v.TemplateId = d.TemplateId)
+               AND  (k.TemplateId IS NULL OR v.TemplateId = k.TemplateId)
              ORDER  BY v.FromPeriodKey DESC) AS ev
 WHERE  k.RowVersionId <> COALESCE(ev.TemplateVersionId, pt.CurrentTemplateVersionId, pr.TemplateVersionId);
+
+END;
+
+IF OBJECT_ID(N'tempdb..#partHome') IS NOT NULL AND EXISTS (SELECT 1 FROM #partHome)
+BEGIN
+
 WITH c AS (
     SELECT p.PeriodKey, p.Id, nt.Id AS NewTableId, nc.Id AS NewColumnId,
            MIN(p.ColumnDefId) OVER (PARTITION BY p.PeriodKey, p.DocumentId, nt.Id, p.SheetCopyId, p.RowKey, nc.Id) AS MinSource,
@@ -263,8 +271,9 @@ WITH c AS (
     FROM   doc.CellPermitPart AS p
     JOIN   doc.Document AS d          ON d.Id = p.DocumentId
     JOIN   doc.Project AS pr          ON pr.Id = d.ProjectId
-    JOIN   #partHome AS h        ON h.PeriodKey = p.PeriodKey AND h.DocumentId = p.DocumentId AND h.TableDefId = p.TableDefId AND h.ColumnDefId = p.ColumnDefId
-                                     AND (h.SheetCopyId = p.SheetCopyId OR (h.SheetCopyId IS NULL AND p.SheetCopyId IS NULL))
+    JOIN   #partHome AS h        ON h.ProjectId = d.ProjectId AND (h.TemplateId = d.TemplateId OR (h.TemplateId IS NULL AND d.TemplateId IS NULL))
+                                     AND h.PeriodKey = p.PeriodKey AND h.TableDefId = p.TableDefId AND h.ColumnDefId = p.ColumnDefId
+                                     AND h.IsCopy = IIF(p.SheetCopyId IS NULL, 0, 1)
     JOIN   cfg.TableDef AS ot         ON ot.Id = p.TableDefId
     JOIN   cfg.SheetDef AS os         ON os.Id = ot.SheetDefId
     JOIN   cfg.ColumnDef AS oc        ON oc.Id = p.ColumnDefId AND oc.TableDefId = ot.Id
@@ -331,15 +340,17 @@ JOIN   cfg.HeaderFieldDef AS h  ON h.Id = g.HeaderFieldDefId
 WHERE  h.TemplateVersionId <> COALESCE(pt.CurrentTemplateVersionId, pr.TemplateVersionId);
 
 -- The columns are asked by their former address, so the parts step 3 has moved are not among them.
-IF OBJECT_ID(N'tempdb..#partHome') IS NOT NULL
+IF OBJECT_ID(N'tempdb..#partHome') IS NOT NULL AND EXISTS (SELECT 1 FROM #partHome)
 INSERT @stale (EntityType, EntityId, PeriodKey, DocumentId, DetailsJson)
 SELECT N'doc.CellPermitPart', p.Id, p.PeriodKey, p.DocumentId,
        CONCAT(N'{"documentId":', p.DocumentId, N',"periodKey":', p.PeriodKey, N',"tableDefId":', p.TableDefId,
               N',"columnDefId":', p.ColumnDefId, N',"partNo":', p.PartNo,
               N',"periodVersionId":', h.VersionId, N',"rowVersionId":', h.RowVersionId, N'}')
 FROM   doc.CellPermitPart AS p
-JOIN   #partHome AS h        ON h.PeriodKey = p.PeriodKey AND h.DocumentId = p.DocumentId AND h.TableDefId = p.TableDefId AND h.ColumnDefId = p.ColumnDefId
-                                     AND (h.SheetCopyId = p.SheetCopyId OR (h.SheetCopyId IS NULL AND p.SheetCopyId IS NULL))
+JOIN   doc.Document AS d       ON d.Id = p.DocumentId
+JOIN   #partHome AS h        ON h.ProjectId = d.ProjectId AND (h.TemplateId = d.TemplateId OR (h.TemplateId IS NULL AND d.TemplateId IS NULL))
+                                     AND h.PeriodKey = p.PeriodKey AND h.TableDefId = p.TableDefId AND h.ColumnDefId = p.ColumnDefId
+                                     AND h.IsCopy = IIF(p.SheetCopyId IS NULL, 0, 1)
 WHERE  NOT EXISTS (SELECT 1 FROM doc.TableInstance AS i
                    WHERE  i.PeriodKey = h.HomeKey AND i.DocumentId = p.DocumentId AND i.TableDefId = p.TableDefId
                      AND  (i.SheetCopyId = p.SheetCopyId OR (i.SheetCopyId IS NULL AND p.SheetCopyId IS NULL)));
