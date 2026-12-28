@@ -43639,6 +43639,11 @@ export interface components {
             returnedDocuments: components["schemas"]["ArchivePendingDocument"][];
             /**
              * Format: int32
+             * @description How many of the returned ones the reader does not see: counted here and in the total, named nowhere.
+             */
+            returnedNotNamed: number;
+            /**
+             * Format: int32
              * @description Повернутих на доопрацювання аркушів×періодів усього (подавали, нині чернетка чи відхилено).
              */
             returnedTotal: number;
@@ -43654,6 +43659,11 @@ export interface components {
              * @description Поданих, але не погоджених усього.
              */
             submittedNotApprovedTotal: number;
+            /**
+             * Format: int32
+             * @description The same among the submitted, not approved ones.
+             */
+            submittedNotNamed: number;
             /**
              * Format: int32
              * @description Знято з очікування аркушів×періодів.
