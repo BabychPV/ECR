@@ -144,7 +144,7 @@ function readinessView(submitted: number): unknown {
     recalculationsActive: 0,
     streamSyncsActive: 0,
     waivers: [],
-    canWaive: true,
+    canWaive: true, returnedNotNamed: 0, submittedNotNamed: 0,
   };
 }
 

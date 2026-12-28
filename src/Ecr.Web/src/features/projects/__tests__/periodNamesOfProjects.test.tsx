@@ -77,7 +77,7 @@ function answer(url: string, method: string, kind: Kind): Response {
       projectId: 7, projectStatus: 'Active', ready: false, manualBlockers: [], blockers: ['Returned'], autoMarkEnabled: false,
       windowEndsAtUtc: '2027-02-14T19:00:00Z', windowClosed: false, openPeriodKeys: [], documentReopenPeriodKeys: [], returnedTotal: 0, returned: [],
       returnedDocuments: [], submittedNotApprovedTotal: 1, submittedNotApproved: [pending], waivedSheets: 0, recalculationsActive: 0, streamSyncsActive: 0,
-      waivers: [], canWaive: false,
+      waivers: [], canWaive: false, returnedNotNamed: 0, submittedNotNamed: 0,
     });
   }
   if (method === 'PUT') {

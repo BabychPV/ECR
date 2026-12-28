@@ -51,6 +51,7 @@ public sealed class ArchiveReadinessTests
                 .Build());
         _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(EditDecision.Allow());
+        ReadableSheets.Arrange(_access, 10);
         _store.ReadAsync(Arg.Any<int>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(Data());
         _store.FindTargetAsync(Arg.Any<long>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())

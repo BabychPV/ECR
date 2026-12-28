@@ -110,7 +110,7 @@ function respond(
           projectId: 7, projectStatus: 'Active', ready: true, manualBlockers: [], blockers: [], autoMarkEnabled: false,
           windowEndsAtUtc: '2027-02-14T19:00:00Z', windowClosed: false, openPeriodKeys: [], documentReopenPeriodKeys: [],
           returnedTotal: 0, returned: [], returnedDocuments: [], submittedNotApprovedTotal: 0, submittedNotApproved: [],
-          waivedSheets: 0, recalculationsActive: 0, streamSyncsActive: 0, waivers: [], canWaive: true,
+          waivedSheets: 0, recalculationsActive: 0, streamSyncsActive: 0, waivers: [], canWaive: true, returnedNotNamed: 0, submittedNotNamed: 0,
         });
       }
       if (url.includes('/documents/summary')) {
