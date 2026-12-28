@@ -28,6 +28,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql(ColumnStatisticsSql.Drop("itg.JobProgress", "ErrorDetails"));
+
             migrationBuilder.DropColumn(
                 name: "ErrorDetails",
                 schema: "itg",
