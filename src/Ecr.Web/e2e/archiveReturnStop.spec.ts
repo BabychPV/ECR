@@ -132,17 +132,22 @@ test('archiveReturnStop: a return that runs as a job is stopped, the project sta
         page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/projects/${String(projectId)}/unarchive`), { timeout: 60_000 }),
         confirm.click(),
       ]);
+      const answered = Date.now();
       const told = await answer.text();
       expect(answer.status(), `the press is answered at once by a job: ${told.slice(0, 800)}`).toBe(202);
       expect(told).toContain('Returning');
       await expect
-        .poll(async () => ((await page.locator('[data-unarchive-dialog]').count()) === 0 ? 'closed' : `open, still asked: ${[...asked].join(', ')}`), { timeout: 30_000 })
+        .poll(async () => ((await page.locator('[data-unarchive-dialog]').count()) === 0 ? 'closed' : `open, still asked: ${[...asked].join(', ')}`), { timeout: 5_000, intervals: [100] })
         .toBe('closed');
+      info.annotations.push({ type: 'closed after the answer, ms', description: String(Date.now() - answered) });
+      console.log(`archiveReturnStop: the dialog closed ${String(Date.now() - answered)} ms after the answer; still asked: ${[...asked].join(', ') || 'nothing'}`);
     };
 
     // 1. It runs, and "Stop" is asked about before it is done.
     await press('e2e: one more month to correct');
     await expect(page.locator(Running)).toBeVisible();
+    await expect(page.locator(Running), 'the keyboard goes on from the progress').toBeFocused();
+    await page.screenshot({ path: info.outputPath('running.png') });
     await expect(returnIt, 'a second return cannot be started').toBeDisabled();
     await page.locator('[data-unarchive-stop]').click({ timeout: 10_000 });
     const question = page.getByRole('dialog', { name: `Stop the return of project ${code} from the archive?` });
