@@ -30,6 +30,7 @@ public sealed partial class PermitUsageAfterMoveTests
     /// commands about five; the limits leave twice as much, because the server changes its plans with the statistics.
     /// For one document the server may still go from the segments or the entries of the whole database: one statement read up to 3 937
     /// pages before the change and up to 3 203 after it. That is the fixed part; it does not grow with the documents.
+    /// "Where used" has 18 commands since F327: one more asks which column the months of the listed records have, and only if a table has versions.
     /// </remarks>
     private const int LooksOfStatement = 3;
     private const int LooksOfQuestion = 10;
@@ -176,14 +177,14 @@ public sealed partial class PermitUsageAfterMoveTests
         var none = CancellationToken.None;
         int[] projects = [w.ProjectId];
         var documents = w.Documents.Count;
-        yield return ("where used, all months", 17, async db =>
+        yield return ("where used, all months", 18, async db =>
         {
             var usage = (await new PermitStore(db).FindUsagesAsync(w.Before, projects, null, 50, none)).Usage;
 
             // A segment and a part for each document. The month of the part is in both places, the part itself in the live table: it counts once (F308).
             Assert.Equal((documents, 2 * documents), (usage.DocumentCount, usage.HistoryLinkCount));
         });
-        yield return ("where used, a month before the move", 17, async db =>
+        yield return ("where used, a month before the move", 18, async db =>
             Assert.Equal(documents, (await new PermitStore(db).FindUsagesAsync(w.Before, projects, Months[2], 50, none)).Usage.DocumentCount));
         yield return ("documents of permits", 6, async db =>
             Assert.Equal(documents, (await new PermitStore(db).CountUsedInDocumentsAsync([w.Before, w.After], projects, none))[w.Before]));

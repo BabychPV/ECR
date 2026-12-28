@@ -128,17 +128,15 @@ GO
 -- data set only: the stable views stay as they are (D-53), and a monthly template keeps its text.
 
 -- Tables of the source that belong to year sheets, by version; a draft version has no rows and no view, so it changes nothing yet.
+-- F326: under every code the table has or had (rpt.fn_TablesOfName), for the stable view gives the rows of all of them. ProjectId 0 - for every
+-- project, else only for this one: a reader that knows its project asks for both.
 CREATE OR ALTER FUNCTION rpt.fn_DatasetYearTables (@TemplateCode nvarchar(100), @SheetCode nvarchar(100), @TableCode nvarchar(100))
 RETURNS TABLE
 AS
 RETURN
-    SELECT td.Id AS TableDefId, tv.[Version] AS TemplateVersion
-      FROM cfg.Template AS t
-      JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.Layout = 1 AND tv.[Status] IN (1, 2)
-      JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = @SheetCode
-      JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @TableCode
-      JOIN rpt.fn_YearTables() AS yt ON yt.TableDefId = td.Id AND yt.ReadAs = 0
-     WHERE t.Code = @TemplateCode;
+    SELECT o.ProjectId, o.TableDefId, o.TemplateVersion
+      FROM rpt.fn_TablesOfName(@TemplateCode, @SheetCode, @TableCode) AS o
+      JOIN rpt.fn_YearTables() AS yt ON yt.TableDefId = o.TableDefId AND yt.ReadAs = 0;
 GO
 
 -- Where a row of the wide view stands in its year. IsYear - it is a row of a year sheet and not of a copy of it (a copy has rows and numbers
@@ -156,19 +154,20 @@ RETURN
     SELECT y.IsYear, CASE WHEN y.IsYear = 0 OR i.FirstKey >= @PeriodKey THEN 1 ELSE 0 END AS IsFirst
       FROM (SELECT CASE WHEN @CopyOrdinal = 1 AND @PeriodKey % 100 BETWEEN 1 AND 12
                              AND EXISTS (SELECT 1 FROM doc.Document AS d JOIN doc.Project AS pr ON pr.Id = d.ProjectId
-                                          WHERE d.Id = @DocumentId AND pr.PeriodKind = 0)
-                             AND EXISTS (SELECT 1 FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t
-                                          WHERE t.TemplateVersion = @TemplateVersion) THEN 1 ELSE 0 END AS IsYear) AS y
+                                           JOIN rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t ON t.ProjectId IN (0, d.ProjectId)
+                                          WHERE d.Id = @DocumentId AND pr.PeriodKind = 0 AND t.TemplateVersion = @TemplateVersion) THEN 1 ELSE 0 END AS IsYear) AS y
      CROSS APPLY (SELECT COALESCE(MIN(x.PeriodKey), @PeriodKey) AS FirstKey
                     FROM (SELECT ti.PeriodKey FROM doc.TableInstance AS ti
                            WHERE ti.DocumentId = @DocumentId AND ti.SheetCopyId IS NULL
                              AND ti.PeriodKey BETWEEN @PeriodKey / 100 * 100 + 1 AND @PeriodKey / 100 * 100 + 12
-                             AND ti.TableDefId IN (SELECT t.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t)
+                             AND ti.TableDefId IN (SELECT t.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t
+                                                     JOIN doc.Document AS d ON d.Id = @DocumentId AND t.ProjectId IN (0, d.ProjectId))
                           UNION
                           SELECT ta.PeriodKey FROM arc.TableInstance AS ta
                            WHERE ta.DocumentId = @DocumentId AND ta.SheetCopyId IS NULL
                              AND ta.PeriodKey BETWEEN @PeriodKey / 100 * 100 + 1 AND @PeriodKey / 100 * 100 + 12
-                             AND ta.TableDefId IN (SELECT t.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t)) AS x) AS i;
+                             AND ta.TableDefId IN (SELECT t.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t
+                                                     JOIN doc.Document AS d ON d.Id = @DocumentId AND t.ProjectId IN (0, d.ProjectId))) AS x) AS i;
 GO
 
 -- What a source with year rows is asked for: a line for every project and year (Lo..Hi - the months, KeyPeriod - the first period of the year,
@@ -194,12 +193,9 @@ RETURN
                          UNION ALL
                          SELECT ta.PeriodKey, ta.DocumentId, ta.TableDefId, ta.SheetCopyId FROM arc.TableInstance AS ta) AS i
                    JOIN doc.Document AS d ON d.Id = i.DocumentId
-                   JOIN cfg.TableDef AS td ON td.Id = i.TableDefId AND td.Code = @TableCode
-                   JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId AND sd.Code = @SheetCode
-                   JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
-                   JOIN cfg.Template AS t ON t.Id = tv.TemplateId AND t.Code = @TemplateCode
+                   JOIN rpt.fn_TablesOfName(@TemplateCode, @SheetCode, @TableCode) AS o ON o.TableDefId = i.TableDefId AND o.ProjectId IN (0, d.ProjectId)
                   WHERE i.SheetCopyId IS NOT NULL
-                     OR td.Id NOT IN (SELECT y.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y)) AS m
+                     OR o.TableDefId NOT IN (SELECT y.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y)) AS m
         ON m.ProjectId = pe.ProjectId AND m.PeriodKey = pe.PeriodKey
      WHERE pr.PeriodKind <> 0 OR m.ProjectId IS NOT NULL;
 GO
@@ -218,7 +214,7 @@ RETURN
       JOIN doc.CellValue AS cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.IsEmpty = 0
       JOIN cfg.ColumnDef AS cd ON cd.Id = cv.ColumnDefId AND cd.IsMonthColumn = 1 AND cd.IsDeleted = 0 AND cd.MonthNumber = ti.PeriodKey % 100
      WHERE ti.PeriodKey BETWEEN @Lo AND @Hi AND ti.SheetCopyId IS NULL
-       AND ti.TableDefId IN (SELECT t.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t)
+       AND ti.TableDefId IN (SELECT t.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t WHERE t.ProjectId IN (0, @ProjectId))
     UNION
     SELECT ti.DocumentId, ti.PeriodKey
       FROM arc.TableInstance AS ti
@@ -227,7 +223,7 @@ RETURN
       JOIN arc.CellValue AS cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.IsEmpty = 0
       JOIN cfg.ColumnDef AS cd ON cd.Id = cv.ColumnDefId AND cd.IsMonthColumn = 1 AND cd.IsDeleted = 0 AND cd.MonthNumber = ti.PeriodKey % 100
      WHERE ti.PeriodKey BETWEEN @Lo AND @Hi AND ti.SheetCopyId IS NULL
-       AND ti.TableDefId IN (SELECT t.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t)
+       AND ti.TableDefId IN (SELECT t.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t WHERE t.ProjectId IN (0, @ProjectId))
     UNION
     SELECT ti.DocumentId, ti.PeriodKey
       FROM doc.TableInstance AS ti
@@ -235,7 +231,7 @@ RETURN
       JOIN calc.CalculationResult AS cr ON cr.PeriodKey = ti.PeriodKey AND cr.TableInstanceId = ti.Id
       JOIN calc.CalculationRun AS run ON run.Id = cr.CalculationRunId AND run.[Status] = N'Current'
      WHERE ti.PeriodKey BETWEEN @Lo AND @Hi AND ti.SheetCopyId IS NULL
-       AND ti.TableDefId IN (SELECT t.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t)
+       AND ti.TableDefId IN (SELECT t.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t WHERE t.ProjectId IN (0, @ProjectId))
     UNION
     SELECT ti.DocumentId, ti.PeriodKey
       FROM arc.TableInstance AS ti
@@ -243,7 +239,7 @@ RETURN
       JOIN arc.v_CalcResultEff AS cr ON cr.PeriodKey = ti.PeriodKey AND cr.TableInstanceId = ti.Id
       JOIN arc.v_CalcRunEff AS run ON run.Id = cr.CalculationRunId AND run.[Status] = N'Current'
      WHERE ti.PeriodKey BETWEEN @Lo AND @Hi AND ti.SheetCopyId IS NULL
-       AND ti.TableDefId IN (SELECT t.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t);
+       AND ti.TableDefId IN (SELECT t.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t WHERE t.ProjectId IN (0, @ProjectId));
 GO
 
 -- Which view "a month is a row" is for a source: the usual one, so that a data set gives the rows it always gave, or the one with every month
@@ -289,17 +285,15 @@ RETURNS nvarchar(max)
 AS
 BEGIN
     DECLARE @late TABLE (Name sysname COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY, TypeText nvarchar(60) NOT NULL, Ids nvarchar(max) NOT NULL, Raw1 nvarchar(200) NOT NULL);
-    DECLARE @def TABLE (Id int NOT NULL PRIMARY KEY, Code nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL, DataType tinyint NOT NULL);
+    DECLARE @def TABLE (Id int NOT NULL, Code nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL, DataType tinyint NOT NULL, PRIMARY KEY (Id, Code));
+    -- F326: the tables under every code of the table, their columns under every name the view gives them.
     INSERT INTO @def (Id, Code, DataType)
-    SELECT cd.Id, cd.Code, cd.DataType
-      FROM cfg.Template AS t
-      JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.Layout = 1 AND tv.[Status] IN (1, 2)
-      JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = @SheetCode
-      JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @TableCode
-      JOIN rpt.fn_YearTables() AS yt ON yt.TableDefId = td.Id AND yt.ReadAs = 3
-     CROSS APPLY rpt.fn_ColumnsAddedLater(td.Id) AS n
+    SELECT DISTINCT cd.Id, c.Name, cd.DataType
+      FROM (SELECT DISTINCT o.TableDefId FROM rpt.fn_TablesOfName(@TemplateCode, @SheetCode, @TableCode) AS o
+              JOIN rpt.fn_YearTables() AS yt ON yt.TableDefId = o.TableDefId AND yt.ReadAs = 3) AS y
+     CROSS APPLY rpt.fn_ColumnsAddedLater(y.TableDefId) AS n
       JOIN cfg.ColumnDef AS cd ON cd.Id = n.ColumnDefId
-     WHERE t.Code = @TemplateCode;
+      JOIN rpt.fn_ColumnsOfName(@TemplateCode, @SheetCode, @TableCode) AS c ON c.ColumnDefId = cd.Id;
     IF NOT EXISTS (SELECT 1 FROM @def)
         RETURN NULL;
 
@@ -393,16 +387,25 @@ BEGIN
                         IsLate bit NOT NULL DEFAULT (0), Pack nvarchar(200) NULL, Unpack nvarchar(200) NULL, Cond nvarchar(max) NULL, HasValue nvarchar(400) NULL, Blk int NULL, At int NULL);
     -- Columns of the table by code, once for all: the month - of the newest version. HasFormula - in any version computed, or written by a formula
     -- in EVERY row; a formula of one cell or of a row makes a total in its own row only (@totalCells, @totalRows below).
+    -- F326: the tables under every code of the table (@year), their columns under every name the view gives them (@name); IsOwn - its own code, which says
+    -- the month first.
+    DECLARE @year TABLE (TableDefId int NOT NULL PRIMARY KEY, TemplateVersion nvarchar(20) NOT NULL);
+    INSERT INTO @year (TableDefId, TemplateVersion)
+    SELECT DISTINCT t.TableDefId, t.TemplateVersion FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t;
+    DECLARE @name TABLE (ColumnDefId int NOT NULL, Name nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL, TableDefId int NOT NULL, IsOwn bit NOT NULL, PRIMARY KEY (ColumnDefId, Name));
+    INSERT INTO @name (ColumnDefId, Name, TableDefId, IsOwn)
+    SELECT DISTINCT c.ColumnDefId, c.Name, c.TableDefId, c.IsOwn
+      FROM rpt.fn_ColumnsOfName(@TemplateCode, @SheetCode, @TableCode) AS c WHERE c.TableDefId IN (SELECT y.TableDefId FROM @year AS y);
     DECLARE @def TABLE (Code nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY, Mo tinyint NULL, HasFormula bit NOT NULL);
     INSERT INTO @def (Code, Mo, HasFormula)
     SELECT k.Code, MAX(CASE WHEN k.N = 1 THEN k.Mo END), MAX(k.HasFormula)
-      FROM (SELECT cd.Code, CASE WHEN cd.IsMonthColumn = 1 AND cd.MonthNumber BETWEEN 1 AND 12 THEN cd.MonthNumber END AS Mo,
+      FROM (SELECT nm.Name AS Code, CASE WHEN cd.IsMonthColumn = 1 AND cd.MonthNumber BETWEEN 1 AND 12 THEN cd.MonthNumber END AS Mo,
                    CASE WHEN cd.DataType IN (6, 8) OR f.ColumnDefId IS NOT NULL THEN 1 ELSE 0 END AS HasFormula,
-                   ROW_NUMBER() OVER (PARTITION BY cd.Code ORDER BY cd.TableDefId DESC) AS N
-              FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y
-              JOIN cfg.ColumnDef AS cd ON cd.TableDefId = y.TableDefId
+                   ROW_NUMBER() OVER (PARTITION BY nm.Name ORDER BY nm.IsOwn DESC, cd.TableDefId DESC, cd.Id DESC) AS N
+              FROM @name AS nm
+              JOIN cfg.ColumnDef AS cd ON cd.Id = nm.ColumnDefId
               LEFT JOIN (SELECT DISTINCT fd.ColumnDefId FROM cfg.FormulaDef AS fd WHERE fd.IsDeleted = 0 AND fd.RowDefId IS NULL) AS f ON f.ColumnDefId = cd.Id
-             WHERE cd.IsDeleted = 0) AS k
+             ) AS k
      GROUP BY k.Code;
     INSERT INTO @col (Id, Name, TypeName, TypeText, Bytes, Mo, IsTotal)
     SELECT c.column_id, c.name, TYPE_NAME(c.system_type_id),
@@ -423,7 +426,7 @@ BEGIN
     -- the wide view show the same number of the year, so it is taken from any month that shows it.
     UPDATE n SET IsLate = 1
       FROM @col AS n
-      JOIN (SELECT DISTINCT a.Code FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y CROSS APPLY rpt.fn_ColumnsAddedLater(y.TableDefId) AS a) AS k
+      JOIN (SELECT DISTINCT nm.Name AS Code FROM @year AS y CROSS APPLY rpt.fn_ColumnsAddedLater(y.TableDefId) AS a JOIN @name AS nm ON nm.ColumnDefId = a.ColumnDefId) AS k
         ON n.Name COLLATE DATABASE_DEFAULT IN (k.Code, k.Code + N'_Id', k.Code + N'_Text')
      WHERE n.Mo = 0;
     DECLARE @wide bit = CASE WHEN (SELECT SUM(Bytes) FROM @col) > 6000 THEN 1 ELSE 0 END;
@@ -451,7 +454,7 @@ BEGIN
     -- only. In the rows beside it the same column holds an entered value, which counts for its own month.
     DECLARE @totalRows nvarchar(max) = STUFF((SELECT N' OR (a.[_TemplateVersion] = N''' + REPLACE(y.TemplateVersion, N'''', N'''''')
                                                    + N''' AND a.[_RowKey] IN (' + STUFF(k.List, 1, 2, N'') + N'))'
-                                                FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y
+                                                FROM @year AS y
                                                CROSS APPLY (SELECT (SELECT N', N''' + REPLACE(rd.RowKey, N'''', N'''''') + N''''
                                                                       FROM cfg.RowDef AS rd
                                                                      WHERE rd.IsDeleted = 0
@@ -466,13 +469,13 @@ BEGIN
     INSERT INTO @cell (Id, Rows)
     SELECT c.Id, c.Rows
       FROM (SELECT n.Id, STUFF((SELECT N' OR (a.[_TemplateVersion] = N''' + REPLACE(y.TemplateVersion, N'''', N'''''') + N''' AND a.[_RowKey] IN (' + STUFF(k.List, 1, 2, N'') + N'))'
-                                  FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y
+                                  FROM @year AS y
                                  CROSS APPLY (SELECT (SELECT N', N''' + REPLACE(rd.RowKey, N'''', N'''''') + N''''
                                                         FROM cfg.RowDef AS rd
                                                        WHERE rd.IsDeleted = 0
                                                          AND rd.Id IN (SELECT fd.RowDefId FROM cfg.FormulaDef AS fd
-                                                                         JOIN cfg.ColumnDef AS cd ON cd.Id = fd.ColumnDefId AND cd.IsDeleted = 0
-                                                                        WHERE fd.TableDefId = y.TableDefId AND fd.IsDeleted = 0 AND cd.Code = n.Name COLLATE DATABASE_DEFAULT)
+                                                                         JOIN @name AS nm ON nm.ColumnDefId = fd.ColumnDefId
+                                                                        WHERE fd.TableDefId = y.TableDefId AND fd.IsDeleted = 0 AND nm.Name = n.Name COLLATE DATABASE_DEFAULT)
                                                        ORDER BY rd.RowKey FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)') AS List) AS k
                                  WHERE k.List IS NOT NULL
                                  ORDER BY y.TemplateVersion FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'') AS Rows
@@ -485,8 +488,7 @@ BEGIN
         SELECT n.Id FROM @col AS n
          WHERE n.Mo = 0 AND n.IsTotal = 0
            AND n.Name COLLATE DATABASE_DEFAULT IN (
-               SELECT cd.Code FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y
-                 JOIN cfg.ColumnDef AS cd ON cd.TableDefId = y.TableDefId AND cd.IsDeleted = 0 AND cd.DataType IN (1, 2));
+               SELECT nm.Name FROM @name AS nm JOIN cfg.ColumnDef AS cd ON cd.Id = nm.ColumnDefId AND cd.DataType IN (1, 2));
     -- A total of the year adds up all its months: in a year the bounds cut it is not the number of the months asked for, so there is none.
     IF @cut IS NOT NULL
         UPDATE n
@@ -1353,6 +1355,16 @@ BEGIN
                                 WHERE c.object_id = @wid AND (c.name IN (N'_RowParentKey', N'_RowMonth', N'_RowKind') OR c.name LIKE N'[_]RowName[_]%' OR c.name LIKE N'[_]SheetName[_]%')
                                 ORDER BY c.column_id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'');
 
+    -- F326: the table view has the rows of the table under its other codes too (rpt.fn_TablesOfName), but the numbers come under the code of their version.
+    -- They are written out, not asked for: with one code the text stays as it was, and a filter by the code goes on reaching the cells.
+    DECLARE @place nvarchar(max) = CONCAT(N'f.SheetCode = N''', REPLACE(@SheetCode, N'''', N''''''), N''' AND f.TableCode = N''', REPLACE(@TableCode, N'''', N''''''), N'''');
+    DECLARE @others nvarchar(max) = (SELECT CONCAT(N' OR (f.SheetCode = N''', REPLACE(k.SheetCode, N'''', N''''''), N''' AND f.TableCode = N''', REPLACE(k.TableCode, N'''', N''''''), N'''',
+                                                   CASE WHEN k.ProjectId <> 0 THEN CONCAT(N' AND f.ProjectId = ', k.ProjectId) END, N')')
+                                       FROM (SELECT DISTINCT o.ProjectId, o.SheetCode, o.TableCode FROM rpt.fn_TablesOfName(@TemplateCode, @SheetCode, @TableCode) AS o WHERE o.IsNamed = 0) AS k
+                                      ORDER BY k.SheetCode, k.TableCode, k.ProjectId FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
+    IF @others IS NOT NULL
+        SET @place = CONCAT(N'((', @place, N')', @others, N')');
+
     SET @sql = CONCAT(N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
 AS
 ', @marker, N': template ', REPLACE(REPLACE(@TemplateCode, NCHAR(13), N' '), NCHAR(10), N' '), N', sheet ',
@@ -1377,7 +1389,7 @@ SELECT f.ProjectId AS [_ProjectId], f.ProjectCode AS [_ProjectCode], f.DocumentI
                  AND x.[_PeriodKey] / 100 = f.PeriodKey / 100
                ORDER BY x.[_PeriodKey] DESC) AS o
  WHERE (w.[_RowId] IS NOT NULL OR o.[_RowId] IS NOT NULL)
-   AND f.SheetCode = N''', REPLACE(@SheetCode, N'''', N''''''), N''' AND f.TableCode = N''', REPLACE(@TableCode, N'''', N''''''), N''';');
+   AND ', @place, N';');
 
     IF @existing IS NOT NULL
        AND SUBSTRING(@existing, CHARINDEX(@marker, @existing), LEN(@existing)) COLLATE Latin1_General_BIN2
@@ -1573,7 +1585,7 @@ BEGIN
     INSERT INTO @families (ColumnDefId, Code, Family, OtherName, Newest)
     SELECT f.ColumnDefId, f.Code, f.Family, f.OtherName, CASE WHEN y.N = 1 THEN 1 ELSE 0 END
       FROM (SELECT t.TableDefId, ROW_NUMBER() OVER (ORDER BY t.TableDefId DESC) AS N
-              FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t) AS y
+              FROM (SELECT DISTINCT x.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS x) AS t) AS y
      CROSS APPLY rpt.fn_MonthFamilies(y.TableDefId) AS f;
 
     -- OneRowAYear: the wide form over a year sheet (rpt-shared-value-once) - bounds and filters by month do not suit it.
@@ -1600,13 +1612,9 @@ BEGIN
     DECLARE @permitKey TABLE (Source nvarchar(6) NOT NULL, Code nvarchar(100) NOT NULL, Ord int NOT NULL);
     INSERT INTO @permitKey (Source, Code, Ord)
     SELECT N'row', cd.Code, MIN(cd.Ordinal)
-      FROM cfg.Template AS t
-      JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.Status IN (1, 2)
-      JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = @SheetCode
-      JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @TableCode
-      JOIN cfg.ColumnDef AS cd ON cd.TableDefId = td.Id AND cd.IsDeleted = 0 AND cd.DataType = 5
-     WHERE t.Code = @TemplateCode
-       AND (cd.LookupRegistryDefId IN (SELECT p.HeaderRegistryDefId FROM cfg.PermitTypeDef AS p WHERE p.Status = 1)
+      FROM rpt.fn_TablesOfName(@TemplateCode, @SheetCode, @TableCode) AS o   -- F326: under every code of the table
+      JOIN cfg.ColumnDef AS cd ON cd.TableDefId = o.TableDefId AND cd.IsDeleted = 0 AND cd.DataType = 5
+     WHERE (cd.LookupRegistryDefId IN (SELECT p.HeaderRegistryDefId FROM cfg.PermitTypeDef AS p WHERE p.Status = 1)
             OR cd.LookupRegistryDefId IN (SELECT g.RegistryDefId FROM cfg.PermitGroup AS g))
      GROUP BY cd.Code;
     IF NOT EXISTS (SELECT 1 FROM @permitKey)

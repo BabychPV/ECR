@@ -749,6 +749,19 @@ public sealed class DocumentReadScope
         return true;
     }
 
+    /// <summary>
+    /// F327: may the reader see a column whose id is known, in a period. The id says which version the month is on, so a column renamed by a move
+    /// is decided by its own version. A column the structure does not have is decided by the codes, as <see cref="CanReadColumnCodeIn"/> does.
+    /// </summary>
+    /// <param name="columnDefId">Column of the place; <c>null</c> - not known.</param>
+    /// <param name="tableCode">Code of its table.</param>
+    /// <param name="columnCode">Code of the column.</param>
+    /// <param name="period">Period of the data.</param>
+    public bool CanReadColumnIn(int? columnDefId, string tableCode, string columnCode, PeriodKey period)
+        => columnDefId is { } id && _tableOfColumn.ContainsKey(id)
+            ? InPeriod(period).CanReadColumn(id)
+            : CanReadColumnCodeIn(tableCode, columnCode, period);
+
     /// <summary>Усі таблиці структури (для пошуку прив'язок результатів методологій).</summary>
     public IReadOnlyList<int> TableIds() => [.. _sheetOfTable.Keys.Order()];
 

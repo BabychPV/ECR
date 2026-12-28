@@ -6127,7 +6127,8 @@ BEGIN
           FROM (SELECT 0 AS ProjectId UNION SELECT x.ProjectId FROM @pair AS x) AS w
           JOIN @name AS n ON n.ProjectId IN (0, w.ProjectId)
           JOIN @pair AS q ON q.ProjectId IN (0, w.ProjectId) AND q.OneSheet = n.SheetCode AND q.OneTable = n.TableCode
-         WHERE NOT EXISTS (SELECT 1 FROM @name AS z WHERE z.ProjectId IN (0, w.ProjectId) AND z.SheetCode = q.OtherSheet AND z.TableCode = q.OtherTable);
+         WHERE w.ProjectId IN (n.ProjectId, q.ProjectId)   -- a name for everybody is not found once more for a project
+           AND NOT EXISTS (SELECT 1 FROM @name AS z WHERE z.ProjectId IN (0, w.ProjectId) AND z.SheetCode = q.OtherSheet AND z.TableCode = q.OtherTable);
         SET @found = @@ROWCOUNT;
     END
 
@@ -6139,6 +6140,46 @@ BEGIN
       JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.[Status] IN (1, 2)
       JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = n.SheetCode AND sd.IsDeleted = 0
       JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = n.TableCode AND td.IsDeleted = 0;
+    RETURN;
+END;
+GO
+-- F326: the columns of these tables, each under every name a stable view gives it (its aliases there): its own code (IsOwn) and those a move gave it, by
+-- the same renames. Without renames the own codes only. For what is made of a view (17-rpt-datasets.sql), not for a report to ask.
+CREATE OR ALTER FUNCTION rpt.fn_ColumnsOfName (@TemplateCode nvarchar(100), @SheetCode nvarchar(100), @TableCode nvarchar(100))
+RETURNS @column TABLE (ProjectId int NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL, Name nvarchar(64) NOT NULL, IsOwn bit NOT NULL,
+                       PRIMARY KEY (ColumnDefId, Name, ProjectId))
+AS
+BEGIN
+    INSERT INTO @column (ProjectId, TableDefId, ColumnDefId, Name, IsOwn)
+    SELECT o.ProjectId, o.TableDefId, cd.Id, cd.Code, 1
+      FROM rpt.fn_TablesOfName(@TemplateCode, @SheetCode, @TableCode) AS o
+      JOIN cfg.ColumnDef AS cd ON cd.TableDefId = o.TableDefId AND cd.IsDeleted = 0;
+
+    DECLARE @pair TABLE (ProjectId int NOT NULL, OneCode nvarchar(64) NOT NULL, OtherCode nvarchar(64) NOT NULL);
+    INSERT INTO @pair (ProjectId, OneCode, OtherCode)
+    SELECT DISTINCT o.ProjectId, y.OneCode, y.OtherCode
+      FROM cfg.ColumnRename AS r
+     -- A rename for everybody holds in the tables that only a project has under this name, too.
+     CROSS APPLY (SELECT s.ProjectId FROM (SELECT DISTINCT x.ProjectId FROM @column AS x) AS s WHERE r.IsLegacyGlobal = 1
+                  UNION ALL
+                  SELECT b.ProjectId FROM cfg.ColumnRenameProject AS b
+                   WHERE r.IsLegacyGlobal = 0 AND b.FromColumnDefId = r.FromColumnDefId AND b.ToColumnDefId = r.ToColumnDefId) AS o
+      JOIN @column AS f ON f.ColumnDefId = r.FromColumnDefId AND f.ProjectId IN (0, o.ProjectId)
+      JOIN @column AS t ON t.ColumnDefId = r.ToColumnDefId AND t.ProjectId IN (0, o.ProjectId)
+     CROSS APPLY (VALUES (f.Name, t.Name), (t.Name, f.Name)) AS y (OneCode, OtherCode)
+     WHERE f.Name <> t.Name AND (r.IsLegacyGlobal = 0 OR o.ProjectId IN (f.ProjectId, t.ProjectId));
+    DECLARE @found int = @@ROWCOUNT;
+    WHILE @found > 0
+    BEGIN
+        INSERT INTO @column (ProjectId, TableDefId, ColumnDefId, Name, IsOwn)
+        SELECT DISTINCT w.ProjectId, c.TableDefId, c.ColumnDefId, q.OtherCode, 0
+          FROM (SELECT DISTINCT x.ProjectId FROM @pair AS x) AS w
+          JOIN @column AS c ON c.ProjectId IN (0, w.ProjectId)
+          JOIN @pair AS q ON q.ProjectId IN (0, w.ProjectId) AND q.OneCode = c.Name
+         WHERE w.ProjectId IN (c.ProjectId, q.ProjectId)
+           AND NOT EXISTS (SELECT 1 FROM @column AS z WHERE z.ColumnDefId = c.ColumnDefId AND z.Name = q.OtherCode AND z.ProjectId IN (0, w.ProjectId));
+        SET @found = @@ROWCOUNT;
+    END
     RETURN;
 END;
 GO
