@@ -139,7 +139,8 @@ public abstract partial class MonthMirrorTestsBase
     /// </summary>
     private protected sealed class SessionPages : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
     {
-        private readonly ConcurrentDictionary<SqlConnection, bool> _used = new();
+        private readonly ConcurrentDictionary<SqlConnection, (string Text, long Before)> _used = new();
+        private readonly ConcurrentQueue<(string Text, long Pages)> _commands = new();
         private readonly ConcurrentBag<IDisposable> _subscriptions = [];
         private readonly AsyncLocal<StrongBox<bool>?> _measuring;
         private readonly SqlConnection _asking;
@@ -154,6 +155,13 @@ public abstract partial class MonthMirrorTestsBase
         }
 
         public long Read => Interlocked.Read(ref _read);
+
+        /// <summary>The commands in the order they ended, a line with its pages for each: a price over its limit names what it is made of.</summary>
+        public string Table => string.Join('\n', _commands.Select(c =>
+        {
+            var line = string.Join(' ', c.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            return string.Create(CultureInfo.InvariantCulture, $"{c.Pages,7}  {(line.Length > 400 ? line[..400] : line)}");
+        }));
 
         public void OnNext(DiagnosticListener value)
         {
@@ -172,29 +180,44 @@ public abstract partial class MonthMirrorTestsBase
 
             if (value.Key == "Microsoft.Data.SqlClient.WriteCommandBefore")
             {
-                if (Of(value.Value, "Command") is SqlCommand { Connection: { } used })
+                if (Of(value.Value, "Command") is SqlCommand { Connection: { } used } command)
                 {
-                    _used[used] = true;
+                    // The first command after the connection comes from the pool begins at zero; at every other one the command before it has ended.
+                    var before = 0L;
+                    if (_used.TryGetValue(used, out var last))
+                    {
+                        before = PagesOf(used, measuring);
+                        _commands.Enqueue((last.Text, before - last.Before));
+                    }
+
+                    _used[used] = (command.CommandText, before);
                 }
             }
             else if (value.Key == "Microsoft.Data.SqlClient.WriteConnectionCloseBefore"
-                && Of(value.Value, "Connection") is SqlConnection connection && _used.TryRemove(connection, out _))
+                && Of(value.Value, "Connection") is SqlConnection connection && _used.TryRemove(connection, out var ended))
             {
-                measuring.Value = false; // The question of the test itself is not a command of the submission.
-                try
+                var pages = PagesOf(connection, measuring);
+                Interlocked.Add(ref _read, pages);
+                _commands.Enqueue((ended.Text, pages - ended.Before));
+            }
+        }
+
+        private long PagesOf(SqlConnection session, StrongBox<bool> measuring)
+        {
+            measuring.Value = false; // The question of the test itself is not a command of the submission.
+            try
+            {
+                lock (_asking)
                 {
-                    lock (_asking)
-                    {
-                        using var command = _asking.CreateCommand();
-                        command.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @id";
-                        command.Parameters.AddWithValue("@id", connection.ServerProcessId);
-                        _read += (long)command.ExecuteScalar()!;
-                    }
+                    using var command = _asking.CreateCommand();
+                    command.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @id";
+                    command.Parameters.AddWithValue("@id", session.ServerProcessId);
+                    return (long)command.ExecuteScalar()!;
                 }
-                finally
-                {
-                    measuring.Value = true;
-                }
+            }
+            finally
+            {
+                measuring.Value = true;
             }
         }
 

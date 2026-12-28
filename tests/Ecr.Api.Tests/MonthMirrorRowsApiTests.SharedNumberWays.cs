@@ -293,6 +293,7 @@ public sealed partial class MonthMirrorSharedNumberWaysTests(SqlServerFixture sq
             CultureInfo.InvariantCulture,
             $"none/1/12 approved: commands={none.Commands}/{one.Commands}/{twelve.Commands} pages={none.Pages}/{one.Pages}/{twelve.Pages}");
         output.WriteLine("MOVE-PRICE " + seen);
+        output.WriteLine($"none:\n{none.Text}\none:\n{one.Text}\ntwelve:\n{twelve.Text}");
 
         Assert.True(new[] { none, one, twelve }.All(p => p.Commands <= MoveCheckCommands), $"{seen}\n{twelve.Text}");
         Assert.True(twelve.Commands <= one.Commands, $"{seen}\n--- one:\n{one.Text}\n--- twelve:\n{twelve.Text}");
@@ -387,7 +388,7 @@ public sealed partial class MonthMirrorSharedNumberWaysTests(SqlServerFixture sq
                 {
                     using var pages = new SessionPages(Measuring, sql.ConnectionString);
                     var commands = await MeasureAsync(CheckAsync).ConfigureAwait(false);
-                    seen.Add((commands.Total, pages.Read, commands.Format()));
+                    seen.Add((commands.Total, pages.Read, pages.Table));
                 }
 
                 async Task CheckAsync()
@@ -396,8 +397,7 @@ public sealed partial class MonthMirrorSharedNumberWaysTests(SqlServerFixture sq
                     Assert.True(dry.StatusCode == HttpStatusCode.OK, $"{(int)dry.StatusCode}: {app.ErrorsText}");
                 }
             }).ConfigureAwait(false);
-        var least = seen.MinBy(p => p.Commands);
-        return (least.Commands, seen.Min(p => p.Pages), least.Text);
+        return seen.OrderBy(p => p.Commands).ThenBy(p => p.Pages).First();
     }
 
     /// <summary>October is 10 and the number of the year 20; the next version makes 30 of it.</summary>
