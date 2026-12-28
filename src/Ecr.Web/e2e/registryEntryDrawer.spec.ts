@@ -267,7 +267,8 @@ test.describe('Шторка запису довідника: адреса, гл�
 
     // The question is always asked when it could not be checked who reads the value.
     await page.route(/\/value-readers/, (route) => route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"title":"Failed","status":500,"errorCode":"ECR-SYS-0500"}' }));
-    const chunk = /\/assets\/ValueReadersAlert-[^/]+\.js/;
+    // The file of the built client and of the development server.
+    const chunk = /\/ValueReadersAlert(-[^/]+\.js|\.tsx)/;
     await page.route(chunk, (route) => route.abort('failed'));
     await input.fill('typed and not saved');
     await editor.getByRole('button', { name: 'Save', exact: true }).click();
