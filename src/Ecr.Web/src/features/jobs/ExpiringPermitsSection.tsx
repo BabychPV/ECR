@@ -1,41 +1,18 @@
 import type { JSX } from 'react';
 import { Anchor, Card, Group, Text } from '@mantine/core';
-import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { t } from '@/shared/i18n';
-import { can, useSession } from '@/shared/session/useSession';
-import type { PermitListItem } from '@/features/permits/api/types';
-import { isEndingSoon, permitHref, permitTypeName } from '@/features/permits/list/permitsListModel';
-import { fetchAllPermits, permitsListKeys } from '@/features/permits/list/usePermits';
+import { localized } from '@/shared/i18n/localized';
+import { formatCount } from '@/shared/format/plural';
+import { permitHref } from '@/features/permits/list/permitsListModel';
 import { MyTasksSection } from './MyTasksSection';
-
-/** The permission to read the permits list — the same one that opens `/admin/permits` (`routes.ts`, `PermitsController`). */
-export const PermitsViewPermission = 'Registry.View';
+import { permitTaskItems, usePermitTasks, type PermitTaskItem } from './usePermitTasks';
 
 /**
- * ✎ AC-22: permits that are expiring — the nearest on top.
+ * F295 (was AC-22): the "Permits to renew" block of the "My tasks" drawer - the ended permits on top, then the nearest end.
  *
- * ⛔ The window is the same `isEndingSoon` (`EndingSoonDays`) that draws "Ends in N days" and the "ending within N days" indicator
- * on the Permits page: a second threshold here would diverge from them. `endsInDays` is computed by the server for today.
- */
-export function expiringPermits(items: readonly PermitListItem[] | undefined): PermitListItem[] {
-  return (items ?? [])
-    .filter(isEndingSoon)
-    .sort((a, b) => (a.endsInDays ?? 0) - (b.endsInDays ?? 0) || a.number.localeCompare(b.number));
-}
-
-/**
- * ✎ AC-22: the "Permits ending soon" block in the "My tasks" drawer.
- *
- * A permit that expires in 34 days warned the owner nowhere: "Ends in N days" is visible only to someone who opened
- * Permits themselves. Here — a reminder with a link to the permit.
- *
- * ⛔ Only for someone who can see permits (`Registry.View`), and only those the server gives them: there is no request
- * without the permission at all (otherwise `403` on every opening of the drawer). The cache key is shared with the Permits page (`permitsListKeys`):
- * one list, one response.
- *
- * Empty, loading and failed states stay silent: the reminder is not the main content of the drawer, and its failure
- * must not hide the background tasks beneath it.
+ * Whose task it is, what is used and what is replaced is decided by the server; the block shows nothing to who may not renew permits, and
+ * nothing when all is in order. A failure is visible with a retry, like in the neighbouring blocks: the button counts these rows.
  */
 export function ExpiringPermitsSection({
   opened,
@@ -45,21 +22,30 @@ export function ExpiringPermitsSection({
   /** Navigate to the permit: the drawer closes. */
   readonly onNavigate?: (() => void) | undefined;
 }): JSX.Element | null {
-  const session = useSession();
-  const mayView = can(session.data, PermitsViewPermission);
-  const permits = useQuery({
-    queryKey: permitsListKeys.list(),
-    queryFn: fetchAllPermits,
-    enabled: opened && mayView,
-  });
+  const { mine, query: tasks } = usePermitTasks(opened);
+  if (!mine) return null;
 
-  if (!mayView) return null;
+  if (tasks.error !== null) {
+    return (
+      <Text size="sm" c="dimmed" mb="md" role="alert" data-testid="my-tasks-permits-error">
+        {t('myTasks.permits.error')}{' '}
+        <Anchor component="button" type="button" size="sm" onClick={() => void tasks.refetch()}>
+          {t('common.retry')}
+        </Anchor>
+      </Text>
+    );
+  }
 
-  const items = expiringPermits(permits.data);
+  const items = permitTaskItems(tasks.data);
   if (items.length === 0) return null;
+  const more = tasks.data?.hasMore === true;
 
   return (
-    <MyTasksSection id="my-tasks-permits" title={t('myTasks.permits.title')} count={items.length}>
+    <MyTasksSection
+      id="my-tasks-permits"
+      title={t('myTasks.permits.title')}
+      count={`${String(items.length)}${more ? '+' : ''}`}
+    >
       {items.map((item) => (
         <Card withBorder padding="xs" key={item.id} data-expiring-permit={item.id}>
           <Group justify="space-between" wrap="nowrap" gap="xs">
@@ -68,15 +54,34 @@ export function ExpiringPermitsSection({
                 {item.number}
               </Anchor>
               <Text size="xs" c="dimmed">
-                {permitTypeName(item)}
+                {localized({ values: item.typeNameL10n }) || item.typeCode}
               </Text>
             </div>
-            <Text size="xs" c="dimmed" ta="right">
-              {t('permits.list.endsIn', { days: item.endsInDays ?? 0 })}
-            </Text>
+            {item.endsInDays > 0 ? (
+              <Text size="xs" c="dimmed" ta="right">
+                {endText(item)}
+              </Text>
+            ) : (
+              <Text size="xs" c="var(--ecr-danger)" fw={500} ta="right" data-permit-ended="">
+                {endText(item)}
+              </Text>
+            )}
           </Group>
         </Card>
       ))}
+      {more && (
+        <Text size="xs" c="dimmed" role="note" data-list-part="">
+          {t('myTasks.permits.part', { count: String(items.length) })}
+        </Text>
+      )}
     </MyTasksSection>
   );
+}
+
+/** `endsInDays` counts to the first day the permit is not in force: zero is today. */
+function endText(item: PermitTaskItem): string {
+  if (item.endsInDays > 0) return formatCount(item.endsInDays, 'myTasks.permits.endsIn');
+  if (item.endsInDays === 0) return t('myTasks.permits.endedToday');
+
+  return formatCount(-item.endsInDays, 'myTasks.permits.ended');
 }
