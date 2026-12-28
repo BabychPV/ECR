@@ -136,7 +136,7 @@ AS
 RETURN
     SELECT o.ProjectId, o.TableDefId, o.TemplateVersion
       FROM rpt.fn_TablesOfName(@TemplateCode, @SheetCode, @TableCode) AS o
-      JOIN rpt.fn_YearTables() AS yt ON yt.TableDefId = o.TableDefId AND yt.ReadAs = 0;
+     WHERE o.YearReadAs = 0;
 GO
 
 -- Where a row of the wide view stands in its year. IsYear - it is a row of a year sheet and not of a copy of it (a copy has rows and numbers
@@ -290,7 +290,7 @@ BEGIN
     INSERT INTO @def (Id, Code, DataType)
     SELECT DISTINCT cd.Id, c.Name, cd.DataType
       FROM (SELECT DISTINCT o.TableDefId FROM rpt.fn_TablesOfName(@TemplateCode, @SheetCode, @TableCode) AS o
-              JOIN rpt.fn_YearTables() AS yt ON yt.TableDefId = o.TableDefId AND yt.ReadAs = 3) AS y
+             WHERE o.YearReadAs = 3) AS y
      CROSS APPLY rpt.fn_ColumnsAddedLater(y.TableDefId) AS n
       JOIN cfg.ColumnDef AS cd ON cd.Id = n.ColumnDefId
       JOIN rpt.fn_ColumnsOfName(@TemplateCode, @SheetCode, @TableCode) AS c ON c.ColumnDefId = cd.Id;
