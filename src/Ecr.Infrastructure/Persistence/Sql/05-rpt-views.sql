@@ -4057,6 +4057,8 @@ OUTER APPLY (' + @scHead + N'SELECT ' + STUFF(@scAggS, 1, 2, N'') + N' FROM doc.
         -- (CalculatedCellOverlay: b.TableDefId == table.TableDefId) and the row's _vN view do. Bindings of every version of the
         -- group joined the same results once per version (Land T3_00, 9 versions: 88 032 results -> 704 256 rows, rv 4,5 s
         -- CPU of 8 s) and let a binding of another version fill a row its own version does not bind.
+        -- The versions of the methodologies are asked for once per table instance. A search for each binding cost two pages: 40 an instance with twenty
+        -- columns, a quarter of the whole report. With ten columns or more their index, a few pages, is read once instead.
         IF @rvIds <> N'' AND @rvPred = 0
         BEGIN
             SET @rowApply = N'
@@ -4079,7 +4081,8 @@ CROSS APPLY (SELECT r0.Id, r0.RowKey, r0.Ordinal, r0.PeriodKey' + @rvExprs + N'
                                           INNER LOOP JOIN {CR} AS cr ON cr.PeriodKey = ti.PeriodKey AND cr.DocumentId = d.Id AND cr.CalculationRunId = ru.Id
                                           INNER HASH JOIN (SELECT bb.Id, bb.ColumnDefId, bb.OutputCode, mv.Id AS MvId
                                                              FROM {BND} AS bb
-                                                             JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = bb.MethodologyId
+                                                             ' + CASE WHEN (SELECT COUNT(*) FROM @acc AS a WHERE a.RvIds <> N'') >= 10 THEN N'INNER HASH ' ELSE N'' END
+                + N'JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = bb.MethodologyId
                                                             WHERE bb.IsActive = 1 AND bb.SetId = ' + @held + N'{BPKbb} AND bb.TableDefId = ti.TableDefId AND bb.ColumnDefId IN (' + STUFF(@rvIds, 1, 2, N'') + N')
                                                               AND REPLACE(bb.MatchJson, CHAR(32), N'''') = N''{}'') AS b
                                                ON b.MvId = cr.MethodologyVersionId AND b.OutputCode = cr.OutputCode
@@ -5294,16 +5297,19 @@ OUTER APPLY (SELECT MIN(own.PeriodKey) AS MonthKey
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
 -- The same permit in the archive, looked for by the keys of 12-archive-tables.sql: the row's own month, then the months of the year from the last one back
 -- until one has a permit. A report costs what it shows, not what the archive holds. Worked out for the whole archive at once (F249), it grew with every
--- archived year, and a report of a list of documents worked it out anew for each shown row (E09).
+-- archived year, and a report of a list of documents worked it out anew for each shown row (E09). The keys are named (FORCESEEK): left to choose, the server
+-- read 21,700 rows of the archive for a hundred shown and for a thousand alike when a list of documents was asked for.
 OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
-               FROM arc.CellValue AS oc
+               FROM arc.CellValue AS oc WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
               WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL
                 AND ISNULL(om.MonthKey, r.PeriodKey) = r.PeriodKey
               ORDER BY oc.ValueRegistryEntryId DESC) AS bo
 OUTER APPLY (SELECT TOP (1) b.ValueRegistryEntryId
-               FROM arc.TableInstance AS bi
-               JOIN arc.TableRow AS br ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.RowKey = r.RowKey AND br.IsDeleted = 0
-               JOIN arc.CellValue AS b ON b.PeriodKey = br.PeriodKey AND b.TableRowId = br.Id AND b.ColumnDefId = rp.ColumnDefId AND b.IsEmpty = 0
+               FROM arc.TableInstance AS bi WITH (FORCESEEK (IX_arc_TableInstance_Document (DocumentId, TableDefId)))
+               JOIN arc.TableRow AS br WITH (FORCESEEK (IX_arc_TableRow_Instance (PeriodKey, TableInstanceId, RowKey)))
+                 ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.RowKey = r.RowKey AND br.IsDeleted = 0
+               JOIN arc.CellValue AS b WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
+                 ON b.PeriodKey = br.PeriodKey AND b.TableRowId = br.Id AND b.ColumnDefId = rp.ColumnDefId AND b.IsEmpty = 0
                                       AND b.ValueRegistryEntryId IS NOT NULL
               WHERE bo.ValueRegistryEntryId IS NULL AND bi.DocumentId = d.Id AND bi.TableDefId = td.Id AND EXISTS (SELECT bi.SheetCopyId INTERSECT SELECT ti.SheetCopyId)
                 AND bi.PeriodKey BETWEEN ISNULL(om.MonthKey, cv.PeriodKey / 100 * 100) AND ISNULL(om.MonthKey, cv.PeriodKey / 100 * 100 + 99)
@@ -5621,16 +5627,19 @@ OUTER APPLY (SELECT MIN(own.PeriodKey) AS MonthKey
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
 -- The same permit in the archive, looked for by the keys of 12-archive-tables.sql: the row's own month, then the months of the year from the last one back
 -- until one has a permit. A report costs what it shows, not what the archive holds. Worked out for the whole archive at once (F249), it grew with every
--- archived year, and a report of a list of documents worked it out anew for each shown row (E09).
+-- archived year, and a report of a list of documents worked it out anew for each shown row (E09). The keys are named (FORCESEEK): left to choose, the server
+-- read 21,700 rows of the archive for a hundred shown and for a thousand alike when a list of documents was asked for.
 OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
-               FROM arc.CellValue AS oc
+               FROM arc.CellValue AS oc WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
               WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL
                 AND ISNULL(om.MonthKey, r.PeriodKey) = r.PeriodKey
               ORDER BY oc.ValueRegistryEntryId DESC) AS bo
 OUTER APPLY (SELECT TOP (1) b.ValueRegistryEntryId
-               FROM arc.TableInstance AS bi
-               JOIN arc.TableRow AS br ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.RowKey = r.RowKey AND br.IsDeleted = 0
-               JOIN arc.CellValue AS b ON b.PeriodKey = br.PeriodKey AND b.TableRowId = br.Id AND b.ColumnDefId = rp.ColumnDefId AND b.IsEmpty = 0
+               FROM arc.TableInstance AS bi WITH (FORCESEEK (IX_arc_TableInstance_Document (DocumentId, TableDefId)))
+               JOIN arc.TableRow AS br WITH (FORCESEEK (IX_arc_TableRow_Instance (PeriodKey, TableInstanceId, RowKey)))
+                 ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.RowKey = r.RowKey AND br.IsDeleted = 0
+               JOIN arc.CellValue AS b WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
+                 ON b.PeriodKey = br.PeriodKey AND b.TableRowId = br.Id AND b.ColumnDefId = rp.ColumnDefId AND b.IsEmpty = 0
                                       AND b.ValueRegistryEntryId IS NOT NULL
               WHERE bo.ValueRegistryEntryId IS NULL AND bi.DocumentId = d.Id AND bi.TableDefId = td.Id AND EXISTS (SELECT bi.SheetCopyId INTERSECT SELECT ti.SheetCopyId)
                 AND bi.PeriodKey BETWEEN ISNULL(om.MonthKey, cv.PeriodKey / 100 * 100) AND ISNULL(om.MonthKey, cv.PeriodKey / 100 * 100 + 99)
@@ -6073,7 +6082,7 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
                                                       WHERE x.Id = COALESCE(ti.SheetCopyId, ta.SheetCopyId)), 1) AS smallint) END AS SheetCopyOrdinal,
        CASE WHEN td.Id IS NOT NULL THEN CAST(COALESCE(a.Status, 0) AS tinyint) END AS Status,
        nm.RowNames AS RowNameL10n,
-       sub.Code AS SubstanceCode, nm.SubstanceNames AS SubstanceNameL10n,
+       nm.SubstanceCode, nm.SubstanceNames AS SubstanceNameL10n,
        CAST(ISNULL((SELECT TOP (1) 1 FROM rpt.fn_ArchivedMonths() AS am WHERE am.ProjectId = run.ProjectId AND am.PeriodKey = cr.PeriodKey AND cr.Id <> 0), 0)
             AS bit) AS IsArchived,
        tv.WorkflowMode AS _WorkflowMode,   -- 1: a template without approval, its Status stays 0 (as in rpt.v_DocumentCells)
@@ -6088,18 +6097,21 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
   JOIN calc.MethodologyVersion AS mv  ON mv.Id = cr.MethodologyVersionId
   JOIN calc.Methodology        AS m   ON m.Id = mv.MethodologyId
   JOIN uom.Unit                AS u   ON u.Id = cr.UnitId
-  LEFT JOIN doc.TableInstance  AS ti  ON ti.PeriodKey = cr.PeriodKey AND ti.Id = cr.TableInstanceId
+  -- The place of a result is looked for by key, a step at a time (cr.Id <> 0: see the names below). Joined, the server could read the instances and the
+  -- tables of all documents for a report of one.
+ OUTER APPLY (SELECT TOP (1) x.TableDefId, x.SheetCopyId FROM doc.TableInstance AS x WITH (FORCESEEK (1 (PeriodKey, Id)))
+               WHERE x.PeriodKey = cr.PeriodKey AND x.Id = cr.TableInstanceId AND cr.Id <> 0) AS ti
   -- The same instance in the archive; a month under way between the two stands in both, with the same table and copy.
   LEFT JOIN (SELECT x.PeriodKey, x.Id, MAX(x.TableDefId) AS TableDefId, MAX(x.SheetCopyId) AS SheetCopyId
                FROM arc.TableInstance AS x GROUP BY x.PeriodKey, x.Id) AS ta ON ta.PeriodKey = cr.PeriodKey AND ta.Id = cr.TableInstanceId
-  LEFT JOIN cfg.TableDef       AS td  ON td.Id = COALESCE(ti.TableDefId, ta.TableDefId)
-  LEFT JOIN cfg.SheetDef       AS sd  ON sd.Id = td.SheetDefId
-  LEFT JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
+ OUTER APPLY (SELECT TOP (1) x.Id, x.Code, x.SheetDefId, x.LayoutKind FROM cfg.TableDef AS x WITH (FORCESEEK)
+               WHERE x.Id = COALESCE(ti.TableDefId, ta.TableDefId) AND cr.Id <> 0) AS td
+ OUTER APPLY (SELECT TOP (1) x.Code, x.TemplateVersionId FROM cfg.SheetDef AS x WITH (FORCESEEK) WHERE x.Id = td.SheetDefId AND cr.Id <> 0) AS sd
+ OUTER APPLY (SELECT TOP (1) x.Id, x.WorkflowMode, x.Layout FROM cfg.TemplateVersion AS x WITH (FORCESEEK) WHERE x.Id = sd.TemplateVersionId AND cr.Id <> 0) AS tv
   LEFT JOIN (SELECT s.DocumentId, s.SheetDefId, s.PeriodKey, ISNULL(s.SheetCopyId, 0) AS SheetCopyKey, MAX(s.Status) AS Status
                FROM wf.ApprovalState AS s GROUP BY s.DocumentId, s.SheetDefId, s.PeriodKey, ISNULL(s.SheetCopyId, 0)) AS a
          ON a.DocumentId = cr.DocumentId AND a.SheetDefId = td.SheetDefId AND a.PeriodKey = cr.PeriodKey
         AND a.SheetCopyKey = COALESCE(ti.SheetCopyId, ta.SheetCopyId, 0)
-  LEFT JOIN dic.RegistryEntry  AS sub ON sub.Id = cr.SubstanceEntryId
   -- F171: a calculated number is not divided, it belongs whole to the permit of the last day.
   LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = pr.Id AND pt.TemplateId = d.TemplateId
  OUTER APPLY rpt.fn_TableNow(COALESCE(pt.CurrentTemplateVersionId, pr.TemplateVersionId), tv.Id, td.Id, sd.Code, td.Code) AS nt
@@ -6108,16 +6120,19 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
   -- The rows in the archive, looked for by the keys of 12-archive-tables.sql as in rpt.v_DocumentNumbersByPermit: the month itself, then the months of the
   -- year from the last one back until one has a permit. Worked out for the whole archive, a report reserved memory for all of it.
  OUTER APPLY (SELECT TOP (1) c.ValueRegistryEntryId
-                FROM arc.TableRow AS w
-                JOIN arc.CellValue AS c ON c.PeriodKey = w.PeriodKey AND c.TableRowId = w.Id AND c.ColumnDefId = pw.ColumnDefId AND c.IsEmpty = 0
+                FROM arc.TableRow AS w WITH (FORCESEEK (IX_arc_TableRow_Instance (PeriodKey, TableInstanceId, RowKey)))
+                JOIN arc.CellValue AS c WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
+                  ON c.PeriodKey = w.PeriodKey AND c.TableRowId = w.Id AND c.ColumnDefId = pw.ColumnDefId AND c.IsEmpty = 0
                                        AND c.ValueRegistryEntryId IS NOT NULL
                WHERE pw.PermitId IS NULL AND w.PeriodKey = cr.PeriodKey AND w.TableInstanceId = cr.TableInstanceId AND w.RowKey = cr.SourceRowKey AND w.IsDeleted = 0
                  AND ISNULL(pw.OwnerMonth, cr.PeriodKey) = cr.PeriodKey
                ORDER BY c.ValueRegistryEntryId DESC) AS bo
  OUTER APPLY (SELECT TOP (1) i.PeriodKey * CAST(4294967296 AS bigint) + c.ValueRegistryEntryId AS MonthAndPermit
-                FROM arc.TableInstance AS i
-                JOIN arc.TableRow AS w ON w.PeriodKey = i.PeriodKey AND w.TableInstanceId = i.Id AND w.RowKey = cr.SourceRowKey AND w.IsDeleted = 0
-                JOIN arc.CellValue AS c ON c.PeriodKey = w.PeriodKey AND c.TableRowId = w.Id AND c.ColumnDefId = pw.ColumnDefId AND c.IsEmpty = 0
+                FROM arc.TableInstance AS i WITH (FORCESEEK (IX_arc_TableInstance_Document (DocumentId, TableDefId)))
+                JOIN arc.TableRow AS w WITH (FORCESEEK (IX_arc_TableRow_Instance (PeriodKey, TableInstanceId, RowKey)))
+                  ON w.PeriodKey = i.PeriodKey AND w.TableInstanceId = i.Id AND w.RowKey = cr.SourceRowKey AND w.IsDeleted = 0
+                JOIN arc.CellValue AS c WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
+                  ON c.PeriodKey = w.PeriodKey AND c.TableRowId = w.Id AND c.ColumnDefId = pw.ColumnDefId AND c.IsEmpty = 0
                                        AND c.ValueRegistryEntryId IS NOT NULL
                WHERE pw.PermitId IS NULL AND bo.ValueRegistryEntryId IS NULL AND i.DocumentId = cr.DocumentId AND i.TableDefId = td.Id
                  AND EXISTS (SELECT i.SheetCopyId INTERSECT SELECT COALESCE(ti.SheetCopyId, ta.SheetCopyId))
@@ -6137,6 +6152,7 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
                      (SELECT x.NameL10n FROM cfg.TableDef AS x WITH (FORCESEEK) WHERE x.Id = td.Id) AS TableNames,
                      (SELECT x.LabelL10n FROM cfg.RowDef AS x WITH (FORCESEEK (UQ_RowDef (TableDefId, RowKey))) WHERE x.TableDefId = td.Id AND x.RowKey = cr.SourceRowKey) AS RowNames,
                      (SELECT x.DisplayL10n FROM dic.RegistryEntry AS x WITH (FORCESEEK) WHERE x.Id = cr.SubstanceEntryId) AS SubstanceNames,
+                     (SELECT x.Code FROM dic.RegistryEntry AS x WITH (FORCESEEK) WHERE x.Id = cr.SubstanceEntryId) AS SubstanceCode,
                      (SELECT x.Code FROM dic.RegistryEntry AS x WITH (FORCESEEK) WHERE x.Id = pm.PermitId) AS PermitCode) AS nm
  -- R4: a row hidden in an approved month is no part of it, and neither are its numbers; shown again, it has them back.
  WHERE NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
