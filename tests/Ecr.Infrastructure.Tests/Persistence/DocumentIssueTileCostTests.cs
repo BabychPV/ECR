@@ -13,18 +13,20 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
-/// perf-issue-tile: what the counter «With issues» above the list costs for 1,000 documents of one year: about 120 pages for a document with
-/// twelve checked months, 80 for a clean one and 170 for one with formula errors, whatever the number of documents.
+/// perf-issue-tile: what the counter «With issues» above the list costs for 1,000 documents of one year: about 165 pages for a document with
+/// twelve checked months, 85 for a clean one and 175 for one with formula errors, whatever the number of documents (SQL Server 2025). With the first 4,000
+/// characters of each check kept in a table variable it was 315 and 325: each of them filled a page of its own.
 /// </summary>
 /// <remarks>It is the same command as the number in the row of the list, so that the counter and the rows cannot say different things.</remarks>
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "perf-issue-tile")]
-public sealed class DocumentIssueTileCostTests
+public sealed class DocumentIssueTileCostTests(ITestOutputHelper output)
 {
     private const int Documents = 1_000;
     private const int First = 203001;
@@ -115,6 +117,7 @@ public sealed class DocumentIssueTileCostTests
             var errors = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 2)], "formula errors");
             var late = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 3)], "late rows");
             Group[] groups = [all, clean, found, errors, late];
+            output.WriteLine(string.Join('\n', groups.Select(g => g.ToString())));
             Assert.True(Array.TrueForAll(groups, g => g.Pages <= g.Documents * PagesOfOne), string.Join('\n', groups.Select(g => g.ToString())));
 
             // A thousand together cost no more than their four kinds apart: nothing is read for each pair of documents.
