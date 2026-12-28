@@ -94,7 +94,11 @@ public sealed class GetValidationResultHandlerTests
     public static TheoryData<string> SharedCases() => [.. SharedNumberCases.Names()];
 
     /// <summary>The same check decides about a number shared by the year as in the list of documents: both read one file of cases.</summary>
-    /// <remarks>Mutation: decide for each number by its newest finding - "each check has another number" and the two "gone" are red.</remarks>
+    /// <remarks>Mutation: decide for each number by its newest finding - "each check has another number" and the two "gone" are red.
+    /// Proven red in both classes, here and in the list: the month with the most numbers decides, not the last check (4 cases: "the last check is saved
+    /// first", "corrected in one month, checked again in the other: gone", "corrected, the month that found it checked again: gone", "the older check has
+    /// more"); a submitted month decides too ("the last check is of a submitted month"); of two checks at one time the later month decides ("one time, a
+    /// clean check does not take it away", "one time, the earlier month has more").</remarks>
     [Theory]
     [MemberData(nameof(SharedCases))]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]

@@ -22,7 +22,11 @@ public sealed partial class DocumentListYearIssuesTests
     public static TheoryData<string> SharedCases() => [.. SharedNumberCases.Names()];
 
     /// <remarks>Mutation: order the months by the id of the check in the procedure - "the last check is saved first" is red;
-    /// ask only the checks with findings, no matter whether a month has the tables, or whether it is submitted - each its own case.</remarks>
+    /// ask only the checks with findings, no matter whether a month has the tables, or whether it is submitted - each its own case.
+    /// Proven red in both classes, here and in the panel: the month with the most numbers decides, not the last check (4 cases: "the last check is saved
+    /// first", "corrected in one month, checked again in the other: gone", "corrected, the month that found it checked again: gone", "the older check has
+    /// more"); a submitted month decides too ("the last check is of a submitted month"); of two checks at one time the later month decides ("one time, a
+    /// clean check does not take it away", "one time, the earlier month has more").</remarks>
     [Theory]
     [MemberData(nameof(SharedCases))]
     [Trait("Requirement", "F03")]
