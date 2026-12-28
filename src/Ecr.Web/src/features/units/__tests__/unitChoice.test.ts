@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ComboboxItem } from '@mantine/core';
 import type { UnitRef } from '@/api/types';
-import { findUnit, unitChoices, unitNames } from '../unitChoice';
+import { findUnit, pastedUnit, unitChoices, unitNames } from '../unitChoice';
 
 const units = [
   { id: 1, code: 'm3', dimensionCode: 'Volume' },
@@ -41,4 +41,10 @@ describe('the search in a list of units', () => {
 
 it('two units with one symbol are told apart by their codes, the others keep the symbol alone', () => {
   expect(units.map(unitNames(units))).toEqual(['m³', 'Sm³', 'kg/m³', '% vol', '°C', 't [t]', 't [tonne_uk]']);
+});
+
+describe('a unit pasted into a registry', () => {
+  it.each([['SM3', 2], ['Sm³', 2], ['kg/m³', 3], ['t [tonne_uk]', 7], ['t', 6], ['nothing', undefined]])('%s', (text, id) => {
+    expect(pastedUnit(units, text)?.id).toBe(id);
+  });
 });

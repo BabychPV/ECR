@@ -80,13 +80,14 @@ export function serve(options: Options = {}): ReturnType<typeof vi.fn> {
         const items = Array.from({ length: options.resultRows }, (_, i) => ({ sourceRowKey: `ROW-${String(i).padStart(5, '0')}`, outputCode: 'CO2', value: '1.5', unitId: 1, unitCode: 't', methodologyVersionId: 5 }));
         return json({ truncated: false, items });
       }
-      return json({ truncated: false, items: [{ sourceRowKey: 'ROW-1', outputCode: 'CO2', value: '12.5', unitId: 1, unitCode: 't', methodologyVersionId: 5 }, { sourceRowKey: 'ROW-1', outputCode: 'CH4', value: '1.5', unitId: 1, unitCode: 't', methodologyVersionId: 5 }] });
+      return json({ truncated: false, items: [{ sourceRowKey: 'ROW-1', outputCode: 'CO2', value: '12.5', unitId: 1, unitCode: 't', methodologyVersionId: 5 }, { sourceRowKey: 'ROW-1', outputCode: 'POWER', value: '1.5', unitId: 2, unitCode: 'kW', methodologyVersionId: 5 }] });
     }
     if (url.includes('/api/v1/jobs/')) return json({ jobId: 'job-sync', state: 'Running', percent: 10, message: null, error: null });
     if (url.endsWith('/api/v1/data-sources')) return json([{ id: 2, code: 'TEST_SRC' }]);
     if (url.endsWith('/api/v1/sources')) return json([{ id: 5, dataSourceId: 2, kind: 'TemplateView', code: 'V1', displayName: 'View one', entityPath: 'v_one' }]);
     if (url.endsWith('/api/v1/methodologies')) return json([{ id: 3, code: 'TEST_METHOD', nameL10n: { values: { en: 'Method' } }, versions: [] }]);
     if (url.includes('/api/v1/projects')) return json({ items: [], nextCursor: null });
+    if (url.endsWith('/api/v1/units')) return json([{ id: 2, code: 'kW', dimensionCode: 'Power', dimensionId: 21, symbolL10n: { en: 'kW as named' } }]);
     return json(null);
   });
   vi.stubGlobal('fetch', fetchMock);

@@ -32,8 +32,12 @@ function humanizePart(part: string): string {
  * form of the code (`MJ/kg`), not the code itself.
  */
 export function unitSymbol(unit: UnitRef): string {
-  const symbol = localized({ values: unit.symbolL10n ?? {} });
-  return symbol === '' || symbol === unit.code ? humanizeUnitCode(unit.code) : symbol;
+  return unitSymbolOf(unit.code, localized({ values: unit.symbolL10n ?? {} }));
+}
+
+/** The same for an answer that brings the unit of a value with it (`localized` symbol). */
+export function unitSymbolOf(code: string, symbol: string): string {
+  return symbol === '' || symbol === code ? humanizeUnitCode(code) : symbol;
 }
 
 const normalized = (text: string): string => text.replace(/\s+/g, '').toLowerCase();

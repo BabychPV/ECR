@@ -1,10 +1,11 @@
 import type { JSX } from 'react';
 import { Button, Group, Table, Text } from '@mantine/core';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { getRegistryEntryHistory } from '@/features/registries/rows/api';
+import { getRegistryEntryHistory, type RegistryEntryHistoryItem } from '@/features/registries/rows/api';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { Timestamp } from '@/shared/ui/Timestamp';
+import { useCellText } from './data';
 import { entryHistoryKey, historyChangeLabel, historyValueText } from './entryHistory';
 import type { RegistryField } from './rowModel';
 
@@ -28,6 +29,7 @@ export interface EntryHistoryLogProps {
  * CSV, sync. Author `null` — a background job without an author.
  */
 export default function EntryHistoryLog({ registryCode, entryId, fields }: EntryHistoryLogProps): JSX.Element {
+  const cellText = useCellText(fields);
   const history = useInfiniteQuery({
     queryKey: entryHistoryKey(registryCode, entryId),
     queryFn: ({ pageParam }) =>
@@ -36,6 +38,9 @@ export default function EntryHistoryLog({ registryCode, entryId, fields }: Entry
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     refetchOnWindowFocus: false,
   });
+
+  const text = (item: RegistryEntryHistoryItem, side: 'old' | 'new'): string =>
+    cellText(item.kind === 'value' ? fields.find((field) => field.code === item.field) : undefined, side === 'old' ? item.oldValue : item.newValue, historyValueText(item, side));
 
   const items = history.data?.pages.flatMap((page) => page.items) ?? [];
 
@@ -80,8 +85,8 @@ export default function EntryHistoryLog({ registryCode, entryId, fields }: Entry
               </Table.Td>
               <Table.Td>{item.byDisplayName ?? t('registries.entryHistory.unknownAuthor')}</Table.Td>
               <Table.Td>{historyChangeLabel(item, fields)}</Table.Td>
-              <Table.Td>{historyValueText(item, 'old')}</Table.Td>
-              <Table.Td>{historyValueText(item, 'new')}</Table.Td>
+              <Table.Td>{text(item, 'old')}</Table.Td>
+              <Table.Td>{text(item, 'new')}</Table.Td>
             </Table.Tr>
           ))}
         </Table.Tbody>

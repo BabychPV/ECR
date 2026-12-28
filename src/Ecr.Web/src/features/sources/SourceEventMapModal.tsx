@@ -19,6 +19,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { EcrApiError } from '@/api/client';
 import type { DocumentSummary } from '@/api/types';
 import { useReturnFocusOnUnmount } from '@/shared/a11y/focusHooks';
+import { findUnit, unitChoices } from '@/features/units/unitChoice';
 import { t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -286,7 +287,7 @@ export function SourceEventMapModal({
 
   const catalogOptions = attributeOptions.filter((option) => !isReserved(parseAttributeValue(option.value).name));
 
-  const unitOptions = (units.data ?? []).map((unit) => ({ value: String(unit.id), label: unit.code }));
+  const unitOptions = unitChoices(units.data ?? []);
   const registryCode = (id: number | null): string | null =>
     id === null ? null : (registries.data?.find((registry) => registry.id === id)?.code ?? null);
 
@@ -547,6 +548,7 @@ export function SourceEventMapModal({
                             clearable
                             aria-label={t('sourceEvents.sourceUnit')}
                             placeholder={t('sourceEvents.sourceUnit')}
+                            filter={findUnit}
                             data={unitOptions}
                             value={field.sourceUnitId === null ? null : String(field.sourceUnitId)}
                             onChange={(value) => patchField(field.key, { sourceUnitId: value === null ? null : Number(value) })}
@@ -557,6 +559,7 @@ export function SourceEventMapModal({
                             clearable
                             aria-label={t('sourceEvents.targetUnit')}
                             placeholder={t('sourceEvents.targetUnit')}
+                            filter={findUnit}
                             data={unitOptions}
                             value={field.targetUnitId === null ? null : String(field.targetUnitId)}
                             onChange={(value) => patchField(field.key, { targetUnitId: value === null ? null : Number(value) })}
