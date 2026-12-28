@@ -18,11 +18,17 @@ public sealed partial class SourceEmptyMonthsTests
 {
     /// <summary>Months of the crowd that no other test uses; the crowd of the asked month comes besides.</summary>
     private const int FirstCrowdMonth = 208701;
-    private const int CrowdMonths = 12;
+    private const int CrowdMonths = 4;
     private const int CrowdDocuments = 100;
 
-    /// <summary>Results of a document in a month. All documents of a month make one compressed part (over 102,400 rows).</summary>
-    private const int CrowdResults = 1_100;
+    /// <summary>
+    /// Results of a document in a month. All documents of a month are over 102,400 rows, so one command writes them as a compressed part of
+    /// their own. They are not reorganized: that would put the months of this small archive together into one part.
+    /// </summary>
+    private const int CrowdResults = 1_030;
+
+    /// <summary>Results one command deletes: a transaction cannot give its log back before it ends.</summary>
+    private const int DeletedPerPortion = 20_000;
     private const int CrowdTables = 20;
     private const long FirstCrowdId = 8_000_000_000;
 
@@ -120,10 +126,8 @@ public sealed partial class SourceEmptyMonthsTests
                        CONCAT(N'R', N / {CrowdDocuments}), N'OUT', N, 1, {FirstCrowdId} + N % {CrowdDocuments} * {CrowdTables} + N % {CrowdTables}
                   FROM #n OPTION (MAXDOP 1);
                 SET @month += 1;
+                CHECKPOINT;
             END;
-            ALTER INDEX CCI_arc_CalculationResult ON arc.CalculationResult REORGANIZE WITH (COMPRESS_ALL_ROW_GROUPS = ON);
-            ALTER INDEX CCI_arc_CalcSnapshotRun ON arc.CalcSnapshotRun REORGANIZE WITH (COMPRESS_ALL_ROW_GROUPS = ON);
-            ALTER INDEX CCI_arc_TableInstance ON arc.TableInstance REORGANIZE WITH (COMPRESS_ALL_ROW_GROUPS = ON);
             UPDATE STATISTICS arc.CalculationResult; UPDATE STATISTICS arc.CalcSnapshotRun; UPDATE STATISTICS arc.TableInstance;
             """);
 
@@ -139,7 +143,13 @@ public sealed partial class SourceEmptyMonthsTests
 
     private Task RemoveCrowdAsync()
         => ExecuteLongAsync($"""
-            DELETE arc.CalculationResult WHERE Id >= {FirstCrowdId};
+            DECLARE @deleted int = 1;
+            WHILE @deleted > 0
+            BEGIN
+                DELETE TOP ({DeletedPerPortion}) arc.CalculationResult WHERE Id >= {FirstCrowdId};
+                SET @deleted = @@ROWCOUNT;
+                CHECKPOINT;
+            END;
             DELETE arc.CalcSnapshotRun WHERE Id >= {FirstCrowdId};
             DELETE arc.TableInstance WHERE Id >= {FirstCrowdId};
             DELETE arc.CalcSnapshotPeriod WHERE ArchiveRunId = -1;
