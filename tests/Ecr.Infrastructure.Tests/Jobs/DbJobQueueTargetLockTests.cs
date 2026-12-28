@@ -127,14 +127,7 @@ public sealed class DbJobQueueTargetLockTests(SqlServerFixture sql, ITestOutputH
                 async ct =>
                 {
                     await b.Db.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 1000;", ct);
-                    if (count == 1)
-                    {
-                        await b.Queue.EnqueueAsync(Request(targets[0]), ct);
-                    }
-                    else
-                    {
-                        await b.Queue.EnqueueManyAsync([.. targets.Select(t => Request(t))], ct);
-                    }
+                    await b.Queue.EnqueueManyAsync([.. targets.Select(t => Request(t))], ct);
                 },
                 CancellationToken.None));
             waited = clock.Elapsed;
@@ -146,6 +139,44 @@ public sealed class DbJobQueueTargetLockTests(SqlServerFixture sql, ITestOutputH
         Assert.InRange(waited, TimeSpan.FromMilliseconds(900), TimeSpan.FromSeconds(15));
         await using var db = Sql.CreateContext();
         Assert.Equal(0, await db.JobProgresses.CountAsync(p => targets.Contains(p.TargetKey!)));
+    }
+
+    /// <summary>
+    /// The waiting row is held, not its target: the request waits for it once and ends. When it went on after the first refusal, the next
+    /// statement waited for the same row as long again.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task Held_row_refuses_a_transaction_after_one_wait(int count)
+    {
+        var targets = Enumerable.Range(0, count).Select(_ => Target()).ToList();
+        var waiting = await EnqueueAsync(targets[^1]);
+        await using var a = NewHost();
+        await using var b = NewHost();
+        await b.Queue.EnqueueManyAsync([Request(Target())], CancellationToken.None); // The first use of the context is not in the time.
+        Exception? refusal;
+        TimeSpan waited;
+        await using (var holder = await a.Db.Database.BeginTransactionAsync())
+        {
+            await LockRowAsync(a, waiting);
+            var clock = Stopwatch.StartNew();
+            refusal = await Record.ExceptionAsync(() => new UnitOfWork(b.Db).ExecuteInTransactionAsync(
+                async ct =>
+                {
+                    await b.Db.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 3000;", ct);
+                    await b.Queue.EnqueueManyAsync([.. targets.Select(t => Request(t))], ct);
+                },
+                CancellationToken.None));
+            waited = clock.Elapsed;
+            await holder.RollbackAsync();
+        }
+
+        var busy = Assert.IsType<ConcurrencyConflictException>(refusal);
+        Assert.Equal(LockWaitGuard.MessageKey, busy.Details!["messageKey"]);
+        Assert.InRange(waited, TimeSpan.FromSeconds(2.9), TimeSpan.FromSeconds(5.5));
+        await using var db = Sql.CreateContext();
+        Assert.Equal([waiting], await db.JobProgresses.Where(p => targets.Contains(p.TargetKey!)).Select(p => p.JobId).ToListAsync());
     }
 
     /// <summary>
@@ -228,7 +259,7 @@ public sealed class DbJobQueueTargetLockTests(SqlServerFixture sql, ITestOutputH
     public async Task Price_of_the_locks_of_a_batch(int count)
     {
         await using var warm = NewHost();
-        await warm.Queue.EnqueueManyAsync([Request(Target())], CancellationToken.None);
+        await warm.Queue.EnqueueManyAsync([Request(Target()), Request(Target())], CancellationToken.None); // One alone goes another way.
         foreach (var ofCaller in new[] { false, true })
         {
             var batches = new List<double>();

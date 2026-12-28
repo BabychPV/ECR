@@ -188,11 +188,12 @@ public sealed class AuditWriter(
             // into a submitted month is never journaled before the submission it already sees.
             // The same for a run (JournalOrder): a changed input is never journaled before the start of a run that has not read it.
             var inputs = chunk.Any(c => !CellChangeOrigins.IsNotInput(c.Origin));
-            var enter = inputs
-                ? JournalOrder.Enter($"SELECT DocumentId, PeriodKey, ChangedAt FROM @changes WHERE Origin NOT IN ({CellChangeOrigins.NotInputOriginsSql})")
-                : string.Empty;
+            var ofOne = chunk.Where(c => !CellChangeOrigins.IsNotInput(c.Origin))
+                .Select(c => (c.DocumentId, c.Address.PeriodKey.Value / 100)).Distinct().Take(2).Count() == 1;
+            var months = $"SELECT DocumentId, PeriodKey, ChangedAt FROM @changes WHERE Origin NOT IN ({CellChangeOrigins.NotInputOriginsSql})";
+            var enter = !inputs ? string.Empty : ofOne ? JournalOrder.EnterOne(months) : JournalOrder.Enter(months);
             var inputAt = inputs
-                ? $"CASE WHEN c.Origin IN ({CellChangeOrigins.NotInputOriginsSql}) THEN c.ChangedAt ELSE {JournalOrder.Moment("c.ChangedAt", "c.DocumentId", "c.PeriodKey")} END"
+                ? $"CASE WHEN c.Origin IN ({CellChangeOrigins.NotInputOriginsSql}) THEN c.ChangedAt ELSE {JournalOrder.Moment("c.ChangedAt", "c.DocumentId", "c.PeriodKey", ofOne)} END"
                 : "c.ChangedAt";
 
             // What a calculation writes counts for an approved month only from the approval on, so it is never journaled before one that has not seen it.

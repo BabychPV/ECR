@@ -494,7 +494,7 @@ public static class CommandCategory
     /// <remarks>
     /// ⛔ Пропуск преамбули обов'язковий. EF ставить перед батчем
     /// <c>SET IMPLICIT_TRANSACTIONS OFF; SET NOCOUNT ON;</c>, а сховище —
-    /// <c>DECLARE @claimed TABLE(...)</c>. Розбір «перше слово тексту» дав би
+    /// <c>DECLARE @touched TABLE(...)</c>. Розбір «перше слово тексту» дав би
     /// категорії <c>SET</c> і <c>DECLARE</c> на всі гарячі команди — тобто
     /// рівно на ті, заради яких лічильник існує.
     /// </remarks>
