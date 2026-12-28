@@ -155,4 +155,21 @@ describe('ImportPanel: округлення до Scale колонки (ФВ-9.16
     expect(within(table).getByText('⟦err.ECR-CELL-0422.importValueTooLong⟧')).toBeTruthy();
     expect(within(table).queryByText(/storage cannot hold/)).toBeNull();
   });
+
+  it('names every emptied required cell in the words of the catalog (F313)', async () => {
+    const rejection = (rowKey: string) => ({
+      rowKey,
+      columnCode: 'C1',
+      reasonCode: 'ECR-CELL-0422',
+      message: 'The column needs a value.',
+      messageKey: 'err.ECR-CELL-0422.importRequiredEmptied',
+      tableCode: 'T1',
+    });
+    mockPreview({ previewToken: 'tok', changes: [], rejected: [rejection('R1'), rejection('R2')], conflicts: [], overwritable: [] });
+
+    await openPreview();
+
+    expect(within(screen.getByRole('table')).getAllByText('⟦err.ECR-CELL-0422.importRequiredEmptied⟧')).toHaveLength(2);
+    expect(screen.queryByText(/needs a value/)).toBeNull();
+  });
 });

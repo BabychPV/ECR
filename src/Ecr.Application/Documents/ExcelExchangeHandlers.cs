@@ -112,6 +112,8 @@ public sealed class ExportDocumentHandler(
                 ? readable.HiddenColumnIds()
                 : [.. readable.HiddenColumnIds().Union(ownerBlocked)],
             NamedMonths = Security.NamedMonths.For(anyPeriodScope, exportPeriod),
+            TellsOutOfDate = !anyPeriodScope.DependsOnPeriod && ownerBlocked.Count == 0
+                             && !DocumentSheetVisibility.Restricts(profile, readable),
         };
 
         // ⚠ Ідентифікатор файлу створюється ТУТ і йде в завданні. Ключ

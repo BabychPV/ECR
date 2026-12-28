@@ -86,7 +86,10 @@ public sealed class DocumentDataExporter(
     IPeriodStore? periods = null,
 
     // Which month owns the number of a column. `null` (tests that build the exporter by hand) - the month of the file.
-    IMonthColumnRouter? monthRouter = null)
+    IMonthColumnRouter? monthRouter = null,
+
+    // What the page says about its numbers. `null` (tests that build the exporter by hand) - nothing.
+    ExportMarksReader? marks = null)
 {
     private const string RowKeyHeader = "rowKey";
 
@@ -121,10 +124,11 @@ public sealed class DocumentDataExporter(
     /// <param name="ct">Токен скасування.</param>
     /// <param name="language">Мова підписів полів шапки (A2-12); <c>null</c> — англійська.</param>
     /// <param name="namedMonths">Approved months the file may name next to a column added after them; <c>null</c> - none.</param>
+    /// <param name="tellsOutOfDate">The file may say that results are out of date (<see cref="ExcelExportOptions.TellsOutOfDate"/>).</param>
     public async Task<byte[]> ExportAsync(
         long documentId, int periodKey, string format, bool includeFormulas,
         IReadOnlyCollection<int>? hiddenTables, IReadOnlyCollection<int>? hiddenColumns, CancellationToken ct,
-        string? language = null, Security.NamedMonths? namedMonths = null)
+        string? language = null, Security.NamedMonths? namedMonths = null, bool tellsOutOfDate = false)
     {
         // B-16: спільний валідатор зовнішнього ключа періоду (`PeriodKey.Parse`),
         // не первинний конструктор — інші читання того самого документа
@@ -173,6 +177,7 @@ public sealed class DocumentDataExporter(
         var content = await Security.LateRows
             .ContentAsync(rowStore, Security.LateRowsOf.Page, key, rowIds, slices, ct, snapshot).ConfigureAwait(false);
         (rowIds, slices) = (content.RowIds, content.Cells);
+        var stored = slices;
         var approvedWithout = (namedMonths ?? Security.NamedMonths.None).Of(content.Late);
 
         // ⛔ F-02: колонка `Calculated` і розрахункові рядки — числом методології, як у сітці й xlsx
@@ -189,6 +194,15 @@ public sealed class DocumentDataExporter(
                 .ForSnapshotAsync(snapshot, ct).ConfigureAwait(false))
             .Complete(slices, instances, rowIds, key);
         var lookups = await LookupsAsync(snapshot, ct).ConfigureAwait(false);
+        var found = marks is null
+            ? ExportMarks.None
+            : await marks.ReadAsync(
+                new ExportContent(documentId, key, snapshot, instances, rowIds, stored)
+                {
+                    HiddenColumns = hiddenColumns ?? [], TellsOutOfDate = tellsOutOfDate, Language = language,
+                },
+                ct).ConfigureAwait(false);
+        var marksOf = found.IsEmpty ? null : ExportTableMarks.ByInstance(found);
 
         var tables = new List<ExportTable>();
         foreach (var sheet in snapshot.Sheets.Where(s => !s.IsDeleted).OrderBy(s => s.Ordinal))
@@ -207,6 +221,7 @@ public sealed class DocumentDataExporter(
                     ApprovedMonthsWithout = table.Columns
                         .Where(c => approvedWithout.ContainsKey((instanceId, c.Id)))
                         .ToDictionary(c => c.Code, c => approvedWithout[(instanceId, c.Id)], StringComparer.Ordinal),
+                    Marks = marksOf?.GetValueOrDefault(instanceId) ?? ExportTableMarks.None,
                 });
             }
         }
@@ -218,7 +233,7 @@ public sealed class DocumentDataExporter(
             .ReadAsync(headers, registries, snapshot, documentId, language, ct, groups).ConfigureAwait(false);
 
         return format == DocumentExportFormat.Csv
-            ? Zip(tables, header)
+            ? Zip(tables, header, found.Texts)
             : Json(documentId, periodKey, snapshot.TemplateVersionId, tables, header);
     }
 
@@ -370,6 +385,46 @@ public sealed class DocumentDataExporter(
         return lines.Count == 0 ? null : string.Concat(lines.Prepend(CsvFormat.Row("sheet", "table", "column", "approvedMonthsWithout")));
     }
 
+    /// <summary>Name of the file with the notes about rows, columns and numbers of the tables.</summary>
+    internal const string NotesCsvName = "000-notes.csv";
+
+    /// <summary>
+    /// What the page says besides the values, a line for each: about a column (no row key), about a row (no column) or about a number;
+    /// <c>null</c> - there is nothing to say. The tables themselves stay as they are for whoever reads them by the codes of their columns.
+    /// </summary>
+    internal static string? NotesCsv(IReadOnlyList<ExportTable> tables, ExportMarkTexts texts)
+    {
+        var text = new StringBuilder();
+        foreach (var t in tables.Where(t => !t.Marks.IsEmpty))
+        {
+            void Add(string? rowKey, string? column, string note) => text.Append(CsvFormat.Row(t.Sheet, t.Table, rowKey, column, note));
+            foreach (var column in t.Columns.Where(c => t.Marks.OutOfDate.Contains(c.Id)))
+            {
+                Add(null, column.Code, texts.OutOfDate);
+            }
+
+            foreach (var (key, _) in t.Rows)
+            {
+                if (t.Marks.LateRows.Contains(key))
+                {
+                    Add(key, null, texts.LateRow);
+                }
+
+                foreach (var column in t.Columns.Where(c => t.Marks.Typed.Contains((key, c.Id))))
+                {
+                    Add(key, column.Code, texts.Typed);
+                }
+
+                foreach (var column in t.Columns.Where(c => t.Marks.Divided.Contains((key, c.Id))))
+                {
+                    Add(key, column.Code, texts.Divided);
+                }
+            }
+        }
+
+        return text.Length == 0 ? null : CsvFormat.Row("sheet", "table", RowKeyHeader, "column", "note") + text;
+    }
+
     /// <summary>Шапка як CSV: <c>code,label,value</c>, по рядку на поле.</summary>
     internal static string HeaderCsv(IReadOnlyList<HeaderExportRow> header)
     {
@@ -385,7 +440,7 @@ public sealed class DocumentDataExporter(
         return text.ToString();
     }
 
-    private static byte[] Zip(List<ExportTable> tables, IReadOnlyList<HeaderExportRow> header)
+    private static byte[] Zip(List<ExportTable> tables, IReadOnlyList<HeaderExportRow> header, ExportMarkTexts texts)
     {
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
@@ -403,6 +458,13 @@ public sealed class DocumentDataExporter(
                 var entry = zip.CreateEntry(LateColumnsCsvName, CompressionLevel.Optimal);
                 using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
                 writer.Write(lateColumns);
+            }
+
+            if (NotesCsv(tables, texts) is { } notes)
+            {
+                var entry = zip.CreateEntry(NotesCsvName, CompressionLevel.Optimal);
+                using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                writer.Write(notes);
             }
 
             for (var i = 0; i < tables.Count; i++)
@@ -543,6 +605,11 @@ public sealed class DocumentDataExporter(
                         w.WriteEndArray();
                     }
 
+                    if (t.Marks.OutOfDate.Contains(c.Id))
+                    {
+                        w.WriteBoolean("outOfDate", true);
+                    }
+
                     w.WriteEndObject();
                 }
 
@@ -564,6 +631,13 @@ public sealed class DocumentDataExporter(
                     }
 
                     w.WriteEndObject();
+                    if (t.Marks.LateRows.Contains(key))
+                    {
+                        w.WriteBoolean("addedAfterApproval", true);
+                    }
+
+                    WriteCodes(w, "typedOverFormula", t.Columns, t.Marks.Typed, key);
+                    WriteCodes(w, "divided", t.Columns, t.Marks.Divided, key);
                     w.WriteEndObject();
                 }
 
@@ -576,6 +650,25 @@ public sealed class DocumentDataExporter(
         }
 
         return buffer.ToArray();
+    }
+
+    /// <summary>The marked columns of a row, only where there are some.</summary>
+    private static void WriteCodes(
+        Utf8JsonWriter w, string name, IReadOnlyList<ColumnDef> columns, IReadOnlySet<(string RowKey, int ColumnDefId)> marked, string rowKey)
+    {
+        var codes = marked.Count == 0 ? [] : columns.Where(c => marked.Contains((rowKey, c.Id))).Select(c => c.Code).ToList();
+        if (codes.Count == 0)
+        {
+            return;
+        }
+
+        w.WriteStartArray(name);
+        foreach (var code in codes)
+        {
+            w.WriteStringValue(code);
+        }
+
+        w.WriteEndArray();
     }
 
     private static void WriteNullable(Utf8JsonWriter w, string name, int? value)
@@ -626,4 +719,7 @@ internal sealed record ExportTable(
     /// <summary>Column code to the approved months that don't have the column, as far as the reader may know them.</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<int>> ApprovedMonthsWithout { get; init; } =
         new Dictionary<string, IReadOnlyList<int>>(StringComparer.Ordinal);
+
+    /// <summary>What the page says about this table besides its values.</summary>
+    public ExportTableMarks Marks { get; init; } = ExportTableMarks.None;
 }

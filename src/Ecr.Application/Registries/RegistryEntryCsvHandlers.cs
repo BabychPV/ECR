@@ -11,6 +11,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
+using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Registries;
@@ -126,7 +127,8 @@ public sealed class ImportRegistryEntriesHandler(
     public const string UnitCodeUnknownKey = "err.ECR-REG-0422.unitCodeUnknown";
 
     /// <summary>Код одиниці → Id у межах одного файлу: кожен код читається один раз (B-10).</summary>
-    private readonly Dictionary<string, int?> _unitIds = new(StringComparer.OrdinalIgnoreCase);
+    /// <remarks>By the text as written: <c>Mg</c> and <c>mg</c> are two units.</remarks>
+    private readonly Dictionary<string, int?> _unitIds = new(StringComparer.Ordinal);
 
     // ⚠ `uow` і `rules` (RT-17a) необов'язкові лише для тестів, що будують обробник руками: контейнер
     // підставляє обидва, і файл проходить ті самі правила, що й ручний upsert і пакет.
@@ -908,7 +910,9 @@ public sealed class ImportRegistryEntriesHandler(
                     var unitCode = raw.Trim();
                     if (!_unitIds.TryGetValue(unitCode, out var unitId))
                     {
-                        unitId = (await units.FindUnitByCodeAsync(unitCode, ct).ConfigureAwait(false))?.Id;
+                        // The database finds `mg` for `Mg`: another unit is the same as none, as in a paste.
+                        var unit = await units.FindUnitByCodeAsync(unitCode, ct).ConfigureAwait(false);
+                        unitId = unit is null || UnitCodeCase.DiffersInPrefix(unitCode, unit.Code) ? null : unit.Id;
                         _unitIds[unitCode] = unitId;
                     }
 

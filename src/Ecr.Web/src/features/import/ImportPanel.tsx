@@ -889,6 +889,8 @@ function rejectionText(rejection: ImportRejection): string {
     // ⛔ F-06: a type rejection — in the review, not a 422 on Apply.
     case 'err.ECR-CELL-0422.importExpectsNumber':
       return t('err.ECR-CELL-0422.importExpectsNumber');
+    case 'err.ECR-CELL-0422.importRequiredEmptied':
+      return t('err.ECR-CELL-0422.importRequiredEmptied');
     case 'err.ECR-CELL-0422.importExpectsInteger':
       return t('err.ECR-CELL-0422.importExpectsInteger');
     case 'err.ECR-CELL-0422.importExpectsBoolean':

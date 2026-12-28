@@ -323,6 +323,28 @@ describe('Дані довідника: табличний редактор', () 
     expect(unhandled).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { pasted: 'Mg', units: ['mg'], shown: null },
+    { pasted: 'mW', units: ['MW', 'mW'], shown: 'mW' },
+    { pasted: 'MG', units: ['mg', 'Mg'], shown: null },
+    { pasted: 'KG', units: ['mg', 'kg'], shown: 'kg' },
+  ])('a pasted unit $pasted with $units in the catalog gives $shown (F313)', async ({ pasted, units, shown }) => {
+    mockServer({ units: units.map((code, i) => ({ id: i + 1, code })) });
+    showDataPage();
+    const grid = await screen.findByRole('grid');
+    await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/api/v1/units'))).toBe(true));
+
+    act(() => cell(0, 3).focus());
+    fireEvent.paste(grid, { clipboardData: { getData: () => `${pasted}\n` } });
+
+    if (shown === null) {
+      expect(await screen.findByText('1 pasted cells could not be matched and were left unchanged.')).toBeDefined();
+      expect(cell(0, 3).textContent).toBe('');
+    } else {
+      expect(await within(cell(0, 3)).findByText(shown)).toBeDefined();
+    }
+  });
+
   /**
    * D-4: the linked registry has more entries with the pasted text than the search reads (10 pages of 500). What was not read may hold the
    * entry, so "could not be matched" is not known, and the person has to be told what to do.

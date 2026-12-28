@@ -461,6 +461,19 @@ public sealed class ImportDiffBuilder
                     continue;
                 }
 
+                // The page does not empty a required cell that has a value (`EnsureRequiredValuesKeptAsync`), so the file does not either; every
+                // such cell is named at once.
+                if (IsNothing(incoming) && definition.IsRequired && !definition.IsComputed
+                    && existing is { IsEmpty: false } && !(existing.ValueString is { } kept && string.IsNullOrWhiteSpace(kept)))
+                {
+                    rejected.Add(new ImportRejection(
+                        row.RowKey, column.Code, "ECR-CELL-0422",
+                        "The column needs a value: the file leaves the cell empty, the stored value stays.",
+                        table.Code, table.NameL10n, ImportMessageKeys.RequiredEmptied, excelCell));
+
+                    continue;
+                }
+
                 // ⛔ An integer part beyond the storage limit (`decimal(34,16)`, 18
                 // digits) - a refusal in the PREVIEW, not a change. Otherwise it
                 // would reach apply, where `CellValueReader` rejected
@@ -678,6 +691,9 @@ public sealed class ImportDiffBuilder
 
         return new TableDiff(block.TableInstanceId, periodKey, changes, rejected, versions, overwritable, hiddenDenied, periodDenied);
     }
+
+    /// <summary>An empty cell or a blank text.</summary>
+    private static bool IsNothing(object? incoming) => incoming is null || (incoming is string text && string.IsNullOrWhiteSpace(text));
 
     /// <summary>
     /// Refusal of the record reader for a workbook value; <c>null</c> - the value
@@ -1294,6 +1310,9 @@ public static class ImportMessageKeys
     /// - the file must be opened and saved in Excel.
     /// </summary>
     public const string FormulaWithoutResult = "err.ECR-CELL-0422.importFormulaWithoutResult";
+
+    /// <summary>The file leaves a cell of a required column empty that has a value.</summary>
+    public const string RequiredEmptied = "err.ECR-CELL-0422.importRequiredEmptied";
 
     /// <summary>A fraction or a number outside int32 in an integer column.</summary>
     public const string ExpectsInteger = "err.ECR-CELL-0422.importExpectsInteger";

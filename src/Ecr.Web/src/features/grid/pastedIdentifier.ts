@@ -13,7 +13,9 @@ export type ReadCell = { readonly value: string } | { readonly refused: string }
  * The name, the shown text or the code of a list entry (or a unit) from the buffer → its identifier (`R-01`).
  *
  * ⛔ In an Excel sheet the unit column holds `kg`, and the registry column holds `KZ` or "Kazakhstan", not the internal numbers the person does not
- * know. The match is EXACT only. Nothing is guessed:
+ * know. The text is looked up as written, then without regard to case. Nothing is guessed:
+ * - a unit in another case is taken only when no other unit is written like that, and never when the case makes it another unit
+ *   (`Mg` is a megagram, `mg` a milligram), whether or not the catalog has that other one: the person chooses it;
  * - a text of several entries is refused, unless the block was copied from one of our tables: then `copiedId` tells which of THEM it was;
  * - a bare number is looked up as a code or a name like any text; before, it was taken for the internal number of some entry;
  * - a list that is not here cannot be searched: refused as well.
@@ -59,7 +61,10 @@ const LeadSeparator = ' — ';
 const MaxOptions = 5;
 
 /** `texts` - every text an entry is found by, the one it is shown with first. */
-function indexOf(items: readonly { readonly id: number; readonly texts: readonly string[]; readonly leads: readonly string[] }[]): ListIndex {
+function indexOf(
+  items: readonly { readonly id: number; readonly texts: readonly string[]; readonly leads: readonly string[] }[],
+  meansAnother: (written: string, listed: string) => boolean = () => false,
+): ListIndex {
   const exact = new Map<string, number[]>();
   const anyCase = new Map<string, number[]>();
   const byLead = new Map<string, number[]>();
@@ -75,15 +80,22 @@ function indexOf(items: readonly { readonly id: number; readonly texts: readonly
     }
     for (const lead of leads) put(byLead, lead.toLowerCase(), id);
   }
-  const find = (text: string): readonly number[] => exact.get(text) ?? anyCase.get(text.toLowerCase()) ?? byLead.get(text.toLowerCase()) ?? [];
   let textsById: ReadonlyMap<number, readonly string[]> | null = null;
+  const textsOf = (id: number): readonly string[] => (textsById ??= new Map(items.map((item) => [item.id, item.texts]))).get(id) ?? [];
+  const inAnyCase = (text: string): readonly number[] | undefined => {
+    const written = text.toLowerCase();
+    const found = anyCase.get(written);
+
+    // The only one there is, and the case makes it another unit: it is not the one meant.
+    return found?.length === 1 && textsOf(found[0]!).some((listed) => listed.toLowerCase() === written && meansAnother(text, listed)) ? [] : found;
+  };
+  const find = (text: string): readonly number[] => exact.get(text) ?? inAnyCase(text) ?? byLead.get(text.toLowerCase()) ?? [];
 
   return {
     find,
     optionsOf: (ids) => {
-      textsById ??= new Map(items.map((item) => [item.id, item.texts]));
       const options = ids.slice(0, MaxOptions).map((id) => {
-        const texts = textsById?.get(id) ?? [];
+        const texts = textsOf(id);
 
         return texts.find((text) => find(text).length === 1) ?? texts[0] ?? '';
       });
@@ -109,19 +121,34 @@ function cached<T extends object>(cache: WeakMap<T, ListIndex>, list: T, build: 
 
 const filled = (texts: readonly (string | undefined)[]): string[] => texts.map((text) => (text ?? '').trim()).filter((text) => text.length > 0);
 
+/** Symbols a prefix of SI is put before; compared without case. */
+const Prefixed = /^(?:g|t|m|l|s|n|w|wh|j|v|va|var|a|ah|pa|bar|hz|k|mol|cal|eq|bq|gy|sv|cd|c|f|h)(?!\p{L})/iu;
+
+/**
+ * Whether two unit texts that differ in case alone are different units by the rules of SI: the case of a prefix that exists in both, milli and mega,
+ * pico and peta (the server: `UnitCodeCase.cs`). A prefix starts a symbol, also in a compound (`kg/MJ`), and stands before the symbol of a unit, so `M3` is still `m3`, `PPM` is `ppm`.
+ */
+export function differsInPrefix(written: string, listed: string): boolean {
+  return [...written.matchAll(/(?<!\p{L})[mp]/giu)].some(({ 0: prefix, index }) => prefix !== listed[index] && Prefixed.test(written.slice(index + 1)));
+}
+
 /**
  * ⚠ `mW` and `MW` are two units: the case decides first. A text that is the code of a unit means that unit (files carry codes); else the name the
- * page shows, or the symbol alone - refused when several units have it.
+ * page shows, or the symbol alone - refused when several units have it. The list is the whole catalog, so a unit that differs in case is seen in any
+ * column.
  */
 export const unitTextsOf = (units: readonly UnitRef[]): ListIndex =>
   cached(unitCache, units, () => {
     const codes = new Set(units.map((unit) => unit.code));
 
-    return indexOf(units.map((unit) => ({
-      id: unit.id,
-      texts: filled([unit.code, ...[unitNameById(units, unit.id), unitSymbol(unit)].filter((text) => text === undefined || !codes.has(text))]),
-      leads: [],
-    })));
+    return indexOf(
+      units.map((unit) => ({
+        id: unit.id,
+        texts: filled([unit.code, ...[unitNameById(units, unit.id), unitSymbol(unit)].filter((text) => text === undefined || !codes.has(text))]),
+        leads: [],
+      })),
+      differsInPrefix,
+    );
   });
 
 export const entryTextsOf = (entries: readonly RegistryEntryDto[]): ListIndex =>
