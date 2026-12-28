@@ -97,6 +97,9 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
                   FROM (SELECT TOP ({others}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS bigint) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
                  CROSS JOIN (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS m (N)
                 """);
+
+            // Told that there is one mark, the server must read no more: a fresh database, or many marks since the last count, looks to it like this.
+            await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS doc.CellFormulaOverride WITH ROWCOUNT = 1, PAGECOUNT = 1;");
             var yearBeside = await PriceAsync([(202601, 202612)]);
             var monthsBeside = await PriceAsync([.. Enumerable.Range(202601, 12).Select(m => (m, m))]);
 
@@ -108,6 +111,7 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
         finally
         {
             await db.Database.ExecuteSqlAsync($"DELETE FROM doc.CellFormulaOverride WHERE TableRowId < 0 AND Reason = {reason}");
+            await db.Database.ExecuteSqlRawAsync("DBCC UPDATEUSAGE (0, 'doc.CellFormulaOverride') WITH COUNT_ROWS, NO_INFOMSGS;");
         }
 
         async Task<(int Marks, long Pages)> PriceAsync((int From, int To)[] ranges)
