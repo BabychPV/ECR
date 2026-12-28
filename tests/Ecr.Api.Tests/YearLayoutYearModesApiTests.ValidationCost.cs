@@ -107,7 +107,7 @@ public sealed partial class YearLayoutYearModesApiTests
                 output.WriteLine(numbers);
                 if (ofMonth.Pages > allowedOfMonth || ofYear.Pages > AllowedOfYear)
                 {
-                    Assert.Fail($"{numbers}\n{await SpoolsAsync(year).ConfigureAwait(false)}");
+                    Assert.Fail($"{numbers}\n{await DearestPlanAsync(year).ConfigureAwait(false)}");
                 }
             }
             finally
@@ -156,10 +156,17 @@ public sealed partial class YearLayoutYearModesApiTests
         return (reads.Values.Sum(), PagedOpenLoadKit.FormatReads(reads));
     }
 
-    /// <summary>What a red test needs to be repaired: the spools of each question that gave the most rows, how often each was asked and what fills it.</summary>
-    private async Task<string> SpoolsAsync(List<SqlCommand> commands)
+    /// <summary>What a red test needs to be repaired: the pages of each question, and the plan of the dearest one as it ran, one line for each operation.</summary>
+    private async Task<string> DearestPlanAsync(List<SqlCommand> commands)
     {
-        var lines = new List<(double Rows, string Text)>();
+        var questions = new List<(long Pages, string Text, SqlCommand Command)>();
+        foreach (var command in commands.Where(c => AsksFreshness(c) || AsksOtherMonths(c) || AsksSubmissions(c)))
+        {
+            var (reads, _, _) = await PagedOpenLoadKit.LogicalReadsAsync(sql.ConnectionString, [command]).ConfigureAwait(false);
+            questions.Add((reads.Values.Sum(), PagedOpenLoadKit.FormatReads(reads), command));
+        }
+
+        var dearest = questions.MaxBy(q => q.Pages);
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync().ConfigureAwait(false);
         await using (var on = new SqlCommand("SET STATISTICS XML ON", connection))
@@ -167,44 +174,36 @@ public sealed partial class YearLayoutYearModesApiTests
             await on.ExecuteNonQueryAsync().ConfigureAwait(false);
         }
 
-        foreach (var (command, number) in commands.Where(c => AsksFreshness(c) || AsksOtherMonths(c) || AsksSubmissions(c)).Select((c, i) => (c, i)))
+        var plan = new List<string>();
+        dearest.Command.Connection = connection;
+        await using var reader = await dearest.Command.ExecuteReaderAsync().ConfigureAwait(false);
+        do
         {
-            command.Connection = connection;
-            command.Transaction = null;
-            await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
-            do
+            while (await reader.ReadAsync().ConfigureAwait(false))
             {
-                while (await reader.ReadAsync().ConfigureAwait(false))
+                if (reader.GetName(0).Contains("Showplan", StringComparison.Ordinal))
                 {
-                    if (reader.GetName(0).Contains("Showplan", StringComparison.Ordinal))
-                    {
-                        lines.AddRange(XDocument.Parse(reader.GetString(0)).Descendants()
-                            .Where(e => e.Name.LocalName == "RelOp" && e.Attribute("PhysicalOp")!.Value.Contains("Spool", StringComparison.Ordinal))
-                            .Select(e => (Counted(e, "ActualRows"), $"#{number} {SpoolText(e)}")));
-                    }
+                    plan.AddRange(XDocument.Parse(reader.GetString(0)).Descendants().Where(e => e.Name.LocalName == "RelOp").Select(OperationText));
                 }
             }
-            while (await reader.NextResultAsync().ConfigureAwait(false));
         }
+        while (await reader.NextResultAsync().ConfigureAwait(false));
 
-        return string.Join('\n', lines.OrderByDescending(l => l.Rows).Take(12).Select(l => l.Text));
+        return string.Join('\n', questions.Select((q, n) => $"#{n} {q.Pages}: {q.Text}").Concat(plan));
     }
 
-    private static double Counted(XElement operation, string counter)
-        => operation.Elements().Where(e => e.Name.LocalName == "RunTimeInformation").Elements()
-            .Sum(e => double.Parse(e.Attribute(counter)?.Value ?? "0", CultureInfo.InvariantCulture));
-
-    private static string SpoolText(XElement spool)
+    private static string OperationText(XElement operation)
     {
-        var parents = spool.Ancestors().Where(e => e.Name.LocalName == "RelOp").Take(4)
-            .Select(e => $"{e.Attribute("NodeId")!.Value} {e.Attribute("PhysicalOp")!.Value} ({e.Attribute("LogicalOp")!.Value})");
-        var seek = spool.Descendants().Where(e => e.Name.LocalName == "RangeColumns" && e.Ancestors().First(a => a.Name.LocalName == "RelOp") == spool)
-            .Descendants().Where(e => e.Name.LocalName == "ColumnReference").Select(e => e.Attribute("Column")!.Value);
-        var from = spool.Descendants().Where(e => e.Name.LocalName == "Object" && e.Attribute("Table") is not null)
-            .Select(e => $"{e.Attribute("Table")!.Value}{e.Attribute("Index")?.Value} {e.Attribute("Alias")?.Value}").Distinct();
+        var own = operation.Elements().Where(e => e.Name.LocalName is not ("RunTimeInformation" or "OutputList")).ToList();
+        var source = own.Elements().FirstOrDefault(e => e.Name.LocalName == "Object");
+        var many = own.Any(e => e.Attribute("ManyToMany")?.Value is "1" or "true") ? " many to many" : string.Empty;
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"spool {spool.Attribute("NodeId")!.Value} {spool.Attribute("PhysicalOp")!.Value} ({spool.Attribute("LogicalOp")!.Value}, primary {spool.Descendants().FirstOrDefault(e => e.Name.LocalName == "Spool")?.Attribute("PrimaryNodeId")?.Value}): rows {Counted(spool, "ActualRows")}, asked {Counted(spool, "ActualExecutions")}, filled {Counted(spool, "ActualRebinds")}; seek {string.Join(',', seek)}; under {string.Join(" < ", parents)}; from {string.Join(", ", from)}");
+            $"{new string(' ', operation.Ancestors().Count(e => e.Name.LocalName == "RelOp"))}{operation.Attribute("NodeId")!.Value} {operation.Attribute("PhysicalOp")!.Value} ({operation.Attribute("LogicalOp")!.Value}){many} rows {Counted("ActualRows")} times {Counted("ActualExecutions")} estimated {operation.Attribute("EstimateRows")!.Value} {source?.Attribute("Table")?.Value} {source?.Attribute("Index")?.Value} {source?.Attribute("Alias")?.Value}").TrimEnd();
+
+        double Counted(string counter)
+            => operation.Elements().Where(e => e.Name.LocalName == "RunTimeInformation").Elements()
+                .Sum(e => double.Parse(e.Attribute(counter)?.Value ?? "0", CultureInfo.InvariantCulture));
     }
 
     /// <summary>One statement for each table whose size decides the plan; the plans made before are forgotten.</summary>
