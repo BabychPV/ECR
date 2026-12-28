@@ -78,8 +78,8 @@ public sealed partial class UnitLimitsApiTests
     }
 
     /// <summary>
-    /// A relation compares the numbers of May in the two rows of the table; they differ, so May is refused and January goes. One that compares May
-    /// with January belongs to both months.
+    /// A relation compares the numbers of May in two tables of the sheet; they differ, so May is refused and January goes. One that compares
+    /// January with May belongs to both months.
     /// </summary>
     [Theory]
     [Trait("Requirement", "F334")]
@@ -91,21 +91,24 @@ public sealed partial class UnitLimitsApiTests
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         try
         {
-            // The table is its own source: all rows have one key, so each row meets the other one.
-            var code = $"R{Guid.NewGuid():N}"[..12].ToUpperInvariant();
-            var key = await db.ColumnDefs.Where(c => c.TableDefId == year.Doc.TableDefId && !c.IsMonthColumn).Select(c => c.Code)
-                .FirstAsync().ConfigureAwait(true);
-            db.CellValues.AddRange(year.Doc.RowIds.Select(row => new CellValue(
-                new CellAddress(year.Doc.PeriodKey, row, year.Doc.ColumnDefIds[0]), year.Doc.TableDefId, new CellValueData { ValueString = "K" })));
+            // Another table of the sheet with one row and 44 in May: no number of the first table is equal to it.
+            var builder = new TestDocumentBuilder(sql.ConnectionString);
+            var other = await builder.AddTableAsync(
+                year.Doc, TableLayoutKind.MonthsInColumns, monthColumns: 12, columnCount: 1, rowCount: 1).ConfigureAwait(true);
+            var otherInMay = await builder.AddPeriodInstanceAsync(other, new PeriodKey(May)).ConfigureAwait(true);
+            var compared = other.MonthColumnDefIds[right - 1];
+            db.CellValues.Add(new CellValue(
+                new CellAddress(new PeriodKey(May), otherInMay.RowIds[0], compared), other.TableDefId, new CellValueData { ValueNumeric = 44m }));
 
+            var code = $"R{Guid.NewGuid():N}"[..12].ToUpperInvariant();
+            var rightCode = await db.ColumnDefs.Where(c => c.Id == compared).Select(c => c.Code).SingleAsync().ConfigureAwait(true);
             var relation = new TableRelationDef(
-                EcrCode.Create(code), year.Doc.TableDefId, year.Doc.TableDefId, TableRelationKind.Check,
-                JsonSerializer.Serialize(new { keys = new[] { new { source = key, target = key } } }));
+                EcrCode.Create(code), year.Doc.TableDefId, other.TableDefId, TableRelationKind.Check, """{"keys":[]}""");
             relation.Update(
-                year.Doc.TableDefId, year.Doc.TableDefId, TableRelationKind.Check, relation.MatchJson,
+                year.Doc.TableDefId, other.TableDefId, TableRelationKind.Check, relation.MatchJson,
                 JsonSerializer.Serialize(new
                 {
-                    left = year.MonthCodes[left], right = year.MonthCodes[right], tolerance = "0", toleranceKind = "abs", severity = "Block",
+                    left = year.MonthCodes[left], right = rightCode, tolerance = "0", toleranceKind = "abs", severity = "Block",
                 }),
                 0, true);
             db.TableRelations.Add(relation);
