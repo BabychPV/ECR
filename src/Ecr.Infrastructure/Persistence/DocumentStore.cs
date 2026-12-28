@@ -1828,6 +1828,13 @@ public sealed class DocumentStore(
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    public Task<bool> IsProjectArchivedUnderLockAsync(long documentId, CancellationToken ct)
+        => db.Database.CurrentTransaction is null
+            ? throw new InvalidOperationException(
+                "IsProjectArchivedUnderLockAsync called outside a transaction: the project row lock would be released immediately.")
+            : ArchivedProjectLock.IsArchivedAsync(db, documentId, ct);
+
+    /// <inheritdoc />
     public async Task<int> GetTemplateVersionIdAsync(long documentId, CancellationToken ct)
     {
         // Один запит через увесь ланцюг: документ → проєкт. Версія живе на

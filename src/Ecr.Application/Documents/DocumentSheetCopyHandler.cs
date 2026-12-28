@@ -455,7 +455,8 @@ public sealed class DocumentSheetCopyHandler(
             throw DocumentNotFound(documentId);
         }
 
-        if (await documents.FindProjectStatusAsync(projectId, ct).ConfigureAwait(false) == ProjectStatus.Archived)
+        // F328: under the lock of the project, so an archiving can't be committed between this answer and the change.
+        if (await documents.IsProjectArchivedUnderLockAsync(documentId, ct).ConfigureAwait(false))
         {
             throw new DomainException(
                 ErrorCodes.DocumentSubmitted,

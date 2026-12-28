@@ -105,17 +105,7 @@ public sealed class CreateDocumentHandler(
         // заповнити його було неможливо, а подати — тим паче. Код — той самий
         // `ECR-PRD-0409`, що й решта відмов архівованого проєкту
         // (`projectArchived`, `openPeriods`).
-        if (await documents.FindProjectStatusAsync(projectId, ct).ConfigureAwait(false) == ProjectStatus.Archived)
-        {
-            throw new BusinessRuleException(
-                ErrorCodes.PeriodClosed,
-                $"Проєкт {projectId} заархівований: нові документи в ньому не створюються.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-PRD-0409.projectArchivedNoDocuments",
-                    ["projectId"] = projectId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                });
-        }
+        await RequireNotArchivedAsync(projectId, ct).ConfigureAwait(false);
 
         // ⛔ Архівований шаблон НЕ пропонується для нових документів (директива
         // №15, `BE-26`). Правило стоїть саме тут, а не лише у фільтрі переліку:
@@ -201,6 +191,9 @@ public sealed class CreateDocumentHandler(
                     {
                         var locked = await documents
                             .LockProjectTemplateVersionAsync(projectId, innerCt).ConfigureAwait(false);
+
+                        // F328: the project may have been archived while the creation waited for this lock.
+                        await RequireNotArchivedAsync(projectId, innerCt).ConfigureAwait(false);
 
                         // ✎ B74 P3 (D-576): обраний шаблон — під тим самим блоком перечитується ЙОГО пара: від'єднання
                         // (той самий блок) або перенос версії цього шаблону, що встигли раніше, дають відмову, а не
@@ -442,6 +435,24 @@ public sealed class CreateDocumentHandler(
         }
 
         throw TemplateNotInProject(projectId, templateId);
+    }
+
+    /// <summary>The one refusal of a new document in an archived project: before the work and again under the lock of the project.</summary>
+    private async Task RequireNotArchivedAsync(int projectId, CancellationToken ct)
+    {
+        if (await documents.FindProjectStatusAsync(projectId, ct).ConfigureAwait(false) != ProjectStatus.Archived)
+        {
+            return;
+        }
+
+        throw new BusinessRuleException(
+            ErrorCodes.PeriodClosed,
+            $"Проєкт {projectId} заархівований: нові документи в ньому не створюються.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-PRD-0409.projectArchivedNoDocuments",
+                ["projectId"] = projectId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            });
     }
 
     /// <summary>

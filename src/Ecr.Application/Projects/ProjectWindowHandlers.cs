@@ -129,16 +129,40 @@ internal static class ProjectWindowPlan
     {
         if (project.Status == ProjectStatus.Archived)
         {
-            throw new ConcurrencyConflictException(
-                "ECR-PRD-0409",
-                $"Проєкт {project.Code} архівований: вікно не змінюється.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-PRD-0409.projectArchivedWindow",
-                    ["projectCode"] = project.Code,
-                });
+            throw Archived(project);
         }
     }
+
+    /// <summary>
+    /// F328: the same refusal under the locks of the archiving, in its order (the periods by number, then the project), so a window can't
+    /// open periods of a year archived meanwhile.
+    /// </summary>
+    public static async Task LockNotArchivedAsync(IPeriodStore periods, Project project, CancellationToken ct)
+    {
+        foreach (var period in project.Periods.OrderBy(p => p.Id).ToList())
+        {
+            _ = await periods.LockAsync(period.Id, ct).ConfigureAwait(false);
+        }
+
+        await periods.LockProjectCalendarAsync(project.Id, ct).ConfigureAwait(false);
+
+        // The tracked project keeps what was read before the locks, so the database is asked.
+        if (project.Status == ProjectStatus.Archived
+            || await periods.IsProjectArchivedOrArchivingAsync(project.Id, ct).ConfigureAwait(false))
+        {
+            throw Archived(project);
+        }
+    }
+
+    private static ConcurrencyConflictException Archived(Project project)
+        => new(
+            "ECR-PRD-0409",
+            $"Проєкт {project.Code} архівований: вікно не змінюється.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-PRD-0409.projectArchivedWindow",
+                ["projectCode"] = project.Code,
+            });
 
     public static async Task<ProjectWindowPreview> PreviewAsync(
         Project project,
@@ -323,7 +347,7 @@ public sealed class ChangeProjectWindowHandler(
             var now = clock.UtcNow;
             var project = await periods.FindProjectAsync(projectId, innerCt).ConfigureAwait(false)
                           ?? throw ProjectVisibility.NotFound(projectId);
-            ProjectWindowPlan.EnsureNotArchived(project);
+            await ProjectWindowPlan.LockNotArchivedAsync(periods, project, innerCt).ConfigureAwait(false);
 
             var plan = await ProjectWindowPlan
                 .PreviewAsync(project, offsetDays, codes, now, windowDefaults, windowResolver, innerCt)
@@ -485,7 +509,7 @@ public sealed class SetProjectOwnerHandler(
         {
             var project = await periods.FindProjectAsync(projectId, innerCt).ConfigureAwait(false)
                           ?? throw ProjectVisibility.NotFound(projectId);
-            ProjectWindowPlan.EnsureNotArchived(project);
+            await ProjectWindowPlan.LockNotArchivedAsync(periods, project, innerCt).ConfigureAwait(false);
 
             var old = project.OwnerUserId;
             project.AssignOwner(userId);
@@ -579,7 +603,7 @@ public sealed class SetProjectTemplateRuleHandler(
         {
             var project = await periods.FindProjectAsync(projectId, innerCt).ConfigureAwait(false)
                           ?? throw ProjectVisibility.NotFound(projectId);
-            ProjectWindowPlan.EnsureNotArchived(project);
+            await ProjectWindowPlan.LockNotArchivedAsync(periods, project, innerCt).ConfigureAwait(false);
 
             var pt = project.Templates.FirstOrDefault(t => t.Id == projectTemplateId)
                      ?? throw DetachProjectTemplateHandler.NotInProject(projectId, projectTemplateId);

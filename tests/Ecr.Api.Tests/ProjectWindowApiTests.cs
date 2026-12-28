@@ -121,6 +121,35 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
             $"SELECT COUNT(*) FROM aud.StructureChange WHERE EntityId = {s.ProjectId} AND EntityType = N'Project' AND Operation IN (N'ChangeWindow', N'ChangeOwner')"));
     }
 
+    /// <summary>F328: the window, the rule of a template and the owner don't change in a year archived while the change waited.</summary>
+    /// <remarks>Mutation: <c>EnsureNotArchived</c> instead of <c>LockNotArchivedAsync</c> - the answer is 200.</remarks>
+    [Theory]
+    [InlineData("window")]
+    [InlineData("rule")]
+    [InlineData("owner")]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Nothing_changes_in_a_project_archived_while_the_change_waits(string what)
+    {
+        var s = await ArrangeAsync(Manager, GrantLevel.Manage);
+        using var app = new EcrApiFactory(sql);
+        var client = await SignInAsync(app, s.UserName);
+
+        var response = await ArchivingRace.ArchivedWhileWaitingAsync(
+            sql.ConnectionString, s.ProjectId,
+            () => what switch
+            {
+                "window" => client.PutAsJsonAsync(Url($"{s.ProjectId}/window"), new { offsetDays = 30, reason = "x" }),
+                "rule" => client.PutAsJsonAsync(Url($"{s.ProjectId}/templates/{s.ProjectTemplateId}/rule"), new { ruleKind = "Inherit" }),
+                _ => client.PutAsJsonAsync(Url($"{s.ProjectId}/owner"), new { userId = s.UserId }),
+            });
+
+        await AssertErrorAsync(response, HttpStatusCode.Conflict, "ECR-PRD-0409", "err.ECR-PRD-0409.projectArchivedWindow");
+        Assert.Equal(0L, await ScalarAsync($"SELECT COUNT(*) FROM doc.ProjectWindowChange WHERE ProjectId = {s.ProjectId}"));
+        Assert.Equal(0L, await ScalarAsync(
+            $"SELECT COUNT(*) FROM doc.Project WHERE Id = {s.ProjectId} AND (OwnerUserId IS NOT NULL OR WindowOffsetDays IS NOT NULL)"));
+    }
+
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "project-window")]

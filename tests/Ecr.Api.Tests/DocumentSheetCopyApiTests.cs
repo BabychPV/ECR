@@ -330,6 +330,34 @@ public sealed class DocumentSheetCopyApiTests(SqlServerFixture sql)
         Assert.Equal(4, await verify.CellPermitParts.CountAsync(x => x.SheetCopyId == three.SheetCopyId).ConfigureAwait(true));
     }
 
+    /// <summary>F328: the sheets of a document don't change in a year archived while the change waited.</summary>
+    /// <remarks>Mutation: <c>FindProjectStatusAsync</c> instead of the question under the lock in <c>EnterStructureAsync</c> - nobody waits.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_sheet_is_not_copied_in_a_project_archived_while_the_copy_waits()
+    {
+        var s = await ArrangeAsync(DocumentSheetCopyHandler.Permission).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var projectId = await db.Documents.Where(d => d.Id == s.DocumentId).Select(d => d.ProjectId).SingleAsync().ConfigureAwait(true);
+
+        using var response = await ArchivingRace.ArchivedWhileWaitingAsync(
+            sql.ConnectionString, projectId,
+            () => client.PostAsync(
+                new Uri(
+                    $"/api/v1/documents/{s.DocumentId.ToString(CultureInfo.InvariantCulture)}/sheets/{s.SheetDefId.ToString(CultureInfo.InvariantCulture)}/copies",
+                    UriKind.Relative),
+                null)).ConfigureAwait(true);
+
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(response.StatusCode == HttpStatusCode.Conflict, $"{(int)response.StatusCode}\n{body}\n{app.ErrorsText}");
+        Assert.Equal(
+            "err.ECR-DOC-0409.sheetCopyProjectArchived", JsonDocument.Parse(body).RootElement.GetProperty("messageKey").GetString());
+        Assert.Equal(1, await db.DocumentSheets.CountAsync(x => x.DocumentId == s.DocumentId).ConfigureAwait(true));
+    }
+
     private static async Task<(HttpStatusCode Status, long SheetCopyId, int Ordinal)> PostCopyAsync(
         HttpClient client, Scenario s)
     {

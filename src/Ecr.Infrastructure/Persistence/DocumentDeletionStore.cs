@@ -154,13 +154,7 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
 
     private async Task<DocumentFreezeFacts> LockFreezeFactsCoreAsync(long documentId, bool humanOnly, CancellationToken ct)
     {
-        var project = await db.Documents.AsNoTracking()
-            .Where(d => d.Id == documentId)
-            .Join(db.Projects, d => d.ProjectId, p => p.Id, (d, p) => new { p.Status, p.IsArchiving })
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
-
-        if (project is null)
+        if (!await db.Documents.AnyAsync(d => d.Id == documentId, ct).ConfigureAwait(false))
         {
             // Документа вже немає: видалення далі все одно нічого не знайде.
             return new DocumentFreezeFacts(Domain.Enums.ProjectStatus.Draft, false, []);
@@ -230,11 +224,6 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
             }
         }
 
-        if (keysWithData.Count == 0)
-        {
-            return new DocumentFreezeFacts(project.Status, project.IsArchiving, []);
-        }
-
         // ⚠ UPDLOCK — як `WorkflowStore.LockPeriodAsync`: паралельний `PeriodStateJob` не закриє
         // період між перевіркою й видаленням. Блокуються періоди проєкту документа (одиниці-десятки
         // рядків, ROWLOCK); видалення чернетки — рідка дія.
@@ -246,6 +235,15 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
                 """)
             .AsNoTracking()
             .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        // F328: the state of the project is asked last. The archiving holds the periods and then writes the project; in the other order the
+        // two would wait for each other, and an answer from before the lock would let the document go from a year archived meanwhile.
+        _ = await ArchivedProjectLock.IsArchivedAsync(db, documentId, ct).ConfigureAwait(false);
+        var project = await db.Documents.AsNoTracking()
+            .Where(d => d.Id == documentId)
+            .Join(db.Projects, d => d.ProjectId, p => p.Id, (d, p) => new { p.Status, p.IsArchiving })
+            .FirstAsync(ct)
             .ConfigureAwait(false);
 
         return new DocumentFreezeFacts(
