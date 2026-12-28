@@ -2506,6 +2506,10 @@ public interface IAuditReader
 Стеля вікна для однієї комірки — 13 місяців (396 днів) замість 92 днів;
 для журналу стеля не послаблена.
 
+The answer is `CellChangePage` (`items`, `nextCursor`, `totalCount`, `mayMissEntries`). `mayMissEntries = true`: some entries may be missing, because the
+moves of the project to other template versions leave it open to which column they belong. `items[].periodKind` is the kind of period of the project
+(`Monthly`, `Quarterly`, `Yearly`, `Custom`; `null` - not known): the reader names a quarter as a quarter by it.
+
 #### `IAuditWriter`
 
 Запис аудиту. Пакетний **навмисно**: окремий INSERT на кожну комірку не вкладається в бюджет збереження діапазону (300 мс на 100 комірок).
@@ -2734,8 +2738,11 @@ public interface IProjectMonthsRecalculationJob : IBackgroundJob;
 
 public sealed record DocumentMonths(long Document, IReadOnlyList<int> Months);
 
-public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyList<DocumentMonths> Documents, int Attempt = 0);
+public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyList<DocumentMonths> Documents, int Attempt = 0,
+    IReadOnlyList<int>? SourceMonths = null);
 ```
+
+`SourceMonths` (F217): the months of the pages a number was taken from; empty - none; `null` (left out of the payload) - not known, then the whole year is taken.
 
 #### `IUnarchiveProjectJob`
 
