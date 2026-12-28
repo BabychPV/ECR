@@ -142,21 +142,26 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
     public async Task Archived_period_closes_the_intent(string site)
     {
         var target = await ArrangeAsync(site);
-        await using (var db = _builder.CreateContext())
+        await using var db = _builder.CreateContext();
+        var run = new ArchiveRun(target.ProjectId, ArchiveRun.ToArchive, 202601, 202612, null, Now);
+        run.Complete("Completed", Now, null);
+        db.ArchiveRuns.Add(run);
+        await db.SaveChangesAsync();
+        try
         {
-            var run = new ArchiveRun(target.ProjectId, ArchiveRun.ToArchive, 202601, 202612, null, Now);
-            run.Complete("Completed", Now, null);
-            db.ArchiveRuns.Add(run);
-            await db.SaveChangesAsync();
+            var clock = new TestClock(Now);
+            await using var app = Provider(clock);
+            await CommitAsync(app, target);
+            clock.Advance(RecalcOutbox.FastPathGrace);
+            Assert.Equal(1, await CycleAsync(app));
+            Assert.Empty(await JobsAsync(target));
+            Assert.Equal(1, await IntentsAsync("DispatchedAt IS NOT NULL AND LastError LIKE 'Periods % are archived'"));
         }
-
-        var clock = new TestClock(Now);
-        await using var app = Provider(clock);
-        await CommitAsync(app, target);
-        clock.Advance(RecalcOutbox.FastPathGrace);
-        Assert.Equal(1, await CycleAsync(app));
-        Assert.Empty(await JobsAsync(target));
-        Assert.Equal(1, await IntentsAsync("DispatchedAt IS NOT NULL AND LastError LIKE 'Periods % are archived'"));
+        finally
+        {
+            // The year is everybody's here: while it is archived, no project of it can be created.
+            await db.ArchiveRuns.Where(r => r.Id == run.Id).ExecuteDeleteAsync();
+        }
     }
 
     /// <summary>

@@ -382,7 +382,7 @@ public sealed class TrackDatabaseGrowthAttribute : BeforeAfterTestAttribute
     /// <summary>The collection whose classes have a database each: no limit for one test there, only the ceiling of a file.</summary>
     public const string LargeCollection = "SqlServerLarge";
 
-    private const string SharedCollection = "SqlServer";
+    internal const string SharedCollection = "SqlServer";
 
     /// <summary>How much one test may let a file of the shared database grow, MB: two steps of 16, the third is red.</summary>
     /// <remarks>
@@ -426,7 +426,7 @@ public sealed class TrackDatabaseGrowthAttribute : BeforeAfterTestAttribute
     /// Колекція класу (чи його базового) за <c>[Collection("…")]</c>; <c>null</c> — без колекції. У xUnit 2 ім'я колекції не відкрито
     /// властивістю атрибута, тож читаємо аргумент конструктора.
     /// </summary>
-    private static string? CollectionOf(Type type)
+    internal static string? CollectionOf(Type type)
     {
         for (var current = type; current is not null; current = current.BaseType)
         {
