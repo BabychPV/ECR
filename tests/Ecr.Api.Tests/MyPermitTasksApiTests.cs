@@ -6,6 +6,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -113,6 +114,56 @@ public sealed partial class MyPermitTasksApiTests(SqlServerFixture sql)
         Assert.Equal([("NEXT-MONTH-NONE", endedDays), ("LAST-OF-HISTORY", 8)], tasks);
     }
 
+    /// <summary>The year layout keeps the permit of a row in the first month: it is the permit of the later months too, of a late row as well.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F295")]
+    public async Task A_year_table_uses_the_permit_of_its_first_month_all_year_also_in_a_row_added_after_an_approval()
+    {
+        var kit = await Kit.CreateAsync(sql).ConfigureAwait(true);
+        var next = await kit.PermitAsync("NEXT", 400).ConfigureAwait(true);
+        var row = await kit.UseInFirstMonthAsync(await kit.PermitAsync("YEAR", 0).ConfigureAwait(true)).ConfigureAwait(true);
+        await kit.UseInFirstMonthAsync(await kit.PermitAsync("LATE-ROW", 1).ConfigureAwait(true)).ConfigureAwait(true);
+        await kit.UseInFirstMonthAsync(await kit.PermitAsync("YEAR-HISTORY", 2).ConfigureAwait(true), history: true).ConfigureAwait(true);
+        if (Today.Month > 1)
+        {
+            // A cell of a later month is a leftover: it neither replaces the permit of the year nor uses its own one.
+            await kit.UseInRowAsync(next, row: row).ConfigureAwait(true);
+            await kit.UseInRowAsync(await kit.PermitAsync("LEFTOVER", 3).ConfigureAwait(true)).ConfigureAwait(true);
+        }
+
+        await kit.KeepTheYearOnceAsync().ConfigureAwait(true);
+
+        Assert.Equal([("YEAR", 0), ("LATE-ROW", 1), ("YEAR-HISTORY", 2)], (await kit.TasksAsync(kit.Editor).ConfigureAwait(true)).Tasks);
+    }
+
+    /// <summary>A copy of a sheet has permits of its own: what follows in the original doesn't replace them, and the other way round.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F295")]
+    public async Task A_copy_of_a_sheet_uses_its_permits_by_itself()
+    {
+        var kit = await Kit.CreateAsync(sql).ConfigureAwait(true);
+        var next = await kit.PermitAsync("NEXT", 400).ConfigureAwait(true);
+        var ofCopy = await kit.PermitAsync("OF-COPY", 4).ConfigureAwait(true);
+        var ofBoth = await kit.PermitAsync("OF-ORIGINAL", 6).ConfigureAwait(true);
+        var replaced = await kit.PermitAsync("REPLACED-IN-COPY", 7).ConfigureAwait(true);
+
+        // The original goes on to another permit, by a cell of the next month and by its history; the copy does not.
+        var row = await kit.UseInRowBeforeAsync(next).ConfigureAwait(true);
+        await kit.UseInRowAsync(next, row: row).ConfigureAwait(true);
+        await kit.FollowInRowAsync(row, next, 1).ConfigureAwait(true);
+        await kit.UseInCopyAsync(row, before: ofCopy, now: null).ConfigureAwait(true);
+
+        // The copy goes on to another permit; the original does not.
+        await kit.UseInCopyAsync(await kit.UseInRowBeforeAsync(ofBoth).ConfigureAwait(true), before: ofBoth, now: next).ConfigureAwait(true);
+
+        // Only the copy had it, and it has another one now.
+        await kit.UseInCopyAsync(await kit.UseInRowAsync(next).ConfigureAwait(true), before: replaced, now: next).ConfigureAwait(true);
+
+        Assert.Equal([("OF-COPY", 4), ("OF-ORIGINAL", 6)], (await kit.TasksAsync(kit.Editor).ConfigureAwait(true)).Tasks);
+    }
+
     /// <summary>An ended permit is still used only where a month after its last day is open: closed years ask for nothing.</summary>
     [Theory]
     [InlineData("closed")]
@@ -203,6 +254,7 @@ public sealed partial class MyPermitTasksApiTests(SqlServerFixture sql)
         private readonly (int Registry, int Number, int ActualEnd, int Column, int HeaderField) _ids;
         private int _row;
         private int _code;
+        private (long Before, long Now)? _copy;
 
         private Kit(
             SqlServerFixture sql, TestDocument document, TestPeriodInstance before, List<string> keys, string typeCode,
@@ -305,6 +357,85 @@ public sealed partial class MyPermitTasksApiTests(SqlServerFixture sql)
         /// <summary>The same in the month before.</summary>
         public Task<string> UseInRowBeforeAsync(long permit)
             => CellAsync(_before.PeriodKey.Value, _before.TableInstanceId, permit, null, false);
+
+        /// <summary>The permit in the first month of the year of the document, or only in the history of such a row.</summary>
+        public async Task<string> UseInFirstMonthAsync(long permit, bool history = false)
+        {
+            var (period, instance) = Today.Month > 1
+                ? (_before.PeriodKey.Value, _before.TableInstanceId)
+                : (Document.PeriodKey.Value, Document.TableInstanceId);
+            if (!history)
+            {
+                return await CellAsync(period, instance, permit, null, false).ConfigureAwait(false);
+            }
+
+            // The rows of the other months are gone: the row of the year stands in the first one.
+            var row = _keys[_row++];
+            await FollowInRowAsync(row, permit, -500).ConfigureAwait(false);
+            await using var db = _sql.CreateContext();
+            await db.TableRows.Where(r => r.TableInstanceId != instance && r.RowKeyValue == row
+                                          && (r.TableInstanceId == Document.TableInstanceId || r.TableInstanceId == _before.TableInstanceId))
+                .ExecuteUpdateAsync(u => u.SetProperty(r => r.IsDeleted, true)).ConfigureAwait(false);
+            return row;
+        }
+
+        /// <summary>The template keeps the year once, and the first month was approved before any of the rows existed.</summary>
+        public async Task KeepTheYearOnceAsync()
+        {
+            await using var db = _sql.CreateContext();
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE cfg.TemplateVersion SET Layout = {(byte)TemplateLayout.YearWithMonthColumns} WHERE Id = {Document.TemplateVersionId}").ConfigureAwait(false);
+            var state = new ApprovalState(Document.DocumentId, Document.SheetDefId, Today.Month > 1 ? _before.PeriodKey.Value : Document.PeriodKey.Value);
+            state.Submit(1, DateTime.UtcNow);
+            state.Approve(1, DateTime.UtcNow);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            long? mark = 0;
+            await db.ApprovalStates.Where(a => a.DocumentId == Document.DocumentId)
+                .ExecuteUpdateAsync(u => u.SetProperty(a => a.ApprovedRowMark, mark)).ConfigureAwait(false);
+        }
+
+        /// <summary>The same row in a copy of the sheet: a permit in the month before, and one in the current month.</summary>
+        public async Task UseInCopyAsync(string row, long before, long? now)
+        {
+            if (_copy is null)
+            {
+                await using var arrange = _sql.CreateContext();
+                var original = await arrange.Set<DocumentSheet>()
+                    .SingleOrDefaultAsync(x => x.DocumentId == Document.DocumentId && x.SheetDefId == Document.SheetDefId).ConfigureAwait(false);
+                if (original is null)
+                {
+                    original = new DocumentSheet(Document.DocumentId, Document.SheetDefId);
+                    arrange.Add(original);
+                    await arrange.SaveChangesAsync().ConfigureAwait(false);
+                }
+
+                var copy = original.CreateCopy(2);
+                arrange.Add(copy);
+                await arrange.SaveChangesAsync().ConfigureAwait(false);
+                var ids = await new BulkCellLoader(_sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", 2, CancellationToken.None).ConfigureAwait(false);
+                arrange.TableInstances.AddRange(
+                    new TableInstance(_before.PeriodKey, ids, Document.DocumentId, Document.TableDefId, DateTime.UtcNow, copy.Id),
+                    new TableInstance(Document.PeriodKey, ids + 1, Document.DocumentId, Document.TableDefId, DateTime.UtcNow, copy.Id));
+                await arrange.SaveChangesAsync().ConfigureAwait(false);
+                _copy = (ids, ids + 1);
+            }
+
+            var rows = await new BulkCellLoader(_sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableRowSeq", 2, CancellationToken.None).ConfigureAwait(false);
+            await using (var db = _sql.CreateContext())
+            {
+                db.TableRows.AddRange(
+                    new TableRow(_before.PeriodKey, rows, _copy.Value.Before, RowKey.Create(row), 1, DateTime.UtcNow),
+                    new TableRow(Document.PeriodKey, rows + 1, _copy.Value.Now, RowKey.Create(row), 1, DateTime.UtcNow));
+                await db.SaveChangesAsync().ConfigureAwait(false);
+            }
+
+            await CellAsync(_before.PeriodKey.Value, _copy.Value.Before, before, row, false).ConfigureAwait(false);
+            if (now is { } permit)
+            {
+                await CellAsync(Document.PeriodKey.Value, _copy.Value.Now, permit, row, false).ConfigureAwait(false);
+            }
+        }
 
         public async Task UseInHeaderAsync(long permit)
         {
