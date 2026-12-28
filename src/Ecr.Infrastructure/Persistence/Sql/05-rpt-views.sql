@@ -6477,11 +6477,14 @@ GO
 -- doc.TableRow -> arc.* and the runs from arc.v_CalcRunEff (the snapshot of the archived period), only the months that lie
 -- in the archive (guard ReportArchiveBranchTests); IsArchived - the LAST column (0 hot, 1 archive). calc.CalculationRowStatus
 -- itself is not transferred.
+-- F321: the document first, then its months, the current run of each (its own, else the one of the project), its tables, and only then their statuses, by the
+-- key (run, table, row). Counted over all statuses first, as it was, a question about one document read those of every run. The seeks are forced: with
+-- statistics from before a load the server took the whole table for the smaller step.
 CREATE OR ALTER VIEW rpt.v_CalculationRowStatus
 AS
-SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS DocumentKey, g.PeriodKey,
-       g.PeriodKey / 100 AS [Year], CAST(g.PeriodKey % 100 AS tinyint) AS [Month],
-       sd.Code AS SheetCode, td.Code AS TableCode, ti.SheetCopyId, CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) AS SheetCopyOrdinal, g.TableInstanceId, g.RowKey, r.Id AS RowId,
+SELECT d.ProjectId, pr.Code AS ProjectCode, d.Id AS DocumentId, d.BusinessKey AS DocumentKey, ti.PeriodKey,
+       ti.PeriodKey / 100 AS [Year], CAST(ti.PeriodKey % 100 AS tinyint) AS [Month],
+       sd.Code AS SheetCode, td.Code AS TableCode, ti.SheetCopyId, CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) AS SheetCopyOrdinal, ti.Id AS TableInstanceId, g.RowKey, r.Id AS RowId,
        CASE WHEN g.Counted = g.Total THEN N'Calculated'
             WHEN g.Counted > 0 THEN N'Partly'
             WHEN g.Inactive = 0 THEN N'Not calculated — empty status'
@@ -6489,46 +6492,48 @@ SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS Docum
        STUFF((SELECT N', ' + m.Code
                 FROM calc.CalculationRowStatus AS x
                 JOIN calc.Methodology AS m ON m.Id = x.MethodologyId
-               WHERE x.CalculationRunId = g.CalculationRunId AND x.TableInstanceId = g.TableInstanceId
+               WHERE x.CalculationRunId = g.CalculationRunId AND x.TableInstanceId = ti.Id
                  AND x.RowKey = g.RowKey AND x.Reason = 0
                ORDER BY m.Code
                  FOR XML PATH('')), 1, 2, N'') AS CountedBy,
        STUFF((SELECT N', ' + m.Code + CASE x.Reason WHEN 2 THEN N' (empty status)' ELSE N' (inactive)' END
                 FROM calc.CalculationRowStatus AS x
                 JOIN calc.Methodology AS m ON m.Id = x.MethodologyId
-               WHERE x.CalculationRunId = g.CalculationRunId AND x.TableInstanceId = g.TableInstanceId
+               WHERE x.CalculationRunId = g.CalculationRunId AND x.TableInstanceId = ti.Id
                  AND x.RowKey = g.RowKey AND x.Reason <> 0
                ORDER BY m.Code
                  FOR XML PATH('')), 1, 2, N'') AS NotCountedBy,
        g.CalculationRunId,
        CAST(0 AS bit) AS IsArchived
-  FROM (SELECT s.CalculationRunId, run.DocumentId AS RunDocumentId, s.DocumentId, s.PeriodKey, s.TableInstanceId, s.RowKey,
-               COUNT(*) AS Total,
-               SUM(CASE WHEN s.Reason = 0 THEN 1 ELSE 0 END) AS Counted,
-               SUM(CASE WHEN s.Reason = 1 THEN 1 ELSE 0 END) AS Inactive
-          FROM calc.CalculationRowStatus AS s
-          JOIN calc.CalculationRun       AS run ON run.Id = s.CalculationRunId AND run.Status = N'Current'
-         GROUP BY s.CalculationRunId, run.DocumentId, s.DocumentId, s.PeriodKey, s.TableInstanceId, s.RowKey) AS g
-  JOIN doc.Document              AS d   ON d.Id = g.DocumentId
+  FROM doc.Document              AS d
   JOIN doc.Project               AS pr  ON pr.Id = d.ProjectId
-  JOIN doc.TableInstance         AS ti  ON ti.PeriodKey = g.PeriodKey AND ti.Id = g.TableInstanceId
+  JOIN doc.Period                AS p   ON p.ProjectId = d.ProjectId
+  JOIN doc.TableInstance         AS ti  WITH (FORCESEEK) ON ti.PeriodKey = p.PeriodKey AND ti.DocumentId = d.Id
+  LEFT JOIN calc.CalculationRun      AS own ON own.ProjectId = d.ProjectId AND own.PeriodKey = ti.PeriodKey AND own.DocumentId = d.Id AND own.Status = N'Current'
+  LEFT JOIN calc.CalculationRun      AS shared ON shared.ProjectId = d.ProjectId AND shared.PeriodKey = ti.PeriodKey AND shared.DocumentId IS NULL AND shared.Status = N'Current'
+ CROSS APPLY (SELECT s.CalculationRunId, s.RowKey,
+                     COUNT(*) AS Total,
+                     SUM(CASE WHEN s.Reason = 0 THEN 1 ELSE 0 END) AS Counted,
+                     SUM(CASE WHEN s.Reason = 1 THEN 1 ELSE 0 END) AS Inactive
+                FROM calc.CalculationRowStatus AS s WITH (FORCESEEK (PK_CalculationRowStatus (CalculationRunId, TableInstanceId)))
+               WHERE s.CalculationRunId = ISNULL(own.Id, shared.Id) AND s.TableInstanceId = ti.Id
+                 AND s.DocumentId = d.Id AND s.PeriodKey = ti.PeriodKey
+               GROUP BY s.CalculationRunId, s.RowKey) AS g
   LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
   JOIN cfg.TableDef              AS td  ON td.Id = ti.TableDefId
   JOIN cfg.SheetDef              AS sd  ON sd.Id = td.SheetDefId
   LEFT JOIN doc.DocumentSheet    AS dsh ON dsh.Id = ti.SheetCopyId
-  LEFT JOIN doc.TableRow         AS r   ON r.PeriodKey = g.PeriodKey AND r.TableInstanceId = g.TableInstanceId
+  LEFT JOIN doc.TableRow         AS r   ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id
                                        AND r.RowKey = g.RowKey AND r.IsDeleted = 0
- WHERE NOT (g.RunDocumentId IS NULL
-            AND EXISTS (SELECT 1 FROM calc.CalculationRun AS own
-                         WHERE own.Status = N'Current' AND own.DocumentId = g.DocumentId AND own.PeriodKey = g.PeriodKey))
+ WHERE
   -- R4: not the rows hidden in an approved month, as in rpt.v_CalculationResult.
-  AND NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
-                   WHERE h.PeriodKey = g.PeriodKey AND h.TableInstanceId = g.TableInstanceId AND h.RowKey = g.RowKey)
+      NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
+                   WHERE h.PeriodKey = ti.PeriodKey AND h.TableInstanceId = ti.Id AND h.RowKey = g.RowKey)
   AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey
 UNION ALL
-SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS DocumentKey, g.PeriodKey,
-       g.PeriodKey / 100 AS [Year], CAST(g.PeriodKey % 100 AS tinyint) AS [Month],
-       sd.Code AS SheetCode, td.Code AS TableCode, ti.SheetCopyId, CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) AS SheetCopyOrdinal, g.TableInstanceId, g.RowKey, r.Id AS RowId,
+SELECT d.ProjectId, pr.Code AS ProjectCode, d.Id AS DocumentId, d.BusinessKey AS DocumentKey, ti.PeriodKey,
+       ti.PeriodKey / 100 AS [Year], CAST(ti.PeriodKey % 100 AS tinyint) AS [Month],
+       sd.Code AS SheetCode, td.Code AS TableCode, ti.SheetCopyId, CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) AS SheetCopyOrdinal, ti.Id AS TableInstanceId, g.RowKey, r.Id AS RowId,
        CASE WHEN g.Counted = g.Total THEN N'Calculated'
             WHEN g.Counted > 0 THEN N'Partly'
             WHEN g.Inactive = 0 THEN N'Not calculated — empty status'
@@ -6536,41 +6541,43 @@ SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS Docum
        STUFF((SELECT N', ' + m.Code
                 FROM calc.CalculationRowStatus AS x
                 JOIN calc.Methodology AS m ON m.Id = x.MethodologyId
-               WHERE x.CalculationRunId = g.CalculationRunId AND x.TableInstanceId = g.TableInstanceId
+               WHERE x.CalculationRunId = g.CalculationRunId AND x.TableInstanceId = ti.Id
                  AND x.RowKey = g.RowKey AND x.Reason = 0
                ORDER BY m.Code
                  FOR XML PATH('')), 1, 2, N'') AS CountedBy,
        STUFF((SELECT N', ' + m.Code + CASE x.Reason WHEN 2 THEN N' (empty status)' ELSE N' (inactive)' END
                 FROM calc.CalculationRowStatus AS x
                 JOIN calc.Methodology AS m ON m.Id = x.MethodologyId
-               WHERE x.CalculationRunId = g.CalculationRunId AND x.TableInstanceId = g.TableInstanceId
+               WHERE x.CalculationRunId = g.CalculationRunId AND x.TableInstanceId = ti.Id
                  AND x.RowKey = g.RowKey AND x.Reason <> 0
                ORDER BY m.Code
                  FOR XML PATH('')), 1, 2, N'') AS NotCountedBy,
        g.CalculationRunId,
        CAST(1 AS bit) AS IsArchived
-  FROM (SELECT s.CalculationRunId, run.DocumentId AS RunDocumentId, s.DocumentId, s.PeriodKey, s.TableInstanceId, s.RowKey,
-               COUNT(*) AS Total,
-               SUM(CASE WHEN s.Reason = 0 THEN 1 ELSE 0 END) AS Counted,
-               SUM(CASE WHEN s.Reason = 1 THEN 1 ELSE 0 END) AS Inactive
-          FROM calc.CalculationRowStatus AS s
-          JOIN arc.v_CalcRunEff       AS run ON run.Id = s.CalculationRunId AND run.Status = N'Current'
-         GROUP BY s.CalculationRunId, run.DocumentId, s.DocumentId, s.PeriodKey, s.TableInstanceId, s.RowKey) AS g
-  JOIN doc.Document              AS d   ON d.Id = g.DocumentId
+  FROM doc.Document              AS d
   JOIN doc.Project               AS pr  ON pr.Id = d.ProjectId
-  JOIN arc.TableInstance         AS ti  ON ti.PeriodKey = g.PeriodKey AND ti.Id = g.TableInstanceId
+  JOIN doc.Period                AS p   ON p.ProjectId = d.ProjectId
+  JOIN arc.TableInstance         AS ti  WITH (FORCESEEK) ON ti.PeriodKey = p.PeriodKey AND ti.DocumentId = d.Id
+  LEFT JOIN arc.v_CalcRunEff      AS own ON own.ProjectId = d.ProjectId AND own.PeriodKey = ti.PeriodKey AND own.DocumentId = d.Id AND own.Status = N'Current'
+  LEFT JOIN arc.v_CalcRunEff      AS shared ON shared.ProjectId = d.ProjectId AND shared.PeriodKey = ti.PeriodKey AND shared.DocumentId IS NULL AND shared.Status = N'Current'
+ CROSS APPLY (SELECT s.CalculationRunId, s.RowKey,
+                     COUNT(*) AS Total,
+                     SUM(CASE WHEN s.Reason = 0 THEN 1 ELSE 0 END) AS Counted,
+                     SUM(CASE WHEN s.Reason = 1 THEN 1 ELSE 0 END) AS Inactive
+                FROM calc.CalculationRowStatus AS s WITH (FORCESEEK (PK_CalculationRowStatus (CalculationRunId, TableInstanceId)))
+               WHERE s.CalculationRunId = ISNULL(own.Id, shared.Id) AND s.TableInstanceId = ti.Id
+                 AND s.DocumentId = d.Id AND s.PeriodKey = ti.PeriodKey
+               GROUP BY s.CalculationRunId, s.RowKey) AS g
   LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
   JOIN cfg.TableDef              AS td  ON td.Id = ti.TableDefId
   JOIN cfg.SheetDef              AS sd  ON sd.Id = td.SheetDefId
   LEFT JOIN doc.DocumentSheet    AS dsh ON dsh.Id = ti.SheetCopyId
-  LEFT JOIN arc.TableRow         AS r   ON r.PeriodKey = g.PeriodKey AND r.TableInstanceId = g.TableInstanceId
+  LEFT JOIN arc.TableRow         AS r   ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id
                                        AND r.RowKey = g.RowKey AND r.IsDeleted = 0
- WHERE NOT (g.RunDocumentId IS NULL
-            AND EXISTS (SELECT 1 FROM arc.v_CalcRunEff AS own
-                         WHERE own.Status = N'Current' AND own.DocumentId = g.DocumentId AND own.PeriodKey = g.PeriodKey))
+ WHERE
   -- R4: not the rows hidden in an approved month, as in rpt.v_CalculationResult.
-  AND NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
-                   WHERE h.PeriodKey = g.PeriodKey AND h.TableInstanceId = g.TableInstanceId AND h.RowKey = g.RowKey)
+      NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
+                   WHERE h.PeriodKey = ti.PeriodKey AND h.TableInstanceId = ti.Id AND h.RowKey = g.RowKey)
   AND am.PeriodKey = ti.PeriodKey;
 GO
 
