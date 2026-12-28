@@ -27,7 +27,7 @@ namespace Ecr.Api.Tests;
 /// шапкову гілку - зникає перший елемент і лічильник.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class PermitUsagesHttpTests(SqlServerFixture sql)
+public sealed partial class PermitUsagesHttpTests(SqlServerFixture sql)
 {
     private const string Password = "Api-Permit-Usage-2026!";
     private static readonly TimeZoneInfo SiteZone = SiteTimeZone.Create("Asia/Atyrau").ToTimeZoneInfo();
