@@ -32,13 +32,12 @@ import { Group, rem, type GroupProps, type MantineSize } from '@mantine/core';
 type FilterRowSize = Extract<MantineSize, 'xs' | 'sm' | 'md'>;
 
 /**
- * Mantine field height by size, in mockup pixels (`--input-height-*` in
- * `@mantine/core/styles.css`: 30 / 36 / 42).
+ * Field height by size: `xs` and `sm` are the height of a control in the chosen density, as `controls.css` gives them to a field;
+ * `md` is Mantine's own. ⛔ Mantine's 30 and 36 stood here, while the fields are 28: a button in the box stood 1-4 px higher (F292).
  *
- * ⚠ As a number, not `var(--input-height-xs)`: this variable is defined only on the
- * field itself, not on `:root`, and outside the field it would equal zero.
+ * ⚠ Not `var(--input-height-xs)`: this variable is defined only on the field itself, not on `:root`.
  */
-const InputHeights: Readonly<Record<FilterRowSize, number>> = { xs: 30, sm: 36, md: 42 };
+const InputHeights: Readonly<Record<FilterRowSize, string>> = { xs: 'var(--ecr-ctl-height)', sm: 'var(--ecr-ctl-height)', md: rem(42) };
 
 const FilterRowSizeContext = createContext<FilterRowSize>('xs');
 
@@ -72,7 +71,7 @@ export function FilterInline({
   const size = useContext(FilterRowSizeContext);
 
   return (
-    <Group h={rem(InputHeights[size])} gap={gap} wrap="nowrap" align="center" data-filter-inline="" {...rest}>
+    <Group h={InputHeights[size]} gap={gap} wrap="nowrap" align="center" data-filter-inline="" {...rest}>
       {children}
     </Group>
   );

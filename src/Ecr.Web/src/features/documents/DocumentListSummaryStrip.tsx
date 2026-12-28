@@ -179,6 +179,8 @@ export function DocumentListSummaryStrip({
               span
               ff="monospace"
               fw={600}
+              // The label alone makes the line: all counters, the scope and the chip beside them keep one baseline.
+              lh={0}
               {...(counter.tone === null ? {} : { c: toneFills[counter.tone].text })}
             >
               {formatNumber(counter.count)}

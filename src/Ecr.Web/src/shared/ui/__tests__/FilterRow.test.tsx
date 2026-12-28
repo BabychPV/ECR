@@ -14,8 +14,8 @@ import { testTheme } from '@/test/render';
  * the height of its row's field - then the checkbox sits on the field's middle line, not
  * on its floor ("Late edits only", "Clear filters", "Unresolved only" -
  * live stand, 2026-10-06). A height that does not match the field is exactly that
- * defect, so it is compared with the same number as in Mantine
- * (`--input-height-xs` = 1.875rem, `--input-height-sm` = 2.25rem).
+ * defect, so it is compared with the height `controls.css` gives a field of `xs` and `sm`
+ * (`--ecr-ctl-height`); in the browser it is measured by `e2e/filterRowGeometry.spec.ts`.
  */
 
 function show(node: JSX.Element): void {
@@ -50,25 +50,25 @@ describe('FilterRow', () => {
     const row = screen.getByTestId('row');
     expect(row.style.getPropertyValue('--group-align')).toBe('flex-end');
     expect(row.getAttribute('data-filter-row')).toBe('xs');
-    expect(inlineHeight(screen.getByLabelText('Unresolved only'))).toContain('1.875rem');
+    expect(inlineHeight(screen.getByLabelText('Unresolved only'))).toBe('var(--ecr-ctl-height)');
   });
 
-  it('висота коробки йде за розміром ряду (sm), а не стала', () => {
+  it('висота коробки йде за розміром ряду (md), а не стала', () => {
     show(
-      <FilterRow size="sm">
-        <TextInput label="Job id" />
+      <FilterRow size="md">
+        <TextInput size="md" label="Job id" />
         <FilterInline>
           <Checkbox label="Only my jobs" />
         </FilterInline>
       </FilterRow>,
     );
 
-    expect(inlineHeight(screen.getByLabelText('Only my jobs'))).toContain('2.25rem');
+    expect(inlineHeight(screen.getByLabelText('Only my jobs'))).toContain('2.625rem');
   });
 
   it('кнопка скидання FilterBar стоїть у коробці висотою поля його ряду (sm)', () => {
     show(<FilterBar search={{ label: 'Search' }} clearLabel="Clear filters" />);
 
-    expect(inlineHeight(screen.getByRole('button', { name: 'Clear filters' }))).toContain('2.25rem');
+    expect(inlineHeight(screen.getByRole('button', { name: 'Clear filters' }))).toBe('var(--ecr-ctl-height)');
   });
 });

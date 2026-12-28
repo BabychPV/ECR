@@ -86,6 +86,12 @@
   --input-height-sm: var(--ecr-ctl-height);
 }
 
+/* A field with several values: one line of them is as high as any other field (Mantine's own padding made it 0.6 px higher). */
+.mantine-Input-wrapper[data-multiline]:has(> .mantine-Input-input > .mantine-PillGroup-group) {
+  --input-padding-y-xs: calc((var(--ecr-ctl-height) - 2px - max(1.6em, 18px)) / 2);
+  --input-padding-y-sm: calc((var(--ecr-ctl-height) - 2px - max(1.6em, 22px)) / 2);
+}
+
 /*
  * Switch (`SegmentedControl`): the OUTER height equals the button of the same
  * size. Mantine computes it from the paddings (4 + 5 + line + 5 + 4 ≈ 37 in `sm`),
