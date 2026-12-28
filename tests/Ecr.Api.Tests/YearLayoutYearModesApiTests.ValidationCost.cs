@@ -78,8 +78,10 @@ public sealed partial class YearLayoutYearModesApiTests
     /// <param name="state">What happened after the run.</param>
     /// <param name="wrongEstimate">The server is told that the tables are empty.</param>
     /// <param name="asked">The month that is asked, 0 - January.</param>
+    /// <param name="longJournal">The server is told that the journal holds a million entries: it expects many edits of the document.</param>
     [Theory]
     [InlineData(Edited, false, 0)]
+    [InlineData(Edited, false, 0, true)]
     [InlineData(Edited, true, 0)]
     [InlineData(RegistriesChanged, false, 0)]
     [InlineData(RegistriesChanged, true, 0)]
@@ -90,7 +92,7 @@ public sealed partial class YearLayoutYearModesApiTests
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "perf-validation-of-a-year")]
-    public Task Questions_about_freshness_read_few_pages_whatever_the_server_estimates(string state, bool wrongEstimate, int asked)
+    public Task Questions_about_freshness_read_few_pages_whatever_the_server_estimates(string state, bool wrongEstimate, int asked, bool longJournal = false)
         => WithCommandsAsync(state, async (month, year) =>
         {
             // Registries changed: January, which keeps the numbers of the year, asks about itself alone; February asks for the state of the two, once. It was
@@ -103,6 +105,11 @@ public sealed partial class YearLayoutYearModesApiTests
             {
                 await AddOtherTablesAsync(other).ConfigureAwait(false);
                 await EstimatesAsync(wrongEstimate ? "UPDATE STATISTICS {0} WITH ROWCOUNT = 1, PAGECOUNT = 1;" : null).ConfigureAwait(false);
+                if (longJournal)
+                {
+                    await EstimatesAsync("UPDATE STATISTICS {0} WITH ROWCOUNT = 1000000, PAGECOUNT = 20000;", "aud.CellChange").ConfigureAwait(false);
+                }
+
                 var (ofMonth, ofYear) = (await PagesAsync(month).ConfigureAwait(false), await PagesAsync(year).ConfigureAwait(false));
                 var numbers = $"month {ofMonth.Pages}: {ofMonth.Text}\nyear {ofYear.Pages}: {ofYear.Text}";
                 output.WriteLine(numbers);
@@ -116,6 +123,11 @@ public sealed partial class YearLayoutYearModesApiTests
                 if (wrongEstimate)
                 {
                     await EstimatesAsync("DBCC UPDATEUSAGE (0, '{0}') WITH COUNT_ROWS, NO_INFOMSGS;").ConfigureAwait(false);
+                }
+
+                if (longJournal)
+                {
+                    await EstimatesAsync("DBCC UPDATEUSAGE (0, '{0}') WITH COUNT_ROWS, NO_INFOMSGS;", "aud.CellChange").ConfigureAwait(false);
                 }
 
                 await using var db = sql.CreateContext();
@@ -213,10 +225,11 @@ public sealed partial class YearLayoutYearModesApiTests
     }
 
     /// <summary>One statement for each table whose size decides the plan; the plans made before are forgotten.</summary>
-    private async Task EstimatesAsync(string? statement)
+    private async Task EstimatesAsync(string? statement, params string[] only)
     {
-        string[] tables =
-            ["cfg.RegistryUse", "cfg.FormulaDef", "cfg.RegistryDef", "cfg.SheetDef", "calc.CalculationRun", "aud.RowChange", "doc.TableInstance"];
+        string[] tables = only.Length > 0
+            ? only
+            : ["cfg.RegistryUse", "cfg.FormulaDef", "cfg.RegistryDef", "cfg.SheetDef", "calc.CalculationRun", "aud.RowChange", "doc.TableInstance"];
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync().ConfigureAwait(false);
         await using var command = connection.CreateCommand();
