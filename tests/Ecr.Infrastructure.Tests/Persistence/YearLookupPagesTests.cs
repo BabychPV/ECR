@@ -4,7 +4,6 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
-using Ecr.Infrastructure.Tests.Jobs;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -221,16 +220,16 @@ public sealed class YearLookupWorld : IAsyncLifetime
 
     private static SourceDocumentReader Sources(EcrDbContext db) => new(db, Substitute.For<ICalculationResultStore>());
 
-    /// <summary>Pages of the second of two equal questions, with plans made for the present size.</summary>
+    /// <summary>Pages of the question, with plans made for the present size and without those of making them.</summary>
     private async Task<long> PagesAsync(Func<EcrDbContext, Task> ask)
     {
         await ExecAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE");
-        var cost = new StatementCost();
-        await using var db = cost.Context(_database!.ConnectionString);
-        await ask(db);
-        var before = cost.Reads;
-        await ask(db);
-        return cost.Reads - before;
+        await using var db = _database!.CreateContext();
+        return (await PagesOf.SmallestAsync(db, async () =>
+        {
+            await ask(db);
+            return true;
+        })).Pages;
     }
 
     /// <summary>

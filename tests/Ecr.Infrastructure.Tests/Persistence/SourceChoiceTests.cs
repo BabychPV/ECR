@@ -179,19 +179,13 @@ public sealed class SourceChoiceTests(SqlServerFixture sql)
             string.Create(CultureInfo.InvariantCulture, $"pages of the choice: alone {alone}, with 10,000 documents of another project {among}"));
     }
 
-    /// <summary>Pages of the choice in the project of the source. The first call compiles the plan, the second one is the price.</summary>
+    /// <summary>Pages of the choice in the project of the source, without those of compiling.</summary>
     private static async Task<long> PagesOfChoiceAsync(EcrDbContext db, List<int> tables, TestDocument source)
-    {
-        Assert.Equal(source.DocumentId, (await ChosenAsync(db, tables, Year, source.ProjectId))!.DocumentId);
-        var before = await SoFarAsync();
-        await ChosenAsync(db, tables, Year, source.ProjectId);
-        return await SoFarAsync() - before;
-
-        async Task<long> SoFarAsync()
-            => (await db.Database
-                .SqlQueryRaw<long>("SELECT s.logical_reads AS Value FROM sys.dm_exec_sessions AS s WHERE s.session_id = @@SPID")
-                .ToListAsync()).Single();
-    }
+        => (await PagesOf.SmallestAsync(db, async () =>
+        {
+            Assert.Equal(source.DocumentId, (await ChosenAsync(db, tables, Year, source.ProjectId))!.DocumentId);
+            return true;
+        })).Pages;
 
     /// <summary>Within one read-only request tables and document are read once; the next request reads them again.</summary>
     [Fact]

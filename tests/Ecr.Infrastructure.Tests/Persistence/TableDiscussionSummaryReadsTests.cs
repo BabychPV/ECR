@@ -69,15 +69,8 @@ public sealed class TableDiscussionSummaryReadsTests(SqlServerFixture sql, ITest
 
             foreach (var user in new[] { me, other })
             {
-                await store.SummaryAsync(document.DocumentId, codes, none, user, CancellationToken.None).ConfigureAwait(true); // прогрів плану
-                var best = long.MaxValue;
-                IReadOnlyList<TableDiscussionSummaryRow> rows = [];
-                for (var run = 0; run < 2; run++)
-                {
-                    var before = await SessionReadsAsync(db).ConfigureAwait(true);
-                    rows = await store.SummaryAsync(document.DocumentId, codes, none, user, CancellationToken.None).ConfigureAwait(true);
-                    best = Math.Min(best, await SessionReadsAsync(db).ConfigureAwait(true) - before);
-                }
+                var (best, rows) = await PagesOf.SmallestAsync(
+                    db, () => store.SummaryAsync(document.DocumentId, codes, none, user, CancellationToken.None)).ConfigureAwait(true);
 
                 output.WriteLine($"user={(user == me ? "me" : "other")}: tables={Tables} messages={Tables * PerTable} logical reads={best}");
                 Assert.True(best < ReadsCeiling, $"підсумок: {best} логічних читань на {Tables * PerTable} повідомлень");
@@ -117,10 +110,6 @@ public sealed class TableDiscussionSummaryReadsTests(SqlServerFixture sql, ITest
         pointers[(user, code)] = value;
         db.TableDiscussionReads.Add(new TableDiscussionRead(user, documentId, code, value));
     }
-
-    private static async Task<long> SessionReadsAsync(EcrDbContext db)
-        => await db.Database.SqlQueryRaw<long>("SELECT CAST(logical_reads AS bigint) AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID")
-            .SingleAsync().ConfigureAwait(true);
 
     private static async Task<int> NewUserAsync(EcrDbContext db, string prefix)
     {

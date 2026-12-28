@@ -284,23 +284,23 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
             await db.SaveChangesAsync();
         }
 
-        var cost = new Jobs.StatementCost();
-        await using var read = cost.Context(sql.ConnectionString);
+        var counter = new DbCommandCounter();
+        await using var read = sql.CreateContext(counter);
         var store = new GasCompositionStore(read);
-        await store.ListDependentDocumentsAsync(f.Ids, CancellationToken.None);
-        var warm = cost.Reads;
-        var dependents = await store.ListDependentDocumentsAsync(f.Ids, CancellationToken.None);
+        var (reads, dependents) = await PagesOf.SmallestAsync(read, async () =>
+        {
+            counter.Tally.Reset();
+            var found = await store.ListDependentDocumentsAsync(f.Ids, CancellationToken.None);
+            // Each time: the tables with such a formula, whether their documents are few, the documents.
+            Assert.Equal(3, counter.Tally.Snapshot().Total);
+            return found;
+        });
 
-        var reads = cost.Reads - warm;
-        output.WriteLine($"documents {documents}: commands {cost.Commands - 1}, logical reads {reads}");
+        output.WriteLine($"documents {documents}: commands 3, logical reads {reads}");
         Assert.True(reads > 0, "The reads were not measured.");
-        // Twice: the tables with such a formula, whether their documents are few, the documents.
-        Assert.Equal(6, cost.Commands);
 
-        await store.ListLockedPeriodsAsync(f.Ids, CancellationToken.None);
-        warm = cost.Reads;
-        await store.ListLockedPeriodsAsync(f.Ids, CancellationToken.None);
-        output.WriteLine($"documents {documents}: locked months: commands 1, logical reads {cost.Reads - warm}");
+        var (lockedReads, _) = await PagesOf.SmallestAsync(read, () => store.ListLockedPeriodsAsync(f.Ids, CancellationToken.None));
+        output.WriteLine($"documents {documents}: locked months: commands 1, logical reads {lockedReads}");
         Assert.Equal(state == PeriodState.Open ? documents : 0, dependents.Count);
         Assert.All(dependents, d => Assert.Equal((f.Ids.Composition, f.PeriodKey), (d.RegistryDefId, d.PeriodKey)));
         Assert.Equal(state == PeriodState.Open, (await DependentsAsync(f.Ids)).ContainsKey(f.Ids.Composition));
@@ -366,14 +366,15 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
             await db.SaveChangesAsync();
         }
 
-        var cost = new Jobs.StatementCost();
-        await using var read = cost.Context(sql.ConnectionString);
+        var counter = new DbCommandCounter();
+        await using var read = sql.CreateContext(counter);
         var locked = await new GasCompositionStore(read).ListLockedPeriodsAsync(f.Ids, CancellationToken.None);
 
-        output.WriteLine($"commands {cost.Commands}, logical reads {cost.Reads}");
+        var commands = counter.Tally.Snapshot().Total;
+        output.WriteLine($"commands {commands}");
         // The versions that read the list, the tables with such a formula, whether their documents are few, the live months of the tables, and the
         // months of results together with those of the archive.
-        Assert.Equal(5, cost.Commands);
+        Assert.Equal(5, commands);
         Assert.Equal(reason is null ? [] : [(f.PeriodKey, reason)], locked.Select(p => (p.PeriodKey, p.Reason)));
     }
 

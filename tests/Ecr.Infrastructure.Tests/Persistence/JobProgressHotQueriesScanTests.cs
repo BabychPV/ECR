@@ -14,7 +14,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// задачі) і <c>CountSucceededWithMessageKeyAsync</c> (анонімний <c>/health/ready</c>).
 /// </summary>
 /// <remarks>
-/// ⛔ Доказ — <c>sys.dm_exec_sessions.logical_reads</c> до й після 40 000 чужих рядків.
+/// ⛔ Доказ — сторінки запиту (без компіляції) до й після 40 000 чужих рядків.
 /// Мутаційний доказ: прибрати <c>IX_JobProgress_FanOutParent</c> (або повернути
 /// <c>JSON_VALUE(Payload…)</c> у предикат) чи <c>IX_JobProgress_State_UpdatedAt</c> — відповідний
 /// тест червоніє (читання ростуть на сотні сторінок).
@@ -158,16 +158,11 @@ public sealed class JobProgressHotQueriesScanTests(SqlServerFixture sql)
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
 
-        async Task<long> SessionReadsAsync()
-        {
-            await using var q = connection.CreateCommand();
-            q.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
-            return Convert.ToInt64(await q.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-        }
-
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(connection).Options);
-        var before = await SessionReadsAsync();
-        await action(db);
-        return await SessionReadsAsync() - before;
+        return (await PagesOf.SmallestAsync(db, async () =>
+        {
+            await action(db);
+            return true;
+        })).Pages;
     }
 }

@@ -607,34 +607,20 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql, ITestOu
         return (tables, steps);
     }
 
-    /// <summary>Pages the session reads for a report; the first run is left out, it makes the plan and the statistics.</summary>
+    /// <summary>Pages the session reads for a report, without those of making the plan and the statistics.</summary>
     private async Task<long> SessionPagesAsync(string report, int rows)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
-        var least = long.MaxValue;
-        for (var run = 0; run < 3; run++)
-        {
-            var before = await PagesAsync();
-            await using (var command = connection.CreateCommand())
-            {
-                command.CommandTimeout = 300;
-                command.CommandText = report;
-                Assert.Equal(rows, Convert.ToInt32(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture));
-            }
-
-            var pages = await PagesAsync() - before;
-            least = run == 0 ? least : Math.Min(least, pages);
-        }
-
-        return least;
-
-        async Task<long> PagesAsync()
+        return (await PagesOf.SmallestAsync(connection, async () =>
         {
             await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
-            return Convert.ToInt64(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-        }
+            command.CommandTimeout = 300;
+            command.CommandText = report;
+            var found = Convert.ToInt32(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
+            Assert.Equal(rows, found);
+            return found;
+        })).Pages;
     }
 
     /// <summary>Value, sheet, table, row, copy, state and substance of each result, the names in one language as a report takes them.</summary>

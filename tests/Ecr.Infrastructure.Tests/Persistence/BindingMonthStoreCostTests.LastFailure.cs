@@ -69,23 +69,18 @@ public sealed partial class BindingMonthStoreCostTests
             """);
     }
 
-    /// <summary>Pages of the third reading: the first ones make the plan and the statistics, and that reads pages too.</summary>
+    /// <summary>Pages of the reading, without those of making the plan and the statistics.</summary>
     private async Task<long> LastFailurePagesAsync(TestDocument chain, string job)
     {
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>()
                 .UseSqlServer(sql.ConnectionString, o => o.CommandTimeout(SetUpSeconds)).Options);
-        await db.Database.OpenConnectionAsync();
-        var pages = 0L;
-        for (var pass = 0; pass < 3; pass++)
+        return (await PagesOf.SmallestAsync(db, async () =>
         {
-            var before = await SessionPagesAsync(db);
             var failures = await new DocumentCalcStatusStore(db).LastFailuresOfYearAsync(
                 chain.DocumentId, chain.ProjectId, chain.PeriodKey.Value / 100, DateTime.UnixEpoch, CancellationToken.None);
-            pages = await SessionPagesAsync(db) - before;
             Assert.Equal(job, Assert.Single(failures).JobId);
-        }
-
-        return pages;
+            return true;
+        })).Pages;
     }
 }

@@ -143,21 +143,15 @@ public sealed class SourceLinksQueryShapeTests(SqlServerFixture sql, ITestOutput
     /// before the change would hide a growth.
     /// </summary>
     private static async Task<long> PagesOfListAsync(EcrDbContext db, int source, CancellationToken ct)
-    {
-        var lowest = long.MaxValue;
-        for (var i = 0; i < 5; i++)
-        {
-            var before = await SessionPagesAsync(db, ct);
-            var links = await SourceLinks.LoadAsync(db, ct);
-            lowest = Math.Min(lowest, await SessionPagesAsync(db, ct) - before);
-            Assert.Contains(links, l => l.SourceTemplateId == source);
-        }
-
-        return lowest;
-    }
-
-    private static async Task<long> SessionPagesAsync(EcrDbContext db, CancellationToken ct)
-        => (await db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").ToListAsync(ct)).Single();
+        => (await PagesOf.SmallestAsync(
+            db,
+            async () =>
+            {
+                var links = await SourceLinks.LoadAsync(db, ct);
+                Assert.Contains(links, l => l.SourceTemplateId == source);
+                return true;
+            },
+            calls: 5)).Pages;
 
     /// <summary>
     /// The source list (expression check, editor, publish) reads the table list and the readable ids as two plain queries: only

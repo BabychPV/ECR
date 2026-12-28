@@ -146,10 +146,8 @@ public sealed class DocumentIssueTileCostTests(ITestOutputHelper output)
         await using var db = own.CreateContext();
         await db.Database.OpenConnectionAsync();
         var rule = new NoRule();
-        _ = await DocumentIssueCounts.WithIssuesJsonAsync(db, rule, null, [], ids, IssueMonths.Year(First / 100), CancellationToken.None);
-        var before = await SessionAsync(db);
-        var json = await DocumentIssueCounts.WithIssuesJsonAsync(db, rule, null, [], ids, IssueMonths.Year(First / 100), CancellationToken.None);
-        var after = await SessionAsync(db);
+        var (pages, json) = await PagesOf.SmallestAsync(
+            db, () => DocumentIssueCounts.WithIssuesJsonAsync(db, rule, null, [], ids, IssueMonths.Year(First / 100), CancellationToken.None));
 
         // Only the plans of this database are opened: the server is shared, and another one may be gone by then.
         var statements = await db.Database.SqlQueryRaw<Statement>("""
@@ -173,18 +171,12 @@ public sealed class DocumentIssueTileCostTests(ITestOutputHelper output)
              ORDER BY qs.last_logical_reads DESC
             """).ToListAsync();
         return new Group(
-            name, ids.Count, JsonSerializer.Deserialize<List<long>>(json)!.Count, after.Pages - before.Pages,
+            name, ids.Count, JsonSerializer.Deserialize<List<long>>(json)!.Count, pages,
             string.Join('\n', statements.Select(s => $"{s.Pages,8} pages {s.Cpu,5} ms  {s.Text}")));
     }
 
-    private static Task<Session> SessionAsync(EcrDbContext db)
-        => db.Database.SqlQueryRaw<Session>(
-            "SELECT logical_reads AS Pages, CAST(cpu_time AS bigint) AS Cpu FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
-
     /// <summary>What one kind of documents cost, and the statements that read the most.</summary>
     private sealed record Group(string Name, int Documents, int Found, long Pages, string Statements);
-
-    private sealed record Session(long Pages, long Cpu);
 
     private sealed record Statement(long Pages, long Cpu, string Text);
 

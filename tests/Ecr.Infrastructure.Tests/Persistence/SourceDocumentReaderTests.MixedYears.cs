@@ -229,21 +229,18 @@ public sealed partial class SourceDocumentReaderTests
     /// <summary>What the readings of one job cost.</summary>
     private sealed record Cost(int Commands, long Pages, int LiveCellReads, int ArchiveCellReads);
 
-    /// <summary>A job of a consumer with a new process cache reads the year; the second such job is measured, with the plans of the first.</summary>
+    /// <summary>A job of a consumer with a new process cache reads the year, with the plans made before.</summary>
     private async Task<Cost> CostAsync(Scene s, int year, int readings)
     {
         var counter = new TextCounter();
         await using var db = sql.CreateContext(counter);
-        await db.Database.OpenConnectionAsync();
-        Cost? least = null;
 
-        // The first job compiles the statements. A later one may compile a statement again, when the statistics have changed since: 88 pages for one
-        // statement of 24. The session counts them too, so the cheapest of the others is the price; what a job reads itself, each of them reads.
-        for (var job = 0; job < 4; job++)
+        // A later job may compile a statement again, when the statistics have changed since: 88 pages for one statement of 24. The cheapest of
+        // several is the price; what a job reads itself, each of them reads.
+        var (pages, texts) = await PagesOf.SmallestAsync(db, async () =>
         {
             var reader = new SourceDocumentReader(
                 db, new CalculationResultStore(db, new TestClock(DateTime.UtcNow)), new SourceDocumentCompositionCache());
-            var before = await SessionReadsAsync();
             counter.Texts.Clear();
             using (CalculationJobCache.Begin(Consumer))
             {
@@ -253,22 +250,14 @@ public sealed partial class SourceDocumentReaderTests
                 }
             }
 
-            var texts = counter.Texts.ToList();
-            var cost = new Cost(
-                texts.Count,
-                await SessionReadsAsync() - before,
-                texts.Count(t => t.Contains("[doc].[CellValue]", StringComparison.Ordinal)),
-                texts.Count(t => t.Contains("arc.CellValue", StringComparison.Ordinal)));
-            if (job > 0 && (least is null || cost.Pages < least.Pages))
-            {
-                least = cost;
-            }
-        }
+            return counter.Texts.ToList();
+        });
 
-        return least!;
-
-        Task<long> SessionReadsAsync() => db.Database
-            .SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+        return new Cost(
+            texts.Count,
+            pages,
+            texts.Count(t => t.Contains("[doc].[CellValue]", StringComparison.Ordinal)),
+            texts.Count(t => t.Contains("arc.CellValue", StringComparison.Ordinal)));
     }
 
     /// <summary>A month of a source document of project A: one row of the source table with a number in its month column.</summary>

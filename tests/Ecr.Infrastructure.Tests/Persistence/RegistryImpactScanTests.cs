@@ -93,23 +93,16 @@ public sealed class RegistryImpactScanTests(SqlServerFixture sql)
         Assert.Single(await new RegistryImpactStore(db).ListImpactedAsync(registry.Id, null, 100, CancellationToken.None));
     }
 
-    /// <summary>Доступ запиту виміру до результатів і його логічні читання (<c>sys.dm_exec_sessions.logical_reads</c>).</summary>
+    /// <summary>Доступ запиту виміру до результатів і його логічні читання без компіляції.</summary>
     private async Task<(int Rows, long Reads)> ReadsAsync(int versionId)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
 
-        async Task<long> SessionReadsAsync()
+        var (reads, rows) = await PagesOf.SmallestAsync(connection, async () =>
         {
-            await using var q = connection.CreateCommand();
-            q.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
-            return Convert.ToInt64(await q.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-        }
-
-        var start = await SessionReadsAsync();
-        var rows = 0;
-        await using (var command = connection.CreateCommand())
-        {
+            var found = 0;
+            await using var command = connection.CreateCommand();
             command.CommandText = """
                 SELECT DocumentId, CalculationRunId, PeriodKey
                 FROM calc.CalculationResult
@@ -119,11 +112,13 @@ public sealed class RegistryImpactScanTests(SqlServerFixture sql)
             await using var reader = await command.ExecuteReaderAsync();
             while (await reader.ReadAsync())
             {
-                rows++;
+                found++;
             }
-        }
 
-        return (rows, await SessionReadsAsync() - start);
+            return found;
+        });
+
+        return (rows, reads);
     }
 
     private async Task InsertForeignRowsAsync(long runId, int versionId, long documentId, int periodKey, int unitId)

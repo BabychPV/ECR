@@ -596,13 +596,15 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
             await read.Database.OpenConnectionAsync();
             var ids = documents.Take(count).Select(d => d.Id).ToList();
             var months = IssueMonths.Year(f.Period / 100);
-            _ = await DocumentIssueCounts.OfDocumentsAsync(read, other ?? new NoRows(columns[0].Id), null, ids, months, CancellationToken.None);
-            var before = await PagesAsync(read);
-            counter.Count = 0;
-            var counts = await DocumentIssueCounts.OfDocumentsAsync(read, other ?? new NoRows(columns[0].Id), null, ids, months, CancellationToken.None);
-            var commands = counter.Count;
-            Assert.All(ids, id => Assert.Equal(other is null ? 0 : 3, counts.GetValueOrDefault(id).Warnings));
-            return (commands, await PagesAsync(read) - before);
+            var (pages, commands) = await PagesOf.SmallestAsync(read, async () =>
+            {
+                counter.Count = 0;
+                var counts = await DocumentIssueCounts.OfDocumentsAsync(read, other ?? new NoRows(columns[0].Id), null, ids, months, CancellationToken.None);
+                var sent = counter.Count;
+                Assert.All(ids, id => Assert.Equal(other is null ? 0 : 3, counts.GetValueOrDefault(id).Warnings));
+                return sent;
+            });
+            return (commands, pages);
         }
     }
 
@@ -691,14 +693,11 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
             var ids = documents.Take(count).Select(d => d.Id).ToList();
             var counts = await DocumentIssueCounts.OfDocumentsAsync(read, new NoRule(), null, ids, IssueMonths.Year(f.Period / 100), CancellationToken.None);
             Assert.All(ids, id => Assert.Equal(1, counts.GetValueOrDefault(id).Warnings));
-            var before = await PagesAsync(read);
-            _ = await DocumentIssueCounts.OfDocumentsAsync(read, new NoRule(), null, ids, IssueMonths.Year(f.Period / 100), CancellationToken.None);
-            return await PagesAsync(read) - before;
+            return (await PagesOf.SmallestAsync(
+                read,
+                () => DocumentIssueCounts.OfDocumentsAsync(read, new NoRule(), null, ids, IssueMonths.Year(f.Period / 100), CancellationToken.None))).Pages;
         }
     }
-
-    private static Task<long> PagesAsync(EcrDbContext read)
-        => read.Database.SqlQueryRaw<long>("SELECT logical_reads AS [Value] FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
 
     private sealed class NoRule : IRowExclusion
     {
