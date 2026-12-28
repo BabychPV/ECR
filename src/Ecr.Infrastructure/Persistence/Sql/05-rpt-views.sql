@@ -644,7 +644,7 @@ GO
 CREATE OR ALTER FUNCTION rpt.fn_ColumnsAddedLaterOf (@TemplateId int)
 RETURNS @late TABLE (
     TemplateVersionId int NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL, Code nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL,
-    PRIMARY KEY (TemplateVersionId, ColumnDefId))
+    INDEX IX_ColumnsAddedLater UNIQUE CLUSTERED (TemplateVersionId, ColumnDefId))   -- its own name, see rpt.fn_HiddenRows
 AS
 BEGIN
     INSERT INTO @late (TemplateVersionId, TableDefId, ColumnDefId, Code)
@@ -1186,7 +1186,8 @@ IF OBJECT_ID(N'rpt.fn_ViewsFingerprintOf', N'IF') IS NOT NULL
     DROP FUNCTION rpt.fn_ViewsFingerprintOf;
 GO
 CREATE OR ALTER FUNCTION rpt.fn_ViewsFingerprintOf (@MonthRouting bit)
-RETURNS @fingerprints TABLE (Kind char(1) COLLATE DATABASE_DEFAULT NOT NULL, Id int NOT NULL, Fingerprint varchar(64) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (Kind, Id))
+RETURNS @fingerprints TABLE (Kind char(1) COLLATE DATABASE_DEFAULT NOT NULL, Id int NOT NULL, Fingerprint varchar(64) COLLATE DATABASE_DEFAULT NOT NULL,
+                            INDEX IX_ViewsFingerprint UNIQUE CLUSTERED (Kind, Id))   -- its own name, see rpt.fn_HiddenRows
 AS
 BEGIN
     DECLARE @g varchar(max) = CONCAT(
