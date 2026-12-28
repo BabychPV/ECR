@@ -14,7 +14,8 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 
 /// <summary>
 /// <c>rpt.fn_ColumnsAddedLater</c>: the columns of a table that another published version of the template does not have. It counts the versions with a
-/// column in one reading; here its answer is compared with the rule said word for word, a search in each version for each column.
+/// column in one reading; here its answer is compared with the rule said word for word, a search in each version for each column. So is the answer of
+/// <c>rpt.fn_ColumnsAddedLaterOf</c>, which says the same for all tables of a template, or of all templates, at once.
 /// </summary>
 /// <remarks>Everything stands in a transaction that is rolled back: a published template left in the shared database would get views from other tests.</remarks>
 [Collection("SqlServer")]
@@ -48,6 +49,14 @@ public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql, ITestOutputH
           JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
           JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.TemplateId = {0}
          CROSS APPLY rpt.fn_ColumnsAddedLater(td.Id) AS n
+        """;
+
+    private const string OfAllTables = "SELECT n.TableDefId, n.ColumnDefId FROM rpt.fn_ColumnsAddedLaterOf({0}) AS n";
+
+    private const string OfAllTemplates = """
+        SELECT n.TableDefId, n.ColumnDefId
+          FROM rpt.fn_ColumnsAddedLaterOf(NULL) AS n
+          JOIN cfg.TemplateVersion AS tv ON tv.Id = n.TemplateVersionId AND tv.TemplateId = {0}
         """;
 
     /// <summary>The body the function had before it counted: a search in each other version for each column.</summary>
@@ -110,6 +119,95 @@ public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql, ITestOutputH
         await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET WorkflowMode = 1 WHERE TemplateId = {template} AND Version = N'1.0.0.0'");
         Assert.Equal("", await FoundAsync(db, first));
         await ExpectWordForWordAsync(db, template);
+    }
+
+    /// <summary>
+    /// A deleted sheet or table does not count as having the column, in another version and in its own; two sheets with the same table code are two
+    /// tables; a column of another template counts for nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_deleted_table_or_sheet_a_second_sheet_and_another_template()
+    {
+        await using var db = sql.CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var template = await TemplateAsync(db, "D");
+        var other = await TemplateAsync(db, "E");
+        var first = await VersionAsync(db, template, "1.0.0.0", published: true, sheet: "S", "ONE", "TWO");
+        var twice = await VersionAsync(db, template, "2.0.0.0", published: true, sheet: "S", "ONE");
+        var second = await VersionAsync(db, template, "3.0.0.0", published: true, sheet: "S", "ONE", "TWO");
+        await VersionAsync(db, other, "1.0.0.0", published: true, sheet: "S", "ONE");
+        await VersionAsync(db, other, "2.0.0.0", published: true, sheet: "S", "ONE", "TWO");
+        // The second version has the column after all, but in a table of another sheet.
+        var sheet = new SheetDef(await db.SheetDefs.Where(s => db.TableDefs.Any(x => x.Id == twice && x.SheetDefId == s.Id)).Select(s => s.TemplateVersionId).SingleAsync(), EcrCode.Create("S2"), Name("sheet"), 2);
+        db.SheetDefs.Add(sheet);
+        await db.SaveChangesAsync();
+        var table = new TableDef(sheet.Id, EcrCode.Create("T"), Name("table"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        db.TableDefs.Add(table);
+        await db.SaveChangesAsync();
+        db.ColumnDefs.Add(new ColumnDef(table.Id, EcrCode.Create("TWO"), Name("column"), 1, CellDataType.Decimal));
+        await db.SaveChangesAsync();
+        Assert.Equal("TWO", await FoundAsync(db, table.Id));
+        await ExpectWordForWordAsync(db, template);
+        Assert.Equal("TWO", await FoundAsync(db, first));
+
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET IsDeleted = 1 WHERE Id = {second}");
+        Assert.Equal("ONE,TWO", await FoundAsync(db, first));
+        await ExpectWordForWordAsync(db, template);
+
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET IsDeleted = 0 WHERE Id = {second}");
+        await db.Database.ExecuteSqlAsync($"UPDATE sd SET IsDeleted = 1 FROM cfg.SheetDef AS sd JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id WHERE td.Id = {second}");
+        Assert.Equal("ONE,TWO", await FoundAsync(db, first));
+        await ExpectWordForWordAsync(db, template);
+        await ExpectWordForWordAsync(db, other);
+    }
+
+    /// <summary>
+    /// The fingerprint of the views asks for the columns of all tables at once. Asked table by table, each table reads all versions, so a version costs
+    /// the more the more versions there are; on a base with 26 of them that was a minute for each pass. Here a further version costs as much among
+    /// twelve as among four. The same rows asked table by table show what the limit catches.
+    /// </summary>
+    [Fact]
+    public async Task A_further_version_costs_the_fingerprint_no_more_among_many_versions()
+    {
+        const int few = 4;
+        const int many = 12;
+        const string fingerprint = "SELECT f.Id AS TableDefId, 0 AS ColumnDefId FROM rpt.fn_ViewsFingerprintOf(0) AS f WHERE f.Id = {0} AND f.Fingerprint = ''";
+
+        await using var db = sql.CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var template = await TemplateAsync(db, "F");
+        var pages = new List<(long Fingerprint, long TableByTable)>();
+        foreach (var versions in new[] { 0, few, many })
+        {
+            for (var v = await db.TemplateVersions.CountAsync(x => x.TemplateId == template) + 1; v <= versions; v++)
+            {
+                await WideVersionAsync(db, template, $"{v}.0.0.0", tables: 12, columns: 12);
+            }
+
+            pages.Add((await PagesAsync(db, fingerprint, template), await PagesAsync(db, OfTheFunction, template)));
+        }
+
+        double Growth(Func<(long Fingerprint, long TableByTable), long> of)
+            => (double)(of(pages[2]) - of(pages[1])) / (many - few) / ((double)(of(pages[1]) - of(pages[0])) / few);
+
+        var asked = $"Pages with 0, {few} and {many} versions: {string.Join("; ", pages)}";
+        output.WriteLine(asked);
+        Assert.True(Growth(p => p.TableByTable) > 2, $"The rows do not show the price of asking table by table. {asked}");
+        Assert.True(Growth(p => p.Fingerprint) <= 2, $"A further version costs the more the more versions there are. {asked}");
+    }
+
+    /// <summary>Who goes through many tables does not ask for each of them: the two generators, and the fingerprint they begin with.</summary>
+    [Theory]
+    [InlineData("rpt.fn_ViewsFingerprintOf")]
+    [InlineData("rpt.usp_GenerateTemplateViews")]
+    [InlineData("rpt.usp_GenerateStableViews")]
+    public async Task Nobody_who_goes_through_many_tables_asks_for_each(string module)
+    {
+        await using var db = sql.CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var body = await BodyAsync(db, transaction, module);
+        Assert.Contains("rpt.fn_ColumnsAddedLaterOf(", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("rpt.fn_ColumnsAddedLater(", body, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -253,8 +351,11 @@ public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql, ITestOutputH
     private static async Task ExpectWordForWordAsync(EcrDbContext db, int templateId)
     {
         var expected = await db.Database.SqlQueryRaw<Found>(WordForWord, templateId).ToListAsync();
-        var actual = await db.Database.SqlQueryRaw<Found>(OfTheFunction, templateId).ToListAsync();
-        Assert.Equal(expected.OrderBy(f => f.TableDefId).ThenBy(f => f.ColumnDefId), actual.OrderBy(f => f.TableDefId).ThenBy(f => f.ColumnDefId));
+        foreach (var question in new[] { OfTheFunction, OfAllTables, OfAllTemplates })
+        {
+            var actual = await db.Database.SqlQueryRaw<Found>(question, templateId).ToListAsync();
+            Assert.Equal(expected.OrderBy(f => f.TableDefId).ThenBy(f => f.ColumnDefId), actual.OrderBy(f => f.TableDefId).ThenBy(f => f.ColumnDefId));
+        }
     }
 
     private async Task<int> TemplateAsync(EcrDbContext db, string code)
@@ -296,6 +397,23 @@ public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql, ITestOutputH
         }
 
         return table.Id;
+    }
+
+    /// <summary>A published version with many tables, all with the same columns as in every other version.</summary>
+    private static async Task WideVersionAsync(EcrDbContext db, int templateId, string number, int tables, int columns)
+    {
+        var version = new TemplateVersion(templateId, number, 1, Now);
+        db.TemplateVersions.Add(version);
+        await db.SaveChangesAsync();
+        var sheet = new SheetDef(version.Id, EcrCode.Create("S"), Name("sheet"), 1);
+        db.SheetDefs.Add(sheet);
+        await db.SaveChangesAsync();
+        var all = Enumerable.Range(1, tables).Select(t => new TableDef(sheet.Id, EcrCode.Create($"T{t}"), Name("table"), t, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed)).ToList();
+        db.TableDefs.AddRange(all);
+        await db.SaveChangesAsync();
+        db.ColumnDefs.AddRange(all.SelectMany(t => Enumerable.Range(1, columns).Select(c => new ColumnDef(t.Id, EcrCode.Create($"C{c}"), Name("column"), c, CellDataType.Decimal))));
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = {Now}, PublishedByUserId = 1 WHERE Id = {version.Id}");
     }
 
     private static LocalizedText Name(string text) => new(new Dictionary<string, string> { ["en"] = text });
