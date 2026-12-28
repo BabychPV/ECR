@@ -40,6 +40,9 @@ public sealed partial class MethodologyScriptEndToEndTests
         using var app = AppWithoutAutomaticRecalculation();
         using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
 
+        // A recalculation that waits is the first reason of a refusal, and only then the old number.
+        await DocumentRecalculationWait.UntilSettledAsync(app, s.Document.DocumentId, s.PeriodKey).ConfigureAwait(true);
+
         var (sheet, page) = december ? (newer, s.PeriodKey + 1) : (s.Document.SheetDefId, s.PeriodKey);
         var target = await JsonAsync(
             await author.GetAsync(new Uri(
@@ -49,7 +52,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         var (status, body) = await SubmitAsync(author, s).ConfigureAwait(true);
 
         Assert.True(status == HttpStatusCode.UnprocessableEntity, $"{(int)status}: {body}");
-        Assert.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, body, StringComparison.Ordinal);
+        Assert.True(body.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, StringComparison.Ordinal), $"Refused for another reason: {body}");
         Assert.Equal(s.PeriodKey, target.GetProperty("targetPeriodKey").GetInt32());
         Assert.True(
             month.TryGetProperty("outOfDate", out var mark) && mark.ValueKind == JsonValueKind.Object
