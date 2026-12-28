@@ -1756,7 +1756,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                   FROM (SELECT y.TableDefId, MAX(y.At) AS At FROM (
                         SELECT cd.TableDefId, c.ChangedAt AS At
                           FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
-                          JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
+                          JOIN cfg.ColumnDef AS cd WITH (FORCESEEK (PK_ColumnDef (Id))) ON cd.Id = c.ColumnDefId
                          WHERE c.DocumentId = {documentId} AND c.PeriodKey = {periodKey} AND c.ChangedAt > {since}
                            AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
                         UNION ALL
