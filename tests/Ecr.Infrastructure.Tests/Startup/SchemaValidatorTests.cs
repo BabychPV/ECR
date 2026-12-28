@@ -2,6 +2,7 @@
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Startup;
+using Ecr.Infrastructure.Tests.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -425,6 +426,39 @@ public sealed class SchemaValidatorTests(SqlServerFixture sql)
                 await command.ExecuteNonQueryAsync();
             }
         }
+    }
+
+    /// <summary>
+    /// Without a procedure that a page needs the program does not start, and says which one and what to run. A database whose tables cannot
+    /// be seen says nothing. Mutation: drop the call from <c>ValidateAsync</c> - red.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Start_is_stopped_without_a_required_procedure()
+    {
+        await using (var bare = CreateContext(await CreateBareDatabaseAsync()))
+        {
+            await new SchemaValidator(bare, Capabilities(), Clock).ValidateRequiredProceduresAsync(CancellationToken.None);
+        }
+
+        try
+        {
+            await ExecuteAsync("DROP PROCEDURE doc.usp_DocumentIssueCounts");
+            await using var db = CreateContext();
+            var error = await Assert.ThrowsAsync<SchemaIncompatibleException>(
+                () => new SchemaValidator(db, Capabilities(), Clock).ValidateAsync("Validate", CancellationToken.None));
+            Assert.Contains("ECR-SYS-5031", error.Message, StringComparison.Ordinal);
+            Assert.Contains("doc.usp_DocumentIssueCounts", error.Message, StringComparison.Ordinal);
+            Assert.Contains("deploy-ecr.ps1", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await DocumentIssueProcedureTests.RunScriptAsync(sql.ConnectionString);
+        }
+
+        await using var again = CreateContext();
+        await new SchemaValidator(again, Capabilities(), Clock).ValidateRequiredProceduresAsync(CancellationToken.None);
     }
 
     private EcrDbContext CreateContext(string? connectionString = null)

@@ -35,7 +35,7 @@ public sealed class ValidationResultStore(EcrDbContext db) : IValidationResultSt
         var latest = await db.ValidationResults
             .AsNoTracking()
             .Where(v => v.DocumentId == documentId && v.PeriodKey == periodKey)
-            .OrderByDescending(v => v.RunAt)
+            .OrderByDescending(v => v.RunAt).ThenByDescending(v => v.Id)
             .Select(v => new ValidationSummary(
                 v.DocumentId, v.PeriodKey, v.RunAt,
                 v.ErrorCount, v.WarningCount, v.InfoCount, v.MessagesJson))

@@ -34,7 +34,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage6)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "fx-doc-list-year-issue-counts")]
-public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abstractions.ITestOutputHelper output)
+public sealed partial class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abstractions.ITestOutputHelper output)
 {
     private const string Cap = "CAP";
     private const string EmptyRequiredCell = "ECR-CELL-0422";
@@ -363,9 +363,10 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
 
     /// <summary>
     /// The months of a year stand on two versions of the template after a move in the middle of it: the sheet has another id there, and the shared
-    /// number is still one number. The same from the saved counts and from the findings.
+    /// number is still one number. The first version calls it a warning and the second an error: the last check decides which one it is.
+    /// The same from the saved counts and from the findings.
     /// </summary>
-    /// <remarks>Mutation: add the numbers of a sheet up by its id - 2.</remarks>
+    /// <remarks>Mutations: add the numbers of a sheet up by its id - 2; take the most errors and the most warnings, each of its own month - 2.</remarks>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -387,11 +388,16 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
         Assert.NotEqual(f.Document.SheetDefId, nextTable.SheetDefId);
 
         var store = new ValidationResultStore(db);
-        foreach (var (month, table, sheet) in new[] { (first, f.Document.TableDefId, f.Document.SheetDefId), (second, nextTable.Id, nextTable.SheetDefId) })
+        foreach (var (month, table, sheet, severity, at, expected) in new[]
+                 {
+                     (first, f.Document.TableDefId, f.Document.SheetDefId, ValidationSeverity.Warning, T0, (0, 1)),
+                     (second, nextTable.Id, nextTable.SheetDefId, ValidationSeverity.Error, T0.AddHours(1), (1, 0)),
+                     (first, f.Document.TableDefId, f.Document.SheetDefId, ValidationSeverity.Warning, T0.AddHours(2), (0, 1)),
+                 })
         {
             List<ValidationMessage> findings =
             [
-                Finding(f, UnitLimitIssues.RuleCode, "ALWAYS") with
+                Finding(f, UnitLimitIssues.RuleCode, "ALWAYS", severity) with
                 {
                     TableDefId = table,
                     Params = new Dictionary<string, string>
@@ -402,13 +408,12 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
             ];
             var counts = CheckIssueCounts.Of(findings, new Dictionary<int, int> { [table] = sheet });
             await store.SaveAsync(
-                new ValidationSummary(f.Document.DocumentId, month, T0, 1, 0, 0, JsonSerializer.Serialize(findings)) { IssueCounts = withCounts ? counts : null },
+                new ValidationSummary(f.Document.DocumentId, month, at, 1, 0, 0, JsonSerializer.Serialize(findings)) { IssueCounts = withCounts ? counts : null },
                 CancellationToken.None);
+            await db.SaveChangesAsync();
+            Assert.Equal(expected, await RowAsync(f, new PeriodKeyFilter(month)));
+            Assert.Equal(expected, await RowAsync(f, year: 2026));
         }
-
-        await db.SaveChangesAsync();
-        Assert.Equal((1, 0), await RowAsync(f, new PeriodKeyFilter(second)));
-        Assert.Equal((1, 0), await RowAsync(f, year: 2026));
     }
 
     /// <summary>

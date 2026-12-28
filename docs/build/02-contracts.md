@@ -6105,7 +6105,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/documents/{id}/recall` | — | 3 |
 | `GET` | `/api/v1/documents/{id}/waiting-values` | `Document.View` (✎ fx-waiting-values-which-left: наступні 100 чисел одного зауваження `waitingValues` після `skip`; параметри `periodKey`, `stamp`, `left`, `skip`; комірка, погоджене, число джерела, назва джерела, для лишених — хто й коли (`leftBy`, `leftAt`); схованих таблиць і колонок немає, їх лише рахує `hiddenCount` зауваження; зауваження вже інше — 409 `ECR-DOC-0409` `waitingListChanged`) | 8 |
 | `POST` | `/api/v1/documents/{id}/waiting-values/decision` | те саме право, що повернення місяця в роботу (✎ fx-held-back-values: «Лишити погоджене» для чисел джерела, що чекають на погоджений місяць; тіло `{ sheetDefId, periodKey, stamp, left, sheetCopyId? }`, `stamp` — із `waitingValues` відповіді `GET …/calculation-issues`, `left: false` — скасувати рішення; чисел і станів не змінює, пише історію аркуша; → 204; побачене вже інше — 409 `ECR-DOC-0409` і що саме: `waitingSourceChanged`, `waitingApprovalChanged`, `waitingAlreadyDecided`, `waitingListChanged`) | 8 |
-| `GET` | `/api/v1/documents/{id}/retired-field-reads` | `Document.View` і видимість документа (розрахунки місяця `periodKey`, що читають виведене з ужитку поле довідника; `year=true` — непогоджені місяці його року; кожен пункт — назви формули, поля, довідника й коли виведено, без кодів; `canBringBack` — чи може читач повернути поле; нічого не змінює) | 8 |
+| `GET` | `/api/v1/documents/{id}/retired-field-reads` | `Document.View` і видимість документа (розрахунки місяця `periodKey`, що читають виведене з ужитку поле довідника; `year=true` — непогоджені місяці його року; кожен пункт — назви формули, поля, довідника й коли виведено, без кодів; `canBringBack` — чи може читач повернути поле; нічого не змінює). Панель Issues показує ці рядки й не рахує їх (`D-616`) | 8 |
 | `GET` | `/api/v1/documents/{id}/edit-assignments` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `DELETE` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
@@ -9342,6 +9342,8 @@ reopened, or a person leaves the approved one.
 
 - `GET .../calculation-issues`: `items[].kind = InputsByMonth` - instead of `MissingInputs` when the run lacked an input that the table keeps by month
   and the period has several months (a quarter, a year). `columns` are the month columns of the period, filled or not. Not stored; no command more.
+- ✎ 2026-12-28: it is stored as `MissingInputs`, so the Issues panel hides and counts it by the same rules (a submitted sheet, an empty required cell of
+  the row), as the list of documents does. What each kind adds to both numbers: `tests/Ecr.TestKit/Fixtures/issue-kinds.json`; a new kind is written there first.
 
 ## ✎ 2026-12-27 Ports of batch 23
 
