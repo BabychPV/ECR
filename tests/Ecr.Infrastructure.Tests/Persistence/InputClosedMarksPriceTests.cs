@@ -3,6 +3,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
 
@@ -15,7 +16,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// also when the year was approved and the answer empty. Everything the test adds to the journal is rolled back: entries can't be deleted.
 /// </remarks>
 [Collection(SqlServerLargeCollection.Name)]
-public sealed class InputClosedMarksPriceTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>
+public sealed class InputClosedMarksPriceTests(SqlServerFixture sql, ITestOutputHelper output) : IClassFixture<SqlServerFixture>
 {
     private const int ClosedMonths = 10;
 
@@ -47,6 +48,7 @@ public sealed class InputClosedMarksPriceTests(SqlServerFixture sql) : IClassFix
         var marks = await RecalculatedAfterSubmissionMark.InputClosedMarksAsync(db, document.DocumentId, first / 100, CancellationToken.None);
         var pages = await PagesAsync(db) - before;
 
+        output.WriteLine($"{pages} pages for {ofMonth} entries a month, {approved} of {ClosedMonths} months approved");
         Assert.Equal(
             Enumerable.Range(first + approved, ClosedMonths - approved).Select(m => (m, (string?)"yearTotal", (int?)first)),
             marks.Select(m => (m.PeriodKey, m.Kind, m.CausePeriodKey)));
