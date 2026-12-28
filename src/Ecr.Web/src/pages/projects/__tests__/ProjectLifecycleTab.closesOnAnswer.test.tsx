@@ -2,8 +2,9 @@ import type { JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ProjectLayout } from '@/pages/projects/ProjectLayout';
 import { ProjectLifecycleTab } from '@/pages/projects/ProjectLifecycleTab';
 import { testTheme } from '@/test/render';
 
@@ -11,7 +12,8 @@ import { testTheme } from '@/test/render';
  * F318: a dialog of a long action closes on the answer of the server, not after the page has been read again. Behind a lock of the job that reading
  * takes as long as the job. Meanwhile the same action cannot be started again, a reading that fails says so, and the focus is not lost.
  *
- * Mutations: await the readings before closing (each case); drop `noteProject` (archive); drop the focus effect; drop `stale`.
+ * Mutations: await the readings before closing (each case); drop `noteProject` (archive); drop the focus effect; drop `stale`; give the page boundary
+ * of `ProjectLayout` the error of a new reading as well.
  */
 
 configure({ asyncUtilTimeout: 20_000 });
@@ -110,7 +112,13 @@ function show(): void {
       <MemoryRouter initialEntries={['/projects/7/lifecycle']}>
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
           <Where />
-          <ProjectLifecycleTab projectId={7} />
+          <Routes>
+            <Route path="/projects/:id" element={<ProjectLayout />}>
+              <Route path="lifecycle" element={<ProjectLifecycleTab projectId={7} />} />
+              <Route path="templates" element={<p>templates</p>} />
+            </Route>
+            <Route path="/projects" element={<p>projects</p>} />
+          </Routes>
         </QueryClientProvider>
       </MemoryRouter>
     </MantineProvider>,
@@ -187,17 +195,18 @@ describe('ProjectLifecycleTab: a dialog closes on the answer (F318)', () => {
       await confirm(await open('projects.lifecycle.archive'), 'periods.archive');
 
       await closed();
-      const said = await waitFor(() => {
-        const found = document.querySelector<HTMLElement>('[data-lifecycle-stale]');
-        expect(found).not.toBeNull();
-        return found as HTMLElement;
-      });
-      expect(said.textContent).toContain('⟦projects.lifecycle.notReadAgain⟧');
-      expect(said.textContent).toContain('ECR-SYS-0503');
+      const said = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[data-not-read-again]')];
+      // The list (said by the layout) and the calendar (said by the tab); the tab itself stays.
+      await waitFor(() => expect(said()).toHaveLength(2));
+      for (const one of said()) {
+        expect(one.textContent).toContain('⟦projects.notReadAgain⟧');
+        expect(one.textContent).toContain('ECR-SYS-0503');
+      }
+      expect(button('projects.lifecycle.archive').disabled).toBe(true);
 
       state.release();
-      fireEvent.click(within(said).getByRole('button', { name: '⟦common.retry⟧' }));
-      await waitFor(() => expect(document.querySelector('[data-lifecycle-stale]')).toBeNull());
+      for (const one of said()) fireEvent.click(within(one).getByRole('button', { name: '⟦common.retry⟧' }));
+      await waitFor(() => expect(said()).toHaveLength(0));
     },
     Slow,
   );
@@ -217,6 +226,20 @@ describe('ProjectLifecycleTab: a dialog closes on the answer (F318)', () => {
       expect(state.posts).toEqual(['/api/v1/projects/7/clone']);
 
       state.release();
+      await waitFor(() => expect(where()).toBe('/projects/8/templates'));
+    },
+    Slow,
+  );
+
+  it(
+    'cloning: the clone is opened although the list could not be read again',
+    async () => {
+      respond('Active', 'fail');
+      show();
+      const dialog = await open('projects.lifecycle.clone');
+      type(dialog, /periods\.code/, 'DEMO2026');
+      await confirm(dialog, 'periods.clone');
+
       await waitFor(() => expect(where()).toBe('/projects/8/templates'));
     },
     Slow,

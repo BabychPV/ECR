@@ -26,10 +26,10 @@ import { useDeleteProject } from '@/features/projects/deleteProject';
 import { PurgeProjectModal } from '@/features/projects/PurgeProjectModal';
 import { DocumentAccessModeRow } from '@/features/projects/DocumentAccessModeRow';
 import { NextYearPanel } from '@/features/projects/NextYearPanel';
+import { NotReadAgain } from '@/features/projects/NotReadAgain';
 import { archiveBlock, calendarYears, deleteAllowed, monthList, type ArchiveBlock } from '@/features/projects/projectYear';
 import { t } from '@/shared/i18n';
 import { can, MeQueryKey, useSession } from '@/shared/session/useSession';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { statusKey } from '@/shared/ui/StatusBadge';
 import './projects.css';
@@ -337,17 +337,12 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
             count: documents,
           }));
 
-  // F318: a reading after an action that failed: the page keeps the old state, so it says so.
-  const stale = [projects, calendar, unarchiveState].find((query) => query.isRefetchError);
+  // F318: a reading after an action that failed. The layout says it about the list of projects.
+  const stale = [calendar, unarchiveState].find((query) => query.isRefetchError);
 
   return (
     <>
-      {stale !== undefined && (
-        <Stack gap="xs" mb="sm" data-lifecycle-stale="">
-          <Text size="sm">{t('projects.lifecycle.notReadAgain')}</Text>
-          <ErrorAlert error={stale.error} onRetry={() => void refresh()} />
-        </Stack>
-      )}
+      {stale !== undefined && <NotReadAgain error={stale.error} onRetry={() => void refresh()} />}
       {/* ✎ b29 AC-5: видалення проєкту обірвалось — видно всім, хто відкрив проєкт; продовжити може лише носій права. */}
       {project.purgeIncomplete != null && (
         <Alert color="statusError" mb="sm" data-purge-incomplete-banner="">

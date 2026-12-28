@@ -28,7 +28,7 @@ describe('texts of a return from the archive that runs as a job', () => {
       'jobs.kind.unarchiveProject': '',
       'jobs.unarchiveChecking': '',
       'jobs.unarchiveMarking': 'done,total',
-      'projects.lifecycle.notReadAgain': '',
+      'projects.notReadAgain': '',
       'projects.unarchiveReturn.started': '',
       'projects.unarchiveReturn.running': '',
       'projects.unarchiveReturn.runningHint': '',
