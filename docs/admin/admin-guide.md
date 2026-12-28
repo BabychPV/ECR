@@ -88,6 +88,7 @@ Known limitations (не цього циклу): (а) заборона, дода�
 | `Template.View` | | перегляд шаблонів і версій | TemplateAdm, DataEntry, Auditor, SysAdm |
 | `Template.Edit` | | редагування шаблонів, екран `/admin/templates` | TemplateAdm, SysAdm |
 | `Template.Publish` | | публікація версії шаблону | TemplateAdm, SysAdm |
+| `Template.Import` | | імпорт пакетів шаблонів | TemplateAdm, SysAdm |
 | `Registry.View` | | довідники, `/admin/registries`; потрібне для вибору запису довідника (Lookup) у шапці/комірці - PeriodAdm і BootstrapAdm його не мають за задумом (`D-454`), кому треба - видається View/DataEntry | TemplateAdm, DataEntry, Approver, Viewer, Auditor, RegistryDeleter, DocumentSupervisor, DocumentDeputy, SysAdm |
 | `Registry.EditData` | | записи довідників | SysAdm |
 | `Registry.EditDefinition` | | структура довідника (конструктор) | SysAdm |
@@ -123,6 +124,7 @@ Known limitations (не цього циклу): (а) заборона, дода�
 | `Calculation.ReopenSubjectPeriod` | | повернення затвердженого місяця потоку розрахунку в роботу | SysAdm |
 | `Report.ViewRegulatory` | | перелік проєктів без `Document.View`; екран зрізів прибрано 2026-11-24 (`D-609`), звіти будує SSRS | Approver, Viewer, ReportViewer, Auditor, SysAdm |
 | `Report.ViewCampaign` | так | огляд кампанії `/admin/campaign`: усі проєкти періоду без меж грантів | SysAdm |
+| `ReportDataset.View` / `Edit` / `Publish` | | перегляд, зміна й публікація наборів даних звітів | SysAdm |
 | `ReportDataset.PreviewData` | так | перегляд значень звітного набору | — |
 | `Integration.View` | | джерела даних (лише перегляд) | Auditor, SysAdm |
 | `Integration.Manage` | так | джерела, з'єднання, мапінг (`/admin/sources`, `/admin/mapping`) | SysAdm |
@@ -134,6 +136,7 @@ Known limitations (не цього циклу): (а) заборона, дода�
 | `Security.Simulate` | так | перегляд системи очима іншого користувача | SysAdm |
 | `System.ViewHealth` | | стан, задачі, узгодженість (`/admin/health`, `/admin/jobs`, `/admin/consistency`) | TemplateAdm, PeriodAdm, Auditor, SysAdm |
 | `System.RunJob` | так | ручний запуск системних задач, зокрема перевірки узгодженості; скасування й повтор ЧУЖИХ і системних задач (S-2, D-496) | SysAdm |
+| `System.ManageJobSchedules` | | розклад фонових задач | SysAdm |
 | `System.ManageLocalization` | | рядки інтерфейсу, `/admin/ui-strings` | SysAdm |
 | `System.ManageNotifications` | так | SMTP (панель «SMTP (outgoing mail)»), канали, правила й журнал доставок сповіщень, `/admin/notifications`; керує адресатами, паролем SMTP і секретами каналів | SysAdm |
 
