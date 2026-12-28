@@ -146,7 +146,7 @@ public sealed partial class MonthMirrorYearNumberTests
                 if (!ends)
                 {
                     Assert.Contains("err.ECR-DOC-4091.otherMonthBusy", answer, StringComparison.Ordinal);
-                    Assert.Contains("10.2026", JsonDocument.Parse(answer).RootElement.GetProperty("detail").GetString(), StringComparison.Ordinal);
+                    Assert.Contains("October 2026", JsonDocument.Parse(answer).RootElement.GetProperty("detail").GetString(), StringComparison.Ordinal);
                 }
 
                 Assert.Equal((Jan, s.RowKey, ends ? 10m : 8m), Assert.Single(await CalculatedAsync(s, "YF").ConfigureAwait(true)));
