@@ -17,6 +17,7 @@
         deploy-ecr.ps1                  ← sql\ і migration.sql ПОРУЧ — пакований режим:
         migration.sql                      dotnet ef і SDK на сервері не потрібні
         sql\*.sql                          (deploy-ecr.ps1, `$isPackagedSchema`)
+        migration-back.sql              ← повернення на попередню версію (operations-runbook.md, п. 9.1)
         verify-msi.ps1                  ← -IntegrityOnly: I1 (SHA-256) і I2 (підпис)
         QUICKSTART-FIRST-TEST.md        ← від нуля до першого входу + відомі обмеження
         docs\…                          ← install-guide, TESTER-HANDOVER, Гайд, адмін-доки,
@@ -32,6 +33,7 @@
       E04 migration.sql немає й dotnet-ef теж  E08 бракує документа набору
       E05 migration.sql не ідемпотентний       E09 самоперевірка готового zip не пройшла
       E10 немає приватних довідників Contract (LandPrivateData.Lib.ps1)
+      E11 migration-back.sql не зроблено або він прибирає не ті міграції
     Будь-яка з них — виняток і ненульовий код виходу; zip не лишається.
 
 .PARAMETER MsiDir
@@ -45,6 +47,9 @@
 .PARAMETER MigrationSql
     Готовий `dotnet ef migrations script --idempotent`. Не задано — скрипт
     генерує його сам (потрібні .NET SDK і dotnet-ef — на машині збірки, не на сервері).
+
+.PARAMETER MigrationBackSql
+    Готовий скрипт повернення (`MigrationBack.Lib.ps1`). Не задано — генерується так само, як migration.sql.
 
 .PARAMETER Commit
     Хеш коміту для BUNDLE-INFO.txt. Не задано — `git rev-parse HEAD`, якщо git є.
@@ -69,6 +74,7 @@ param(
     [Parameter(Mandatory)] [string] $MsiDir,
     [Parameter(Mandatory)] [ValidatePattern('^[0-9A-Za-z][0-9A-Za-z.\-]*$')] [string] $Version,
     [string] $MigrationSql,
+    [string] $MigrationBackSql,
     [string] $Commit,
     [string] $OutDir,
     [switch] $ExampleData
@@ -190,6 +196,18 @@ try {
     }
     Write-Host "migration.sql: ідемпотентний, останній крок $latest ($($migrationIds.Count) міграцій у дереві)." -ForegroundColor Green
 
+    # ── 2а. migration-back.sql: назад рівно до останньої міграції попередньої версії ──
+    . (Join-Path $PSScriptRoot 'MigrationBack.Lib.ps1')
+    try {
+        if ($MigrationBackSql) { Assert-MigrationBackSql -Path $MigrationBackSql -MigrationsDir $migSrc }
+        else {
+            $MigrationBackSql = Join-Path $work 'migration-back.sql'
+            New-MigrationBackSql -InfraProject $infraProj -MigrationsDir $migSrc -Output $MigrationBackSql
+        }
+        $backTo = Get-PreviousReleaseMigration $migSrc
+    }
+    catch { Stop-Bundle 'E11' $_.Exception.Message }
+
     # ── 3. SQL-скрипти: усе, що кличе deploy-ecr.ps1, має бути в наборі ──
     $sqlFiles = @(Get-ChildItem -LiteralPath $sqlSrc -Filter '*.sql' -File | Sort-Object Name)
     $deployText = [System.IO.File]::ReadAllText($deploy)
@@ -218,6 +236,7 @@ try {
     $entries['deploy-ecr.ps1'] = $deploy
     $entries['verify-msi.ps1'] = $verify
     $entries['migration.sql']  = (Resolve-Path -LiteralPath $MigrationSql).Path
+    $entries['migration-back.sql'] = (Resolve-Path -LiteralPath $MigrationBackSql).Path
     foreach ($f in $sqlFiles) { $entries["sql/$($f.Name)"] = $f.FullName }
     foreach ($k in $docs.Keys) { $entries[$docs[$k]] = Join-Path $root $k }
     foreach ($n in $notes) { $entries["docs/release-notes/$($n.Name)"] = $n.FullName }
@@ -256,6 +275,7 @@ try {
         "created_utc=$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))"
         "msi_sha256=$actual"
         "latest_migration=$latest"
+        "back_to_migration=$backTo"
         "sql_scripts=$($sqlFiles.Count)"
         "contract_data=$contractData"
         'start=QUICKSTART-FIRST-TEST.md'

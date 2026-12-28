@@ -184,7 +184,7 @@ setup\`) + `Ecr.msi` (з `artifacts\msi\en-US\`) — усі три в ОДНУ �
 
 **Набір для першого тестування** (A1-08, ✎ 2026-10-05) — zip без .exe майстра, той
 самий пакований розклад, що й payload `build-installer.ps1`: `Ecr.msi` + `.sha256`,
-`deploy-ecr.ps1`, ідемпотентний `migration.sql`, `sql\*.sql`, `verify-msi.ps1`,
+`deploy-ecr.ps1`, ідемпотентний `migration.sql`, `migration-back.sql`, `sql\*.sql`, `verify-msi.ps1`,
 `QUICKSTART-FIRST-TEST.md` і документи. Збирається з розпакованого артефакту CI `ecr-msi`:
 
 ```powershell
@@ -196,6 +196,12 @@ setup\`) + `Ecr.msi` (з `artifacts\msi\en-US\`) — усі три в ОДНУ �
 `migration.sql` не ідемпотентний чи не містить останньої міграції дерева, або бракує
 SQL-скрипта чи документа. На сервері — розділ 2.2, запуск `.\deploy-ecr.ps1` з кореня
 розпакованого набору (`sql\` і `migration.sql` поруч — SDK не потрібен).
+
+**Повернення на попередню версію.** Обидва скрипти збірки кладуть у пакет `migration-back.sql`: він прибирає з бази
+рівно ті міграції, яких попередня видана версія не має (коли й як його виконувати -
+[operations-runbook.md](../admin/operations-runbook.md), п. 9.1). `build-installer.ps1` лишає його ще й поруч з `.exe`:
+покладіть цей файл до копії бази. Останню міграцію попередньої версії названо в одному місці,
+`tools/previous-release-migration.txt`. Версію видано - запишіть туди її останню міграцію, перш ніж збирати наступну.
 
 Прапорці `-SkipPublish`/`-SkipWeb`, якщо потрібні лише частково —
 дивись `build-msi.ps1`/`rebuild-and-package-msi.ps1` напряму;
