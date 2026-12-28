@@ -254,8 +254,8 @@ public sealed class GetValidationResultHandler(
     }
 
     /// <summary>
-    /// F82: a number shared by the year is found by the check of each month, and it is one number: the newest finding stays, with the first month
-    /// whose sheet is not submitted - the page shows no findings of a submitted one. The months may stand on two versions of the template, where the
+    /// F82: a number shared by the year is found by the check of each month, and it is one number: the newest finding of the months whose sheet is not
+    /// submitted stays, with the first of them - the page shows no findings of a submitted one. The months may stand on two versions of the template, where the
     /// table and its sheet have other ids: they are compared by their codes, and a column that the move renamed by what the move has kept of it.
     /// </summary>
     /// <param name="documentId">Document.</param>
@@ -292,8 +292,9 @@ public sealed class GetValidationResultHandler(
         foreach (var found in shared)
         {
             var open = found.FindAll(m => !submitted.Contains((m.PeriodKey, SheetOf(UnitLimitIssues.SharedSheetOf(m.Message)!.Value))));
-            var first = (open.Count == 0 ? found : open).MinBy(m => m.PeriodKey)!;
-            kept.Add(new PeriodValidationMessage(found[0].Message with { TableDefId = first.Message.TableDefId, ColumnCode = first.Message.ColumnCode }, first.PeriodKey));
+            var shown = open.Count == 0 ? found : open;
+            var first = shown.MinBy(m => m.PeriodKey)!;
+            kept.Add(new PeriodValidationMessage(shown[0].Message with { TableDefId = first.Message.TableDefId, ColumnCode = first.Message.ColumnCode }, first.PeriodKey));
             dropped.UnionWith(found);
         }
 

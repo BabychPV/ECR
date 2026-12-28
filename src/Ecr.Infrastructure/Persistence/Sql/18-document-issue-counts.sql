@@ -111,9 +111,10 @@ BEGIN
                              THEN CHARINDEX(N',' + @issueRowsMarker, e.head) ELSE 0 END AS at) f;
 
     DECLARE @sheets TABLE (d bigint NOT NULL, p int NOT NULL, s int NOT NULL, e int NOT NULL, w int NOT NULL, ie int NOT NULL, iw int NOT NULL,
-                           se int NOT NULL, sw int NOT NULL, PRIMARY KEY (d, p, s));   -- se, sw: of them numbers shared by the year
-    INSERT INTO @sheets (d, p, s, e, w, ie, iw, se, sw)
-    SELECT q.d, q.p, m.s, m.e, m.w, m.ie, m.iw, ISNULL(m.se, 0), ISNULL(m.sw, 0)
+                           se int NOT NULL, sw int NOT NULL, id bigint NOT NULL,   -- se, sw: of them numbers shared by the year; id: the check
+                           PRIMARY KEY (d, p, s));
+    INSERT INTO @sheets (d, p, s, e, w, ie, iw, se, sw, id)
+    SELECT q.d, q.p, m.s, m.e, m.w, m.ie, m.iw, ISNULL(m.se, 0), ISNULL(m.sw, 0), q.id
     FROM @saved q
     JOIN @heads h ON h.d = q.d AND h.p = q.p
     CROSS APPLY OPENJSON(CASE WHEN q.counted = 1 THEN SUBSTRING(h.head, 2, q.rowsAt - 3) END, '$.IssueCounts.sheets') WITH (s int, e int, w int, ie int, iw int, se int, sw int) m
@@ -147,10 +148,11 @@ BEGIN
           AND (m.MessageKey IS NULL
                OR m.MessageKey NOT IN (SELECT g.value COLLATE DATABASE_DEFAULT FROM OPENJSON(@issueShortLivedGates) g));
 
-        INSERT INTO @sheets (d, p, s, e, w, ie, iw, se, sw)
+        INSERT INTO @sheets (d, p, s, e, w, ie, iw, se, sw, id)
         SELECT f.d, f.p, ISNULL(t.SheetDefId, 0), SUM(f.isError * f.n), SUM((1 - f.isError) * f.n),
-               SUM(f.isInput * f.isError), SUM(f.isInput * (1 - f.isError)), SUM(f.isShared * f.isError), SUM(f.isShared * (1 - f.isError))
+               SUM(f.isInput * f.isError), SUM(f.isInput * (1 - f.isError)), SUM(f.isShared * f.isError), SUM(f.isShared * (1 - f.isError)), MAX(q.id)
         FROM @findings f
+        JOIN @saved q ON q.d = f.d AND q.p = f.p
         LEFT JOIN cfg.TableDef t ON t.Id = f.t
         GROUP BY f.d, f.p, ISNULL(t.SheetDefId, 0);
     END;
@@ -457,14 +459,20 @@ BEGIN
         UNION ALL
         SELECT c.d, 0 AS errors, 0 AS warnings FROM @checks c
         UNION ALL
-        SELECT k.d, SUM(k.e - k.se - CASE WHEN l.d IS NULL THEN 0 ELSE k.ie END) + MAX(k.se),   -- shared by the year: once
-               SUM(k.w - k.sw - CASE WHEN l.d IS NULL THEN 0 ELSE k.iw END) + MAX(k.sw)
-        FROM @sheets k
-        LEFT JOIN cfg.SheetDef sh ON sh.Id = k.s   -- the months of a year may have two versions, each with its own id of the sheet
-        LEFT JOIN @locked l ON l.d = k.d AND l.p = k.p AND l.s = k.s AND l.copy = 0
-        WHERE ISNULL(l.yearly, 0) = 0
-          AND NOT EXISTS (SELECT 1 FROM @excluded h JOIN cfg.SheetDef s ON s.Id = k.s WHERE h.d = k.d AND h.code = s.Code AND h.copy = 0)
-        GROUP BY k.d, ISNULL(sh.Code, N'')
+        -- Numbers shared by the year: once, from the month with the most of them, of equal ones the last checked. Errors and warnings of ONE month:
+        -- two versions of the template may call the same number an error in one month and a warning in another.
+        SELECT z.d, SUM(z.e + CASE WHEN z.nr = 1 THEN z.se ELSE 0 END), SUM(z.w + CASE WHEN z.nr = 1 THEN z.sw ELSE 0 END)
+        FROM (SELECT k.d, k.se, k.sw,
+                     k.e - k.se - CASE WHEN l.d IS NULL THEN 0 ELSE k.ie END AS e,
+                     k.w - k.sw - CASE WHEN l.d IS NULL THEN 0 ELSE k.iw END AS w,
+                     -- the months of a year may have two versions, each with its own id of the sheet
+                     ROW_NUMBER() OVER (PARTITION BY k.d, ISNULL(sh.Code, N'') ORDER BY k.se + k.sw DESC, k.id DESC) AS nr
+              FROM @sheets k
+              LEFT JOIN cfg.SheetDef sh ON sh.Id = k.s
+              LEFT JOIN @locked l ON l.d = k.d AND l.p = k.p AND l.s = k.s AND l.copy = 0
+              WHERE ISNULL(l.yearly, 0) = 0
+                AND NOT EXISTS (SELECT 1 FROM @excluded h JOIN cfg.SheetDef s ON s.Id = k.s WHERE h.d = k.d AND h.code = s.Code AND h.copy = 0)) z
+        GROUP BY z.d
         UNION ALL
         SELECT g.d, 0, g.n FROM @waiting g
         UNION ALL

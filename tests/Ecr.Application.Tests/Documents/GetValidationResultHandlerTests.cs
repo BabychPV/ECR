@@ -109,7 +109,8 @@ public sealed class GetValidationResultHandlerTests
 
     /// <summary>
     /// January stands on one version of the template and February on the next: a number shared by the year is found under two ids of its table and is
-    /// one number. It is named with the first month whose sheet is not submitted, and with the table of that month.
+    /// one number. It is named with the first month whose sheet is not submitted, and with the table of that month. January calls it a warning and
+    /// February an error: the last check of a month that is not submitted decides, as in the list of documents.
     /// </summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
@@ -118,8 +119,10 @@ public sealed class GetValidationResultHandlerTests
     [InlineData(true, 202602, 23)]
     [InlineData(false, 202601, 13, "VolumeNew")]
     [InlineData(true, 202602, 23, "VolumeNew")]
+    [InlineData(false, 202601, 13, ColumnCode, true)]
+    [InlineData(true, 202602, 23, ColumnCode, true)]
     public async Task A_number_shared_by_the_year_is_named_once_when_the_months_have_two_versions(
-        bool januarySubmitted, int month, int table, string februaryColumn = ColumnCode)
+        bool januarySubmitted, int month, int table, string februaryColumn = ColumnCode, bool januaryLast = false)
     {
         int[] months = [202601, 202602];
         _user.Language.Returns("en");
@@ -145,7 +148,7 @@ public sealed class GetValidationResultHandlerTests
             _documents.GetTemplateVersionIdForPeriodAsync(DocumentId, key, Arg.Any<CancellationToken>()).Returns(versionId);
             router.GetDocumentAsync(DocumentId, new PeriodKey(key), Arg.Any<CancellationToken>())
                 .Returns(new MonthRoutingDocument(DocumentId, AccessBuilder.ProjectId, versionId));
-            var found = new ValidationMessage(ValidationSeverity.Error, UnitLimitIssues.RuleCode, "140 is not possible.", tableId, "row-1", code, false)
+            var found = new ValidationMessage(i == 0 ? ValidationSeverity.Warning : ValidationSeverity.Error, UnitLimitIssues.RuleCode, "140 is not possible.", tableId, "row-1", code, false)
             {
                 Params = new Dictionary<string, string>
                 {
@@ -153,7 +156,7 @@ public sealed class GetValidationResultHandlerTests
                 },
             };
             _results.GetLatestAsync(DocumentId, key, Arg.Any<CancellationToken>()).Returns(new ValidationSummary(
-                DocumentId, key, new DateTime(2026, 3, 1 + i, 8, 0, 0, DateTimeKind.Utc), 1, 0, 0, JsonSerializer.Serialize<ValidationMessage[]>([found])));
+                DocumentId, key, new DateTime(2026, 3, i == 0 && januaryLast ? 3 : 1 + i, 8, 0, 0, DateTimeKind.Utc), 1, 0, 0, JsonSerializer.Serialize<ValidationMessage[]>([found])));
         }
 
         _access.ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
@@ -183,6 +186,7 @@ public sealed class GetValidationResultHandlerTests
         var named = Assert.Single(year!.Messages);
         Assert.Equal(
             (month, table, januarySubmitted ? februaryColumn : ColumnCode), (named.PeriodKey, named.Message.TableDefId, named.Message.ColumnCode));
+        Assert.Equal(januaryLast && !januarySubmitted ? ValidationSeverity.Warning : ValidationSeverity.Error, named.Message.Severity);
         await paths.Received(februaryColumn == ColumnCode ? 0 : 1)
             .LineageAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<long?>(), Arg.Any<CancellationToken>());
 
