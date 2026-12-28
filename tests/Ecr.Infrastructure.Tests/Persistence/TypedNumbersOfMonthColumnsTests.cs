@@ -23,11 +23,12 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
     private static readonly DateTime At = new(2026, 11, 3, 0, 0, 0, DateTimeKind.Utc);
 
     /// <summary>
-    /// Twelve calls for one month each read about as much as one call for the year, and mark the same numbers. A mark is looked for by its cell,
-    /// not among all marks of the month, those of other documents too.
+    /// Twelve calls for one month each read as many entries of the journal as one call for the year, and mark the same numbers; the cells found are not read
+    /// again for each entry. A mark is looked for by its cell, not among all marks of the month, those of other documents too.
     /// </summary>
     /// <remarks>
-    /// Mutations: read the journal of the whole year for a month column; look for a mark without naming the key.
+    /// Mutations: read the journal of the whole year for a month column; look for a mark without naming the key; take the wanted codes from the found
+    /// cells inside the statement (17 million rows for 2,400 cells and 7,200 entries).
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -88,29 +89,48 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
             steps.TrueForAll(s => s is { Index: "PK_CellFormulaOverride", SoughtBy: "ColumnDefId, PeriodKey, TableRowId" }),
             "A mark is looked for by something else than its cell:\n" + string.Join('\n', steps));
 
-        var year = await PriceAsync([(202601, 202612)]);
-        var months = await PriceAsync([.. Enumerable.Range(202601, 12).Select(m => (m, m))]);
+        (int From, int To)[] asYear = [(202601, 202612)];
+        (int From, int To)[] byMonth = [.. Enumerable.Range(202601, 12).Select(m => (m, m))];
+        const int cells = 12 * rows;
+        Assert.Equal((cells, cells), (await MarksAsync(asYear), await MarksAsync(byMonth)));
 
-        Assert.Equal((12 * rows, 12 * rows), (year.Marks, months.Marks));
-        Assert.True(months.Pages < 2 * year.Pages, $"the year at once: {year.Pages} pages, month by month: {months.Pages}");
+        // Rows of the plans, not pages of the session: those hold what the server reads to compile, which differs between two runs.
+        // A plan may start from the twelve tables of the year and read the found cells once for each: that is twelve rows for a cell, whatever the number of
+        // cells. The defect read all found cells for each entry of the journal: 7,200 rows for a cell here.
+        const int readsOfAYear = 4 * 12;
+        foreach (var ranges in new[] { asYear, byMonth })
+        {
+            var read = await ReadAsync(ranges);
+            var told = $"{ranges.Length} calls:\n" + string.Join('\n', read.OrderByDescending(s => s.Rows).Take(12));
+            Assert.True(3 * cells == read.Where(s => s.Index == "IX_CellChange_Cell").Sum(s => s.Rows), "Each entry of the journal is read once. " + told);
+            Assert.True(read.Where(s => s.Table.StartsWith('@')).Sum(s => s.Rows) <= readsOfAYear * cells, "The tables of the command are read a few times for a cell. " + told);
+        }
 
-        async Task<(int Marks, long Pages)> PriceAsync((int From, int To)[] ranges)
+        async Task<List<PlanStep>> ReadAsync((int From, int To)[] ranges)
         {
             await using var transaction = await db.Database.BeginTransactionAsync();
-            var before = await PagesAsync();
+            var read = new List<PlanStep>();
+            foreach (var (from, to) in ranges)
+            {
+                read.AddRange(await StepsAsync(db, recorder, transaction, doc.ProjectId, from, to));
+            }
+
+            await transaction.RollbackAsync();
+            return read;
+        }
+
+        async Task<int> MarksAsync((int From, int To)[] ranges)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
             foreach (var (from, to) in ranges)
             {
                 await new FieldMapConversionStore(db, Router()).KeepHumanCellsOfReturnedMonthsAsync(doc.ProjectId, from, to, At, CancellationToken.None);
             }
 
-            var pages = await PagesAsync() - before;
             var marks = await db.CellFormulaOverrides.CountAsync(o => db.TableInstances.Any(i => i.Id == o.TableInstanceId && i.DocumentId == doc.DocumentId));
             await transaction.RollbackAsync();
-            return (marks, pages);
+            return marks;
         }
-
-        Task<long> PagesAsync()
-            => db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
     }
 
     /// <summary>
@@ -231,13 +251,17 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
     }
 
     /// <summary>The seeks and scans of the marks of March, from the actual plans of its commands. The transaction is left as it was.</summary>
-    private static async Task<List<PlanStep>> StepsOfMarchAsync(EcrDbContext db, PlanRecorder recorder, IDbContextTransaction transaction, int projectId)
+    private static Task<List<PlanStep>> StepsOfMarchAsync(EcrDbContext db, PlanRecorder recorder, IDbContextTransaction transaction, int projectId)
+        => StepsAsync(db, recorder, transaction, projectId, 202603, 202603);
+
+    private static async Task<List<PlanStep>> StepsAsync(
+        EcrDbContext db, PlanRecorder recorder, IDbContextTransaction transaction, int projectId, int from, int to)
     {
         // A savepoint is gone once the transaction was rolled back to it.
         await transaction.CreateSavepointAsync("recorded");
         recorder.Commands.Clear();
         recorder.IsOn = true;
-        await new FieldMapConversionStore(db, Router()).KeepHumanCellsOfReturnedMonthsAsync(projectId, 202603, 202603, At, CancellationToken.None);
+        await new FieldMapConversionStore(db, Router()).KeepHumanCellsOfReturnedMonthsAsync(projectId, from, to, At, CancellationToken.None);
         recorder.IsOn = false;
         await transaction.RollbackToSavepointAsync("recorded");
 

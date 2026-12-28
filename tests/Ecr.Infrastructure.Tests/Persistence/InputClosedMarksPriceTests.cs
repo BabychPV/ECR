@@ -19,7 +19,8 @@ public sealed class InputClosedMarksPriceTests(SqlServerFixture sql) : IClassFix
 {
     private const int ClosedMonths = 10;
 
-    /// <summary>One question about a document beside 90,000 entries of others.</summary>
+    /// <summary>One question about a document beside 60,000 entries of others.</summary>
+    /// <remarks>Not fewer: among 30,000 the server reads the whole journal as cheaply as the entries asked for. Not 90,000: the log of the database passed its limit.</remarks>
     /// <param name="ofMonth">Entries of each closed month.</param>
     /// <param name="approved">How many of the closed months are approved.</param>
     /// <param name="allowed">Pages of the statement and what the server adds to a session: about 580, 2,290 and 430 are read, 1,630, 9,500 and 13,000 before.</param>
@@ -112,7 +113,7 @@ public sealed class InputClosedMarksPriceTests(SqlServerFixture sql) : IClassFix
             INSERT INTO aud.StructureChange (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, NewJson, ChangedByUserId, CorrelationId)
             SELECT DATEADD(second, n.N * 60 + d.N, '20261105'), {document.TemplateVersionId}, N'SheetRecalc', {document.SheetDefId}, 0, N'RecalculatedAfterInputClosed', @json, 0,
                    CONCAT(N'sheet-recalc:', {document.DocumentId} + 1000000 + d.N, N':', {document.SheetDefId}, N':', {first} + n.N % 10)
-              FROM @n AS n CROSS JOIN @n AS d WHERE n.N <= 300 AND d.N <= 300;
+              FROM @n AS n CROSS JOIN @n AS d WHERE n.N <= 300 AND d.N <= 200;
 
             UPDATE STATISTICS aud.StructureChange;
             """);

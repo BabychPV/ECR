@@ -3151,7 +3151,7 @@ public sealed partial class DocumentVersionMigrationStore(
             INSERT @formulaTables (Id)
             SELECT o FROM @tableMap UNION SELECT n FROM @tableMap UNION SELECT t FROM @columnMap UNION SELECT t FROM @monthColumnMap;
 
-            -- The table of the formulas has no index by table: it is read once.
+            -- Sought by table (IX_FormulaDef_Table), or read once if the server finds that cheaper; either way no formula is compared with all others.
             DECLARE @formulas TABLE (Id int PRIMARY KEY, TableDefId int NOT NULL, Scope tinyint NOT NULL, ColumnDefId int NOT NULL, RowDefId int NOT NULL,
                                      IsDeleted bit NOT NULL);
             INSERT @formulas (Id, TableDefId, Scope, ColumnDefId, RowDefId, IsDeleted)

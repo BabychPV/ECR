@@ -359,12 +359,13 @@ Step 'Тести .NET' {
 # Security ≈ 185 с (лишається в core). Jobs ділиться за першою літерою класу: `Jobs.S*` + `Jobs.A*`
 # (≈ 414 с) проти решти (≈ 396 с). Три кроки + «Тести .NET» — взаємні заперечення одних і тих самих
 # префіксів (`~X` / `!~X`), тож тест не випадає й не дублюється; сторож `CiCoreShardsTests`.
+# 2026-12-28 (run 52234768838): S and A took 1,049 s, the rest 2,142 s and was cut off at 40 min. With R, C and N in part 2: 1,589 and 1,602 s.
 Step 'Тести Infrastructure (Jobs 1)' {
     if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
 
     & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
         --logger 'console;verbosity=normal' `
-        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.S&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.A'
+        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.S&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.A&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.R&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.C&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.N'
 }
 
 Step 'Тести Infrastructure (Jobs 2)' {
@@ -372,7 +373,7 @@ Step 'Тести Infrastructure (Jobs 2)' {
 
     & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
         --logger 'console;verbosity=normal' `
-        --filter '(FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.S|FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.A)'
+        --filter '(FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.S|FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.A|FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.R|FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.C|FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.N)'
 }
 
 Step 'Тести Infrastructure (Reporting)' {

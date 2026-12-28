@@ -126,6 +126,11 @@ public sealed partial class FieldMapConversionStore(
             ON o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = a.ColumnDefId
         OPTION (RECOMPILE);
 
+        -- The codes looked for, one row each, found by their key. As a subquery over @found they were left to the estimate of the server, which in some runs
+        -- read all found cells again for each entry of the journal.
+        DECLARE @wanted TABLE (Code nvarchar(200) NOT NULL PRIMARY KEY, N int NOT NULL);
+        INSERT @wanted (Code, N) SELECT f.Code, MIN(f.ColumnDefId) FROM @found AS f WHERE f.Marked = 0 GROUP BY f.Code;
+
         DECLARE @typed TABLE (DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, FromKey int NOT NULL,
                               Code nvarchar(200) NOT NULL, PeriodKey int NOT NULL, INDEX IX_typed CLUSTERED (DocumentId, TableDefId, RowKey, FromKey));
         INSERT @typed (DocumentId, TableDefId, RowKey, FromKey, Code, PeriodKey)
@@ -145,7 +150,8 @@ public sealed partial class FieldMapConversionStore(
                    AND i.PeriodKey BETWEEN f.FromKey AND f.ToKey
                   JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
                     ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = f.RowKey
-                  JOIN aud.CellChange AS c ON c.DocumentId = f.DocumentId AND c.TableRowId = r.Id
+                  -- The row first, then its entries: by the document alone the whole journal of the document was read again for each cell.
+                  JOIN aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId))) ON c.DocumentId = f.DocumentId AND c.TableRowId = r.Id
                   JOIN cfg.ColumnDef AS known ON known.Id = c.ColumnDefId
                   LEFT JOIN @name AS b
                     ON b.ProjectId = f.ProjectId AND {EntriesUnderCodesOfToday.CoversSql} AND (b.[Month] IS NULL OR b.[Month] = r.PeriodKey % 100)
@@ -154,11 +160,11 @@ public sealed partial class FieldMapConversionStore(
                               SELECT b.Code, CAST(b.Doubt AS int) WHERE b.Code IS NOT NULL) AS nm
                   -- A row has entries of all its columns: those of other codes are left out before they are sorted and numbered, by code.
                   -- They are numbered by N, which only this join knows: by the code itself the server may number all entries first and join later.
-                  JOIN (SELECT Code, MIN(ColumnDefId) AS N FROM @found WHERE Marked = 0 GROUP BY Code) AS wanted ON wanted.Code = nm.Code) AS n
+                  JOIN @wanted AS wanted ON wanted.Code = nm.Code) AS n
           JOIN @found AS kept
             ON kept.DocumentId = n.DocumentId AND kept.TableDefId = n.TableDefId AND kept.RowKey = n.RowKey AND kept.FromKey = n.FromKey
            AND kept.Code = n.Code AND kept.Marked = 0 AND (kept.IsMonth = 0 OR kept.PeriodKey = n.PeriodKey)
-          JOIN aud.CellChange AS lc
+          JOIN aud.CellChange AS lc WITH (FORCESEEK (PK_CellChange (ChangedAt, Id)))
             ON lc.ChangedAt = n.ChangedAt AND lc.Id = n.Id AND lc.PeriodKey = n.PeriodKey
          CROSS APPLY (SELECT CASE WHEN DATALENGTH(lc.NewValue) > 0 THEN 1 ELSE 0 END AS HasNumber,
                              CASE WHEN DATALENGTH(lc.NewValue) > 0 AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN 1 ELSE 0 END AS IsTyped) AS x
