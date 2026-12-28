@@ -26,7 +26,7 @@ import { InspectorResizeHandle } from './InspectorResizeHandle';
 import { SheetLog, type InspectorSheet, type SheetLogTarget } from './SheetLog';
 import './inspector.css';
 import { createPortal } from 'react-dom';
-import { useHeaderRow, useHeadSlot } from '../header/headSlots';
+import { headSlotRef, useHeaderRow, useHeadSlot } from '../header/headSlots';
 import { provenanceFrom, provenanceLines } from './cellProvenance';
 import { NoticeList, useNoticeCount } from '../notices/NoticeLine';
 import { useStatusRequests, type InspectorRequest } from '../notices/useOpenStatus';
@@ -665,6 +665,8 @@ function InspectorTriggers({
 
   const secondary = (
     <>
+      {/* Not a part of `extra`: a person without the discussion sees it too. */}
+      <span ref={headSlotRef.changes} style={{ display: 'contents' }} data-head-changes="" />
       {extra}
       <ActionIcon
         size="sm"

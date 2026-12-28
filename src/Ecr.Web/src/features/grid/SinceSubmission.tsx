@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, type JSX } from 'react';
+import { createPortal } from 'react-dom';
 import { Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 import type { DocumentTableDto } from '@/api/types';
+import { useHeadSlot } from '@/features/documents/header/headSlots';
 import { NoticeSlot } from '@/features/documents/notices/NoticeSlot';
 import { t } from '@/shared/i18n';
 import { requestCellNavigation } from './cellNavigation';
+import { SinceSubmissionButton } from './SinceSubmissionButton';
 import { sinceSubmissionKey } from './sinceSubmissionKey';
 import { publishSinceSubmission, sinceSubmissionCellKey, type ShowValue, type SinceSubmissionMark } from './sinceSubmissionMarks';
 
@@ -38,8 +41,8 @@ export interface SinceSubmissionProps {
 }
 
 /**
- * Which cells of the sheet aren't the submitted ones any more: marks for the grids, and one line above them with their number and
- * «Next changed cell» through all the tables of the sheet.
+ * Which cells of the sheet aren't the submitted ones any more: marks for the grids, and a button left of «Discussion» with their number
+ * and «Next changed cell» through all the tables of the sheet. In the full-screen table the button stands in the bar of the table.
  *
  * ⚠ Mounted only while something of the sheet is submitted (`SheetWorkspace`), and the answer isn't kept after that: a sheet returned
  * and submitted again must not show the frames of the earlier submission for a moment.
@@ -47,7 +50,7 @@ export interface SinceSubmissionProps {
 export default function SinceSubmission({ documentId, periodKey, tables }: SinceSubmissionProps): JSX.Element | null {
   const sheetDefId = tables[0]?.sheetDefId ?? 0;
   const sheetCopyId = tables[0]?.sheetCopyId ?? null;
-  // A failed read is said in the line of the number: silence would mean «nothing was changed after the submission».
+  // A failed read is said in the line above the tables, with its «Retry»: silence would mean «nothing was changed after the submission».
   const { data, dataUpdatedAt, errorUpdatedAt, isFetching, refetch } = useQuery({
     queryKey: sinceSubmissionKey(documentId, periodKey, sheetDefId, sheetCopyId),
     queryFn: () =>
@@ -60,6 +63,9 @@ export default function SinceSubmission({ documentId, periodKey, tables }: Since
     retry: (failures, error) => !answered(error) && failures < 2,
     refetchOnWindowFocus: false,
   });
+  const headPlace = useHeadSlot('changes');
+  const fullPlace = useHeadSlot('changesFull');
+  const place = fullPlace ?? headPlace;
   const cells = useMemo(() => (Array.isArray(data?.cells) ? data.cells : []), [data]);
 
   useEffect(() => {
@@ -131,25 +137,42 @@ export default function SinceSubmission({ documentId, periodKey, tables }: Since
     : t(more ? 'grid.sinceSubmission.atLeast' : 'grid.sinceSubmission.count', { count: String(cells.length) });
   const missing = notCompared === 0 ? null : t('grid.sinceSubmission.resultsNotCompared', { count: String(notCompared) });
 
+  const sentences = [cells.length > 0 || more ? count : null, missing].filter((text) => text !== null);
+
   return (
-    <NoticeSlot
-      id={`since-submission:${String(sheetDefId)}`}
-      priority={6}
-      tone="info"
-      text={cells.length === 0 && !more ? (missing ?? '') : count}
-      actions={cells.length === 0 ? [] : [{ label: t('grid.sinceSubmission.next'), run: next, testId: 'since-submission-next' }]}
-      testId="notice-since-submission"
-      data={{ 'data-since-submission-count': String(cells.length) }}
-    >
-      <div data-testid="since-submission-details">
-        {(cells.length > 0 || more) && <Text size="sm">{count}</Text>}
-        {missing !== null && <Text size="sm">{missing}</Text>}
-        {cells.length > 0 && (
-          <button type="button" className="ecr-full-btn" onClick={next} data-testid="since-submission-next">
-            {t('grid.sinceSubmission.next')}
-          </button>
+    <>
+      {place !== null &&
+        createPortal(
+          <SinceSubmissionButton
+            count={cells.length}
+            more={more}
+            sentences={sentences}
+            next={cells.length === 0 ? null : next}
+            // The full-screen table covers the inspector.
+            details={fullPlace === null}
+          />,
+          place,
         )}
-      </div>
-    </NoticeSlot>
+      <NoticeSlot
+        quiet
+        id={`since-submission:${String(sheetDefId)}`}
+        priority={6}
+        tone="info"
+        text={sentences.join(' ')}
+      >
+        <div data-testid="since-submission-details">
+          {sentences.map((text) => (
+            <Text key={text} size="sm">
+              {text}
+            </Text>
+          ))}
+          {cells.length > 0 && (
+            <button type="button" className="ecr-full-btn" onClick={next} data-testid="since-submission-next">
+              {t('grid.sinceSubmission.next')}
+            </button>
+          )}
+        </div>
+      </NoticeSlot>
+    </>
   );
 }

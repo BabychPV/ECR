@@ -6,7 +6,8 @@ import { axeViolations } from './axeRule';
 
 /**
  * fx-source-changed-cells-in-grid: on a submitted sheet the cells whose value isn't the submitted one any more have a frame; the line
- * above the table names the submitted value; «Next changed cell» goes to them; a return takes the frames away. Run on a stand: workflow
+ * above the table names the submitted value; their number stands in the header left of «Discussion» and takes no height from the table;
+ * «Next changed cell» goes to them; a return takes the frames away. Run on a stand: workflow
  * `e2e-stand` with `grep=sinceSubmission`.
  *
  * ⚠ The document, the submission and the return are real. The answer with changed cells is given by the test, because only a collection
@@ -133,13 +134,35 @@ test('changed cells of a submitted sheet: frame, submitted value, next, and noth
   const cell = (rowKey: string, submittedValue: string | null) => ({
     periodKey: world.january, tableCode: 'UNITS', rowKey, columnCode: 'M01', submittedValue, changedAt: '2026-01-15T08:00:00Z', source: 'SRC-A', isResult: false,
   });
+  let changed = false;
   await page.route((target) => target.pathname === url, (route) =>
-    route.fulfill({ json: { cells: [cell('UNIT_1', '12.4000000000000000'), cell('UNIT_3', null)], moreCells: false, resultsNotCompared: 0 } }));
+    route.fulfill({
+      json: changed ? { cells: [cell('UNIT_1', '12.4000000000000000'), cell('UNIT_3', null)], moreCells: false, resultsNotCompared: 0 } : real,
+    }));
 
-  for (const [width, scheme] of [[1366, 'light'], [1600, 'light'], [1366, 'dark']] as const) {
-    await page.setViewportSize({ width, height: 900 });
+  const button = page.getByTestId('since-submission-button');
+  const popover = page.getByTestId('since-submission-popover');
+  const grid = page.locator('revo-grid').first();
+  const top = async (): Promise<number> => (await grid.boundingBox())?.y ?? -1;
+  const open = async (): Promise<void> => {
     await page.goto(`/documents/${String(world.documentId)}?periodKey=${String(world.january)}`);
+    await expect(page.locator('[data-formula-bar]').first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('[data-discussion-trigger]')).toBeVisible({ timeout: 30_000 });
+  };
+
+  for (const [width, scheme] of [[1366, 'light'], [1600, 'light'], [1366, 'dark'], [1600, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    changed = false;
+    const answered = page.waitForResponse((response) => new URL(response.url()).pathname === url);
+    await open();
     await setScheme(page, scheme);
+    await answered;
+    await expect(button).toHaveCount(0);
+    const without = await top();
+    await page.screenshot({ path: path.join(Shots, `${String(width)}-${scheme}-nothing.png`) });
+
+    changed = true;
+    await open();
     await expect(framed(page)).toHaveCount(2, { timeout: 60_000 });
     // Painted, not only marked: the styles of the grid itself take the outline of a cell away.
     for (const cell of await framed(page).all()) {
@@ -147,16 +170,67 @@ test('changed cells of a submitted sheet: frame, submitted value, next, and noth
       await expect(cell).toHaveCSS('outline-width', '2px');
       await expect(cell).toHaveCSS('outline-color', scheme === 'dark' ? 'rgb(59, 201, 219)' : 'rgb(11, 114, 133)');
     }
-    await expect(page.getByText('Changed since the submission: 2', { exact: false }).first()).toBeVisible();
+
+    // The number is left of «Discussion», in its row and of its height; the table begins where it began without it.
+    await expect(button).toHaveText('2');
+    await expect(button).toHaveAttribute('aria-label', /^Changed since the submission: 2\./);
+    await expect(page.getByTestId('notice-since-submission')).toHaveCount(0);
+    await expect.poll(top, { message: 'the top of the table with the number and without it' }).toBe(without);
+    const [own, discussion] = [await button.boundingBox(), await page.locator('[data-discussion-trigger]').boundingBox()];
+    if (own === null || discussion === null) throw new Error('no box of the buttons');
+    expect(own.x + own.width).toBeLessThanOrEqual(discussion.x);
+    expect(own.height).toBe(discussion.height);
+    expect(own.y).toBe(discussion.y);
+    await page.screenshot({ path: path.join(Shots, `${String(width)}-${scheme}-closed.png`) });
+
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(popover).toContainText('Changed since the submission: 2');
+    expect(await axeViolations(page, 'color-contrast', '[data-testid="since-submission-popover"]')).toEqual([]);
+    await page.screenshot({ path: path.join(Shots, `${String(width)}-${scheme}-open.png`) });
+    await page.keyboard.press('Escape');
+    await expect(popover).toBeHidden();
+    await expect(button).toBeFocused();
+    expect(await axeViolations(page, 'color-contrast', '.ecr-head-header-tools')).toEqual([]);
 
     await page.getByTestId('since-submission-next').first().click();
     await expect(page.locator('[data-formula-bar-submitted]')).toHaveText('Submitted: 12.40');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'no page scroll sideways').toBe(true);
     expect(await axeViolations(page, 'color-contrast', '.ecr-doc-work')).toEqual([]);
-    await page.screenshot({ path: path.join(Shots, `${String(width)}-${scheme}.png`) });
+    await page.screenshot({ path: path.join(Shots, `${String(width)}-${scheme}-next.png`) });
   }
 
   await expect(framed(page).first()).toHaveAttribute('title', /Submitted: 12\.40/);
+
+  // The arrow goes on to the next cell without the popover; «Details» opens the Messages tab.
+  await page.getByTestId('since-submission-next').first().click();
+  await expect(page.locator('[data-formula-bar-submitted]')).toHaveText('Submitted: empty');
+  await button.click();
+  await page.getByTestId('since-submission-popover-details').click();
+  await expect(page.getByTestId('since-submission-details')).toContainText('Changed since the submission: 2');
+
+  // The full-screen table covers the header: the number stands in the bar of the table, and Esc closes the popover, not the table.
+  await page.goto(`/documents/${String(world.documentId)}?periodKey=${String(world.january)}&full=1`);
+  await expect(page.getByTestId('sheet-full-toggle')).toHaveAttribute('data-full', 'true', { timeout: 60_000 });
+  await button.click();
+  await expect(popover).toBeVisible();
+  await page.screenshot({ path: path.join(Shots, 'full-open.png') });
+  await page.keyboard.press('Escape');
+  await expect(popover).toBeHidden();
+  await expect(page.getByTestId('sheet-full-toggle')).toHaveAttribute('data-full', 'true');
+
+  // A person without the discussion, and a narrow window.
+  await page.route(/\/discussions\/summary/, (route) => route.fulfill({ status: 404, json: { status: 404, title: 'Not found' } }));
+  for (const width of [1366, 700]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/documents/${String(world.documentId)}?periodKey=${String(world.january)}`);
+    await expect(button).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('[data-discussion-trigger]')).toHaveCount(0);
+    await button.click({ trial: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'no page scroll sideways').toBe(true);
+    await page.screenshot({ path: path.join(Shots, `no-discussion-${String(width)}.png`) });
+  }
+  await page.setViewportSize({ width: 1600, height: 900 });
 
   await setScheme(page, 'light');
 
