@@ -65,22 +65,27 @@ public sealed partial class ReportViewYearComputedTests
 
     /// <summary>
     /// The columns have other codes too, and the source ends in August: the value of September is outside of it, whichever code the column is asked
-    /// by. The version before is one of a month each, so only the new codes stand in a year sheet.
+    /// by. The version before is one of a month each, so only the new codes stand in a year sheet. The shared column is entered, or it is a total of
+    /// the year, which a part of the year does not have.
     /// </summary>
     [Theory]
-    [InlineData("T", "SHARED", "N_M09")]
-    [InlineData("T", "SHARED2", "N2_M09")]
-    [InlineData("T2", "SHARED", "N_M09")]
-    [InlineData("T2", "SHARED2", "N2_M09")]
+    [InlineData("T", "SHARED", "N_M09", false)]
+    [InlineData("T", "SHARED2", "N2_M09", false)]
+    [InlineData("T2", "SHARED", "N_M09", false)]
+    [InlineData("T2", "SHARED2", "N2_M09", false)]
+    [InlineData("T", "SHARED", "N_M09", true)]
+    [InlineData("T", "SHARED2", "N2_M09", true)]
+    [InlineData("T2", "SHARED", "N_M09", true)]
+    [InlineData("T2", "SHARED2", "N2_M09", true)]
     [Trait("Requirement", "F326")]
-    public async Task Bounds_of_a_source_hold_for_a_month_column_under_both_of_its_codes(string asked, string shared, string september)
+    public async Task Bounds_of_a_source_hold_for_a_month_column_under_both_of_its_codes(string asked, string shared, string september, bool total)
     {
         try
         {
-            var (tpl, moved, _) = await RenamedTableAsync(layoutBefore: 0, movedFrom: 1, columnsToo: true);
+            var (tpl, moved, _) = await RenamedTableAsync(layoutBefore: 0, movedFrom: 1, columnsToo: true, sharedEntered: !total);
             var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, september, shared, from: 209901, to: 209908, table: asked);
 
-            Assert.Equal("1 rows, 11, -", await YearSumsAsync(view, moved));
+            Assert.Equal(total ? "1 rows, -, -" : "1 rows, 11, -", await YearSumsAsync(view, moved));
         }
         finally
         {
@@ -96,7 +101,8 @@ public sealed partial class ReportViewYearComputedTests
     }
 
     /// <summary>Two projects of one template: one moved from version 1 (table T) to version 2 (table T2) from a month on, one that stays.</summary>
-    private async Task<(string Template, long Moved, long Beside)> RenamedTableAsync(int layoutBefore, int movedFrom, bool columnsToo)
+    private async Task<(string Template, long Moved, long Beside)> RenamedTableAsync(
+        int layoutBefore, int movedFrom, bool columnsToo, bool sharedEntered = false)
     {
         var (templateId, tpl) = await NewTemplateAsync();
         var before = await AddMixedVersionAsync(templateId);
@@ -122,6 +128,11 @@ public sealed partial class ReportViewYearComputedTests
         var columnCodes = columnsToo
             ? $"UPDATE cfg.ColumnDef SET Code = N'SHARED2' WHERE Id = {after.Cols["SHARED"]}; UPDATE cfg.ColumnDef SET Code = N'N2_M09' WHERE Id = {after.Cols["N_M09"]};"
             : string.Empty;
+        if (sharedEntered)
+        {
+            columnCodes += $" UPDATE cfg.FormulaDef SET IsDeleted = 1 WHERE ColumnDefId = {after.Cols["SHARED"]};";
+        }
+
         var pairs = string.Join('\n', before.Cols.Select(c =>
             $"INSERT INTO cfg.ColumnRename (FromColumnDefId, ToColumnDefId, IsLegacyGlobal) VALUES ({c.Value}, {after.Cols[c.Key]}, 0); "
             + $"INSERT INTO cfg.ColumnRenameProject (FromColumnDefId, ToColumnDefId, ProjectId) VALUES ({c.Value}, {after.Cols[c.Key]}, {projectId});"));
