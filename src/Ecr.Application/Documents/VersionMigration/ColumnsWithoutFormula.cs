@@ -11,7 +11,7 @@ namespace Ecr.Application.Documents.VersionMigration;
 /// <param name="SourceColumnDefId">Column of the source version.</param>
 /// <param name="TargetColumnDefId">Column of the target version.</param>
 /// <param name="Month">The only month (1..12) whose numbers go to this column; 0 - every month.</param>
-/// <param name="OnceForYear">The target version shows its number in all months of the year.</param>
+/// <param name="OnceForYear">The target version shows its number in all months of the year (in a project of months, <see cref="ColumnsWithoutFormula.OfProjectAsync"/>).</param>
 /// <param name="AllRows">A formula of the column filled every row: <paramref name="Rows"/> are the exceptions. Otherwise they are the only rows.</param>
 /// <param name="Rows">Keys of rows.</param>
 public sealed record ColumnWithoutFormula(
@@ -134,6 +134,18 @@ internal static class ColumnsWithoutFormula
 
         return found;
     }
+
+    /// <summary>
+    /// The columns as a project has them. <see cref="ColumnWithoutFormula.OnceForYear"/> is what the layout says, and only a project of months keeps a number once
+    /// for the year: every quarter has its own, and another quarter that is approved holds nothing (F308, as <c>rpt.fn_OtherMonthOwns</c>).
+    /// </summary>
+    /// <param name="columns">Columns.</param>
+    /// <param name="periodKind">Asks for the kind of the periods, only when it matters; <c>null</c> - months.</param>
+    public static async Task<IReadOnlyList<ColumnWithoutFormula>> OfProjectAsync(
+        IReadOnlyList<ColumnWithoutFormula> columns, Func<Task<PeriodKind?>> periodKind)
+        => columns.Any(c => c.OnceForYear) && await periodKind().ConfigureAwait(false) is not (null or PeriodKind.Monthly)
+            ? [.. columns.Select(c => c with { OnceForYear = false })]
+            : columns;
 
     /// <summary>One item for a column of the source version: how many numbers go, and in which months.</summary>
     /// <param name="counts">Numbers by column and month.</param>

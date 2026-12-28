@@ -11,7 +11,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// </summary>
 /// <remarks>
 /// The rules are those of the live tables (<see cref="PermitHistoryUsage"/>): a deleted row uses nothing, and a permit of the history of a row
-/// is used where the row stands in a month in which the permit is in force, whatever template version the month is on. The archive has no index by entry: a question scans the compressed
+/// is used where the row stands in a month in which the permit is in force, whatever template version the month is on. A part
+/// belongs to the period of its number (F308). The archive has no index by entry: a question scans the compressed
 /// column of the entries, so a caller asks once for all its entries.
 /// </remarks>
 internal static class ArchivedEntryUsage
@@ -83,8 +84,9 @@ internal static class ArchivedEntryUsage
                      UNION
                     SELECT CAST(e.Id AS bigint), p.DocumentId
                       FROM e
-                      JOIN arc.CellPermitPart AS p ON p.RegistryEntryId = e.Id
-                      JOIN arc.TableInstance AS i ON i.PeriodKey = p.PeriodKey AND i.DocumentId = p.DocumentId
+                      JOIN rpt.fn_ArchivedParts() AS p ON p.RegistryEntryId = e.Id
+                     CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
+                      JOIN arc.TableInstance AS i ON i.PeriodKey = h.PeriodKey AND i.DocumentId = p.DocumentId
                                                  AND ISNULL(i.SheetCopyId, 0) = ISNULL(p.SheetCopyId, 0) AND {{TableIn}} p.ColumnDefId)
                       JOIN arc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = p.RowKey AND r.IsDeleted = 0
                      UNION
@@ -104,7 +106,23 @@ internal static class ArchivedEntryUsage
                     tables, JsonSerializer.Serialize(entryIds)))
                 .ToListAsync(ct);
 
+    /// <summary>A part <c>q</c> of the same month and permit that <see cref="PermitHistoryUsage.LiveParts"/> finds; which one is said after it.</summary>
+    private const string LivePart = $$"""
+        SELECT 1
+                              FROM doc.CellPermitPart AS q
+                              JOIN doc.TableInstance AS i ON i.PeriodKey = h.PeriodKey AND i.DocumentId = q.DocumentId
+                                                         AND ISNULL(i.SheetCopyId, 0) = ISNULL(q.SheetCopyId, 0) AND {{TableIn}} q.ColumnDefId)
+                              JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = q.RowKey AND r.IsDeleted = 0
+                             WHERE q.PeriodKey = p.PeriodKey AND q.RegistryEntryId = {1}
+        """;
+
     /// <summary>{0} the pairs of <see cref="TableIn"/>, {1} entry, {2} projects as JSON or NULL for all, {3} month or NULL for all.</summary>
+    /// <remarks>
+    /// F308: while a month is in both places (a move that failed, a return that runs or was cut off) a cell or part the live question finds is not a place of the
+    /// archive, else it would be counted and listed twice. A part is known by its Id, as a move copies it and the repair at start may change the table and column
+    /// of the live one, or by its address, as a return gives it a new Id. Two questions and not an OR, so that each is a search in an index. A copy that names
+    /// another permit is a use of its own.
+    /// </remarks>
     private const string Places = $$"""
         (SELECT CAST(0 AS bit) AS IsPart, c.TableRowId AS Id, i.DocumentId, c.PeriodKey, i.TableDefId, r.RowKey, r.Ordinal, c.ColumnDefId,
                 CAST(NULL AS date) AS ValidFrom
@@ -112,13 +130,23 @@ internal static class ArchivedEntryUsage
            JOIN arc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId AND r.IsDeleted = 0
            JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
           WHERE c.ValueRegistryEntryId = {1} AND ({3} IS NULL OR c.PeriodKey = {3})
+            AND NOT EXISTS (SELECT 1
+                              FROM doc.CellValue AS q
+                              JOIN doc.TableRow AS l ON l.PeriodKey = q.PeriodKey AND l.Id = q.TableRowId AND l.IsDeleted = 0
+                             WHERE q.PeriodKey = c.PeriodKey AND q.TableRowId = c.TableRowId AND q.ColumnDefId = c.ColumnDefId
+                               AND q.ValueRegistryEntryId = {1})
           UNION ALL
-         SELECT CAST(1 AS bit), p.Id, p.DocumentId, p.PeriodKey, p.TableDefId, p.RowKey, r.Ordinal, p.ColumnDefId, p.DayFrom
-           FROM arc.CellPermitPart AS p
-           JOIN arc.TableInstance AS i ON i.PeriodKey = p.PeriodKey AND i.DocumentId = p.DocumentId
+         SELECT CAST(1 AS bit), p.Id, p.DocumentId, h.PeriodKey, p.TableDefId, p.RowKey, r.Ordinal, p.ColumnDefId, p.DayFrom
+           FROM rpt.fn_ArchivedParts() AS p
+          CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
+           JOIN arc.TableInstance AS i ON i.PeriodKey = h.PeriodKey AND i.DocumentId = p.DocumentId
                                       AND ISNULL(i.SheetCopyId, 0) = ISNULL(p.SheetCopyId, 0) AND {{TableIn}} p.ColumnDefId)
            JOIN arc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = p.RowKey AND r.IsDeleted = 0
-          WHERE p.RegistryEntryId = {1} AND ({3} IS NULL OR p.PeriodKey = {3})) AS u
+          WHERE p.RegistryEntryId = {1} AND ({3} IS NULL OR h.PeriodKey = {3})
+            AND NOT EXISTS ({{LivePart}} AND q.Id = p.Id)
+            AND NOT EXISTS ({{LivePart}} AND q.DocumentId = p.DocumentId AND q.TableDefId = p.TableDefId
+                               AND (q.SheetCopyId = p.SheetCopyId OR (q.SheetCopyId IS NULL AND p.SheetCopyId IS NULL))
+                               AND q.RowKey = p.RowKey AND q.ColumnDefId = p.ColumnDefId AND q.PartNo = p.PartNo)) AS u
           JOIN doc.Document AS d ON d.Id = u.DocumentId
            AND ({2} IS NULL OR d.ProjectId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({2}) AS j))
         """;

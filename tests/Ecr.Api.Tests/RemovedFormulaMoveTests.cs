@@ -78,6 +78,30 @@ public sealed partial class RemovedFormulaMoveTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>F308: in a project of quarters every quarter keeps its own number in a year layout too, so another one that is approved or closed holds nothing.</summary>
+    [Theory]
+    [InlineData(PeriodKind.Monthly, Month.OtherApproved, false)]
+    [InlineData(PeriodKind.Quarterly, Month.OtherApproved, true)]
+    [InlineData(PeriodKind.Quarterly, Month.OtherClosed, true)]
+    [InlineData(PeriodKind.Quarterly, Month.Approved, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F308")]
+    public async Task Another_quarter_does_not_hold_the_number_of_a_quarter(PeriodKind kind, Month month, bool goes)
+    {
+        var approved = month is Month.Approved or Month.OtherApproved;
+        var s = await _moves.ArrangeAsync(
+            DocumentVersionMigrationTests.Target.OnlyLabels, submitted: approved, publishTarget: false, approved: approved).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await HoldAsync(db, s, month).ConfigureAwait(true);
+        await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET PeriodKind = {(byte)kind} WHERE Id = {s.Doc.ProjectId}").ConfigureAwait(true);
+        await PublishAsync(db, s, FormulaScope.Column, stays: false, yearLayout: true).ConfigureAwait(true);
+
+        var (named, left, journal) = await MoveAsync(s).ConfigureAwait(true);
+
+        Assert.Equal((goes, goes ? null : 42m, goes ? 1 : 0), (named is not null, left, journal));
+    }
+
     /// <summary>Puts the month that holds the numbers into its state; an approval of the scenario is of the month with the numbers.</summary>
     private async Task HoldAsync(Ecr.Infrastructure.Persistence.EcrDbContext db, DocumentVersionMigrationTests.Scenario s, Month month)
     {

@@ -48,7 +48,11 @@ public sealed partial class UnlockedMonthRecalculation
         foreach (var version in versions.OfType<int>())
         {
             var snapshot = await metadata.GetAsync(version, ct).ConfigureAwait(false);
-            columns.AddRange((await UnfilledColumns.OfAsync(metadata, overrides, snapshot, ct).ConfigureAwait(false)).Select(c => (!snapshot.WorkflowNone, c)));
+            var unfilled = await UnfilledColumns
+                .OfAsync(
+                    metadata, overrides, snapshot,
+                    async () => (await periods.FindProjectAsync(scope.ProjectId, ct).ConfigureAwait(false))?.PeriodKind, ct).ConfigureAwait(false);
+            columns.AddRange(unfilled.Select(c => (!snapshot.WorkflowNone, c)));
         }
 
         if (columns.Count == 0)

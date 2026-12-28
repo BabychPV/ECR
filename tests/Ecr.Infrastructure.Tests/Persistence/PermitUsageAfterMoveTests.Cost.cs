@@ -105,7 +105,12 @@ public sealed partial class PermitUsageAfterMoveTests
         int[] projects = [w.ProjectId];
         var documents = w.Documents.Count;
         yield return ("where used, all months", 17, async db =>
-            Assert.Equal(documents, (await new PermitStore(db).FindUsagesAsync(w.Before, projects, null, 50, none)).Usage.DocumentCount));
+        {
+            var usage = (await new PermitStore(db).FindUsagesAsync(w.Before, projects, null, 50, none)).Usage;
+
+            // A segment and a part for each document. The month of the part is in both places, the part itself in the live table: it counts once (F308).
+            Assert.Equal((documents, 2 * documents), (usage.DocumentCount, usage.HistoryLinkCount));
+        });
         yield return ("where used, a month before the move", 17, async db =>
             Assert.Equal(documents, (await new PermitStore(db).FindUsagesAsync(w.Before, projects, Months[2], 50, none)).Usage.DocumentCount));
         yield return ("documents of permits", 6, async db =>

@@ -1050,7 +1050,7 @@ public sealed partial class RecalculationService(
 
         // P61: only a full pass of a month empties what no formula gives any more. A submission holds its sheet and leaves the numbers as they are.
         var unfilled = dirty is null && crossPeriodSources is null && copyPass is null && heldSheet is null
-            ? (await ColumnsWithoutFormulaAsync(snapshot, ct).ConfigureAwait(false))
+            ? (await ColumnsWithoutFormulaAsync(instance.DocumentId, snapshot, ct).ConfigureAwait(false))
                 .Where(c => tables.GetValueOrDefault(snapshot.ColumnsById[c.TargetColumnDefId].TableDefId) is { } table
                             && table.SheetDefId == (sheetDefId ?? copyScope?.SheetDefId ?? table.SheetDefId)
                             && ownedElsewhere?.GetValueOrDefault(table.Id)?.Contains(c.TargetColumnDefId) != true)

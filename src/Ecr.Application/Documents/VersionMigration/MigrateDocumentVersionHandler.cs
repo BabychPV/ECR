@@ -1634,7 +1634,9 @@ public sealed class MigrateDocumentVersionHandler(
         var fillers = columns.Count == 0
             ? ColumnFillers.None
             : await store.ReadFillersAsync([.. columns.Select(c => c.TargetColumnDefId)], ct).ConfigureAwait(false);
-        columns = [.. columns.Where(c => !fillers.Totals.Contains(c.TargetColumnDefId) && fillers.Results.Contains(c.TargetColumnDefId) == ofResults)];
+        columns = await ColumnsWithoutFormula.OfProjectAsync(
+            [.. columns.Where(c => !fillers.Totals.Contains(c.TargetColumnDefId) && fillers.Results.Contains(c.TargetColumnDefId) == ofResults)],
+            async () => (await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false))?.PeriodKind).ConfigureAwait(false);
         if (columns.Count == 0)
         {
             return false;
@@ -2116,7 +2118,8 @@ public sealed class MigrateDocumentVersionHandler(
                 scope.DocumentIds.ToHashSet());
 
         // Asked once for the marks and for the numbers without a formula below; without either nothing is asked.
-        var withoutFormula = ColumnsWithoutFormula.Of(from, to, plan);
+        var withoutFormula = await ColumnsWithoutFormula.OfProjectAsync(
+            ColumnsWithoutFormula.Of(from, to, plan), () => periods.FindPeriodKindAsync(documentId, ct)).ConfigureAwait(false);
         var fillers = marks.Count == 0 && withoutFormula.Count == 0
             ? ColumnFillers.None
             : await store.ReadFillersAsync(

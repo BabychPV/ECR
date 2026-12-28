@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/ArchivedEntryUsageTests.States.cs
 using Ecr.Application.Common;
+using Ecr.Application.Permits.Dto;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -37,6 +38,72 @@ public sealed partial class ArchivedEntryUsageTests
         Assert.True(
             states.All(s => s.Answer.Length == 0),
             string.Join("\n", states.Where(s => s.Answer.Length > 0).Select(s => $"{s.State}: {s.Answer}")));
+    }
+
+    /// <summary>
+    /// F308: "Where used" names a cell and a part once in every state, also where a return has written the live part under a new Id and the archive is not emptied.
+    /// Where the two copies name different permits, each permit keeps its place.
+    /// </summary>
+    /// <remarks>Mutation: compare the parts by Id only, or leave out the permit - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F308")]
+    public async Task Where_used_names_a_place_once_while_the_year_is_moved_or_given_back()
+    {
+        var used = await ArrangeAsync();
+        var differed = 0;
+
+        var states = await new ArchivedYearStates(sql.ConnectionString, used.Document).AskInEachAsync(async () =>
+        {
+            var answer = $"cell {await PlacesAsync(used, used.InCell)}, part {await PlacesAsync(used, used.InPart)}";
+            if (await NameLiveAsync(used, used.InHistory, used.InHistory) == 0)
+            {
+                return answer;
+            }
+
+            differed++;
+            try
+            {
+                return $"{answer}; other permits: cell {await PlacesAsync(used, used.InCell)}, part {await PlacesAsync(used, used.InPart)}, "
+                    + $"live {await PlacesAsync(used, used.InHistory)}";
+            }
+            finally
+            {
+                await NameLiveAsync(used, used.InCell, used.InPart);
+            }
+        });
+
+        // Cells, then the history: the live permit has the segment of its row beside the part.
+        const string Once = "cell (1, 0, 1, 0), part (0, 1, 0, 1)";
+        const string Differ = Once + "; other permits: cell (1, 0, 1, 0), part (0, 1, 0, 1), live (1, 2, 1, 2)";
+        Assert.True(
+            states.All(s => s.Answer == Once || s.Answer == Differ), string.Join("\n", states.Select(s => $"{s.State}: {s.Answer}")));
+        Assert.Equal(2, differed);
+    }
+
+    /// <summary>The numbers of cells and of entries of the history, then how many of each are listed.</summary>
+    private async Task<(int Cells, int History, int ListedCells, int ListedHistory)> PlacesAsync(Used used, long permit)
+    {
+        await using var db = sql.CreateContext();
+        var usage = (await new PermitStore(db).FindUsagesAsync(permit, [used.Document.ProjectId], null, 10, CancellationToken.None)).Usage;
+        return (usage.LinkCount, usage.HistoryLinkCount, usage.Items.Count(i => i.Kind == PermitUsageKinds.Cell),
+            usage.Items.Count(i => i.Kind == PermitUsageKinds.History));
+    }
+
+    /// <summary>The permits of the live cell and part, only where the archive has the part as well; the answer is the number of changed rows.</summary>
+    private async Task<int> NameLiveAsync(Used used, long cell, long part)
+    {
+        await using var db = sql.CreateContext();
+        return Math.Max(0, await db.Database.ExecuteSqlAsync($"""
+            IF EXISTS (SELECT 1 FROM arc.CellPermitPart AS a JOIN doc.CellPermitPart AS p ON p.PeriodKey = a.PeriodKey AND p.DocumentId = a.DocumentId
+                        WHERE a.PeriodKey = {Period} AND a.DocumentId = {used.Document.DocumentId})
+            BEGIN
+                UPDATE doc.CellValue SET ValueRegistryEntryId = {cell}
+                 WHERE PeriodKey = {Period} AND TableRowId = {used.Document.RowIds[0]} AND ColumnDefId = {used.Document.ColumnDefIds[1]};
+                UPDATE doc.CellPermitPart SET RegistryEntryId = {part} WHERE PeriodKey = {Period} AND DocumentId = {used.Document.DocumentId};
+            END;
+            """));
     }
 
     /// <summary>What each check finds; <c>Exact</c> are the numbers of documents, which a copy must not double.</summary>

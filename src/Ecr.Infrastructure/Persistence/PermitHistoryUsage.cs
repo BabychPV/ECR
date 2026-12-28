@@ -164,18 +164,25 @@ internal static class PermitHistoryUsage
     }
 
     /// <summary>Частини поділених місяців, чий рядок у цьому місяці не видалено.</summary>
-    /// <remarks>A split window opened in a later month writes the parts of an older one with the ids of its own version.</remarks>
+    /// <remarks>
+    /// A split window opened in a later month writes the parts of an older one with the ids of its own version. F308: <c>PeriodKey</c> of the answer is the period
+    /// that keeps the number, as for a cell; the key the parts are stored under may be a month the project does not have (<c>rpt.fn_PeriodOfParts</c>).
+    /// </remarks>
     public static IQueryable<CellPermitPart> LiveParts(EcrDbContext db, string tables)
-    {
-        var pairs = Pairs(db, tables);
-        return db.CellPermitParts.AsNoTracking().Where(p =>
-            db.TableInstances.Any(ti =>
-                ti.PeriodKeyValue == p.PeriodKeyValue && ti.DocumentId == p.DocumentId && ti.SheetCopyId == p.SheetCopyId
-                && pairs.Any(t => t.ColumnDefId == p.ColumnDefId && t.TableDefId == ti.TableDefId)
-                && db.TableRows.Any(r =>
-                    r.PeriodKeyValue == ti.PeriodKeyValue && r.TableInstanceId == ti.Id
-                    && r.RowKeyValue == p.RowKey && !r.IsDeleted)));
-    }
+        => db.CellPermitParts.FromSql($"""
+                SELECT p.Id, h.PeriodKey, p.DocumentId, p.TableDefId, p.SheetCopyId, p.RowKey, p.ColumnDefId, p.PartNo, p.RegistryEntryId, p.DayFrom, p.DayTo,
+                       p.ValueNumeric, p.MethodologyId, p.OutputCode, p.SubstanceEntryId
+                  FROM doc.CellPermitPart AS p
+                 CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
+                 WHERE EXISTS (SELECT 1
+                                 FROM doc.TableInstance AS i
+                                 JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = p.RowKey AND r.IsDeleted = 0
+                                WHERE i.PeriodKey = h.PeriodKey AND i.DocumentId = p.DocumentId
+                                  AND (i.SheetCopyId = p.SheetCopyId OR (i.SheetCopyId IS NULL AND p.SheetCopyId IS NULL))
+                                  AND i.TableDefId IN (SELECT t.TableDefId FROM OPENJSON({tables}) WITH (ColumnDefId int, TableDefId int) AS t
+                                                        WHERE t.ColumnDefId = p.ColumnDefId))
+                """)
+            .AsNoTracking();
 
     /// <summary>A column of the permit history and a table that holds it in one of the template versions.</summary>
     internal sealed record ColumnTable(int ColumnDefId, int TableDefId);

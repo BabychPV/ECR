@@ -791,7 +791,7 @@ public sealed partial class DocumentCellsByPermitViewTests(SqlServerFixture sql)
         return rowId;
     }
 
-    private async Task CellAsync(int tableId, long rowId, int columnId, decimal? value = null, long? permit = null, bool calculated = false)
+    private async Task CellAsync(int tableId, long rowId, int columnId, decimal? value = null, long? permit = null, bool calculated = false, int period = Period)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
@@ -799,7 +799,7 @@ public sealed partial class DocumentCellsByPermitViewTests(SqlServerFixture sql)
         command.CommandText =
             "INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, ValueRegistryEntryId, IsCalculated) "
             + "VALUES (@p, @r, @c, @t, @v, @e, @calc)";
-        command.Parameters.AddWithValue("@p", Period);
+        command.Parameters.AddWithValue("@p", period);
         command.Parameters.AddWithValue("@r", rowId);
         command.Parameters.AddWithValue("@c", columnId);
         command.Parameters.AddWithValue("@t", tableId);

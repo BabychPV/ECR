@@ -57,8 +57,8 @@ public sealed partial class DocumentVersionMigrationTests
         await db.Projects.Where(p => p.Id == s.Doc.ProjectId).ExecuteUpdateAsync(u => u.SetProperty(p => p.PeriodKind, kind));
     }
 
-    /// <summary>The first column of numbers of a draft version becomes the one of January; a published version takes no such change any more.</summary>
-    private async Task MakeMonthColumnAsync(int versionId, bool publish = false)
+    /// <summary>The first column of numbers of a draft version becomes the one of a month; a published version takes no such change any more.</summary>
+    private async Task MakeMonthColumnAsync(int versionId, bool publish = false, byte month = 1)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var column = await (
@@ -69,7 +69,7 @@ public sealed partial class DocumentVersionMigrationTests
                 orderby c.Ordinal
                 select c)
             .FirstAsync();
-        column.SetMonth(true, 1);
+        column.SetMonth(true, month);
         await db.SaveChangesAsync();
         if (publish)
         {
