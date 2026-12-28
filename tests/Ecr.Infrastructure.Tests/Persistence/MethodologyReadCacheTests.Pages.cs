@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Xunit;
 
@@ -39,11 +40,15 @@ public sealed partial class MethodologyReadCacheTests
             await statistics.ExecuteNonQueryAsync();
         }
 
-        // The first answer pays for the plan.
-        Assert.Equal(2, (await RevisionsAsync(connection, transaction, own)).Rows);
-        var before = await ReadsAsync(connection, transaction);
-        Assert.Equal(2, (await RevisionsAsync(connection, transaction, own)).Rows);
-        var pages = await ReadsAsync(connection, transaction) - before;
+        var (pages, _) = await PagesOf.SmallestAsync(
+            connection,
+            async () =>
+            {
+                var rows = (await RevisionsAsync(connection, transaction, own)).Rows;
+                Assert.Equal(2, rows);
+                return rows;
+            },
+            transaction);
 
         await using (var on = Command(connection, transaction, "SET STATISTICS XML ON"))
         {
@@ -157,12 +162,6 @@ public sealed partial class MethodologyReadCacheTests
         }
 
         return (rows, await reader.NextResultAsync() && await reader.ReadAsync() ? XDocument.Parse(reader.GetString(0)) : null);
-    }
-
-    private static async Task<long> ReadsAsync(SqlConnection connection, SqlTransaction transaction)
-    {
-        await using var command = Command(connection, transaction, "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID");
-        return Convert.ToInt64(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
     }
 
     private static SqlCommand Command(SqlConnection connection, SqlTransaction transaction, string text)

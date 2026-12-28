@@ -449,13 +449,11 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
 
     private static async Task<long> PagesAsync(EcrDbContext db, Func<Task> ask)
     {
-        await ask();
-        var before = await ReadsAsync();
-        await ask();
-        return await ReadsAsync() - before;
-
-        Task<long> ReadsAsync()
-            => db.Database.SqlQueryRaw<long>("SELECT logical_reads AS [Value] FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+        return (await PagesOf.SmallestAsync(db, async () =>
+        {
+            await ask();
+            return true;
+        })).Pages;
     }
 
     private static async Task<long> FirstAsync(EcrDbContext db, string text, int column, SqlParameter[] parameters, int result)

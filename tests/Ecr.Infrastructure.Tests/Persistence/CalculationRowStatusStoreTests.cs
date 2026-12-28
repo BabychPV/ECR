@@ -378,23 +378,15 @@ public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
                  WHERE n.N >= {from} AND n.N <= {to}
                 """);
 
-        // The least of three after the first, which makes the plan.
         async Task<long> PagesAsync()
-        {
-            var least = long.MaxValue;
-            for (var i = 0; i < 4; i++)
+            => (await PagesOf.SmallestAsync(db, async () =>
             {
-                var start = await PagesOfSessionAsync(db);
                 var found = year
                     ? (await store.ReadYearAsync(doc, f.Period / 100, CancellationToken.None)).Count
                     : (await store.ReadCurrentAsync(doc, f.Period, null, null, CancellationToken.None)).Count;
-                var read = await PagesOfSessionAsync(db) - start;
                 Assert.Equal(1, found);
-                least = i == 0 ? least : Math.Min(least, read);
-            }
-
-            return least;
-        }
+                return found;
+            })).Pages;
     }
 
     /// <summary>

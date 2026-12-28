@@ -131,19 +131,13 @@ public sealed class PlanForSmallTablesTests(SqlServerFixture sql, ITestOutputHel
         Assert.True(small <= known + most, $"{known}/{small}");
     }
 
-    /// <summary>The least of three readings after the first, which makes the plan.</summary>
+    /// <summary>Pages of one reading, without those of making the plan.</summary>
     private static async Task<long> LeastAsync(EcrDbContext db, Func<Task> read)
-    {
-        var least = long.MaxValue;
-        for (var i = 0; i < 4; i++)
+        => (await PagesOf.SmallestAsync(db, async () =>
         {
-            var before = await PagesAsync(db);
             await read();
-            least = i == 0 ? least : Math.Min(least, await PagesAsync(db) - before);
-        }
-
-        return least;
-    }
+            return true;
+        })).Pages;
 
     /// <summary>The real count of rows and pages back, for the other tests of the database.</summary>
     private static async Task KnownAgainAsync(EcrDbContext db, params string[] tables)
@@ -160,12 +154,5 @@ public sealed class PlanForSmallTablesTests(SqlServerFixture sql, ITestOutputHel
         command.CommandText = text;
         command.CommandTimeout = 300;
         await command.ExecuteNonQueryAsync();
-    }
-
-    private static async Task<long> PagesAsync(EcrDbContext db)
-    {
-        await using var command = ((SqlConnection)db.Database.GetDbConnection()).CreateCommand();
-        command.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
-        return Convert.ToInt64(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
     }
 }

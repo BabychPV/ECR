@@ -107,25 +107,12 @@ public sealed class NightlyInputChangePriceTests(SqlServerFixture sql, ITestOutp
     {
         await using var db = sql.CreateContext();
         db.Database.SetCommandTimeout(300);
-        await db.Database.OpenConnectionAsync();
-        Assert.Null(await AskAsync(db, probe, night));
-
-        // The session also counts what the server reads for itself when it makes a plan: the lowest of three is the question.
-        var pages = long.MaxValue;
-        for (var time = 0; time < 3; time++)
+        return (await PagesOf.SmallestAsync(db, async () =>
         {
-            var before = await SoFarAsync(db);
             Assert.Null(await AskAsync(db, probe, night));
-            pages = Math.Min(pages, await SoFarAsync(db) - before);
-        }
-
-        return pages;
+            return true;
+        })).Pages;
     }
-
-    private static async Task<long> SoFarAsync(EcrDbContext db)
-        => (await db.Database
-            .SqlQuery<long>($"SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID")
-            .ToListAsync()).Single();
 
     private static async Task<NightlyReason?> AskAsync(EcrDbContext db, NightlyInputProbe probe, bool night)
         => night

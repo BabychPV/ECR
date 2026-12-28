@@ -75,41 +75,37 @@ public sealed class DocumentListLoadCeilingTests(SqlServerFixture sql, ITestOutp
 
         // One open connection: the session counters are not reset between the commands of a page.
         await db.Database.OpenConnectionAsync();
-        Cost best = new(int.MaxValue, long.MaxValue, long.MaxValue);
-        for (var run = 0; run < 4; run++)
+        var (pages, commands) = await PagesOf.SmallestAsync(db, ListAsync);
+
+        // Outside the counted call: asking how often the functions ran looks into the catalogue.
+        var callsBefore = await FunctionCallsAsync(db);
+        await ListAsync();
+        return new Cost(commands, pages, await FunctionCallsAsync(db) - callsBefore);
+
+        async Task<int> ListAsync()
         {
             db.ChangeTracker.Clear();
-            var (readsBefore, callsBefore) = await CountersAsync(db);
             counter.Count = 0;
             var page = await new DocumentStore(db).ListAsync(
                 null, new PeriodKeyFilter(Period), default, new CursorRequest(Documents), [projectId], CancellationToken.None);
-            var commands = counter.Count;
-            var (readsAfter, callsAfter) = await CountersAsync(db);
+            var sent = counter.Count;
 
             Assert.Equal(Documents, page.Items.Count);
             Assert.All(page.Items, i => Assert.Equal(SheetsPerVersion, i.Sheets!.Count));
-
-            // The first runs also pay for compiling the plans and creating statistics.
-            var cost = new Cost(commands, readsAfter - readsBefore, callsAfter - callsBefore);
-            best = cost.Reads < best.Reads ? cost : best;
+            return sent;
         }
-
-        return best;
     }
 
-    private static async Task<(long Reads, long Calls)> CountersAsync(EcrDbContext db)
+    private static async Task<long> FunctionCallsAsync(EcrDbContext db)
     {
         var connection = db.Database.GetDbConnection();
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT (SELECT s.logical_reads FROM sys.dm_exec_sessions s WHERE s.session_id = @@SPID),
-                   (SELECT ISNULL(SUM(f.execution_count), 0) FROM sys.dm_exec_function_stats f
-                    WHERE f.database_id = DB_ID()
-                      AND f.object_id IN (OBJECT_ID(N'doc.fn_TemplateVersionOf'), OBJECT_ID(N'doc.fn_VersionOf')));
+            SELECT ISNULL(SUM(f.execution_count), 0) FROM sys.dm_exec_function_stats f
+             WHERE f.database_id = DB_ID()
+               AND f.object_id IN (OBJECT_ID(N'doc.fn_TemplateVersionOf'), OBJECT_ID(N'doc.fn_VersionOf'))
             """;
-        await using var reader = await command.ExecuteReaderAsync();
-        await reader.ReadAsync();
-        return (reader.GetInt64(0), Convert.ToInt64(reader.GetValue(1), CultureInfo.InvariantCulture));
+        return Convert.ToInt64(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
     }
 
     private async Task<World> ArrangeAsync()

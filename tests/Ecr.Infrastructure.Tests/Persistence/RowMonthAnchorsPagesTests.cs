@@ -59,13 +59,13 @@ public sealed class RowMonthAnchorsPagesTests(SqlServerFixture sql)
 
         async Task<(int Open, int Commands, long Pages, List<string> Plan)> AskAsync(IReadOnlyCollection<CalculationTarget> targets)
         {
-            await anchors.WithOpenRowsAsync(targets, sheetDefId: null, CancellationToken.None); // The first call pays for the plan.
-            var before = await PagesOfSessionAsync(db);
-            commands.Seen.Clear();
-            var open = await anchors.WithOpenRowsAsync(targets, sheetDefId: null, CancellationToken.None);
-            var asked = commands.Seen.Count;
-            var pages = await PagesOfSessionAsync(db) - before;
-            return (open.Count, asked, pages, await StepsAsync());
+            var (pages, (open, asked)) = await PagesOf.SmallestAsync(db, async () =>
+            {
+                commands.Seen.Clear();
+                var found = await anchors.WithOpenRowsAsync(targets, sheetDefId: null, CancellationToken.None);
+                return (found.Count, commands.Seen.Count);
+            });
+            return (open, asked, pages, await StepsAsync());
         }
     }
 
@@ -84,11 +84,6 @@ public sealed class RowMonthAnchorsPagesTests(SqlServerFixture sql)
                        + $"times {(string?)step.Attribute("EstimateRebinds")}+{(string?)step.Attribute("EstimateRewinds")}";
             })];
     }
-
-    private static async Task<long> PagesOfSessionAsync(EcrDbContext db)
-        => (await db.Database
-            .SqlQueryRaw<long>("SELECT s.logical_reads AS Value FROM sys.dm_exec_sessions AS s WHERE s.session_id = @@SPID")
-            .ToListAsync()).Single();
 
     /// <summary>More documents of the template, a formula of its row without a column, and many formulas of another template.</summary>
     private static async Task FillAsync(EcrDbContext db, TestDocument doc, int otherSheet)

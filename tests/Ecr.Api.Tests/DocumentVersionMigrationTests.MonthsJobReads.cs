@@ -125,11 +125,8 @@ public sealed partial class DocumentVersionMigrationTests
     /// <summary>6 were measured from 500 to 5,000 other jobs, a level more in the indexes of the queue. Reading the jobs one after the other costs more.</summary>
     private const long MostReadsOfTenfoldJobs = 20;
 
-    /// <summary>Logical reads of one question to the gate with the queue in the database, the least of three after the first.</summary>
-    /// <remarks>
-    /// Counted by the session: the messages of <c>STATISTICS IO</c> do not reach an asynchronous reader. The session counts the pages of a
-    /// compilation too (39 were counted where the statement reads 16), and new statistics may bring one at any question: hence the least.
-    /// </remarks>
+    /// <summary>Logical reads of one question to the gate with the queue in the database (PagesOf).</summary>
+    /// <remarks>Counted by the session: the messages of <c>STATISTICS IO</c> do not reach an asynchronous reader.</remarks>
     private async Task<long> GateReadsAsync(Scenario s)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
@@ -138,13 +135,11 @@ public sealed partial class DocumentVersionMigrationTests
         NSubstitute.SubstituteExtensions.Returns(scheduler.EnlistsInCallerTransaction, true);
         var gate = new SourceCascadePendingGate(db, scheduler: scheduler);
         await AskAsync().ConfigureAwait(false);
-        var reads = long.MaxValue;
-        for (var i = 0; i < 3; i++)
+        var (reads, _) = await PagesOf.SmallestAsync(db, async () =>
         {
-            var before = await SessionReadsAsync().ConfigureAwait(false);
             await AskAsync().ConfigureAwait(false);
-            reads = Math.Min(reads, await SessionReadsAsync().ConfigureAwait(false) - before);
-        }
+            return true;
+        }).ConfigureAwait(false);
 
         Assert.True(reads > 0, "no reads were reported");
         return reads;
@@ -152,9 +147,5 @@ public sealed partial class DocumentVersionMigrationTests
         async Task AskAsync() => Assert.Equal(
             CascadePendingReason.OwnRecalculation,
             await gate.GetPendingReasonAsync(s.Doc.DocumentId, s.Doc.PeriodKey.Value, CancellationToken.None).ConfigureAwait(false));
-
-        Task<long> SessionReadsAsync() => db.Database
-            .SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID")
-            .SingleAsync();
     }
 }

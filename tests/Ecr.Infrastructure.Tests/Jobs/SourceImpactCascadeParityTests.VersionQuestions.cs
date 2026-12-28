@@ -338,21 +338,17 @@ public sealed partial class SourceImpactCascadeParityTests
 
     /// <summary>The lowest of a few reads: the first ones also pay for plans and statistics.</summary>
     private static async Task<long> ConsumerPagesAsync(EcrDbContext db, TestDocument document)
-    {
-        var lowest = long.MaxValue;
-        for (var run = 0; run < 5; run++)
-        {
-            var (start, _) = await ServerCountersAsync(db);
-            var rows = await new RegistryImpactStore(db).ListTemplateConsumersAsync(
-                [document.TemplateId], SourceDependencyWorld.Period(1), SourceDependencyWorld.Period(12), month: null, CancellationToken.None);
-            var (end, _) = await ServerCountersAsync(db);
-            Assert.Equal(3, rows.Count);
-            Assert.All(rows, r => Assert.Equal(document.DocumentId, r.DocumentId));
-            lowest = Math.Min(lowest, end - start);
-        }
-
-        return lowest;
-    }
+        => (await PagesOf.SmallestAsync(
+            db,
+            async () =>
+            {
+                var rows = await new RegistryImpactStore(db).ListTemplateConsumersAsync(
+                    [document.TemplateId], SourceDependencyWorld.Period(1), SourceDependencyWorld.Period(12), month: null, CancellationToken.None);
+                Assert.Equal(3, rows.Count);
+                Assert.All(rows, r => Assert.Equal(document.DocumentId, r.DocumentId));
+                return true;
+            },
+            calls: 5)).Pages;
 
     private async Task<VersionCost> MeasureVersionQuestionsAsync(TestDocument source, TestDocument consumer, int sheetDefId)
     {

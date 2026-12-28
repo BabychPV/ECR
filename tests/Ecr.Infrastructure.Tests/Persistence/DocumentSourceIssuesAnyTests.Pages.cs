@@ -3,6 +3,7 @@ using System.Globalization;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Tests.Jobs;
+using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -144,20 +145,7 @@ public sealed partial class DocumentSourceIssuesAnyTests
         var graph = await FrozenGraphAsync(db);
         Assert.Equal(named, (await new DocumentSourceMonthGate(db, graph).ListSourceChangedPeriodsAsync(Asked(documents), CancellationToken.None)).Count);
 
-        // The session also counts what the server reads for itself when it makes a plan again: the lowest of three is the list alone.
-        var pages = long.MaxValue;
-        for (var time = 0; time < 3; time++)
-        {
-            var before = await SoFarAsync();
-            await new DocumentSourceMonthGate(db, graph).ListSourceChangedPeriodsAsync(Asked(documents), CancellationToken.None);
-            pages = Math.Min(pages, await SoFarAsync() - before);
-        }
-
-        return pages;
-
-        async Task<long> SoFarAsync()
-            => (await db.Database
-                .SqlQueryRaw<long>("SELECT s.logical_reads AS Value FROM sys.dm_exec_sessions AS s WHERE s.session_id = @@SPID")
-                .ToListAsync()).Single();
+        return (await PagesOf.SmallestAsync(
+            db, () => new DocumentSourceMonthGate(db, graph).ListSourceChangedPeriodsAsync(Asked(documents), CancellationToken.None))).Pages;
     }
 }

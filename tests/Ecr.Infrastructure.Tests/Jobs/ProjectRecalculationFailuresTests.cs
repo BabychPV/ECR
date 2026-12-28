@@ -190,21 +190,18 @@ public sealed class ProjectRecalculationFailuresTests(SqlServerFixture sql)
         async Task<(long Project, long Document)> PagesAsync()
         {
             var status = new DocumentCalcStatusStore(db);
-            for (var warm = 0; warm < 2; warm++)
+            var (project, _) = await PagesOf.SmallestAsync(db, async () =>
             {
                 Assert.NotNull(await new ProjectRecalculationFailures(db).LastAsync(doc.ProjectId, default));
+                return true;
+            });
+            var (document, _) = await PagesOf.SmallestAsync(db, async () =>
+            {
                 Assert.NotEmpty(await status.LastFailuresAsync(doc.DocumentId, FailedAt.AddDays(-1), default));
-            }
-
-            var start = await ReadAsync();
-            _ = await new ProjectRecalculationFailures(db).LastAsync(doc.ProjectId, default);
-            var project = await ReadAsync();
-            _ = await status.LastFailuresAsync(doc.DocumentId, FailedAt.AddDays(-1), default);
-            return (project - start, await ReadAsync() - project);
+                return true;
+            });
+            return (project, document);
         }
-
-        async Task<long> ReadAsync()
-            => await db.Database.SqlQuery<long>($"SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
     }
 
     private async Task<int> CommandsAsync(int projectId, bool reader, bool flag)

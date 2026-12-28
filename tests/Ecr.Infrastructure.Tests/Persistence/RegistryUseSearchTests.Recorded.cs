@@ -202,21 +202,22 @@ public sealed partial class RegistryUseSearchTests
         async Task<(int Commands, long Pages, long Cpu)> MeasureAsync(bool done)
         {
             await SaveStateAsync(db, new RegistryUseCompletionState { Revision = RegistryUseCompletionBackfill.CurrentRevision, Done = done });
-            (int, long, long) least = (0, long.MaxValue, long.MaxValue);
-            for (var run = 0; run < 3; run++)
-            {
-                var (startPages, startCpu) = (await PagesAsync(db), await CpuAsync(db));
-                commands.Count = 0;
-                await new RegistryDeletionStore(db).ReadFactsAsync("NOT_READ", lockForChange: false, CancellationToken.None);
-                least = (commands.Count, Math.Min(least.Item2, await PagesAsync(db) - startPages), Math.Min(least.Item3, await CpuAsync(db) - startCpu));
-            }
-
-            return least;
+            var leastCpu = long.MaxValue;
+            var (pages, sent) = await PagesOf.SmallestAsync(
+                db,
+                async () =>
+                {
+                    var startCpu = await CpuAsync(db);
+                    commands.Count = 0;
+                    await new RegistryDeletionStore(db).ReadFactsAsync("NOT_READ", lockForChange: false, CancellationToken.None);
+                    var count = commands.Count;
+                    leastCpu = Math.Min(leastCpu, await CpuAsync(db) - startCpu);
+                    return count;
+                },
+                calls: 3);
+            return (sent, pages, leastCpu);
         }
     }
-
-    private static Task<long> PagesAsync(EcrDbContext db)
-        => db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
 
     /// <summary>Saves the uses of every published script as its publication does; the versions whose script does not compile come back.</summary>
     private static async Task<List<int>> RecordAsync(SqlConnection connection, EcrDbContext db)

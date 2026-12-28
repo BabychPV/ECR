@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -70,9 +71,7 @@ public sealed partial class TemplateFormulaRegistryStalenessTests
 
             Assert.Equal([registry.Code], (await AskAsync()).Select(r => r.Code));
 
-            var before = await PagesOfSessionAsync(db);
-            await AskAsync();
-            var pages = await PagesOfSessionAsync(db) - before;
+            var (pages, _) = await PagesOf.SmallestAsync(db, AskAsync);
 
             // For each registry that changed, also by other tests: the range of its uses. Two pages here, 160 uses.
             var changed = await db.RegistryDefs.CountAsync(r => r.DataChangedAt != null);
@@ -109,9 +108,6 @@ public sealed partial class TemplateFormulaRegistryStalenessTests
 #pragma warning restore CA2100
         await command.ExecuteNonQueryAsync();
     }
-
-    private static Task<long> PagesOfSessionAsync(EcrDbContext db)
-        => db.Database.SqlQuery<long>($"SELECT logical_reads AS [Value] FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
 
     private static async Task AddUsesOfOthersAsync(EcrDbContext db, Ecr.TestKit.TestDocument others, string tag)
         => await db.Database.ExecuteSqlAsync($"""

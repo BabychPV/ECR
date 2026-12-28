@@ -64,26 +64,19 @@ public sealed class TableDiscussionStoreTests(SqlServerFixture sql, ITestOutputH
                 .UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
             var store = new TableDiscussionStore(db);
 
-            // Прогрів плану, потім замір: команда одна; читання - різниця накопичених читань сеансу (те саме з'єднання).
-            await store.SummaryAsync(document.DocumentId, codes, new Dictionary<string, IReadOnlyCollection<int>>(), me, CancellationToken.None).ConfigureAwait(true);
-            await store.SummaryAsync(document.DocumentId, codes, new Dictionary<string, IReadOnlyCollection<int>>(), me, CancellationToken.None).ConfigureAwait(true);
-
+            // Команда одна; сторінки - найменше з кількох викликів, без компіляції.
             await db.Database.OpenConnectionAsync().ConfigureAwait(true);
 
-            var readsBefore = await SessionReadsAsync(db).ConfigureAwait(true);
-            counter.Tally.Reset();
-            var clock = Stopwatch.StartNew();
-            var rows = await store.SummaryAsync(
-                document.DocumentId, codes, new Dictionary<string, IReadOnlyCollection<int>>(), me, CancellationToken.None).ConfigureAwait(true);
-            clock.Stop();
-            var seen = counter.Tally.Snapshot();
-            var fullReads = await SessionReadsAsync(db).ConfigureAwait(true) - readsBefore;
-
-            // ⚠ Перший заміряний прогін у сеансі платить службові читання поза планом запиту; усталену вартість дає повторний
-            // прогін - беремо менший з двох.
-            readsBefore = await SessionReadsAsync(db).ConfigureAwait(true);
-            await store.SummaryAsync(document.DocumentId, codes, new Dictionary<string, IReadOnlyCollection<int>>(), me, CancellationToken.None).ConfigureAwait(true);
-            fullReads = Math.Min(fullReads, await SessionReadsAsync(db).ConfigureAwait(true) - readsBefore);
+            var clock = new Stopwatch();
+            var (fullReads, (rows, seen)) = await PagesOf.SmallestAsync(db, async () =>
+            {
+                counter.Tally.Reset();
+                clock.Restart();
+                var found = await store.SummaryAsync(
+                    document.DocumentId, codes, new Dictionary<string, IReadOnlyCollection<int>>(), me, CancellationToken.None).ConfigureAwait(true);
+                clock.Stop();
+                return (found, counter.Tally.Snapshot());
+            }).ConfigureAwait(true);
 
             Assert.Equal(1, seen.Total);
             Assert.Equal(Chats, rows.Count);
@@ -98,14 +91,14 @@ public sealed class TableDiscussionStoreTests(SqlServerFixture sql, ITestOutputH
             var restricted = Enumerable.Range(1, 20).ToDictionary(
                 i => $"T{i:D3}", _ => (IReadOnlyCollection<int>)FirstQuarter);
             var fullRest = codes.Skip(20).ToList();
-            await store.SummaryAsync(document.DocumentId, fullRest, restricted, me, CancellationToken.None).ConfigureAwait(true);
-            readsBefore = await SessionReadsAsync(db).ConfigureAwait(true);
-            counter.Tally.Reset();
-            clock.Restart();
-            var mixed = await store.SummaryAsync(document.DocumentId, fullRest, restricted, me, CancellationToken.None).ConfigureAwait(true);
-            clock.Stop();
-            var mixedCommands = counter.Tally.Snapshot().Total;
-            var mixedReads = await SessionReadsAsync(db).ConfigureAwait(true) - readsBefore;
+            var (mixedReads, (mixed, mixedCommands)) = await PagesOf.SmallestAsync(db, async () =>
+            {
+                counter.Tally.Reset();
+                clock.Restart();
+                var found = await store.SummaryAsync(document.DocumentId, fullRest, restricted, me, CancellationToken.None).ConfigureAwait(true);
+                clock.Stop();
+                return (found, counter.Tally.Snapshot().Total);
+            }).ConfigureAwait(true);
 
             Assert.Equal(1, mixedCommands);
             Assert.Equal(Chats, mixed.Count);
@@ -113,11 +106,13 @@ public sealed class TableDiscussionStoreTests(SqlServerFixture sql, ITestOutputH
             output.WriteLine($"summary (20 period-restricted tables x 3 chats): logical reads={mixedReads} ms={clock.ElapsedMilliseconds}");
 
             // Сторінка одного чату (оригінал): keyset по індексу - незалежно від розміру документа.
-            readsBefore = await SessionReadsAsync(db).ConfigureAwait(true);
-            clock.Restart();
-            var page = await store.ListAsync(document.DocumentId, "T001", 0, null, null, null, null, 51, CancellationToken.None).ConfigureAwait(true);
-            clock.Stop();
-            var pageReads = await SessionReadsAsync(db).ConfigureAwait(true) - readsBefore;
+            var (pageReads, page) = await PagesOf.SmallestAsync(db, async () =>
+            {
+                clock.Restart();
+                var found = await store.ListAsync(document.DocumentId, "T001", 0, null, null, null, null, 51, CancellationToken.None).ConfigureAwait(true);
+                clock.Stop();
+                return found;
+            }).ConfigureAwait(true);
             Assert.Equal(51, page.Count);
             Assert.True(page[0].Id > page[^1].Id);
             output.WriteLine($"page of 51: logical reads={pageReads} ms={clock.ElapsedMilliseconds}");
@@ -133,11 +128,6 @@ public sealed class TableDiscussionStoreTests(SqlServerFixture sql, ITestOutputH
             await CleanupAsync(document.DocumentId).ConfigureAwait(true);
         }
     }
-
-    /// <summary>Накопичені логічні читання сеансу (з'єднання тримає контекст відкритим) — різниця до/після дає вартість виклику.</summary>
-    private static async Task<long> SessionReadsAsync(EcrDbContext db)
-        => await db.Database.SqlQueryRaw<long>("SELECT CAST(logical_reads AS bigint) AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID")
-            .SingleAsync().ConfigureAwait(true);
 
     private static async Task<int> NewUserAsync(EcrDbContext db, string prefix)
     {

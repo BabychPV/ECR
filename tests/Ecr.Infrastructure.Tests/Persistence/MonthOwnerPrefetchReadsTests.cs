@@ -262,26 +262,16 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
         Assert.True(usual > 12 * rows, $"The read costs only {usual} pages, so the test proves nothing.");
         Assert.InRange(asked, usual, usual * 5 / 4);
 
-        // The lowest of five: a compilation counts pages of its own.
+        // The lowest of five.
         async Task<long> PagesAsync(bool largeTable)
         {
             await using var db = sql.CreateContext();
-            await db.Database.OpenConnectionAsync();
-            var lowest = long.MaxValue;
-            for (var i = 0; i < 5; i++)
-            {
-                var before = await ReadsAsync(db);
-                await MonthRoutedCellStore.OwnerCellsOfDocumentAsync(
-                    db, s.Document.DocumentId, keys, [s.Document.TableDefId], [Period(1)], CancellationToken.None, largeTable: largeTable);
-                lowest = Math.Min(lowest, await ReadsAsync(db) - before);
-            }
-
-            return lowest;
+            return (await PagesOf.SmallestAsync(
+                db,
+                () => MonthRoutedCellStore.OwnerCellsOfDocumentAsync(
+                    db, s.Document.DocumentId, keys, [s.Document.TableDefId], [Period(1)], CancellationToken.None, largeTable: largeTable),
+                calls: 5)).Pages;
         }
-
-        static async Task<long> ReadsAsync(EcrDbContext db)
-            => await db.Database.SqlQueryRaw<long>("SELECT logical_reads AS [Value] FROM sys.dm_exec_sessions WHERE session_id = @@SPID")
-                .SingleAsync();
     }
 
     /// <summary>

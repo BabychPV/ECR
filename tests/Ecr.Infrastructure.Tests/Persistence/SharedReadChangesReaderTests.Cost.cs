@@ -312,15 +312,12 @@ public sealed partial class SharedReadChangesReaderTests
         await db.Database.OpenConnectionAsync();
         var connection = (SqlConnection)db.Database.GetDbConnection();
         var reader = new SharedReadChangesReader(db);
-        var pages = long.MaxValue;
-        for (var i = 0; i < 4; i++)
+        var (pages, _) = await PagesOf.SmallestAsync(db, async () =>
         {
-            var before = await ReadsAsync(connection);
             var held = await reader.CountedWithLateRowsAsync(doc.DocumentId, new PeriodKey(Period), asked, CancellationToken.None);
-            var read = await ReadsAsync(connection) - before;
             Assert.Equal(totals, held.Count);
-            pages = i == 0 ? pages : Math.Min(pages, read);
-        }
+            return held.Count;
+        });
 
         output.WriteLine($"{totals} totals after a move, {entries} entries of the first month: {pages} pages");
         Assert.True(pages <= 3_500 + (entries * 4L), $"{pages}");
@@ -335,7 +332,7 @@ public sealed partial class SharedReadChangesReaderTests
     /// when the table variables are still empty.</remarks>
     private static long MostPages(int records) => records > SharedReadChangesReader.MaxRecords ? 6_500 : 1_800 + (records * 7L);
 
-    /// <summary>Logical reads of one question, the least of three after the first; each is one trip to the server.</summary>
+    /// <summary>Logical reads of one question, without those of compiling; each is one trip to the server.</summary>
     private Task<long> PagesAsync(TestDocument doc, int records)
         => PagesAsync(
             Question(doc.DocumentId, doc.ColumnDefIds, [], [], [new SharedReadSheet(doc.SheetDefId, null)], far: false),
@@ -349,10 +346,8 @@ public sealed partial class SharedReadChangesReaderTests
         await db.Database.OpenConnectionAsync();
         var connection = (SqlConnection)db.Database.GetDbConnection();
         var reader = new SharedReadChangesReader(db);
-        var least = long.MaxValue;
-        for (var i = 0; i < 4; i++)
+        return (await PagesOf.SmallestAsync(db, async () =>
         {
-            var before = await ReadsAsync(connection);
             connection.StatisticsEnabled = true;
             connection.ResetStatistics();
             var answer = await reader.FindAsync(question, CancellationToken.None);
@@ -360,16 +355,7 @@ public sealed partial class SharedReadChangesReaderTests
             connection.StatisticsEnabled = false;
             Assert.Equal(1, trips);
             check(answer);
-            least = i == 0 ? least : Math.Min(least, await ReadsAsync(connection) - before);
-        }
-
-        return least;
-    }
-
-    private static async Task<long> ReadsAsync(SqlConnection connection)
-    {
-        await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
-        return Convert.ToInt64(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
+            return trips;
+        })).Pages;
     }
 }

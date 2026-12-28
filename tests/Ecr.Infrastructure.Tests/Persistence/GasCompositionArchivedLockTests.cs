@@ -8,7 +8,6 @@ using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
-using Ecr.Infrastructure.Tests.Jobs;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -342,20 +341,22 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
         }
     }
 
-    /// <summary>The second question is measured: the first one also compiles the statements.</summary>
+    /// <summary>The pages of the question without those of compiling.</summary>
     private async Task AskAsync(string what, int registry, IReadOnlyCollection<(int, string)> expected)
     {
-        var cost = new StatementCost();
-        await using var read = cost.Context(sql.ConnectionString);
+        var counter = new DbCommandCounter();
+        await using var read = sql.CreateContext(counter);
         var store = new GasCompositionStore(read);
-        await store.ListLockedPeriodsAsync([registry], CancellationToken.None);
-        var (warm, commands) = (cost.Reads, cost.Commands);
-        var locked = await store.ListLockedPeriodsAsync([registry], CancellationToken.None);
-        var pages = cost.Reads - warm;
+        var (pages, (locked, commands)) = await PagesOf.SmallestAsync(read, async () =>
+        {
+            counter.Tally.Reset();
+            var found = await store.ListLockedPeriodsAsync([registry], CancellationToken.None);
+            return (found, counter.Tally.Snapshot().Total);
+        });
 
-        output.WriteLine($"{what}: {cost.Commands - commands} commands, {pages} pages");
+        output.WriteLine($"{what}: {commands} commands, {pages} pages");
         Assert.Equal(expected, locked.Select(p => (p.PeriodKey, p.Reason)));
-        Assert.InRange(cost.Commands - commands, 1, 4);
+        Assert.InRange(commands, 1, 4);
         Assert.InRange(pages, 1, MostPages);
     }
 

@@ -164,9 +164,14 @@ public sealed partial class BindingMonthStoreCostTests
                 document, chain.ProjectId, [.. Enumerable.Range((year * 100) + 1, MonthsOfYear)], CancellationToken.None);
             return true;
         });
-        await PriceAsync(
-            Failure,
-            () => new DocumentCalcStatusStore(db).LastFailuresOfYearAsync(document, chain.ProjectId, year, DateTime.UnixEpoch, CancellationToken.None));
+        // The only one of these whose pages are judged: a question, so it is asked several times.
+        var (failurePages, failureCommands) = await PagesOf.SmallestAsync(db, async () =>
+        {
+            counter.Count = 0;
+            await new DocumentCalcStatusStore(db).LastFailuresOfYearAsync(document, chain.ProjectId, year, DateTime.UnixEpoch, CancellationToken.None);
+            return counter.Count;
+        });
+        prices[Failure] = (failureCommands, failurePages);
         return prices;
 
         async Task<T> PriceAsync<T>(string name, Func<Task<T>> act)

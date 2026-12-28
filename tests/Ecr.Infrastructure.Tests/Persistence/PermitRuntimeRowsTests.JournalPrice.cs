@@ -125,11 +125,7 @@ public sealed partial class PermitRuntimeRowsTests
         var instanceId = await scene.InstanceIdAsync();
         _ = await service.RefreshAsync(scene.DocumentId, January, instanceId, view, plan, default); // what is read once only
 
-        var before = await PagesAsync();
-        _ = await service.RefreshAsync(scene.DocumentId, January, instanceId, view, plan, default);
-        return await PagesAsync() - before;
-
-        Task<long> PagesAsync()
-            => db.Database.SqlQuery<long>($"SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+        return (await PagesOf.SmallestAsync(
+            db, () => service.RefreshAsync(scene.DocumentId, January, instanceId, view, plan, default))).Pages;
     }
 }

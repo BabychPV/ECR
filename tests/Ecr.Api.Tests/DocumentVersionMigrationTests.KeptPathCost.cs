@@ -172,9 +172,9 @@ public sealed partial class DocumentVersionMigrationTests
                 var start = await PagesAsync(db).ConfigureAwait(false);
                 await LoadAsync(scope.ServiceProvider, r, r.Column).ConfigureAwait(false);
                 var loaded = await PagesAsync(db).ConfigureAwait(false);
-                var last = await new CellSourceStore(db, Substitute.For<IUnitCatalog>())
-                    .LastWriteAsync(r.S.Doc.DocumentId, table, r.RowKey, r.Column, [ReturnMonth], CancellationToken.None).ConfigureAwait(false);
-                cost = (loaded - start, await PagesAsync(db).ConfigureAwait(false) - loaded);
+                var (origin, last) = await PagesOf.SmallestAsync(db, () => new CellSourceStore(db, Substitute.For<IUnitCatalog>())
+                    .LastWriteAsync(r.S.Doc.DocumentId, table, r.RowKey, r.Column, [ReturnMonth], CancellationToken.None)).ConfigureAwait(false);
+                cost = (loaded - start, origin);
                 Assert.Equal(Person, last?.Origin);
             }
 

@@ -129,19 +129,16 @@ public sealed class ArchivedSliceCostTests(SqlServerFixture sql, ITestOutputHelp
             Assert.All(read.Values, cells => Assert.Equal(Rows * Columns, cells.Count));
         });
 
-    /// <summary>Pages the session has read meanwhile; the connection is held open, so it is one session.</summary>
+    /// <summary>Pages of the read, without those of compiling.</summary>
     private async Task<long> PagesAsync(Func<ArchiveAwareCellReader, Task> read)
     {
         await using var db = sql.CreateContext();
-        await db.Database.OpenConnectionAsync();
-        var session = await db.Database.SqlQuery<int>($"SELECT CAST(@@SPID AS int) AS [Value]").SingleAsync();
-        var before = await ReadsAsync(session);
-        await read(new ArchiveAwareCellReader(db));
-        return await ReadsAsync(session) - before;
+        return (await PagesOf.SmallestAsync(db, async () =>
+        {
+            await read(new ArchiveAwareCellReader(db));
+            return true;
+        })).Pages;
     }
-
-    private async Task<long> ReadsAsync(int session)
-        => long.Parse((await TextsAsync($"SELECT CAST(logical_reads AS varchar(20)) FROM sys.dm_exec_sessions WHERE session_id = {session}")).Single(), CultureInfo.InvariantCulture);
 
     private Task<List<string>> PlainAsync(params long[] ids) => TextsAsync(Plain, JsonSerializer.Serialize(ids));
 

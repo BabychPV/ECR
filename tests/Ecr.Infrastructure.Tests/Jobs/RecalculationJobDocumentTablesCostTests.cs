@@ -103,24 +103,14 @@ public sealed class RecalculationJobDocumentTablesCostTests(SqlServerFixture sql
         Assert.Equal([document.TableDefId], await TablesAsync(db, document.DocumentId));
 
         // A later run pays for a plan again when the statistics have changed since, and the session counts these pages too: 116 and not 26. The
-        // cheapest of three is the price; a statement that reads the months of others reads them in each run.
-        var least = (Versions: long.MaxValue, Tables: long.MaxValue);
-        for (var run = 0; run < 3; run++)
-        {
-            var start = await SessionPagesAsync(db);
-            await RecalculationJob.DocumentTablesAsync(db, document.DocumentId, CancellationToken.None);
-            var versions = await SessionPagesAsync(db);
-            await TablesAsync(db, document.DocumentId);
-            var end = await SessionPagesAsync(db);
-            least = (Math.Min(least.Versions, versions - start), Math.Min(least.Tables, end - versions));
-        }
-
-        return least;
+        // cheapest of several is the price; a statement that reads the months of others reads them in each run.
+        var (versions, _) = await PagesOf.SmallestAsync(
+            db, () => RecalculationJob.DocumentTablesAsync(db, document.DocumentId, CancellationToken.None));
+        var (instances, _) = await PagesOf.SmallestAsync(db, () => TablesAsync(db, document.DocumentId));
+        return (versions, instances);
     }
 
     private static Task<List<int>> TablesAsync(EcrDbContext db, long documentId)
         => RecalculationJob.DocumentInstancesQuery(db, documentId).Select(i => i.TableDefId).Distinct().ToListAsync();
 
-    private static Task<long> SessionPagesAsync(EcrDbContext db)
-        => db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
 }

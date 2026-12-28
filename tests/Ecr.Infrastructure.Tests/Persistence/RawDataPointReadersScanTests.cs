@@ -135,8 +135,13 @@ public sealed class RawDataPointReadersScanTests(SqlServerFixture sql, ITestOutp
         async Task<(int Kept, long Reads)> RunAsync()
         {
             var jobs = Substitute.For<IBackgroundJobScheduler>();
-            var reads = await ReadsAsync(db => new MaterializationScheduler(db, jobs)
-                .EnqueueAfterTransitionAsync(chain.ProjectId, [chain.PeriodKey.Value], CancellationToken.None));
+            var reads = await ReadsAsync(db =>
+            {
+                // A new one each time: only the last call is counted.
+                jobs = Substitute.For<IBackgroundJobScheduler>();
+                return new MaterializationScheduler(db, jobs)
+                    .EnqueueAfterTransitionAsync(chain.ProjectId, [chain.PeriodKey.Value], CancellationToken.None);
+            });
             var kept = jobs.ReceivedCalls()
                 .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync))
                 .Select(c => (MaterializeTask)c.GetArguments()[1]!)
@@ -254,7 +259,7 @@ public sealed class RawDataPointReadersScanTests(SqlServerFixture sql, ITestOutp
         return usage.Items.Any(i => i.Kind == UsageKinds.Data && i.Label == "ext.RawData");
     }
 
-    /// <summary>Логічні читання сесії за дію (<c>sys.dm_exec_sessions.logical_reads</c>).</summary>
+    /// <summary>Логічні читання сесії за дію, без компіляції (<see cref="PagesOf"/>).</summary>
     /// <remarks>
     /// Міряється сесія, а не одна таблиця: решта читань у дії стала (довідники), а зростання
     /// дає лише скан <c>ext.RawDataPoint</c>. DMV, а не <c>STATISTICS IO</c>: повідомлення
@@ -264,18 +269,12 @@ public sealed class RawDataPointReadersScanTests(SqlServerFixture sql, ITestOutp
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
-
-        async Task<long> SessionReadsAsync()
-        {
-            await using var q = connection.CreateCommand();
-            q.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
-            return Convert.ToInt64(await q.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-        }
-
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(connection).Options);
-        var before = await SessionReadsAsync();
-        await action(db);
-        return await SessionReadsAsync() - before;
+        return (await PagesOf.SmallestAsync(db, async () =>
+        {
+            await action(db);
+            return true;
+        })).Pages;
     }
 
     private async Task<DateTime> ServerTimeAsync()
