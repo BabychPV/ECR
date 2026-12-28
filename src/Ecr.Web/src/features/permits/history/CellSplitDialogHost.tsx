@@ -54,7 +54,7 @@ export function CellSplitDialogHost({ target }: { readonly target: SplitTarget }
       unit={column?.unitSymbol ?? null}
       baseVersion={row?.rowVersion ?? null}
       seen={row?.cells[target.columnCode] ?? null}
-      refused={pendingRejections(target.tableInstanceId, target.periodKey).get(pendingCellKey(target))?.edit.value ?? null}
+      refused={pendingRejections(target.tableInstanceId, target.periodKey).get(pendingCellKey(target))?.edit ?? null}
       fromHeader={permitGridMarksOf(history.data, target.tableDefId, target.sheetCopyId).rows.get(target.rowKey)?.permitSource === 'header'}
       readError={readError}
       onClose={closeCellSplit}

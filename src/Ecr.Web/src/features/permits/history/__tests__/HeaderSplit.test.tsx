@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { DocumentTableDto, TableSliceDto } from '@/api/types';
 import { DocumentPeriodContext } from '@/features/documents/documentPeriod';
+import { markPendingRejected, pendingRejections, putPendingEdit, resetPending } from '@/features/grid/pendingStore';
 import { seedSlice } from '@/features/grid/paging/__tests__/paging.fixtures';
 import { testTheme } from '@/test/render';
 import { permitHistoryKey, type DocumentPermitHistory } from '../api';
@@ -38,6 +39,7 @@ vi.mock('@/features/permits/history/api', async (importOriginal) => ({
 afterEach(() => {
   cleanup();
   saveCellSplits.mockReset();
+  resetPending();
   addHeaderPermit.mockReset();
 });
 
@@ -206,6 +208,25 @@ describe('HeaderSplitBanner (jh2/jh3)', () => {
       periodKey: 202602,
       items: [{ tableInstanceId: 51, rowKey: 'NO2', columnCode: 'Feb', baseVersion: 'V1', parts: ['12.6', '14.1'], expected: { value: null }, expectedParts: [null, null] }],
     });
+  });
+
+  it('one number typed and refused for a row is not named in this window: it stays when the parts are saved', async () => {
+    const edit = { rowKey: 'NO2', columnCode: 'Feb', value: '30', isEmpty: false, baseVersion: 'V1' };
+    putPendingEdit(51, 202602, edit);
+    expect(markPendingRejected(51, 202602, [{ edit, message: 'split it', scope: 'cell' }])).toBe(1);
+    saveCellSplits.mockResolvedValue(history);
+    wrap(<HeaderSplitBanner documentId={3} periodKey={202602} tables={tables} readOnly={false} />);
+    fireEvent.click(screen.getByRole('button', { name: 'permits.header.splitAll' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/^Nitrogen dioxide · permits\.split\.part \{"part":"A"\}/), { target: { value: '12.6' } });
+    fireEvent.change(within(dialog).getByLabelText(/^Nitrogen dioxide · permits\.split\.part \{"part":"B"\}/), { target: { value: '14.1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'permits.split.save' }));
+
+    await waitFor(() => expect(saveCellSplits).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(pendingRejections(51, 202602).get('NO2:Feb')?.edit.value).toBe('30');
   });
 
   it('a row on a page that was never loaded: Save waits for its version and value, then sends them', async () => {

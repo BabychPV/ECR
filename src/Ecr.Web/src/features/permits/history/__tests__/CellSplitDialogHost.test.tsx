@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EcrApiError } from '@/api/client';
 import type { TableSliceDto } from '@/api/types';
-import { markPendingRejected, pendingSlice, putPendingEdit, resetPending } from '@/features/grid/pendingStore';
+import { markPendingRejected, pendingRejections, pendingSlice, putPendingEdit, resetPending } from '@/features/grid/pendingStore';
 import { seedSlice } from '@/features/grid/paging/__tests__/paging.fixtures';
 import { renderWithMantine } from '@/test/render';
 import type { SaveCellSplitsRequest } from '../api';
@@ -54,12 +54,12 @@ const slice = (rowVersion: string, value: string) => ({
 
 describe('CellSplitDialogHost', () => {
   /** One number typed for the month before the page knew that two permits share it. */
-  async function openOverTyped(refused: boolean): Promise<{ inputs: HTMLInputElement[]; dialog: HTMLElement }> {
+  async function openOverTyped(refused: boolean, row = seaWaterRow()): Promise<{ inputs: HTMLInputElement[]; dialog: HTMLElement }> {
     const edit = { rowKey: 'R1', columnCode: 'Feb', value: '20', isEmpty: false, baseVersion: 'V' };
     putPendingEdit(41, 202602, edit);
     if (refused) expect(markPendingRejected(41, 202602, [{ edit, message: 'split it', scope: 'cell' }])).toBe(1);
-    getPermitHistory.mockResolvedValue(historyOf(seaWaterRow()));
-    saveCellSplits.mockResolvedValue(historyOf(seaWaterRow()));
+    getPermitHistory.mockResolvedValue(historyOf(row));
+    saveCellSplits.mockResolvedValue(historyOf(row));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     seedSlice(client, slice('V', '12.4'));
     renderWithMantine(
@@ -70,6 +70,15 @@ describe('CellSplitDialogHost', () => {
     const dialog = await screen.findByRole('dialog');
 
     return { dialog, inputs: await within(dialog).findAllByRole<HTMLInputElement>('textbox') };
+  }
+
+  /** The save is sent and, when it is answered at once, over. */
+  async function saveAndWait(dialog: HTMLElement): Promise<void> {
+    fireEvent.click(within(dialog).getByRole('button', { name: 'permits.split.save' }));
+    await waitFor(() => expect(saveCellSplits).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
   }
 
   it('a refused number starts part A, and the saved parts take its place', async () => {
@@ -92,12 +101,39 @@ describe('CellSplitDialogHost', () => {
     const { dialog, inputs } = await openOverTyped(false);
     expect(inputs.map((input) => input.value)).toEqual(['12.4', '']);
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'permits.split.save' }));
-    await waitFor(() => expect(saveCellSplits).toHaveBeenCalledTimes(1));
+    await saveAndWait(dialog);
+    expect(pendingSlice(41, 202602).get('R1:Feb')?.value).toBe('20');
+  });
+
+  it('a calculated number: the refused one is not named in the window, so it stays when the parts are saved', async () => {
+    const months = seaWaterRow().splitMonths;
+    const row = seaWaterRow({
+      splitMonths: [{ ...months[0]!, columnCodes: [], cells: [{ ...months[0]!.cells[0]!, isCalculated: true }] }],
+    });
+    const { dialog, inputs } = await openOverTyped(true, row);
+    expect(dialog.querySelector('[data-split-typed]')).toBeNull();
+
+    fireEvent.change(inputs[0]!, { target: { value: '6.2' } });
+    fireEvent.change(inputs[1]!, { target: { value: '6.2' } });
+    await saveAndWait(dialog);
+    expect(pendingRejections(41, 202602).get('R1:Feb')?.edit.value).toBe('20');
+  });
+
+  it('closed while it saves: another number typed and refused before the answer is not dropped', async () => {
+    const { dialog } = await openOverTyped(true);
+    let answer: (history: unknown) => void = () => undefined;
+    saveCellSplits.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await saveAndWait(dialog);
+    cleanup();
+
+    const edit = { rowKey: 'R1', columnCode: 'Feb', value: '30', isEmpty: false, baseVersion: 'V' };
+    putPendingEdit(41, 202602, edit);
+    expect(markPendingRejected(41, 202602, [{ edit, message: 'split it', scope: 'cell' }])).toBe(1);
     await act(async () => {
+      answer(historyOf(seaWaterRow()));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(pendingSlice(41, 202602).get('R1:Feb')?.value).toBe('20');
+    expect(pendingRejections(41, 202602).get('R1:Feb')?.edit.value).toBe('30');
   });
 
   it('«Keep mine» saves over what is stored now, though the slice came after the history', async () => {

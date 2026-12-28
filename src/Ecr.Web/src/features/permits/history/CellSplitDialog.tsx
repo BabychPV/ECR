@@ -1,6 +1,7 @@
 import { useState, type JSX } from 'react';
 import { Alert, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
+import type { PendingEdit } from '@/features/grid/pendingStore';
 import { decimalTextOf } from '@/features/grid/rounding';
 import { formatDecimal } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
@@ -37,7 +38,7 @@ export interface CellSplitDialogProps {
   /** The raw month value the grid holds: the sum of the parts replaces it (as `expected` of `PATCH …/cells`). */
   readonly seen: unknown;
   /** The one number typed into the ordinary field of this month and refused by the server: it is not lost, part A starts with it. */
-  readonly refused?: unknown;
+  readonly refused?: PendingEdit | null;
   /** Ship 2: the row relies on the document header permit (no permit column of its own). */
   readonly fromHeader?: boolean;
   /** The row could not be read. */
@@ -73,7 +74,7 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
   const [typed, setTyped] = useState<{ readonly texts: readonly string[]; readonly seen: SeenCell } | null>(null);
 
   const parts = mark?.month.parts ?? [];
-  const refusedNumber = mark === null || mark.isCalculated ? null : shortDecimal(wireDecimal(refused));
+  const refusedNumber = mark === null || mark.isCalculated ? null : shortDecimal(wireDecimal(refused?.value));
   const undividedYet = mark !== null && (mark.cell?.parts ?? []).every((part) => part === null);
   const saved = mark === null ? [] : initialParts(mark);
   const initial = refusedNumber !== null && undividedYet ? saved.map((value, index) => (index === 0 ? refusedNumber : value)) : saved;
@@ -107,18 +108,21 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
     if (save.isPending || mark === null || unread || conflict || undivided || invalid.some(Boolean)) return;
     save.mutate(
       {
-        periodKey: target.periodKey,
-        items: [
-          {
-            tableInstanceId: target.tableInstanceId,
-            rowKey: target.rowKey,
-            columnCode: target.columnCode,
-            baseVersion: baseVersion ?? '',
-            parts: parsed,
-            expected: { value: (shownThen.total ?? now.total)?.value ?? null },
-            expectedParts: [...storedParts(shownThen.cell, parts.length)],
-          },
-        ],
+        body: {
+          periodKey: target.periodKey,
+          items: [
+            {
+              tableInstanceId: target.tableInstanceId,
+              rowKey: target.rowKey,
+              columnCode: target.columnCode,
+              baseVersion: baseVersion ?? '',
+              parts: parsed,
+              expected: { value: (shownThen.total ?? now.total)?.value ?? null },
+              expectedParts: [...storedParts(shownThen.cell, parts.length)],
+            },
+          ],
+        },
+        named: refused === null || refusedNumber === null ? null : { tableInstanceId: target.tableInstanceId, edit: refused },
       },
       { onSuccess: onClose },
     );
