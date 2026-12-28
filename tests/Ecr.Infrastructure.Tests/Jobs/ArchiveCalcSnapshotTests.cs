@@ -662,11 +662,11 @@ public sealed class ArchiveCalcSnapshotTests(SqlServerFixture sql)
             UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
              WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {period});
             """);
-        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @PartOfYear = 1, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
     }
 
     private Task RestoreAsync(int projectId, int period)
-        => ExecuteAsync($"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+        => ExecuteAsync($"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @PartOfYear = 1, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
 
     private Task<int> CountAsync(string table, int period)
         => ScalarAsync<int>($"SELECT COUNT(*) FROM {table} WHERE PeriodKey = {period}");

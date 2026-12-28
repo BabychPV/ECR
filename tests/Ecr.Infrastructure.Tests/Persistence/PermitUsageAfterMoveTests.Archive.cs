@@ -60,7 +60,7 @@ public sealed partial class PermitUsageAfterMoveTests
         await db.Database.ExecuteSqlAsync($"""
             UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
              WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {ArchivedJune});
-            EXEC arc.usp_ArchiveYear @ProjectId = {project}, @FromPeriodKey = {ArchivedJune}, @ToPeriodKey = {ArchivedJune};
+            EXEC arc.usp_ArchiveYear @ProjectId = {project}, @PartOfYear = 1, @FromPeriodKey = {ArchivedJune}, @ToPeriodKey = {ArchivedJune};
             """);
         try
         {
@@ -72,7 +72,7 @@ public sealed partial class PermitUsageAfterMoveTests
         finally
         {
             await db.Database.ExecuteSqlAsync(
-                $"EXEC arc.usp_RestoreYear @ProjectId = {project}, @FromPeriodKey = {ArchivedJune}, @ToPeriodKey = {ArchivedJune};");
+                $"EXEC arc.usp_RestoreYear @ProjectId = {project}, @PartOfYear = 1, @FromPeriodKey = {ArchivedJune}, @ToPeriodKey = {ArchivedJune};");
         }
     }
 

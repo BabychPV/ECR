@@ -165,7 +165,7 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
         foreach (var (from, to) in new[] { (202613, 202613), (last, last), (afterLast, afterLast) })
         {
             var error = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
-                $"EXEC arc.usp_ArchiveYear @ProjectId = {chain.ProjectId}, @FromPeriodKey = {from}, @ToPeriodKey = {to}"));
+                $"EXEC arc.usp_ArchiveYear @ProjectId = {chain.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {from}, @ToPeriodKey = {to}"));
             Assert.True(error.Number == 50017, $"{from}..{to}: {error.Number} {error.Message}");
         }
 
@@ -299,7 +299,7 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
         Assert.Equal(0, await rows.EnsureTableInstancesAsync(neverOpened, chain.PeriodKey, CancellationToken.None));
 
         await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
-            $"EXEC arc.usp_ArchiveYear @ProjectId = {chain.ProjectId}, @FromPeriodKey = 202613, @ToPeriodKey = 202613"));
+            $"EXEC arc.usp_ArchiveYear @ProjectId = {chain.ProjectId}, @PartOfYear = 1, @FromPeriodKey = 202613, @ToPeriodKey = 202613"));
 
         ArchiveFingerprint.AssertUnchanged(arcBefore, await FingerprintAsync(includeHotPartitions: false));
     }

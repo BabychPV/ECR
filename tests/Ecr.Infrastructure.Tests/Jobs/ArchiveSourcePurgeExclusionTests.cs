@@ -42,7 +42,7 @@ public sealed class ArchiveSourcePurgeExclusionTests(SqlServerFixture sql)
         try
         {
             var error = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
-                $"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};"));
+                $"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};"));
 
             Assert.Equal(50021, error.Number);
             Assert.Contains($"#{deletionId}", error.Message, StringComparison.Ordinal);

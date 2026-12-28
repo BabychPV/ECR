@@ -53,7 +53,7 @@ public sealed class ArchiveTransferJobTests(SqlServerFixture sql) : IClassFixtur
         await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(OtherYear), Key(OtherYear));
         await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(TargetYear), Key(TargetYear));
         var other = await ReadyProjectAsync(OtherYear, 41.5m);
-        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {other.ProjectId}, @FromPeriodKey = {Key(OtherYear)}, @ToPeriodKey = {Key(OtherYear)};");
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {other.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Key(OtherYear)}, @ToPeriodKey = {Key(OtherYear)};");
         var target = await ReadyProjectAsync(TargetYear, 42.25m);
         try
         {
@@ -314,7 +314,7 @@ public sealed class ArchiveTransferJobTests(SqlServerFixture sql) : IClassFixtur
         await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(leftYear), Key(leftYear));
         var doc = await ReadyProjectAsync(leftYear, 3m);
         var seed = await CalcSnapshotSeed.CreateAsync(sql, doc);
-        await ExecuteAsync($"EXEC arc.usp_ArchiveYear {doc.ProjectId}, {Key(leftYear)}, {Key(leftYear)}, @RemoveResults = 0;");
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear {doc.ProjectId}, {Key(leftYear)}, {Key(leftYear)}, @RemoveResults = 0, @PartOfYear = 1;");
         try
         {
             var live = $"SELECT COUNT(*) FROM calc.CalculationResult WHERE CalculationRunId = {seed.CurrentRunId}";
@@ -410,7 +410,7 @@ public sealed class ArchiveTransferJobTests(SqlServerFixture sql) : IClassFixtur
     private Task RestoreAsync(int projectId, int year)
         => ExecuteAsync($"""
             IF EXISTS (SELECT 1 FROM arc.CellValue WHERE PeriodKey = {Key(year)})
-                EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @FromPeriodKey = {Key(year)}, @ToPeriodKey = {Key(year)};
+                EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @PartOfYear = 1, @FromPeriodKey = {Key(year)}, @ToPeriodKey = {Key(year)};
             """);
 
     private async Task<MaintenanceWindowStatus?> StateAsync()

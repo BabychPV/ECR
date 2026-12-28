@@ -48,7 +48,7 @@ public sealed partial class ArchivedEntryUsageTests(SqlServerFixture sql)
         await db.Database.ExecuteSqlAsync($"""
             UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
              WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {Period});
-            EXEC arc.usp_ArchiveYear @ProjectId = {project}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};
+            EXEC arc.usp_ArchiveYear @ProjectId = {project}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};
             """);
         try
         {
@@ -60,7 +60,7 @@ public sealed partial class ArchivedEntryUsageTests(SqlServerFixture sql)
         finally
         {
             await db.Database.ExecuteSqlAsync(
-                $"EXEC arc.usp_RestoreYear @ProjectId = {project}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
+                $"EXEC arc.usp_RestoreYear @ProjectId = {project}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
         }
     }
 

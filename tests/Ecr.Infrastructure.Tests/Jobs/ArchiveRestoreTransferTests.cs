@@ -85,13 +85,13 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql) : IClassFi
         await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(OtherYear), Key(OtherYear));
         await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(RestoreYear), Key(RestoreYear));
         var other = await ReadyProjectAsync(OtherYear, 71.5m);
-        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {other.ProjectId}, @FromPeriodKey = {Key(OtherYear)}, @ToPeriodKey = {Key(OtherYear)};");
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {other.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Key(OtherYear)}, @ToPeriodKey = {Key(OtherYear)};");
         var target = await ReadyProjectAsync(RestoreYear, 70.25m);
         // ✎ restore-tails: рік проєкту — 2070 (а не 2026 будівника): вікно «кінець 2070 + 900 днів» досить довге на ніч
         // повернення, нічна перевірка П9 його не продовжує.
         await PinYearAsync(target.ProjectId, RestoreYear);
         var hot = await HotJsonAsync(RestoreYear);
-        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {target.ProjectId}, @FromPeriodKey = {Key(RestoreYear)}, @ToPeriodKey = {Key(RestoreYear)};");
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {target.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Key(RestoreYear)}, @ToPeriodKey = {Key(RestoreYear)};");
         long? requestId = null;
         try
         {
@@ -466,7 +466,7 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql) : IClassFi
         await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(ReArchiveOtherYear), Key(ReArchiveOtherYear));
         await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(ReArchiveYear), Key(ReArchiveYear));
         var other = await ReadyProjectAsync(ReArchiveOtherYear, 77.5m);
-        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {other.ProjectId}, @FromPeriodKey = {Key(ReArchiveOtherYear)}, @ToPeriodKey = {Key(ReArchiveOtherYear)};");
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {other.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Key(ReArchiveOtherYear)}, @ToPeriodKey = {Key(ReArchiveOtherYear)};");
         var target = await ReadyProjectAsync(ReArchiveYear, 76.25m);
         _ = await CalcSnapshotSeed.CreateAsync(sql, target);
         var hot = await HotJsonAsync(ReArchiveYear);
@@ -592,7 +592,7 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql) : IClassFi
         await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(ExtendYear), Key(ExtendYear));
         var target = await ReadyProjectAsync(ExtendYear, 69.5m);
         await PinYearAsync(target.ProjectId, ExtendYear);
-        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {target.ProjectId}, @FromPeriodKey = {Key(ExtendYear)}, @ToPeriodKey = {Key(ExtendYear)};");
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {target.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Key(ExtendYear)}, @ToPeriodKey = {Key(ExtendYear)};");
         long? requestId = null;
         try
         {
@@ -693,7 +693,7 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql) : IClassFi
             INSERT cfg.RowDef (TableDefId, RowKey, Ordinal, LabelL10n, RowKind) VALUES ({doc.TableDefId}, N'ADDED', 9, N'{Label}', 1);
             INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
             VALUES ({Key(year)}, NEXT VALUE FOR doc.TableRowSeq, {doc.TableInstanceId}, N'ADDED', SCOPE_IDENTITY(), 9, 0, 0, '2026-03-01');
-            EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {Key(year)}, @ToPeriodKey = {Key(year)};
+            EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Key(year)}, @ToPeriodKey = {Key(year)};
             """);
         long? requestId = null;
         try
@@ -883,7 +883,7 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql) : IClassFi
     private Task RestoreAsync(int projectId, int year)
         => ExecuteAsync($"""
             IF EXISTS (SELECT 1 FROM arc.CellValue WHERE PeriodKey = {Key(year)})
-                EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @FromPeriodKey = {Key(year)}, @ToPeriodKey = {Key(year)};
+                EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @PartOfYear = 1, @FromPeriodKey = {Key(year)}, @ToPeriodKey = {Key(year)};
             """);
 
     private async Task<MaintenanceWindowStatus?> StateAsync()

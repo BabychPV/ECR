@@ -774,7 +774,7 @@ public sealed partial class RestoreYearTests(SqlServerFixture sql)
             await ArchiveAsync(doc.ProjectId, opened, owner);
             Assert.Equal(0, await ScalarAsync<int>($"SELECT COUNT(*) FROM doc.CellFormulaOverride WHERE ColumnDefId = {column}"));
 
-            await using (var db = builder.CreateContext())
+            await using (var db = PartOfYearInterceptor.Context(sql.ConnectionString))
             {
                 var capabilities = NSubstitute.Substitute.For<Ecr.Application.Ports.ISqlCapabilities>();
                 NSubstitute.SubstituteExtensions.Returns(capabilities.ArchiveBatchSize, 500_000);
@@ -833,13 +833,13 @@ public sealed partial class RestoreYearTests(SqlServerFixture sql)
             """).ConfigureAwait(false);
 
         await ExecuteAsync(
-            $"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, "
+            $"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @PartOfYear = 1, "
             + $"@FromPeriodKey = {from}, @ToPeriodKey = {to}").ConfigureAwait(false);
     }
 
     private Task RestoreAsync(int projectId, int from, int to, int batchSize = 500000)
         => ExecuteAsync(
-            $"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, "
+            $"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @PartOfYear = 1, "
             + $"@FromPeriodKey = {from}, @ToPeriodKey = {to}, @BatchSize = {batchSize}");
 
     private Task<int> CountAsync(string table, int periodKey)

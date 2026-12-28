@@ -543,7 +543,7 @@ public sealed class ArchiveTamperDetectionTests(SqlServerFixture sql)
             """);
 
         await ExecuteAsync(
-            $"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
+            $"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
 
         return doc;
     }
@@ -590,7 +590,7 @@ public sealed class ArchiveTamperDetectionTests(SqlServerFixture sql)
 
     private Task RestoreAsync(int projectId)
         => ExecuteAsync(
-            $"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
+            $"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
 
     private async Task RunJobAsync()
     {

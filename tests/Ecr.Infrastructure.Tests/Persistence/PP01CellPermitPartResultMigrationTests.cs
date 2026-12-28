@@ -122,7 +122,7 @@ public sealed class PP01CellPermitPartResultMigrationTests(SqlServerFixture sql)
             INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt)
             VALUES ({approvedDoc.DocumentId}, {approvedDoc.SheetDefId}, {approvedDoc.PeriodKey.Value}, 2, '2026-02-01');
             UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {archivedDoc.ProjectId};
-            EXEC arc.usp_ArchiveYear @ProjectId = {archivedDoc.ProjectId}, @FromPeriodKey = {archived}, @ToPeriodKey = {archived};
+            EXEC arc.usp_ArchiveYear @ProjectId = {archivedDoc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {archived}, @ToPeriodKey = {archived};
             """);
         var live = await TextAsync(cs, named.Replace("{0}", "doc", StringComparison.Ordinal));
         var old = await TextAsync(cs, named.Replace("{0}", "arc", StringComparison.Ordinal));

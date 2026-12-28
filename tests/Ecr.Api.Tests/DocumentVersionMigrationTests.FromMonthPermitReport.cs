@@ -196,7 +196,7 @@ public sealed partial class DocumentVersionMigrationTests
         {
             await TextsAsync($"""
                 UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {w.ProjectId};
-                EXEC arc.usp_ArchiveYear @ProjectId = {w.ProjectId}, @FromPeriodKey = {first}, @ToPeriodKey = {last};
+                EXEC arc.usp_ArchiveYear @ProjectId = {w.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {first}, @ToPeriodKey = {last};
                 """).ConfigureAwait(true);
             Assert.Equal(
                 "0", Assert.Single(await TextsAsync($"SELECT COUNT(*) FROM doc.TableInstance WHERE DocumentId = {w.DocumentId}").ConfigureAwait(true)));

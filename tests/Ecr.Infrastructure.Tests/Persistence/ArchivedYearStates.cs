@@ -50,7 +50,7 @@ internal sealed class ArchivedYearStates(string connectionString, TestDocument d
         await ExecuteAsync($"""
             UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
              WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {Period});
-            EXEC arc.usp_ArchiveYear @ProjectId = {document.ProjectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};
+            EXEC arc.usp_ArchiveYear @ProjectId = {document.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};
             """);
         try
         {
@@ -70,7 +70,7 @@ internal sealed class ArchivedYearStates(string connectionString, TestDocument d
         finally
         {
             await ExecuteAsync(
-                $"{beforeReturn} EXEC arc.usp_RestoreYear @ProjectId = {document.ProjectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
+                $"{beforeReturn} EXEC arc.usp_RestoreYear @ProjectId = {document.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
         }
 
         await AskAsync("given back");

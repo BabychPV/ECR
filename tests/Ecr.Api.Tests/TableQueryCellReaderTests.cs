@@ -53,7 +53,7 @@ public sealed class TableQueryCellReaderTests(PagingDatabase database) : IClassF
                 SELECT r.PeriodKey, r.Id, {doc.ColumnDefIds[1]}, {doc.TableDefId}, r.Ordinal + 10, 0, 0
                   FROM doc.TableRow AS r WHERE r.PeriodKey = {ArchivedPeriod} AND r.TableInstanceId = {doc.TableInstanceId};
                 UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {doc.ProjectId};
-                EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {ArchivedPeriod}, @ToPeriodKey = {ArchivedPeriod};
+                EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {ArchivedPeriod}, @ToPeriodKey = {ArchivedPeriod};
                 """).ConfigureAwait(true);
         }
 

@@ -3836,7 +3836,7 @@ GO
 
 | Процедура | Файл |
 |---|---|
-| `arc.usp_ArchiveYear`, `arc.usp_RestoreYear`, `arc.usp_PurgeArchivedCalcResults`, `arc.usp_RestoreArchiveConstraints` | `03-archive-proc.sql` |
+| `arc.usp_ArchiveYear`, `arc.usp_RestoreYear`, `arc.usp_RefusePartOfYear`, `arc.usp_PurgeArchivedCalcResults`, `arc.usp_RestoreArchiveConstraints` | `03-archive-proc.sql` |
 | `arc.usp_EnsurePartitions`, `arc.usp_EnsureAuditPartitions`, `arc.usp_ArchiveAuditBefore`, `arc.usp_ArchiveAudit` | `04-partition-maintenance.sql` |
 
 Як ними користуватися - `docs/admin/operations-runbook.md`, розділ 7. Сторож - `SchemaDocumentCopiesTests`.

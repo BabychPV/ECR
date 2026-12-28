@@ -594,7 +594,7 @@ public sealed class ArchiveSeamlessReportsTests(SqlServerFixture sql)
     private async Task ArchiveAsync(int projectId)
     {
         await SetClosedAsync();
-        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
     }
 
     private static readonly string CopyInstances = $"""
@@ -621,7 +621,7 @@ public sealed class ArchiveSeamlessReportsTests(SqlServerFixture sql)
         """);
 
     private Task RestoreAsync(int projectId)
-        => ExecuteAsync($"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
+        => ExecuteAsync($"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
 
     private async Task ExecuteAsync(string text)
     {

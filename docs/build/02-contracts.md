@@ -8027,7 +8027,8 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   (`minutes`: at most so long, `intentId`). After that it holds nothing; `POST /documents/{id}/validate` returns the warning
   **`err.ECR-SUB-4221.recalculationOverdue`** (`minutes`: how long it waits, `intentId`), unless the refusal `staleMethodologyResults` is already there. The
   nightly check names every record that cannot be read: rule **`RECALCULATION_UNREADABLE`** (weight 2, entity `itg.RecalcOutbox`), text
-  `consistency.finding.RECALCULATION_UNREADABLE` (`intentId`, `key`). Rule **`SOURCE_UNIT_NOT_OF_CELL`** (weight 2, entity `ext.EntityFieldMap`) names an active
+  `consistency.finding.RECALCULATION_UNREADABLE` (`intentId`, `key`). Rule **`ARCHIVE_PART_OF_YEAR`** (weight 2, entity `arc.Year`, id = the year) names a year with
+  some months in the archive and some outside of it (`year`, `archived`, `live`, `call`: the call that ends it). Rule **`SOURCE_UNIT_NOT_OF_CELL`** (weight 2, entity `ext.EntityFieldMap`) names an active
   mapping that fills a cell with a unit but not in that unit (`field`, `source`, `table`, `column`, `row`, `unit`, `mapUnit`). Rule **`MONTHS_IN_ROWS`** (weight 2) names a year table whose rows are the
   months of the year while every month keeps a copy (`table`, `sheet`, `versionId`; what stands against one table of the year is in the key:
   `…MONTHS_IN_ROWS_TYPED`, `_ARCHIVED`, `_DIFFERS` with `periods`, `_PERIOD_FORMULA`, `_METHODOLOGY`, `_MANUAL`, `_NOT_COMPARED` with `setting`, `_NOT_PROVEN` with `rows` and

@@ -84,7 +84,7 @@ public sealed class TableQueryEmptyColumnTests(PagingDatabase database) : IClass
         Assert.StartsWith("6 of 6", hot[0], StringComparison.Ordinal);
         await ExecuteAsync($"""
             UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {doc.ProjectId};
-            EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {ArchivedPeriod}, @ToPeriodKey = {ArchivedPeriod};
+            EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {ArchivedPeriod}, @ToPeriodKey = {ArchivedPeriod};
             """).ConfigureAwait(true);
         Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM doc.TableRow WHERE TableInstanceId = {doc.TableInstanceId}").ConfigureAwait(true));
 

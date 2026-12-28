@@ -76,7 +76,7 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
         Assert.Equal(expected, await LockedAsync(registry));
 
         await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {doc.ProjectId};");
-        await db.Database.ExecuteSqlAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+        await db.Database.ExecuteSqlAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
         try
         {
             Assert.False(await db.TableInstances.AnyAsync(i => i.DocumentId == doc.DocumentId), "The tables are still live.");
@@ -102,7 +102,7 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
         }
         finally
         {
-            await db.Database.ExecuteSqlAsync($"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+            await db.Database.ExecuteSqlAsync($"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
         }
 
         Assert.Equal(expected, await LockedAsync(registry));
@@ -155,7 +155,7 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
         Assert.Equal(expected, await LockedAsync(registry));
 
         await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {doc.ProjectId};");
-        await db.Database.ExecuteSqlAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+        await db.Database.ExecuteSqlAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
         try
         {
             Assert.False(await db.TableInstances.AnyAsync(i => i.DocumentId == doc.DocumentId), "The tables are still live.");
@@ -163,7 +163,7 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
         }
         finally
         {
-            await db.Database.ExecuteSqlAsync($"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+            await db.Database.ExecuteSqlAsync($"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
         }
 
         Assert.Equal(expected, await LockedAsync(registry));
@@ -194,14 +194,14 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
         db.ApprovalStates.Add(approval);
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {doc.ProjectId};");
-        await db.Database.ExecuteSqlAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+        await db.Database.ExecuteSqlAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
 
         var comesBack = new BeforeTheArchiveIsAsked(async () =>
         {
             await using var other = sql.CreateContext();
             other.Database.SetCommandTimeout(SetUpSeconds);
             await other.Database.ExecuteSqlAsync(
-                $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+                $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
         });
         try
         {
@@ -219,7 +219,7 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
             if (!comesBack.Done)
             {
                 await db.Database.ExecuteSqlAsync(
-                    $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+                    $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
             }
         }
     }
@@ -322,7 +322,7 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
 
             await db.Periods.Where(p => p.ProjectId == doc.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Closed));
             await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {doc.ProjectId};");
-            await db.Database.ExecuteSqlAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {first}, @ToPeriodKey = {last};");
+            await db.Database.ExecuteSqlAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {first}, @ToPeriodKey = {last};");
             try
             {
                 Assert.False(
@@ -333,7 +333,7 @@ public sealed class GasCompositionArchivedLockTests(SqlServerFixture sql, ITestO
             }
             finally
             {
-                await db.Database.ExecuteSqlAsync($"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {first}, @ToPeriodKey = {last};");
+                await db.Database.ExecuteSqlAsync($"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {first}, @ToPeriodKey = {last};");
             }
         }
         finally

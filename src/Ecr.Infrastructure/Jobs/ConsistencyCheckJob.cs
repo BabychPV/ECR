@@ -79,6 +79,12 @@ public sealed class ConsistencyCheckJob(
     /// <summary>Entity type of <see cref="RecalculationUnreadableRule"/>.</summary>
     public const string RecalculationEntityType = "itg.RecalcOutbox";
 
+    /// <summary>Rule code (F329): some months of a year are in the archive and some are not.</summary>
+    public const string ArchivePartOfYearRule = "ARCHIVE_PART_OF_YEAR";
+
+    /// <summary>Entity type of <see cref="ArchivePartOfYearRule"/>; the id is the year.</summary>
+    public const string ArchiveYearEntityType = "arc.Year";
+
     /// <summary>Rule code: a source fills a cell that has a unit, and its mapping is not set to write in that unit.</summary>
     public const string SourceUnitNotOfCellRule = "SOURCE_UNIT_NOT_OF_CELL";
 
@@ -282,6 +288,8 @@ public sealed class ConsistencyCheckJob(
         // B70: пряма правка архіву в SQL — те саме правило ARCHIVE_CHECKSUM, своя сутність (`arc.Period`).
         var tamper = await new ArchiveTamperCheck(db).RunAsync(clock.UtcNow, ArchiveTamperCheck.Budget, ct).ConfigureAwait(false);
         Collect(TamperIssues(tamper), ArchiveChecksumRule, ArchiveTamperCheck.EntityType, tamper.Complete);
+
+        Collect(await PartlyArchivedYearsAsync(ct).ConfigureAwait(false), ArchivePartOfYearRule, ArchiveYearEntityType, true);
 
         await progress.ReportKeyAsync(70, "jobs.consistencyUnboundCalculated", ct).ConfigureAwait(false);
         Collect(await UnboundCalculatedColumnsAsync(ct).ConfigureAwait(false), UnboundCalculatedRule, "cfg.ColumnDef", true);
@@ -708,6 +716,65 @@ public sealed class ConsistencyCheckJob(
     }
 
     private sealed record UnreadableRecalculation(long Id, string DedupKey);
+
+    /// <summary>
+    /// F329: years with some months in the archive and some outside of it. The procedures refuse a call that would leave a year so; an older call,
+    /// or a project that got its months in an archived year, may have. The nightly transfer leaves such a year alone, so the finding names the call
+    /// that ends it: the rest follows when it is one range and every project in it is archived, otherwise the year comes back.
+    /// </summary>
+    /// <remarks>Price: one read of the journal and one of <c>doc.Period</c> per run; nothing more while no year is in the archive.</remarks>
+    private async Task<List<ConsistencyIssue>> PartlyArchivedYearsAsync(CancellationToken ct)
+    {
+        if (!await db.ArchiveRuns.AsNoTracking().AnyAsync(r => r.Status == "Completed" && r.Direction == ArchiveRun.ToArchive, ct).ConfigureAwait(false))
+        {
+            return [];
+        }
+
+        var months = await (from period in db.Periods.AsNoTracking()
+                            join project in db.Projects.AsNoTracking() on period.ProjectId equals project.Id
+                            group project by period.PeriodKeyValue into g
+                            orderby g.Key
+                            select new
+                            {
+                                PeriodKey = g.Key,
+                                ProjectId = g.Min(p => p.Id),
+                                Open = g.Count(p => p.Status != ProjectStatus.Archived),
+                            })
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (months.Count == 0)
+        {
+            return [];
+        }
+
+        var archivedKeys = (await new ArchiveReadinessStore(db)
+            .ArchivedPeriodKeysAsync(months[0].PeriodKey, months[^1].PeriodKey, ct).ConfigureAwait(false)).ToHashSet();
+
+        var issues = new List<ConsistencyIssue>();
+        foreach (var year in months.GroupBy(m => m.PeriodKey / 100))
+        {
+            var archived = year.Where(m => archivedKeys.Contains(m.PeriodKey)).ToList();
+            var live = year.Where(m => !archivedKeys.Contains(m.PeriodKey)).ToList();
+            if (archived.Count == 0 || live.Count == 0)
+            {
+                continue;
+            }
+
+            var canFollow = live.All(m => m.Open == 0)
+                            && !archived.Any(m => m.PeriodKey > live[0].PeriodKey && m.PeriodKey < live[^1].PeriodKey);
+            var (procedure, range) = canFollow ? ("arc.usp_ArchiveYear", live) : ("arc.usp_RestoreYear", archived);
+            issues.Add(new ConsistencyIssue(
+                ArchivePartOfYearRule, Severity: 2, ArchiveYearEntityType, year.Key,
+                FindingText(
+                    ArchivePartOfYearRule,
+                    ("year", year.Key),
+                    ("archived", string.Join(", ", archived.Select(m => m.PeriodKey))),
+                    ("live", string.Join(", ", live.Select(m => m.PeriodKey))),
+                    ("call", FormattableString.Invariant(
+                        $"EXEC {procedure} @ProjectId = {year.Min(m => m.ProjectId)}, @FromPeriodKey = {range[0].PeriodKey}, @ToPeriodKey = {range[^1].PeriodKey};")))));
+        }
+
+        return issues;
+    }
 
     /// <summary>
     /// Active mappings that write into a cell with a unit (of the column, and without it of the row) but not in that unit: the number
@@ -1261,6 +1328,7 @@ public sealed class ConsistencyCheckJob(
         OrphanedCellRule,
         BrokenFkRule,
         ArchiveChecksumRule,
+        ArchivePartOfYearRule,
         UnboundCalculatedRule,
         UnsourcedFormulaRule,
         NonCurrentRunRowsRule,

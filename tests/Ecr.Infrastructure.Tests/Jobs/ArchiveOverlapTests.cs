@@ -219,13 +219,13 @@ public sealed class ArchiveOverlapTests(SqlServerFixture sql)
             """).ConfigureAwait(false);
 
         await ExecuteAsync(
-            $"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, "
+            $"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @PartOfYear = 1, "
             + $"@FromPeriodKey = {from}, @ToPeriodKey = {to}").ConfigureAwait(false);
     }
 
     private Task RestoreAsync(int projectId, int from, int to)
         => ExecuteAsync(
-            $"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, "
+            $"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @PartOfYear = 1, "
             + $"@FromPeriodKey = {from}, @ToPeriodKey = {to}");
 
     private Task<int> CountAsync(string table, int periodKey)

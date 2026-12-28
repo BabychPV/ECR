@@ -36,7 +36,7 @@ public sealed partial class SourceEmptyMonthsTests
                 $"ALTER PARTITION SCHEME ps_ByPeriodKey NEXT USED [DATA_HOT]; ALTER PARTITION FUNCTION pf_ByPeriodKey() SPLIT RANGE ({b}); ")));
             await db.Database.ExecuteSqlAsync(
                 $"UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id IN (SELECT CAST(value AS int) FROM STRING_SPLIT({ids}, ','))");
-            await db.Database.ExecuteSqlAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {project}, @FromPeriodKey = {March}, @ToPeriodKey = {March}");
+            await db.Database.ExecuteSqlAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {project}, @PartOfYear = 1, @FromPeriodKey = {March}, @ToPeriodKey = {March}");
             Assert.False(await db.TableInstances.AnyAsync(i => i.DocumentId == w.World.Land.DocumentId && i.PeriodKeyValue == March));
 
             var after = Assert.Single(await ListAsync(w));
@@ -50,7 +50,7 @@ public sealed partial class SourceEmptyMonthsTests
         {
             if (!await db.TableInstances.AnyAsync(i => i.DocumentId == w.World.Land.DocumentId && i.PeriodKeyValue == March))
             {
-                await db.Database.ExecuteSqlAsync($"EXEC arc.usp_RestoreYear @ProjectId = {project}, @FromPeriodKey = {March}, @ToPeriodKey = {March}");
+                await db.Database.ExecuteSqlAsync($"EXEC arc.usp_RestoreYear @ProjectId = {project}, @PartOfYear = 1, @FromPeriodKey = {March}, @ToPeriodKey = {March}");
             }
 
             await db.Database.ExecuteSqlAsync(

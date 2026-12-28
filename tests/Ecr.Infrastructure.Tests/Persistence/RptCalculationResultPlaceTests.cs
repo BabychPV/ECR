@@ -174,7 +174,7 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql, ITestOu
         Assert.Equal(["0"], await ArchivedMarksAsync(doc.DocumentId));
 
         await ExecuteAsync($"UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {doc.ProjectId}");
-        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {ArchivedPeriod}, @ToPeriodKey = {ArchivedPeriod}");
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {ArchivedPeriod}, @ToPeriodKey = {ArchivedPeriod}");
         try
         {
             Assert.Equal(["0"], await TextsAsync($"SELECT CAST(COUNT(*) AS nvarchar(20)) FROM doc.TableInstance WHERE PeriodKey = {ArchivedPeriod}"));
@@ -192,7 +192,7 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql, ITestOu
         }
         finally
         {
-            await ExecuteAsync($"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {ArchivedPeriod}, @ToPeriodKey = {ArchivedPeriod}");
+            await ExecuteAsync($"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {ArchivedPeriod}, @ToPeriodKey = {ArchivedPeriod}");
         }
 
         Assert.Equal(FirstPlaces, await PlacesAsync(doc.DocumentId, "xc"));

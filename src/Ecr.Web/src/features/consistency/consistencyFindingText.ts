@@ -94,6 +94,8 @@ function render(key: string, params: Record<string, string>): string | null {
     // (`reason`: `notApproved` | `reapproved`) — "no longer approved or approved again later".
     case 'consistency.finding.STALE_APPROVED_DEPENDENT':
       return t('consistency.finding.STALE_APPROVED_DEPENDENT', withPeriodNames(params));
+    case 'consistency.finding.ARCHIVE_PART_OF_YEAR':
+      return t('consistency.finding.ARCHIVE_PART_OF_YEAR', params);
     case 'consistency.finding.RECALCULATION_UNREADABLE':
       return t('consistency.finding.RECALCULATION_UNREADABLE', params);
     case 'consistency.finding.SOURCE_UNIT_NOT_OF_CELL':

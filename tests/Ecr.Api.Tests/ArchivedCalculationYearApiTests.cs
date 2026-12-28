@@ -108,7 +108,7 @@ public sealed class ArchivedCalculationYearApiTests(SqlServerFixture sql)
             if (archived)
             {
                 await ExecuteAsync(
-                    $"EXEC arc.usp_RestoreYear @ProjectId = {s.Doc.ProjectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};")
+                    $"EXEC arc.usp_RestoreYear @ProjectId = {s.Doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};")
                     .ConfigureAwait(true);
             }
 
@@ -235,7 +235,7 @@ public sealed class ArchivedCalculationYearApiTests(SqlServerFixture sql)
             UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
              WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {Period});
             """).ConfigureAwait(false);
-        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};")
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};")
             .ConfigureAwait(false);
     }
 
