@@ -172,7 +172,7 @@ describe('ColumnResultField', () => {
   });
 
   it('there is no field in a table without months in columns', async () => {
-    fetchMock.mockResolvedValue({ canChoose: false, available: [], columns: [] } as never);
+    fetchMock.mockImplementation((path: string) => Promise.resolve((path === '/api/v1/units' ? Units : { canChoose: false, available: [], columns: [] }) as never));
     render(<Harness code="FEB" month={2} />);
     await waitFor(() => expect(document.querySelector('[data-column-result="pending"]')).toBeNull());
     expect(screen.queryByRole('textbox')).toBeNull();

@@ -303,7 +303,7 @@ describe('RowWindowMapsPanel', () => {
 
     const source = form.querySelector<HTMLElement>('[data-row-window-source]') as HTMLElement;
     fireEvent.change(within(source).getByLabelText('⟦rowWindow.sourceField⟧'), { target: { value: 'Flare.Total' } });
-    await pick(within(source).getByLabelText('⟦rowWindow.sourceUnit⟧'), 'kg');
+    await pick(within(source).getByLabelText('⟦rowWindow.sourceUnit⟧'), /^kg \(/);
     await waitFor(() => expect(save.hasAttribute('disabled')).toBe(false));
 
     fireEvent.click(save);
