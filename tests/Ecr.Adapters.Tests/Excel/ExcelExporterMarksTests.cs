@@ -193,7 +193,7 @@ public sealed class ExcelExporterMarksTests(ITestOutputHelper output)
                 .Returns([.. tables.Select((t, i) => new TableInstanceRef(1001 + i, DocumentId, t.Id, 7, Period))]);
             Rows.GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(_rowIds);
             var last = "R" + _rows.ToString(CultureInfo.InvariantCulture);
-            Rows.GetLateRowIdsAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), LateRowsOf.Page, Arg.Any<CancellationToken>()).Returns([]);
+            Rows.GetLateRowIdsAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), LateRowsOf.Page, Arg.Any<CancellationToken>()).Returns(new HashSet<long>());
             Rows.GetLateRowIdsAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), LateRowsOf.Month, Arg.Any<CancellationToken>())
                 .Returns(Marked ? _rowIds.Values.Select(r => r[last]).ToHashSet() : []);
             History.PartsAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
