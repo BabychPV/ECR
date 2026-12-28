@@ -201,9 +201,21 @@ SELECT CAST(COALESCE((SELECT MAX(NULLIF(j.[value], N'')) FROM OPENJSON(CASE WHEN
                      @Code) AS nvarchar(4000)) AS Name;
 GO
 
--- F169: the names of the sheets a document renamed, in all languages: those the document gave, in the other languages those of the template
--- (SheetCopyNaming.Effective). Put together once for a sheet, not for each cell - that is what the GROUP BY holds, and by it a report that does not
--- ask for the names does not read them. A document has one original for a sheet (UQ of doc.DocumentSheet), so MAX chooses nothing.
+-- F169: the names a document gave, in the other languages those of the template (SheetCopyNaming.Effective).
+CREATE OR ALTER FUNCTION rpt.fn_NamesOver (@Own nvarchar(max), @Template nvarchar(max))
+RETURNS TABLE
+AS
+RETURN
+SELECT N'{' + STUFF((SELECT N',"' + STRING_ESCAPE(n.[key], 'json') + N'":"' + STRING_ESCAPE(n.[value], 'json') + N'"'
+                       FROM (SELECT o.[key], o.[value] FROM OPENJSON(CASE WHEN ISJSON(@Own) = 1 THEN @Own END) AS o WHERE o.[value] <> N''
+                             UNION ALL
+                             SELECT t.[key], t.[value] FROM OPENJSON(CASE WHEN ISJSON(@Template) = 1 THEN @Template END) AS t
+                              WHERE t.[value] <> N'' AND NOT EXISTS (SELECT 1 FROM OPENJSON(CASE WHEN ISJSON(@Own) = 1 THEN @Own END) AS o WHERE o.[key] = t.[key] AND o.[value] <> N'')) AS n
+                      ORDER BY n.[key] FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'') + N'}' AS Names;
+GO
+
+-- F169: the names of the sheets a document renamed, in all languages (rpt.fn_NamesOver). Put together once for a sheet, not for each cell - that is
+-- what the GROUP BY holds, and by it a report that does not ask for the names does not read them. A document has one original for a sheet (UQ of doc.DocumentSheet), so MAX chooses nothing.
 CREATE OR ALTER FUNCTION rpt.fn_OwnSheetNames ()
 RETURNS TABLE
 AS
@@ -211,14 +223,22 @@ RETURN
 SELECT g.DocumentId, g.SheetDefId, MAX(m.Names) AS Names
   FROM doc.DocumentSheet AS g
   JOIN cfg.SheetDef AS s ON s.Id = g.SheetDefId
- CROSS APPLY (SELECT N'{' + STUFF((SELECT N',"' + STRING_ESCAPE(n.[key], 'json') + N'":"' + STRING_ESCAPE(n.[value], 'json') + N'"'
-                                     FROM (SELECT o.[key], o.[value] FROM OPENJSON(CASE WHEN ISJSON(g.NameOverrideL10n) = 1 THEN g.NameOverrideL10n END) AS o WHERE o.[value] <> N''
-                                           UNION ALL
-                                           SELECT t.[key], t.[value] FROM OPENJSON(CASE WHEN ISJSON(s.NameL10n) = 1 THEN s.NameL10n END) AS t
-                                            WHERE t.[value] <> N'' AND NOT EXISTS (SELECT 1 FROM OPENJSON(CASE WHEN ISJSON(g.NameOverrideL10n) = 1 THEN g.NameOverrideL10n END) AS o WHERE o.[key] = t.[key] AND o.[value] <> N'')) AS n
-                                    ORDER BY n.[key] FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'') + N'}' AS Names) AS m
+ CROSS APPLY rpt.fn_NamesOver(g.NameOverrideL10n, s.NameL10n) AS m
  WHERE g.CopyOfId IS NULL AND g.NameOverrideL10n IS NOT NULL
  GROUP BY g.DocumentId, g.SheetDefId;
+GO
+
+-- The same for one sheet of one document, by the key, for a view that asks beside each of its rows: left to choose, the server read the sheets of all
+-- documents for each row. No row: the document has not renamed the sheet.
+CREATE OR ALTER FUNCTION rpt.fn_OwnSheetName (@DocumentId bigint, @SheetDefId int)
+RETURNS TABLE
+AS
+RETURN
+SELECT m.Names
+  FROM doc.DocumentSheet AS g WITH (FORCESEEK (UQ_DocumentSheet (DocumentId, SheetDefId)))
+  JOIN cfg.SheetDef AS s WITH (FORCESEEK) ON s.Id = g.SheetDefId
+ CROSS APPLY rpt.fn_NamesOver(g.NameOverrideL10n, s.NameL10n) AS m
+ WHERE g.DocumentId = @DocumentId AND g.SheetDefId = @SheetDefId AND g.CopyOfId IS NULL AND g.NameOverrideL10n IS NOT NULL;
 GO
 
 -- F170: the kind of a column (Month, YearOfMonths, Common). YearOfMonths: its formula reads a month column of its own table, or a column that does, however
@@ -4812,21 +4832,26 @@ SELECT r.Id AS SourceSubstanceId, a.PermitId, a.SourceId, s.NaeId, s.NaeCode, a.
 GO
 
 -- F161: the number of a permit as people write it: the field with the role permit.number, whatever its code is. As in rpt.v_Permit, it is that of today.
+-- For a view that asks beside each of its rows, so by the key: left to choose, the server read the values of all entries for each row.
 CREATE OR ALTER FUNCTION rpt.fn_PermitNumbers (@EntryId int)
 RETURNS TABLE
 AS
 RETURN
     SELECT v.ValueString AS PermitNumber
-      FROM dic.RegistryValue AS v
-      JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId AND f.SystemRole = N'permit.number'
+      FROM dic.RegistryValue AS v WITH (FORCESEEK (UQ_RegistryValue (RegistryEntryId)))
+      JOIN cfg.RegistryFieldDef AS f WITH (FORCESEEK) ON f.Id = v.RegistryFieldDefId AND f.SystemRole = N'permit.number'
      WHERE v.RegistryEntryId = @EntryId AND v.ValueString IS NOT NULL;
 GO
 -- One number for a permit: the greatest. The views of results take it from rpt.fn_PermitNumbers by a TOP, so that the server doesn't group the numbers of all permits.
+-- No hint here: the views of cells ask for many cells, and the server may read the numbers of all permits once.
 CREATE OR ALTER FUNCTION rpt.fn_PermitNumber (@EntryId int)
 RETURNS TABLE
 AS
 RETURN
-    SELECT MAX(n.PermitNumber) AS PermitNumber FROM rpt.fn_PermitNumbers(@EntryId) AS n;
+    SELECT MAX(v.ValueString) AS PermitNumber
+      FROM dic.RegistryValue AS v
+      JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId AND f.SystemRole = N'permit.number'
+     WHERE v.RegistryEntryId = @EntryId AND v.ValueString IS NOT NULL;
 GO
 
 -- F222: the table under which the permit changes of a document lie now. They belong to the document and not to a month: when a template is moved from a month
@@ -5932,23 +5957,6 @@ SELECT ofr.PeriodKey, ofr.PeriodStart, ofr.PeriodEnd
    AND mr.TableDefId = @TableDefId AND mr.RowKey = @RowKey AND mr.IsDeleted = 0;
 GO
 
--- The permit columns of all tables, filled once per query, on purpose, as rpt.fn_PermitColumnsNow: rpt.fn_PermitOfRow asks for those of a table for each
--- result, and with cfg.ColumnDef itself the server read every column of every template each time (565 rows a result), as no index has all it needs.
-CREATE OR ALTER FUNCTION rpt.fn_PermitColumns ()
-RETURNS @permit TABLE (TableDefId int NOT NULL, Ordinal int NOT NULL, ColumnDefId int NOT NULL, Code nvarchar(64) NOT NULL, IsMonthColumn bit NOT NULL, MonthNumber tinyint NULL,
-                       INDEX IX_PermitColumns UNIQUE CLUSTERED (TableDefId, Ordinal, ColumnDefId))   -- its own name, see rpt.fn_HiddenRows
-AS
-BEGIN
-    INSERT INTO @permit (TableDefId, Ordinal, ColumnDefId, Code, IsMonthColumn, MonthNumber)
-    SELECT pc.TableDefId, pc.Ordinal, pc.Id, pc.Code, pc.IsMonthColumn, pc.MonthNumber
-      FROM cfg.ColumnDef AS pc
-     WHERE pc.IsDeleted = 0 AND pc.DataType = 5
-       AND (pc.LookupRegistryDefId IN (SELECT t.HeaderRegistryDefId FROM cfg.PermitTypeDef AS t WHERE t.Status = 1)
-            OR pc.LookupRegistryDefId IN (SELECT g.RegistryDefId FROM cfg.PermitGroup AS g));
-    RETURN;
-END;
-GO
-
 -- F171: the permit a result of a row belongs to: the one in force on the last day of the period, by the rule of rpt.v_DocumentNumbersByPermit for a
 -- column without a month. The permit column of the row, else (a table without one) the permit field of the header; the latest change up to that day,
 -- else the permit written in the row, else the one the row has in another month of the year. One row at most. This function gives the changes, the
@@ -5958,6 +5966,8 @@ GO
 -- of the document were read each time), and the copies compared by INTERSECT (NULL is the original). The row first, then its cell, each under its own
 -- TOP (1), here and in rpt.fn_PermitOfYear: as one join the server, with old statistics, read the cells of the whole table for each result.
 -- FORCESEEK for the same reason: a table of changes that its statistics call small was read whole for each result; both indexes hold these conditions.
+-- The permit column is found by IX_ColumnDef_TableLookup (migration SP01): without an index that has all it needs the server read the columns of every
+-- template for each result (565 rows), and a list of the permit columns filled once per query was read whole for each result as well.
 CREATE OR ALTER FUNCTION rpt.fn_PermitOfRow (
     @ProjectId int, @DocumentId bigint, @TableDefId int, @SheetCopyId bigint, @TableInstanceId bigint, @RowKey nvarchar(100), @PeriodKey int,
     @NowTableDefId int,   -- where the changes lie: rpt.fn_TableNow
@@ -5971,14 +5981,16 @@ SELECT TOP (1) CASE WHEN sg.RegistryEntryId IS NOT NULL THEN sg.RegistryEntryId 
   FROM (SELECT ISNULL((SELECT ofr.PeriodEnd FROM rpt.fn_MonthOfRow(@YearLayoutKind, @PeriodKind, @SheetCopyId, @ProjectId, @TableDefId, @RowKey, @PeriodKey) AS ofr),
                       ISNULL((SELECT per.PeriodEnd FROM doc.Period AS per WHERE per.ProjectId = @ProjectId AND per.PeriodKey = @PeriodKey),   -- not COALESCE: it looks twice
                              CASE WHEN @PeriodKey % 100 BETWEEN 1 AND 12 THEN EOMONTH(DATEFROMPARTS(@PeriodKey / 100, @PeriodKey % 100, 1)) END)) AS AsOf) AS dt
- OUTER APPLY (SELECT TOP (1) pc.ColumnDefId, nc.Id AS NowColumnId, nc.TableDefId AS NowTableId, pc.IsMonthColumn, pc.MonthNumber
-                FROM rpt.fn_PermitColumns() AS pc
-               CROSS APPLY rpt.fn_PermitColumnNow(@ProjectId, @TableDefId, @NowTableDefId, pc.ColumnDefId, pc.Code) AS nc
-               WHERE pc.TableDefId = @TableDefId
+ OUTER APPLY (SELECT TOP (1) pc.Id AS ColumnDefId, nc.Id AS NowColumnId, nc.TableDefId AS NowTableId, pc.IsMonthColumn, pc.MonthNumber
+                FROM cfg.ColumnDef AS pc WITH (FORCESEEK (IX_ColumnDef_TableLookup (TableDefId, DataType, IsDeleted)))
+               CROSS APPLY rpt.fn_PermitColumnNow(@ProjectId, @TableDefId, @NowTableDefId, pc.Id, pc.Code) AS nc
+               WHERE pc.TableDefId = @TableDefId AND pc.DataType = 5 AND pc.IsDeleted = 0
+                 AND (pc.LookupRegistryDefId IN (SELECT t.HeaderRegistryDefId FROM cfg.PermitTypeDef AS t WHERE t.Status = 1)
+                      OR pc.LookupRegistryDefId IN (SELECT g.RegistryDefId FROM cfg.PermitGroup AS g))
                ORDER BY CASE WHEN EXISTS (SELECT 1 FROM doc.PermitSegment AS s WITH (FORCESEEK)
                                            WHERE s.DocumentId = @DocumentId AND s.TableDefId = nc.TableDefId AND s.ColumnDefId = nc.Id AND s.RowKey = @RowKey
                                              AND EXISTS (SELECT s.SheetCopyId INTERSECT SELECT @SheetCopyId))
-                             THEN 0 ELSE 1 END, pc.Ordinal, pc.ColumnDefId) AS rp
+                             THEN 0 ELSE 1 END, pc.Ordinal, pc.Id) AS rp
  OUTER APPLY (SELECT TOP (1) hf.Id AS HeaderFieldDefId, hv.ValueRegistryEntryId
                 FROM doc.DocumentHeaderValue AS hv
                 JOIN cfg.HeaderFieldDef AS hf ON hf.Id = hv.HeaderFieldDefId AND hf.IsDeleted = 0
@@ -6007,6 +6019,9 @@ SELECT TOP (1) CASE WHEN sg.RegistryEntryId IS NOT NULL THEN sg.RegistryEntryId 
                WHERE sg.RegistryEntryId IS NULL AND w.PeriodKey = @PeriodKey AND w.TableInstanceId = @TableInstanceId AND w.RowKey = @RowKey AND w.IsDeleted = 0
                  AND ISNULL(om.MonthKey, @PeriodKey) = @PeriodKey) AS bo
  WHERE @TableDefId IS NOT NULL AND (rp.ColumnDefId IS NOT NULL OR hp.HeaderFieldDefId IS NOT NULL);
+GO
+-- Of an older version: rpt.fn_PermitColumns has no reader any more.
+DROP FUNCTION IF EXISTS rpt.fn_PermitColumns;
 GO
 -- F171: the permit the row has in the latest other month of the year that lies in doc.*, a search by key in each month: the month and the record in
 -- one number (month * 4294967296 + record), so that it can be compared with the latest month in the archive.
@@ -6048,7 +6063,8 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
        cr.TableInstanceId,
        sd.Code AS SheetCode, nm.SheetNames AS SheetNameL10n,
        td.Code AS TableCode, nm.TableNames AS TableNameL10n,
-       CASE WHEN td.Id IS NOT NULL THEN CAST(COALESCE(dsh.CopyOrdinal, 1) AS smallint) END AS SheetCopyOrdinal,
+       CASE WHEN td.Id IS NOT NULL THEN CAST(ISNULL((SELECT x.CopyOrdinal FROM doc.DocumentSheet AS x WITH (FORCESEEK)
+                                                      WHERE x.Id = COALESCE(ti.SheetCopyId, ta.SheetCopyId)), 1) AS smallint) END AS SheetCopyOrdinal,
        CASE WHEN td.Id IS NOT NULL THEN CAST(COALESCE(a.Status, 0) AS tinyint) END AS Status,
        nm.RowNames AS RowNameL10n,
        sub.Code AS SubstanceCode, nm.SubstanceNames AS SubstanceNameL10n,
@@ -6073,7 +6089,6 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
   LEFT JOIN cfg.TableDef       AS td  ON td.Id = COALESCE(ti.TableDefId, ta.TableDefId)
   LEFT JOIN cfg.SheetDef       AS sd  ON sd.Id = td.SheetDefId
   LEFT JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
-  LEFT JOIN doc.DocumentSheet  AS dsh ON dsh.Id = COALESCE(ti.SheetCopyId, ta.SheetCopyId)
   LEFT JOIN (SELECT s.DocumentId, s.SheetDefId, s.PeriodKey, ISNULL(s.SheetCopyId, 0) AS SheetCopyKey, MAX(s.Status) AS Status
                FROM wf.ApprovalState AS s GROUP BY s.DocumentId, s.SheetDefId, s.PeriodKey, ISNULL(s.SheetCopyId, 0)) AS a
          ON a.DocumentId = cr.DocumentId AND a.SheetDefId = td.SheetDefId AND a.PeriodKey = cr.PeriodKey
@@ -6107,15 +6122,16 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
  CROSS APPLY (SELECT CASE WHEN pw.PermitId IS NOT NULL THEN pw.PermitId WHEN bo.ValueRegistryEntryId IS NOT NULL THEN bo.ValueRegistryEntryId
                           ELSE CAST(CASE WHEN yl.MonthAndPermit IS NULL OR byr.MonthAndPermit > yl.MonthAndPermit THEN byr.MonthAndPermit
                                          ELSE yl.MonthAndPermit END % 4294967296 AS int) END AS PermitId, pw.PermitSource) AS pm
-  -- The names come last, one search by key each. Joined, they went through every sort and hash on the way, and the server reserved memory for the longest
+  -- The names come last, one search by key each (FORCESEEK: left to choose, the server read a small table whole for each result).
+  -- Joined, they went through every sort and hash on the way, and the server reserved memory for the longest
   -- name each of them may have: 1.5 GB for a report of a thousand results that used 5 MB. A sort alone, to have equal keys side by side for a lookup,
   -- asked for 150 MB, however few rows it held; a lookup that also asks for the result (cr.Id <> 0, always true) is of no two rows, and no sort is made.
- OUTER APPLY (SELECT TOP (1) ISNULL((SELECT own.Names FROM rpt.fn_OwnSheetNames() AS own WHERE own.DocumentId = cr.DocumentId AND own.SheetDefId = td.SheetDefId),
-                                    (SELECT x.NameL10n FROM cfg.SheetDef AS x WHERE x.Id = td.SheetDefId)) AS SheetNames,   -- not COALESCE: it looks twice
-                     (SELECT x.NameL10n FROM cfg.TableDef AS x WHERE x.Id = td.Id) AS TableNames,
-                     (SELECT x.LabelL10n FROM cfg.RowDef AS x WHERE x.TableDefId = td.Id AND x.RowKey = cr.SourceRowKey) AS RowNames,
-                     (SELECT x.DisplayL10n FROM dic.RegistryEntry AS x WHERE x.Id = cr.SubstanceEntryId) AS SubstanceNames,
-                     (SELECT x.Code FROM dic.RegistryEntry AS x WHERE x.Id = pm.PermitId) AS PermitCode) AS nm
+ OUTER APPLY (SELECT TOP (1) ISNULL((SELECT own.Names FROM rpt.fn_OwnSheetName(cr.DocumentId, td.SheetDefId) AS own),
+                                    (SELECT x.NameL10n FROM cfg.SheetDef AS x WITH (FORCESEEK) WHERE x.Id = td.SheetDefId)) AS SheetNames,   -- not COALESCE: it looks twice
+                     (SELECT x.NameL10n FROM cfg.TableDef AS x WITH (FORCESEEK) WHERE x.Id = td.Id) AS TableNames,
+                     (SELECT x.LabelL10n FROM cfg.RowDef AS x WITH (FORCESEEK (UQ_RowDef (TableDefId, RowKey))) WHERE x.TableDefId = td.Id AND x.RowKey = cr.SourceRowKey) AS RowNames,
+                     (SELECT x.DisplayL10n FROM dic.RegistryEntry AS x WITH (FORCESEEK) WHERE x.Id = cr.SubstanceEntryId) AS SubstanceNames,
+                     (SELECT x.Code FROM dic.RegistryEntry AS x WITH (FORCESEEK) WHERE x.Id = pm.PermitId) AS PermitCode) AS nm
  -- R4: a row hidden in an approved month is no part of it, and neither are its numbers; shown again, it has them back.
  WHERE NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
                     WHERE h.PeriodKey = cr.PeriodKey AND h.TableInstanceId = cr.TableInstanceId AND h.RowKey = cr.SourceRowKey);

@@ -242,6 +242,55 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// The templates and documents of others do not make a result dearer: its permit column and the copy of its sheet are looked for by their keys. Read
+    /// whole for each result, 500 columns and 500 sheets of others cost 300 results 150,000 rows each.
+    /// </summary>
+    [Fact]
+    public async Task The_price_does_not_grow_with_the_templates_and_documents_of_others()
+    {
+        const int results = 300;
+        const int others = 500;
+        const string all = "ResultId, SheetNameL10n, TableNameL10n, SheetCopyOrdinal, RowNameL10n, SubstanceNameL10n, PermitId, PermitEntryCode, PermitNumber, PermitSource";
+        var doc = await FirstAsync(LivePeriod);
+        await GrowAsync(doc, results);
+        var (_, before) = await CostAsync(all, doc.DocumentId, results);
+
+        var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: LivePeriod, rowCount: 1);
+        var code = $"F169{Guid.NewGuid():N}"[..16].ToUpperInvariant();
+        try
+        {
+            await ExecuteAsync($$"""
+                SELECT TOP ({{others}}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS No INTO #n FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b;
+                INSERT INTO cfg.RegistryDef (Code, NameL10n) VALUES (N'{{code}}', N'{"xa":"Others"}');
+                DECLARE @registry int = SCOPE_IDENTITY();
+                INSERT INTO cfg.PermitGroup (Code, NameL10n, DescriptionL10n, RegistryDefId, CreatedAt, CreatedByUserId, UpdatedAt, UpdatedByUserId)
+                VALUES (N'{{code}}', N'{"xa":"Others"}', N'{"xa":"Others"}', @registry, SYSUTCDATETIME(), 1, SYSUTCDATETIME(), 1);
+                INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType, LookupRegistryDefId)
+                SELECT {{other.TableDefId}}, CONCAT(N'{{code}}_', n.No), N'{"xa":"Permit"}', 1000 + n.No, 5, @registry FROM #n AS n;
+                INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId, NameOverrideL10n) VALUES ({{other.DocumentId}}, {{other.SheetDefId}}, N'{"xa":"Others"}');
+                DECLARE @sheet bigint = SCOPE_IDENTITY();
+                INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId, CopyOfId, CopyOrdinal)
+                SELECT {{other.DocumentId}}, {{other.SheetDefId}}, @sheet, n.No + 1 FROM #n AS n;
+                """);
+            var (_, after) = await CostAsync(all, doc.DocumentId, results);
+            var (less, more) = (before.Values.Sum(), after.Values.Sum());
+            // Once for the whole report they may be read, by several steps.
+            Assert.True(more - less <= 20L * others, $"{less} rows read, beside {others} columns and sheets of others {more}. {Grown(before, after, results)}");
+        }
+        finally
+        {
+            // The other tests of the class count what is read of these tables.
+            await ExecuteAsync($"""
+                DELETE FROM cfg.ColumnDef WHERE TableDefId = {other.TableDefId} AND Code LIKE N'{code}[_]%';
+                DELETE FROM cfg.PermitGroup WHERE Code = N'{code}';
+                DELETE FROM cfg.RegistryDef WHERE Code = N'{code}';
+                DELETE FROM doc.DocumentSheet WHERE DocumentId = {other.DocumentId} AND CopyOfId IS NOT NULL;
+                DELETE FROM doc.DocumentSheet WHERE DocumentId = {other.DocumentId};
+                """);
+        }
+    }
+
     private static LocalizedText Named(string name)
         => new(Languages.ToDictionary(language => language, language => $"{name} {language}"));
 

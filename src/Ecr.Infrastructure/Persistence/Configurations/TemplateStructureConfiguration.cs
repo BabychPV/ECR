@@ -206,6 +206,12 @@ public sealed class ColumnDefConfiguration : IEntityTypeConfiguration<ColumnDef>
         // H08: a deleted column asks for those filled from it (the key below); without the index once through all columns for each of them.
         builder.HasIndex(x => x.CascadeFromColumnId).HasDatabaseName("IX_ColumnDef_CascadeFromColumnId");
 
+        // F171: the columns of a table that are looked up in a registry, all that rpt.fn_PermitOfRow asks of them beside each result. ⛔ The function names
+        // this index in a hint: without it the views of results do not answer (308).
+        builder.HasIndex(x => new { x.TableDefId, x.DataType, x.IsDeleted, x.Ordinal })
+               .IncludeProperties(x => new { x.Code, x.LookupRegistryDefId, x.IsMonthColumn, x.MonthNumber })
+               .HasDatabaseName("IX_ColumnDef_TableLookup");
+
         // ⛔ Q-222: був у 02a-db-schema.md (FK_ColumnDef_Cascade), ніколи не
         // потрапив у цю конфігурацію.
         builder.HasOne<ColumnDef>()

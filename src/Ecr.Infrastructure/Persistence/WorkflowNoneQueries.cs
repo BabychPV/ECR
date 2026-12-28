@@ -1,6 +1,8 @@
 // src/Ecr.Infrastructure/Persistence/WorkflowNoneQueries.cs
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
@@ -30,14 +32,25 @@ public static class WorkflowNoneQueries
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(db);
+        var none = db.VersionsWithoutApproval();
         return source.Where(a => !db.Documents.Any(d =>
             d.Id == a.DocumentId
-            && db.TemplateVersions.Any(v =>
-                v.WorkflowMode == WorkflowMode.None
-                && v.Id == (d.TemplateId == null
-                    ? EcrDbContext.VersionOf(d.ProjectId, a.PeriodKey)
-                    : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, a.PeriodKey)))));
+            && none.Any(v => v.Id == (d.TemplateId == null
+                ? EcrDbContext.VersionOf(d.ProjectId, a.PeriodKey)
+                : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, a.PeriodKey)))));
     }
+
+    /// <summary>The versions without approval, to ask whether the version of a month is one of them.</summary>
+    /// <param name="db">Context.</param>
+    /// <returns>A query that is only to be asked by <c>Id</c>.</returns>
+    /// <remarks>
+    /// ⛔ The hint: the version of the month is sought by its key. Without it the server compared every version without approval with the
+    /// version of every month: twelve approved months read 182 pages beside one such version and 2,790 beside 101, with it 180.
+    /// </remarks>
+    internal static IQueryable<TemplateVersion> VersionsWithoutApproval(this EcrDbContext db)
+        => db.TemplateVersions
+            .FromSqlRaw("SELECT x.* FROM cfg.TemplateVersion AS x WITH (FORCESEEK (PK_TemplateVersion (Id)))")
+            .Where(v => v.WorkflowMode == WorkflowMode.None);
 
     /// <summary>Ідентифікатори версій без подання й затвердження — один дрібний запит (версій одиниці).</summary>
     /// <param name="db">Контекст.</param>

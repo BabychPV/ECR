@@ -1923,11 +1923,10 @@ public sealed class DocumentStore(
 
         var projectId = document.ProjectId;
         var periods = db.Periods.AsNoTracking().Where(p => p.ProjectId == projectId && keys.Contains(p.PeriodKeyValue));
+        var versions = db.VersionsWithoutApproval();
         var none = await (document.TemplateId is { } own
-                ? periods.Where(p => db.TemplateVersions.Any(v =>
-                    v.Id == EcrDbContext.TemplateVersionOf(projectId, own, p.PeriodKeyValue) && v.WorkflowMode == WorkflowMode.None))
-                : periods.Where(p => db.TemplateVersions.Any(v =>
-                    v.Id == EcrDbContext.VersionOf(projectId, p.PeriodKeyValue) && v.WorkflowMode == WorkflowMode.None)))
+                ? periods.Where(p => versions.Any(v => v.Id == EcrDbContext.TemplateVersionOf(projectId, own, p.PeriodKeyValue)))
+                : periods.Where(p => versions.Any(v => v.Id == EcrDbContext.VersionOf(projectId, p.PeriodKeyValue))))
             .Select(p => p.PeriodKeyValue)
             .ToListAsync(ct)
             .ConfigureAwait(false);
