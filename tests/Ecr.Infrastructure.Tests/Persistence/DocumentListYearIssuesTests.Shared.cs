@@ -3,6 +3,7 @@ using System.Text.Json;
 using Ecr.Application.Documents.Issues;
 using Ecr.Application.Ports;
 using Ecr.Application.Validation;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -20,7 +21,8 @@ public sealed partial class DocumentListYearIssuesTests
     /// <summary>Names of the cases.</summary>
     public static TheoryData<string> SharedCases() => [.. SharedNumberCases.Names()];
 
-    /// <remarks>Mutation: order the months by the id of the check in the procedure - "one time, the later month is saved first" and "the last check is saved first" are red.</remarks>
+    /// <remarks>Mutation: order the months by the id of the check in the procedure - "the last check is saved first" is red;
+    /// ask only the checks with findings, no matter whether a month has the tables, or whether it is submitted - each its own case.</remarks>
     [Theory]
     [MemberData(nameof(SharedCases))]
     [Trait("Requirement", "F03")]
@@ -30,8 +32,23 @@ public sealed partial class DocumentListYearIssuesTests
         foreach (var withCounts in new[] { true, false })
         {
             var f = await ArrangeAsync(202601, yearLayout: true);
-            await f.Builder.AddPeriodAsync(f.Document, new PeriodKey(202602));
+            if (checks.All(c => c.HasTables))
+            {
+                await f.Builder.AddPeriodInstanceAsync(f.Document, new PeriodKey(202602));
+            }
+            else
+            {
+                await f.Builder.AddPeriodAsync(f.Document, new PeriodKey(202602));
+            }
+
             await using var db = f.Builder.CreateContext();
+            foreach (var month in checks.Where(c => c.Submitted).Select(c => c.Month))
+            {
+                var state = new ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, 202600 + month);
+                state.Submit(1, T0);
+                db.ApprovalStates.Add(state);
+            }
+
             var store = new ValidationResultStore(db);
             foreach (var check in checks)
             {

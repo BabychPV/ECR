@@ -94,7 +94,7 @@ public sealed class GetValidationResultHandlerTests
     public static TheoryData<string> SharedCases() => [.. SharedNumberCases.Names()];
 
     /// <summary>The same check decides about a number shared by the year as in the list of documents: both read one file of cases.</summary>
-    /// <remarks>Mutation: decide for each number by its newest finding - "the older check has more" and "each check has another number" are red.</remarks>
+    /// <remarks>Mutation: decide for each number by its newest finding - "each check has another number" and the two "gone" are red.</remarks>
     [Theory]
     [MemberData(nameof(SharedCases))]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
@@ -113,6 +113,16 @@ public sealed class GetValidationResultHandlerTests
         router.GetDocumentAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
             .Returns(new MonthRoutingDocument(DocumentId, AccessBuilder.ProjectId, TemplateVersionId));
         _documents.GetTemplateVersionIdForPeriodAsync(DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(TemplateVersionId);
+        var submitted = checks.Where(c => c.Submitted).Select(c => new Ecr.Domain.Entities.Workflow.ApprovalState(DocumentId, 7, 202600 + c.Month)).ToList();
+        submitted.ForEach(s => s.Submit(1, new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc)));
+        var workflow = Substitute.For<IWorkflowStore>();
+        workflow.GetSheetsForPeriodsAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(submitted.ToDictionary(s => s.PeriodKey, s => (IReadOnlyList<Ecr.Domain.Entities.Workflow.ApprovalState>)[s]));
+        var rows = Substitute.For<IRowStore>();
+        rows.GetTableInstancesOfPeriodsAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(checks.DistinctBy(c => c.Month).Where(c => c.HasTables).ToDictionary(
+                c => 202600 + c.Month,
+                c => (IReadOnlyList<TableInstanceRef>)[new TableInstanceRef(c.Month, DocumentId, TableDefId, TemplateVersionId, 202600 + c.Month)]));
         foreach (var check in checks)
         {
             // Of two checks of one month the store gives the last: the later call here replaces the earlier.
@@ -126,7 +136,7 @@ public sealed class GetValidationResultHandlerTests
 
         await using var services = new ServiceCollection()
             .AddSingleton(_results).AddSingleton(_documents).AddSingleton(_metadata).AddSingleton(_access).AddSingleton(_user).AddSingleton(_versions)
-            .AddSingleton(_catalog).AddSingleton(router)
+            .AddSingleton(_catalog).AddSingleton(router).AddSingleton(workflow).AddSingleton(rows)
             .BuildServiceProvider();
         var year = await ActivatorUtilities.CreateInstance<GetValidationResultHandler>(services)
             .ReadYearAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);

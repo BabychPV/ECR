@@ -10,7 +10,9 @@ public static class SharedNumberCases
     /// <param name="Month">Month of the year, 1-12.</param>
     /// <param name="At">Hour of the check.</param>
     /// <param name="Rows">Rows of the shared numbers it found, with what it calls each.</param>
-    public sealed record Check(int Month, int At, IReadOnlyList<(string Row, ValidationSeverity Severity)> Rows);
+    /// <param name="Submitted">The sheet of the month is submitted.</param>
+    /// <param name="HasTables">The month has tables of the sheet.</param>
+    public sealed record Check(int Month, int At, IReadOnlyList<(string Row, ValidationSeverity Severity)> Rows, bool Submitted, bool HasTables);
 
     /// <summary>Names of the cases.</summary>
     public static IEnumerable<string> Names()
@@ -28,7 +30,9 @@ public static class SharedNumberCases
         var checks = one.GetProperty("checks").EnumerateArray().Select(c => new Check(
             c.GetProperty("month").GetInt32(),
             c.GetProperty("at").GetInt32(),
-            [.. c.EnumerateObject().Where(p => p.Name.StartsWith('R')).Select(p => (p.Name, Enum.Parse<ValidationSeverity>(p.Value.GetString()!)))])).ToList();
+            [.. c.EnumerateObject().Where(p => p.Name.StartsWith('R')).Select(p => (p.Name, Enum.Parse<ValidationSeverity>(p.Value.GetString()!)))],
+            c.TryGetProperty("submitted", out _),
+            !c.TryGetProperty("noTables", out _))).ToList();
         return (checks, one.GetProperty("expected")[0].GetInt32(), one.GetProperty("expected")[1].GetInt32());
     }
 

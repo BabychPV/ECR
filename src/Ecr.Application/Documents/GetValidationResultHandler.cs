@@ -237,7 +237,8 @@ public sealed class GetValidationResultHandler(
         // знахідка грудня, перекрита новішим прогоном січня, губила свій період і поверталася/зникала не з того місяця.
         var seen = new HashSet<(int, Ecr.Domain.Enums.ValidationSeverity, string, int, string?, string?, string)>();
         var messages = new List<PeriodValidationMessage>();
-        foreach (var (period, result) in runs.OrderByDescending(r => r.Stored.RunAt).ThenByDescending(r => r.Period))
+        var newestFirst = runs.OrderByDescending(r => r.Stored.RunAt).ThenByDescending(r => r.Period).ToList();
+        foreach (var (period, result) in newestFirst)
         {
             foreach (var m in result.Messages)
             {
@@ -248,34 +249,39 @@ public sealed class GetValidationResultHandler(
             }
         }
 
-        messages = await SharedOnceAsync(documentId, messages, ct).ConfigureAwait(false);
+        messages = await SharedOnceAsync(documentId, messages, newestFirst.ConvertAll(r => (r.Period, r.Stored.RunAt)), ct).ConfigureAwait(false);
         return new StoredYearValidationResult(
             [.. messages.OrderBy(m => m.PeriodKey)], runs.Max(r => r.Stored.RunAt), [.. runs.Select(r => r.Period).Order()]);
     }
 
     /// <summary>
-    /// F82: a number shared by the year is found by the check of each month, and it is one number. One check decides for a sheet: of the
-    /// months whose sheet is not submitted the one with the most such numbers, of equal ones the last checked, of those the later month - the same rule as
-    /// in the list of documents (<c>18-document-issue-counts.sql</c>). Its findings stay, each with the first month that has it; the page shows no
-    /// findings of a submitted one. The months may stand on two versions of the template, where the
-    /// table and its sheet have other ids: they are compared by their codes, and a column that the move renamed by what the move has kept of it.
+    /// F82: a number shared by the year is judged by the check of each month, and it is one number. The last check decides, with nothing found too, so a
+    /// corrected number goes with the next check. Out are the months whose sheet is submitted (the page shows no findings of it) and those without
+    /// tables of the sheet, whose check has judged nothing. Of checks at one time: the most such numbers, then the later month. The same rule as
+    /// in the list of documents (<c>18-document-issue-counts.sql</c>). A finding stands with the first month that has it.
     /// </summary>
+    /// <remarks>
+    /// The months may stand on two versions of the template, where the table and its sheet have other ids: they are compared by their codes, and a
+    /// column that the move renamed by what the move has kept of it.
+    /// </remarks>
     /// <param name="documentId">Document.</param>
     /// <param name="messages">Findings of all months, the newest check first.</param>
+    /// <param name="checks">When each month was checked.</param>
     /// <param name="ct">Cancellation.</param>
     private async Task<List<PeriodValidationMessage>> SharedOnceAsync(
-        long documentId, List<PeriodValidationMessage> messages, CancellationToken ct)
+        long documentId, List<PeriodValidationMessage> messages, List<(int Period, DateTime RunAt)> checks, CancellationToken ct)
     {
         var candidates = messages.FindAll(m => UnitLimitIssues.SharedSheetOf(m.Message) is not null);
-        var (sheetCodes, tableCodes, columnIds) = await CodesOfVersionsAsync(documentId, candidates, ct).ConfigureAwait(false);
-        var oneColumn = await RenamedAsync(documentId, candidates, columnIds, NameOf, ct).ConfigureAwait(false);
-        var months = candidates.Select(m => m.PeriodKey).Distinct().ToList();
-        if (months.Count < 2)
+        if (candidates.Count == 0 || checks.Count < 2)
         {
             return messages;
         }
 
-        // One command, only when more than one month has such numbers.
+        var months = checks.ConvertAll(c => c.Period);
+        var (sheetCodes, tableCodes, sheetsOfTables, columnIds) = await CodesOfVersionsAsync(documentId, months, candidates, ct).ConfigureAwait(false);
+        var oneColumn = await RenamedAsync(documentId, candidates, columnIds, NameOf, ct).ConfigureAwait(false);
+
+        // Two commands, only when there are such numbers and more than one month was checked.
         var submitted = workflow is null
             ? []
             : (await workflow.GetSheetsForPeriodsAsync(documentId, months, ct).ConfigureAwait(false))
@@ -284,24 +290,35 @@ public sealed class GetValidationResultHandler(
                     .Select(s => (m.Key, SheetOf(s.SheetDefId))))
                 .ToHashSet();
 
+        var judged = rowStore is null
+            ? null
+            : (await rowStore.GetTableInstancesOfPeriodsAsync(documentId, months, ct).ConfigureAwait(false))
+                .SelectMany(m => m.Value.Where(i => i.SheetCopyId is null).Select(i => (m.Key, sheetsOfTables.GetValueOrDefault(i.TableDefId))))
+                .ToHashSet();
+
+        var runAt = checks.ToDictionary(c => c.Period, c => c.RunAt);
         var dropped = new HashSet<PeriodValidationMessage>(ReferenceEqualityComparer.Instance);
         var kept = new List<PeriodValidationMessage>();
         foreach (var sheet in candidates.GroupBy(m => SheetOf(UnitLimitIssues.SharedSheetOf(m.Message)!.Value)))
         {
-            var open = sheet.Where(m => !submitted.Contains((m.PeriodKey, sheet.Key))).ToList();
-            var shown = open.Count == 0 ? [.. sheet] : open;
+            dropped.UnionWith(sheet);
+            var numbers = sheet.CountBy(m => m.PeriodKey).ToDictionary();
 
-            // The newest check stands first, and the sort keeps that order between equal numbers.
-            var deciding = shown.GroupBy(m => m.PeriodKey).OrderByDescending(g => g.Count()).First();
+            // All of them submitted: the page hides the findings itself.
+            var open = months.FindAll(m => !submitted.Contains((m, sheet.Key)));
+            open = open.Count == 0 ? months : open;
+            var deciding = open
+                .Where(m => numbers.ContainsKey(m) || judged is null || judged.Contains((m, sheet.Key)))
+                .OrderByDescending(m => runAt[m]).ThenByDescending(m => numbers.GetValueOrDefault(m)).ThenByDescending(m => m)
+                .FirstOrDefault();
+            var shown = sheet.Where(m => open.Contains(m.PeriodKey)).ToList();
             var firsts = shown.GroupBy(KeyOf).ToDictionary(g => g.Key, g => g.MinBy(m => m.PeriodKey)!);
-            foreach (var found in deciding.DistinctBy(KeyOf))
+            foreach (var found in shown.Where(m => m.PeriodKey == deciding).DistinctBy(KeyOf))
             {
                 var first = firsts[KeyOf(found)];
                 kept.Add(new PeriodValidationMessage(
                     found.Message with { TableDefId = first.Message.TableDefId, ColumnCode = first.Message.ColumnCode }, first.PeriodKey));
             }
-
-            dropped.UnionWith(sheet);
         }
 
         return [.. messages.Where(m => !dropped.Contains(m)), .. kept];
@@ -357,22 +374,22 @@ public sealed class GetValidationResultHandler(
     }
 
     /// <summary>
-    /// Codes of the sheets, and of the tables with their sheet, and the ids of the columns by their code, in the versions of the months of the findings; empty while all name one table each
-    /// month - the ids say the same then. No query: the versions of the months are known to the router and their structure to the cache.
+    /// Codes of the sheets, and of the tables with their sheet, and the ids of the columns of the findings by their code, in the versions of the checked
+    /// months. No query: the versions of the months are known to the router and their structure to the cache.
     /// </summary>
-    private async Task<(Dictionary<int, string> Sheets, Dictionary<int, string> Tables, Dictionary<(int TableDefId, string Code), int> Columns)>
-        CodesOfVersionsAsync(long documentId, List<PeriodValidationMessage> findings, CancellationToken ct)
+    private async Task<(Dictionary<int, string> Sheets, Dictionary<int, string> Tables, Dictionary<int, string> SheetsOfTables, Dictionary<(int TableDefId, string Code), int> Columns)>
+        CodesOfVersionsAsync(long documentId, List<int> months, List<PeriodValidationMessage> findings, CancellationToken ct)
     {
-        var (sheets, tables) = (new Dictionary<int, string>(), new Dictionary<int, string>());
+        var (sheets, tables, sheetsOfTables) = (new Dictionary<int, string>(), new Dictionary<int, string>(), new Dictionary<int, string>());
         var columns = new Dictionary<(int TableDefId, string Code), int>();
         var named = findings.Select(m => m.Message.TableDefId).ToHashSet();
-        if (monthRouter is null || findings.Select(m => m.Message.TableDefId).Distinct().Take(2).Count() < 2)
+        if (monthRouter is null)
         {
-            return (sheets, tables, columns);
+            return (sheets, tables, sheetsOfTables, columns);
         }
 
         var versions = new HashSet<int>();
-        foreach (var month in findings.Select(m => m.PeriodKey).Distinct())
+        foreach (var month in months)
         {
             if (await monthRouter.GetDocumentAsync(documentId, new PeriodKey(month), ct).ConfigureAwait(false) is not { } document
                 || !versions.Add(document.TemplateVersionId))
@@ -386,6 +403,7 @@ public sealed class GetValidationResultHandler(
                 foreach (var table in sheet.Tables)
                 {
                     tables[table.Id] = $"{sheet.Code}/{table.Code}";
+                    sheetsOfTables[table.Id] = sheet.Code;
                     foreach (var column in named.Contains(table.Id) ? table.Columns : [])
                     {
                         columns[(table.Id, column.Code)] = column.Id;
@@ -394,7 +412,7 @@ public sealed class GetValidationResultHandler(
             }
         }
 
-        return (sheets, tables, columns);
+        return (sheets, tables, sheetsOfTables, columns);
     }
 
     /// <summary>
