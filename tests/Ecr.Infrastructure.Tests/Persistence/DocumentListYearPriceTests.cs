@@ -15,11 +15,12 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
 /// The strip above the document list for a year, the readiness of a year for the archive and the campaign by months read about the same for every cell
-/// (sheet × month), however many sheets a document has and however many documents there are.
+/// (sheet × month), however many sheets a document has and however many documents there are, in its project or in others.
 /// </summary>
 /// <remarks>
 /// Pages decide, counted by the server for the session; processor time is written out only, it follows the load of the machine. Mutation: work the rule out per row again
-/// (<c>SqlStateSheetDefIdForVersion</c> in <c>PeriodSheetScope.SqlStateSheetDefIdYearTable</c>): the price of a cell grows with the sheets of its document.
+/// (<c>SqlStateSheetDefIdForVersion</c> in <c>PeriodSheetScope.SqlStateSheetDefIdYearTable</c>): a cell costs 30 to 38 pages at every size,
+/// so its limit turns red, not the comparison of sizes. Drop the filter by <c>@pssProjects</c>: the small project pays for the 1,000 documents.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -60,9 +61,35 @@ public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
         }
     }
 
-    private async Task<List<Cost>> MeasureAsync(SqlServerFixture own, int documents, int sheets, int otherVersions)
+    [Fact]
+    public async Task A_small_project_does_not_pay_for_a_thousand_documents_of_others()
     {
-        var project = await ArrangeAsync(own, documents, sheets, otherVersions);
+        var own = SqlServerFixture.WithOwnDatabase("_yearothers");
+        await own.InitializeAsync();
+        try
+        {
+            var project = await ArrangeAsync(own, documents: 3, sheets: 20, otherVersions: 0);
+            var alone = await MeasureAsync(own, project, documents: 3, sheets: 20);
+            await ArrangeAsync(own, documents: 1000, sheets: 20, otherVersions: 0);
+            var beside = await MeasureAsync(own, project, documents: 3, sheets: 20);
+            var numbers = string.Join('\n', alone.Concat(beside));
+            for (var i = 0; i < alone.Count; i++)
+            {
+                Assert.True(beside[i].Commands == alone[i].Commands, numbers);
+                Assert.True(beside[i].PerCell <= alone[i].PerCell * 1.25, numbers);
+            }
+        }
+        finally
+        {
+            await own.DisposeAsync();
+        }
+    }
+
+    private async Task<List<Cost>> MeasureAsync(SqlServerFixture own, int documents, int sheets, int otherVersions)
+        => await MeasureAsync(own, await ArrangeAsync(own, documents, sheets, otherVersions), documents, sheets);
+
+    private async Task<List<Cost>> MeasureAsync(SqlServerFixture own, int project, int documents, int sheets)
+    {
         var cells = documents * sheets * Months;
         return
         [

@@ -278,6 +278,39 @@ public sealed class PeriodSheetScopeTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// F304: a document moves to another version after the map of the year is made and before the cells are read. Its new sheet is not in the map; the cell
+    /// must stay, or a year with work left would look ready for the archive.
+    /// </summary>
+    /// <remarks>Mutation: drop <c>OR NOT EXISTS (… @pssMapY pss_n …)</c> in <c>SqlStateSheetDefIdYearTable</c> - no sheet for these cells.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_sheet_that_came_after_the_map_of_the_year_keeps_its_cells()
+    {
+        var w = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var (_, version, _) = await TemplateAsync(db, "PSM" + tag);
+        var late = Sheet(db, version, "M" + tag);
+        await db.SaveChangesAsync();
+
+#pragma warning disable EF1003 // identifiers come from the test, not from a user
+        var year = await db.Database.SqlQueryRaw<ScopeRow>(
+                "SET NOCOUNT ON;\n" + PeriodSheetScope.SqlProjectVersionTable("@projectId")
+                + $"UPDATE doc.DocumentSheet SET SheetDefId = {late.Id} WHERE Id = {w.RowB};\n"
+                + "SELECT s.Id AS RowId, p.PeriodKey AS PeriodKey, "
+                + PeriodSheetScope.SqlStateSheetDefIdYearTable("s", "d", "p.PeriodKey") + " AS StateSheetDefId "
+                + "FROM doc.DocumentSheet s JOIN doc.Document d ON d.Id = s.DocumentId JOIN doc.Period p ON p.ProjectId = d.ProjectId "
+                + $"WHERE s.Id = {w.RowB}",
+                new SqlParameter("@projectId", w.ProjectId))
+            .ToListAsync();
+#pragma warning restore EF1003
+
+        Assert.Equal(Periods.Length, year.Count);
+        Assert.All(year, r => Assert.Equal(late.Id, r.StateSheetDefId));
+    }
+
+    /// <summary>
     /// The state of the calculation names the sheets a document has in a month by the version of that month, one month or several asked: the formulas of the
     /// month are of that version. An excluded sheet is not named, and a copy speaks through its original.
     /// </summary>

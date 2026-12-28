@@ -194,6 +194,8 @@ internal static partial class PeriodSheetScope
     /// <remarks>
     /// The sheet is looked up in <c>@pssMapY</c> and <c>@pssOwnY</c>, filled together with <c>@pssVerY</c>. With the rule worked out per row,
     /// each cell (sheet × month) went through all sheets of its document again: 48 thousand pages for 3 documents with 22 sheets.
+    /// A sheet that <c>@pssMapY</c> does not know came into the composition after the map was made (the document moved to another version in between).
+    /// It counts by itself, so that the cell is not lost: a lost cell would make a year look ready for the archive.
     /// </remarks>
     public static string SqlStateSheetDefIdYearTable(string sheetAlias, string documentAlias, string periodColumn)
     {
@@ -207,6 +209,7 @@ internal static partial class PeriodSheetScope
         var version = $"ISNULL({SqlYearVersion(documentAlias, periodColumn)}, -1)";
         return $"(ISNULL((SELECT pss_m.st FROM @pssMapY pss_m WHERE pss_m.v = {version} AND pss_m.own = {sheetAlias}.SheetDefId), "
                + $"CASE WHEN EXISTS (SELECT 1 FROM @pssOwnY pss_o WHERE pss_o.d = {sheetAlias}.DocumentId AND pss_o.v = {version}) "
+               + $"OR NOT EXISTS (SELECT 1 FROM @pssMapY pss_n WHERE pss_n.v = {version} AND pss_n.own = {sheetAlias}.SheetDefId) "
                + $"THEN {sheetAlias}.SheetDefId END))";
     }
 
@@ -357,9 +360,10 @@ internal static partial class PeriodSheetScope
     /// </summary>
     /// <param name="fromVariable">Нижня межа ключа (не включно), змінна пакета.</param>
     /// <param name="toVariable">Верхня межа ключа (не включно), змінна пакета.</param>
-    public static string SqlYearVersionTable(string fromVariable, string toVariable)
+    /// <param name="projectTable">Table variable with a column <c>v</c>: the projects asked for, others are not looked at.</param>
+    public static string SqlYearVersionTable(string fromVariable, string toVariable, string projectTable)
     {
-        foreach (var v in new[] { fromVariable, toVariable })
+        foreach (var v in new[] { fromVariable, toVariable, projectTable })
         {
             if (string.IsNullOrEmpty(v) || !v.StartsWith('@') || !PeriodExpressionPattern().IsMatch(v))
             {
@@ -367,7 +371,7 @@ internal static partial class PeriodSheetScope
             }
         }
 
-        return YearVersionTable("", $" AND pp.PeriodKey > {fromVariable} AND pp.PeriodKey < {toVariable}");
+        return YearVersionTable($" WHERE ProjectId IN (SELECT v FROM {projectTable})", $" AND pp.PeriodKey > {fromVariable} AND pp.PeriodKey < {toVariable}");
     }
 
     /// <summary>
