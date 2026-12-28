@@ -395,6 +395,8 @@ public sealed partial class MethodologyScriptEndToEndTests
         var (s, b, u) = await ChainStandAsync(app, sourceReadsReader: false, third).ConfigureAwait(true);
         using var author = await SignInAsync(app, ["Document.View", "Calculation.Recalculate"], s, GrantLevel.Submit).ConfigureAwait(true);
         await PatchCellAsync(app, u.Worker, third ? _sourceOfSource! : b, rowIndex: 0, 5m).ConfigureAwait(true);
+        // The edit asks for its formulas; while that job is open the refusal is about the job, not about the source.
+        await DocumentRecalculationWait.UntilSettledAsync(app, s.Document.DocumentId, s.PeriodKey).ConfigureAwait(true);
         if (behind != SourceBehind.NothingCalculated)
         {
             await RecalculateAsync(app, u.Worker, s, s.Document.SheetDefId).ConfigureAwait(true);
