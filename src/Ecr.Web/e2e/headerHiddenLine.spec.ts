@@ -264,12 +264,17 @@ for (const fontSize of [12, 14]) {
             let top = middle - height / 2;
             let bottom = middle + height / 2;
             for (let around: HTMLElement | null = element; around !== null; around = around.parentElement) {
-              if (getComputedStyle(around).overflow === 'visible') continue;
+              // Each side by its own: a box with `clip visible` cuts at the sides only.
+              const { overflowX, overflowY } = getComputedStyle(around);
               const box = around.getBoundingClientRect();
-              left = Math.max(left, box.left);
-              right = Math.min(right, box.right);
-              top = Math.max(top, box.top);
-              bottom = Math.min(bottom, box.bottom);
+              if (overflowX !== 'visible') {
+                left = Math.max(left, box.left);
+                right = Math.min(right, box.right);
+              }
+              if (overflowY !== 'visible') {
+                top = Math.max(top, box.top);
+                bottom = Math.min(bottom, box.bottom);
+              }
             }
             // The end stays whole, the start gives way to it: next to a counter in a narrow column down to nothing.
             const giveWay = element.classList.contains('ecr-header-start') && header.querySelector('.ecr-header-required-count') !== null;
