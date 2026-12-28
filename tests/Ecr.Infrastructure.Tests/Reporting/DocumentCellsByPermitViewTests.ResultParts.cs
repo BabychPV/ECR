@@ -19,7 +19,8 @@ public sealed partial class DocumentCellsByPermitViewTests
     /// <summary>
     /// R1 is divided. R2 of one permit has parts left from an earlier history. R3 has none, R4 lacks the second part, R5 is divided in the column of March.
     /// The sum over all rows is always that of the results: live, in the middle of a transfer and archived. The parts of the March column lie under March,
-    /// which is no period of the project; a transfer of a year of quarters or of years leaves them where they were, so the last look is without them in the archive.
+    /// which is no period of the project; a transfer of a year of quarters or of years leaves them where they were, so the last but one look is without them in the
+    /// archive. In the last one no part is there: a year the older version archived after a way back has its parts in doc.* only (runbook 9.1).
     /// </summary>
     [Theory]
     [InlineData(PeriodKind.Monthly, "2026-01-31")]
@@ -75,14 +76,18 @@ public sealed partial class DocumentCellsByPermitViewTests
             Assert.Equal(expected, await ByPermitAsync(kit));
             Assert.Equal(before.Count, (await EarlierViewsAsync(kit)).Count);
 
-            await QueryAsync($"""
-                INSERT INTO doc.CellPermitPart (PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric,
-                                                MethodologyId, OutputCode, SubstanceEntryId)
-                SELECT PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric, MethodologyId, OutputCode, SubstanceEntryId
-                  FROM arc.CellPermitPart WHERE DocumentId = {kit.DocumentId} AND PeriodKey = {Period + 2};
-                DELETE FROM arc.CellPermitPart WHERE DocumentId = {kit.DocumentId} AND PeriodKey = {Period + 2};
-                """);
-            Assert.Equal(expected, await ByPermitAsync(kit));
+            foreach (var month in new[] { Period + 2, Period })
+            {
+                await QueryAsync($"""
+                    INSERT INTO doc.CellPermitPart (PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo,
+                                                    ValueNumeric, MethodologyId, OutputCode, SubstanceEntryId)
+                    SELECT PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric,
+                           MethodologyId, OutputCode, SubstanceEntryId
+                      FROM arc.CellPermitPart WHERE DocumentId = {kit.DocumentId} AND PeriodKey = {month};
+                    DELETE FROM arc.CellPermitPart WHERE DocumentId = {kit.DocumentId} AND PeriodKey = {month};
+                    """);
+                Assert.Equal(expected, await ByPermitAsync(kit));
+            }
         }
         finally
         {
