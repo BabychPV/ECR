@@ -47,6 +47,38 @@ public sealed partial class DocumentCellsByPermitViewTests
     }
 
     /// <summary>
+    /// F326: "a fact per permit" of a table that a move gave another code. The table view of either code has the row, so either gives its numbers, each
+    /// as often as the view of the numbers itself does.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F326")]
+    [InlineData("T")]
+    [InlineData("T2")]
+    public async Task A_permit_fact_has_the_numbers_of_the_table_under_both_of_its_codes(string table)
+    {
+        var kit = await CalculatedAsync();
+        await MoveAsync(kit, "T2");
+        var template = (string)Assert.Single(await QueryAsync($"""
+            SELECT t.Code FROM cfg.TableDef AS d JOIN cfg.SheetDef AS s ON s.Id = d.SheetDefId JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+              JOIN cfg.Template AS t ON t.Id = v.TemplateId WHERE d.Id = {kit.T}
+            """))[0]!;
+        await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(300);
+        foreach (var version in await QueryAsync($"SELECT v.Id FROM cfg.TemplateVersion AS v JOIN cfg.Template AS t ON t.Id = v.TemplateId WHERE t.Code = N'{template}' ORDER BY v.Id"))
+        {
+            await new ReportViewGenerator(db).GenerateAsync((int)version[0]!, default);
+        }
+
+        var schema = await new ReportDatasetViewGenerator(db).DescribeSourceAsync(template, "S", table, ReportDatasetSourceShape.PermitFact, default);
+        var expected = await LinesAsync($"SELECT RowKey, ColumnCode, PermitId, SUM(ValueNumeric) FROM rpt.v_DocumentCellsByPermit WHERE DocumentId = {kit.DocumentId} AND TableCode = N'T' GROUP BY RowKey, ColumnCode, PermitId ORDER BY RowKey, ColumnCode, PermitId");
+
+        Assert.NotEmpty(expected);
+        Assert.Equal(expected, await LinesAsync($"SELECT _RowKey, ColumnCode, Permit_Id, SUM([Value]) FROM rpt.[{schema.ViewName}] WHERE _DocumentId = {kit.DocumentId} GROUP BY _RowKey, ColumnCode, Permit_Id ORDER BY _RowKey, ColumnCode, Permit_Id"));
+    }
+
+    /// <summary>
     /// A year sheet with its months in rows: R1 is of March, R2 has no month (January), R3 is of February. The change of R3 from 10.02 counts in it,
     /// and so does a change of the header permit on that day.
     /// </summary>
