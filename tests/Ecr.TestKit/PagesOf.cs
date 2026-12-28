@@ -10,7 +10,7 @@ namespace Ecr.TestKit;
 /// The counter of the session holds both, and a plan is compiled again whenever the server had to drop it: about 455 pages more for one question about a
 /// document, also right after a call that was to warm it up. So the call is made several times and the smallest number counts: a compile is in one of
 /// them, a slow statement is slow in all.
-/// <para>For a call that writes, or remembers its answer, it does not fit: use <see cref="PlanRecorder"/> and <see cref="PlanStep"/>.</para>
+/// <para>For a call that writes, or remembers its answer, it does not fit: use <c>PlanRecorder</c> and <c>PlanStep</c>.</para>
 /// </remarks>
 public static class PagesOf
 {
