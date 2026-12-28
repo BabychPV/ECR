@@ -193,7 +193,7 @@ public sealed class TableTotalsParityTests(PagingDatabase database, ITestOutputH
                 // The bindings of an approved month are its results (R4), read with the present ones; the rights of the sheet are not.
                 // The table asks in its own command whether an approval of the year has late columns: the sums leave them out.
                 || (t.Contains("ApprovalState", StringComparison.Ordinal) && !t.Contains("cfg.CalculationBinding", StringComparison.Ordinal)
-                    && !IsLateColumnQuestion(t)));
+                    && !IsLateColumnQuestion(t) && !IsListOfTables(t)));
             Assert.Single(texts, IsLateColumnQuestion);
         }
 
@@ -206,6 +206,10 @@ public sealed class TableTotalsParityTests(PagingDatabase database, ITestOutputH
 
     private static bool IsLateColumnQuestion(string text)
         => text.Contains("[TableInstance]", StringComparison.Ordinal) && text.Contains("[ApprovedLateColumn]", StringComparison.Ordinal);
+
+    /// <summary>The tables of the document, each with whether its month has an approved sheet: one command.</summary>
+    private static bool IsListOfTables(string text)
+        => text.Contains(" AS HasApprovedSheet", StringComparison.Ordinal);
 
     private static readonly AsyncLocal<bool> Measuring = new();
 

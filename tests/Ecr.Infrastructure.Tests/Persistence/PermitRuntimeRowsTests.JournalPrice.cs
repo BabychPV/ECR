@@ -76,7 +76,9 @@ public sealed partial class PermitRuntimeRowsTests
                         r.Id, r.RowKey, CASE n.N % 3 WHEN 0 THEN {key} WHEN 1 THEN {limit} ELSE {fact} END, N'1', N'2', 1,
                         CONCAT(N'{(journal == "aud.CellChange" ? "Hot" : "Old")}', n.N)
                    FROM doc.TableRow AS r CROSS JOIN (VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8)) AS n (N)
-                  WHERE r.PeriodKey = {January.Value};
+                  WHERE r.PeriodKey = {January.Value}
+                    AND r.TableInstanceId IN (SELECT i.Id FROM doc.TableInstance AS i
+                                               WHERE i.PeriodKey = {January.Value} AND i.DocumentId = {scene.DocumentId});
                  """);
         }
 

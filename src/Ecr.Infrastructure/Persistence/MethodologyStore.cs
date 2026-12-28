@@ -1951,9 +1951,10 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
         """;
 
     /// <summary>The approved sheets of a document in a month; asked beside the run, since a month without one has approved sheets too.</summary>
+    /// <remarks>By the document, in the one index that has all it needs: which one the server takes is not left to its guess.</remarks>
     private static string ApprovedSheets(string document, string period) => $"""
         STUFF((SELECT CONCAT(N',', a.SheetDefId)
-                 FROM wf.ApprovalState AS a
+                 FROM wf.ApprovalState AS a WITH (FORCESEEK (IX_ApprovalState_Document (DocumentId, PeriodKey)))
                  JOIN cfg.SheetDef AS sd ON sd.Id = a.SheetDefId
                  JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.WorkflowMode = 0
                 WHERE a.DocumentId = {document} AND a.PeriodKey = {period} AND a.SheetCopyId IS NULL AND a.Status = 2

@@ -191,7 +191,7 @@ public sealed class RowWindowSchemaTests(SqlServerFixture sql)
             """);
 
         Assert.Equal(
-            ["PK_RowWindowValue -> PARTITION_SCHEME", "UX_RowWindowValue_Current -> PARTITION_SCHEME"],
+            ["IX_RowWindowValue_Map -> PARTITION_SCHEME", "PK_RowWindowValue -> PARTITION_SCHEME", "UX_RowWindowValue_Current -> PARTITION_SCHEME"],
             placement);
 
         var key = await QueryAsync("""

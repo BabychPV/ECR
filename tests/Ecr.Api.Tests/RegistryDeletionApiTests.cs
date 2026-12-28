@@ -530,7 +530,7 @@ public sealed partial class RegistryDeletionApiTests(SqlServerFixture sql)
     {
         string[] expected =
         [
-            "arc.CalculationResult.SubstanceEntryId", "arc.CalculationStep.SubstanceEntryId", "arc.CellPermitPart.RegistryEntryId",
+            "arc.CalculationResult.SubstanceEntryId", "arc.CalculationStep.SubstanceEntryId", "arc.CellPermitPart.RegistryEntryId", "arc.CellPermitPart.SubstanceEntryId",
             "arc.CellValue.ValueRegistryEntryId", "calc.CalculationResult.SubstanceEntryId", "calc.CalculationStep.SubstanceEntryId",
             "calc.MethodologyConstant.SubstanceEntryId", "calc.MethodologySubstance.SubstanceEntryId", "cfg.ColumnDef.LookupRegistryDefId",
             // ✎ NH03 (14.12): реєстр R, з якого DOCVALUE бере таблицю джерела; не «свій» — блокер (foreignKey), як і текст методології
@@ -544,7 +544,7 @@ public sealed partial class RegistryDeletionApiTests(SqlServerFixture sql)
             "dic.RegistryEntry.LevelId", "dic.RegistryEntry.ParentEntryId", "dic.RegistryEntry.RegistryDefId",
             "dic.RegistryEntryKey.RegistryEntryId", "dic.RegistryEntryKey.RegistryKeyDefId", "dic.RegistryEntryLink.LeftEntryId",
             "dic.RegistryEntryLink.RightEntryId", "dic.RegistryExternalKey.RegistryEntryId", "dic.RegistryValue.RegistryEntryId",
-            "dic.RegistryValue.RegistryFieldDefId", "dic.RegistryValue.ValueRefEntryId", "doc.CellPermitPart.RegistryEntryId",
+            "dic.RegistryValue.RegistryFieldDefId", "dic.RegistryValue.ValueRefEntryId", "doc.CellPermitPart.RegistryEntryId", "doc.CellPermitPart.SubstanceEntryId",
             "doc.CellValue.ValueRegistryEntryId", "doc.DocumentHeaderValue.ValueRegistryEntryId", "doc.PermitSegment.RegistryEntryId",
             "ext.EntityFieldMap.TargetRegistryFieldDefId", "ext.SourceEntity.RegistryDefId", "ext.SourceEventValueMap.RegistryEntryId",
         ];

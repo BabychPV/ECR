@@ -157,13 +157,20 @@ public sealed class ApprovalStateConfiguration : IEntityTypeConfiguration<Approv
                .IncludeProperties(x => new { x.SheetDefId, x.SheetCopyId, x.Status, x.ReopenedAt })
                .HasDatabaseName("IX_ApprovalState_Document");
 
-        // I01: the few sheets that wait among all approved ones ("My tasks"), and the approved ones of one sheet (BindingMonthStore).
-        builder.HasIndex(x => new { x.Status, x.SheetDefId })
-               .IncludeProperties(x => new
-               {
-                   x.DocumentId, x.PeriodKey, x.SheetCopyId, x.SubmittedAt, x.SubmittedByUserId, x.CurrentStepId, x.ApprovedBindingSetId,
-               })
-               .HasDatabaseName("IX_ApprovalState_Status");
+        // ⛔ No index may lead a question about one document to the approved sheets of all: an index by status did (a year of one document read
+        // 358,791 pages). So the two below are filtered, and a question by document finds the document first in the one it can use.
+        // I01: the few sheets that wait or were returned, among all approved ones ("My tasks").
+        builder.HasIndex(x => new { x.DocumentId, x.PeriodKey, x.SheetDefId })
+               .IncludeProperties(x => new { x.Status, x.SheetCopyId, x.SubmittedAt, x.SubmittedByUserId, x.CurrentStepId, x.ReopenedAt })
+               .HasFilter("[Status] IN (0, 1, 3)")
+               .HasDatabaseName("IX_ApprovalState_NotApproved");
+
+        // I27: the approved sheets that keep no bindings, by sheet (BindingMonthStore). Only a question that names both conditions can use it; the
+        // server matches IS NULL only when the column is in the index.
+        builder.HasIndex(x => new { x.SheetDefId, x.DocumentId, x.PeriodKey })
+               .IncludeProperties(x => new { x.SheetCopyId, x.ApprovedBindingSetId })
+               .HasFilter("[Status] = 2 AND [ApprovedBindingSetId] IS NULL")
+               .HasDatabaseName("IX_ApprovalState_WithoutBindings");
 
         builder.HasOne<Domain.Entities.Documents.DocumentSheet>()
                .WithMany()

@@ -149,7 +149,7 @@ internal static class StaleFormulaRegistries
                           JOIN cfg.TableDef AS od ON od.Id = oi.TableDefId
                          WHERE oi.PeriodKey = {period} AND oi.DocumentId = x.DocumentId
                            AND NOT EXISTS (SELECT 1
-                                             FROM wf.ApprovalState AS oa
+                                             FROM wf.ApprovalState AS oa WITH (FORCESEEK (IX_ApprovalState_Document (DocumentId, PeriodKey)))
                                             WHERE oa.DocumentId = x.DocumentId AND oa.PeriodKey = {period} AND oa.SheetDefId = od.SheetDefId
                                               AND (oa.SheetCopyId = oi.SheetCopyId OR (oa.SheetCopyId IS NULL AND oi.SheetCopyId IS NULL))
                                               AND oa.Status = 2))
