@@ -5986,6 +5986,57 @@ SELECT ofr.PeriodKey, ofr.PeriodStart, ofr.PeriodEnd
    AND mr.TableDefId = @TableDefId AND mr.RowKey = @RowKey AND mr.IsDeleted = 0;
 GO
 
+-- F309: the two rules above for a reader that knows its table by codes, not by keys: a data set (17-rpt-datasets.sql). The codes are those of any version
+-- the project stands on - the names of a table and of a column stay in a report when a move renames them: that of the row first, then that of today,
+-- then the others. @TemplateVersion NULL: the row does not say it.
+-- The end of the month of a row in a year sheet with its months in rows; no line: the row has no such month.
+CREATE OR ALTER FUNCTION rpt.fn_MonthOfRowByCode (
+    @ProjectId int, @TemplateCode nvarchar(100), @TemplateVersion nvarchar(20), @SheetCode nvarchar(100), @TableCode nvarchar(100),
+    @RowKey nvarchar(100), @SheetCopyOrdinal smallint, @PeriodKey int)
+RETURNS TABLE
+AS
+RETURN
+SELECT m.PeriodEnd
+  FROM (SELECT TOP (1) td.Id AS TableDefId, p.PeriodKind, CASE WHEN tv.Layout = 1 THEN td.LayoutKind END AS YearLayoutKind
+          FROM doc.Project AS p
+          JOIN cfg.Template AS t ON t.Code = @TemplateCode
+          LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = p.Id AND pt.TemplateId = t.Id
+          JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id
+          JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = @SheetCode
+          JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @TableCode
+         WHERE p.Id = @ProjectId AND (tv.[Version] = @TemplateVersion OR tv.Id = COALESCE(pt.CurrentTemplateVersionId, p.TemplateVersionId))
+         ORDER BY CASE WHEN tv.[Version] = @TemplateVersion THEN 0 ELSE 1 END) AS o
+ CROSS APPLY rpt.fn_MonthOfRow(o.YearLayoutKind, o.PeriodKind, CASE WHEN @SheetCopyOrdinal > 1 THEN CAST(@SheetCopyOrdinal AS bigint) END, @ProjectId, o.TableDefId, @RowKey, @PeriodKey) AS m;
+GO
+-- The permit a change of the row gave it by a day; no line: there is no change up to that day, the permit written in the row counts.
+-- The changes are found first and the names asked only for them (that is what the condition on s inside the apply is for): most rows have none.
+CREATE OR ALTER FUNCTION rpt.fn_PermitChangeByCode (
+    @ProjectId int, @DocumentId bigint, @TemplateCode nvarchar(100), @TemplateVersion nvarchar(20), @SheetCode nvarchar(100), @TableCode nvarchar(100),
+    @ColumnCode nvarchar(128), @RowKey nvarchar(100), @SheetCopyOrdinal smallint, @AsOf date)
+RETURNS TABLE
+AS
+RETURN
+SELECT TOP (1) s.RegistryEntryId
+  FROM doc.PermitSegment AS s
+ CROSS APPLY (SELECT TOP (1) nc.TableDefId, nc.Id AS ColumnDefId
+          FROM doc.Project AS p
+          JOIN cfg.Template AS t ON t.Code = @TemplateCode
+          LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = p.Id AND pt.TemplateId = t.Id
+          JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id
+          JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = @SheetCode
+          JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @TableCode
+          JOIN cfg.ColumnDef AS pc ON pc.TableDefId = td.Id AND pc.Code = @ColumnCode AND pc.DataType = 5 AND pc.IsDeleted = 0
+         CROSS APPLY (SELECT COALESCE(pt.CurrentTemplateVersionId, p.TemplateVersionId) AS VersionId) AS n
+         CROSS APPLY rpt.fn_TableNow(n.VersionId, tv.Id, td.Id, sd.Code, td.Code) AS nt
+         CROSS APPLY rpt.fn_PermitColumnNow(p.Id, td.Id, nt.TableDefId, pc.Id, pc.Code) AS nc
+         WHERE p.Id = @ProjectId AND s.ColumnDefId IS NOT NULL
+         ORDER BY CASE WHEN tv.[Version] = @TemplateVersion THEN 0 WHEN tv.Id = n.VersionId THEN 1 WHEN nc.Id IS NOT NULL THEN 2 ELSE 3 END, tv.Id DESC) AS o
+  LEFT JOIN doc.DocumentSheet AS ds ON ds.Id = s.SheetCopyId
+ WHERE s.DocumentId = @DocumentId AND s.RowKey = @RowKey AND s.TableDefId = o.TableDefId AND s.ColumnDefId = o.ColumnDefId
+   AND s.ValidFrom <= @AsOf AND COALESCE(ds.CopyOrdinal, 1) = @SheetCopyOrdinal
+ ORDER BY s.ValidFrom DESC;
+GO
+
 -- F171: the permit a result of a row belongs to: the one in force on the last day of the period, by the rule of rpt.v_DocumentNumbersByPermit for a
 -- column without a month. The permit column of the row, else (a table without one) the permit field of the header; the latest change up to that day,
 -- else the permit written in the row, else the one the row has in another month of the year. One row at most. This function gives the changes, the

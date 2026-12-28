@@ -1006,12 +1006,25 @@ BEGIN
         -- місяць рядка; інакше — кінець періоду документа doc.Period.PeriodEnd), а без історії — значення ключа як записано.
         -- Код колонки дозволу — назва ключа без суфікса _Id; історія рядка шукається за документом, аркушем, таблицею,
         -- RowKey і копією аркуша, історія шапки — за документом і полем. Лише читає doc.PermitSegment; архіву не чіпає.
+        -- F309: both rules stand in 05-rpt-views.sql, beside those of the standard views: rpt.fn_PermitChangeByCode (a move that renamed the column or its
+        -- table) and rpt.fn_MonthOfRowByCode (a year sheet with its months in rows; other templates do not ask for it).
+        -- ISNULL, not COALESCE: that one looks for the permit and the day twice.
+        DECLARE @place nvarchar(1000) = CONCAT(N'N''', REPLACE(@tpl, N'''', N''''''), N''', s.[_TemplateVersion], N''', REPLACE(@sheet, N'''', N''''''), N''', N''',
+                                               REPLACE(@tbl, N'''', N''''''), N'''');
+        DECLARE @rowMonths bit = CASE WHEN EXISTS (SELECT 1 FROM cfg.Template AS t JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.Layout = 1
+                                                     JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = @sheet
+                                                     JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @tbl AND td.LayoutKind = 3
+                                                     JOIN cfg.RowDef AS rd ON rd.TableDefId = td.Id AND rd.MonthNumber IS NOT NULL
+                                                    WHERE t.Code = @tpl) THEN 1 ELSE 0 END;
         DECLARE @asOfDate nvarchar(max) = CONCAT(
             CASE WHEN @shape IN (1, 2) THEN N'CASE WHEN s.[_Month] BETWEEN 1 AND 12 THEN EOMONTH(DATEFROMPARTS(s.[_PeriodKey] / 100, s.[_Month], 1)) ELSE ' ELSE N'' END,
-            REPLACE(N'COALESCE((SELECT TOP (1) gp.PeriodEnd FROM doc.Period AS gp WHERE gp.ProjectId = s.[_ProjectId] AND gp.PeriodKey = s.[_PeriodKey]), '
+            CASE WHEN @rowMonths = 1 THEN N'ISNULL((SELECT rm.PeriodEnd FROM rpt.fn_MonthOfRowByCode(s.[_ProjectId], ' + @place
+                                          + N', s.[_RowKey], s.[_SheetCopyOrdinal], s.[_PeriodKey]) AS rm), ' ELSE N'' END,
+            REPLACE(N'ISNULL((SELECT TOP (1) gp.PeriodEnd FROM doc.Period AS gp WHERE gp.ProjectId = s.[_ProjectId] AND gp.PeriodKey = s.[_PeriodKey]), '
                     + N'CASE WHEN s.[_PeriodKey] % 100 BETWEEN 1 AND 12 THEN EOMONTH(DATEFROMPARTS(s.[_PeriodKey] / 100, s.[_PeriodKey] % 100, 1)) END)',
                     -- A year row (rpt-shared-value-once): the last month that has a value in it.
                     N's.[_PeriodKey]', CASE WHEN @oneRowAYear = 1 THEN N's.[_ValuePeriodKey]' ELSE N's.[_PeriodKey]' END),
+            CASE WHEN @rowMonths = 1 THEN N')' ELSE N'' END,
             CASE WHEN @shape IN (1, 2) THEN N' END' ELSE N'' END);
         DECLARE @keyExpr TABLE (N int NOT NULL, K int NOT NULL, Expr nvarchar(max) NOT NULL, PRIMARY KEY (N, K));
         DELETE FROM @keyExpr;
@@ -1019,23 +1032,18 @@ BEGIN
         SELECT k.N, k.K,
                CASE WHEN k.AsOf = 0 THEN k.SrcPrefix + N'.' + QUOTENAME(k.Src)
                     WHEN k.SrcPrefix = N'h'
-                    THEN CONCAT(N'COALESCE((SELECT TOP (1) g.RegistryEntryId FROM doc.PermitSegment AS g',
+                    THEN CONCAT(N'ISNULL((SELECT TOP (1) g.RegistryEntryId FROM doc.PermitSegment AS g',
                                 N' JOIN cfg.HeaderFieldDef AS gf ON gf.Id = g.HeaderFieldDefId AND gf.Code = N''', REPLACE(c.Code, N'''', N''''''), N'''',
                                 N' WHERE g.DocumentId = s.[_DocumentId] AND g.ValidFrom <= ', @asOfDate,
                                 N' ORDER BY g.ValidFrom DESC), h.', QUOTENAME(k.Src), N')')
-                    ELSE CONCAT(N'COALESCE((SELECT TOP (1) g.RegistryEntryId FROM doc.PermitSegment AS g',
-                                N' JOIN cfg.ColumnDef AS gc ON gc.Id = g.ColumnDefId AND gc.Code = N''', REPLACE(c.Code, N'''', N''''''), N'''',
-                                N' JOIN cfg.TableDef AS gt ON gt.Id = g.TableDefId AND gt.Code = N''', REPLACE(@tbl, N'''', N''''''), N'''',
-                                N' JOIN cfg.SheetDef AS gs ON gs.Id = gt.SheetDefId AND gs.Code = N''', REPLACE(@sheet, N'''', N''''''), N'''',
-                                N' LEFT JOIN doc.DocumentSheet AS gd ON gd.Id = g.SheetCopyId',
-                                N' WHERE g.DocumentId = s.[_DocumentId] AND g.RowKey = s.[_RowKey]',
-                                N' AND COALESCE(gd.CopyOrdinal, 1) = s.[_SheetCopyOrdinal] AND g.ValidFrom <= ', @asOfDate,
-                                N' ORDER BY g.ValidFrom DESC), s.', QUOTENAME(k.Src),
+                    ELSE CONCAT(N'ISNULL((SELECT g.RegistryEntryId FROM rpt.fn_PermitChangeByCode(s.[_ProjectId], s.[_DocumentId], ', @place,
+                                N', N''', REPLACE(c.Code, N'''', N''''''), N''', s.[_RowKey], s.[_SheetCopyOrdinal], ', @asOfDate,
+                                N') AS g), COALESCE(s.', QUOTENAME(k.Src),
                                 -- «Місяць — рядок»: немісячна колонка дозволу є лише в рядку _Month = 0, тож у місячному рядку
                                 -- базовий дозвіл (до першої зміни історії) береться з того самого рядка широкої вʼюхи — вона
                                 -- приєднана ОДИН раз як bw (@baseJoin нижче), а не шукається на кожен рядок.
-                                CASE WHEN @shape = 1 THEN N', bw.' + QUOTENAME(k.Src) ELSE N'' END,
-                                N')') END
+                                CASE WHEN @shape = 1 THEN N', bw.' + QUOTENAME(k.Src) ELSE N', NULL' END,
+                                N'))') END
           FROM @key AS k
          CROSS APPLY (SELECT CASE WHEN k.Src LIKE N'%[_]Id' THEN LEFT(k.Src, LEN(k.Src) - 3) ELSE k.Src END AS Code) AS c
          WHERE k.Ok = 1;
