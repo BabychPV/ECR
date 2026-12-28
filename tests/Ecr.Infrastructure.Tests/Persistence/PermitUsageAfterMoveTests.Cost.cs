@@ -98,8 +98,8 @@ public sealed partial class PermitUsageAfterMoveTests
     }
 
     /// <summary>
-    /// Rows of other projects cost a question about this one nothing: ten times as many of them, the same pages. The server used to copy all rows of the
-    /// database into a temporary index first.
+    /// Rows and permits of other projects cost a question about this one nothing: ten times as many of them, the same pages. The server used to copy all rows
+    /// of the database into a temporary index first, and to ask of every permit in the history whether its row is alive. The history itself is read whole.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -108,22 +108,30 @@ public sealed partial class PermitUsageAfterMoveTests
     {
         var world = await CostWorldAsync(1, oldVersions: 3);
         var foreign = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Months[1], columnCount: 1, rowCount: 5);
+        var permit = (await PermitsAsync(1)).Ids[0];
         var prefix = $"CR{Guid.NewGuid():N}"[..10];
         try
         {
-            await CrowdAsync(foreign, prefix + "a", 1_000);
+            await CrowdAsync(foreign, permit, prefix + "a", 1_000);
             var few = await PagesOfQuestionsAsync(world);
-            await CrowdAsync(foreign, prefix + "b", 9_000);
+            var history = await HistoryPagesAsync();
+            await CrowdAsync(foreign, permit, prefix + "b", 9_000);
             var many = await PagesOfQuestionsAsync(world);
+            var grown = await HistoryPagesAsync() - history;
 
             output.WriteLine(string.Join(Environment.NewLine, few.Zip(many, (f, m) => $"{f.Name}: {f.Pages} pages, with ten times the foreign rows {m.Pages}")));
-            Assert.DoesNotContain(few.Zip(many), q => q.Second.Pages > (q.First.Pages * 3 / 2) + 100);  // an index may get one more level
+            output.WriteLine($"The history has {grown} pages more");
+
+            // An index may get one more level, and each look through the history reads what was added to it.
+            Assert.DoesNotContain(few.Zip(many), q => q.Second.Pages > (q.First.Pages * 3 / 2) + 100 + (LooksOfQuestion * grown));
         }
         finally
         {
             await using var db = sql.CreateContext();
             db.Database.SetCommandTimeout(300);
             await db.Database.ExecuteSqlAsync($"""
+                DELETE doc.CellPermitPart WHERE RegistryEntryId = {permit};
+                DELETE doc.PermitSegment WHERE RegistryEntryId = {permit};
                 DELETE r FROM doc.TableRow AS r JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
                   JOIN doc.Document AS d ON d.Id = i.DocumentId WHERE d.ProjectId = {foreign.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
                 DELETE i FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId
@@ -134,8 +142,17 @@ public sealed partial class PermitUsageAfterMoveTests
         }
     }
 
-    /// <summary>Documents of another project, five rows each, and statistics that know them.</summary>
-    private async Task CrowdAsync(TestDocument like, string prefix, int count)
+    private async Task<long> HistoryPagesAsync()
+    {
+        await using var db = sql.CreateContext();
+        return await db.Database.SqlQuery<long>($"""
+            SELECT SUM(p.used_page_count) AS Value FROM sys.dm_db_partition_stats AS p
+             WHERE p.object_id IN (OBJECT_ID(N'doc.PermitSegment'), OBJECT_ID(N'doc.CellPermitPart')) AND p.index_id = 1
+            """).SingleAsync();
+    }
+
+    /// <summary>Documents of another project, five rows each, a permit with a date and a part of a month in the first one, and statistics that know them.</summary>
+    private async Task CrowdAsync(TestDocument like, long permit, string prefix, int count)
     {
         await using var db = sql.CreateContext();
         db.Database.SetCommandTimeout(300);
@@ -153,6 +170,13 @@ public sealed partial class PermitUsageAfterMoveTests
               FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId AND d.ProjectId = {like.ProjectId} AND d.BusinessKey LIKE {prefix + "%"}
              CROSS JOIN (VALUES (1), (2), (3), (4), (5)) AS n(n)
              WHERE i.PeriodKey = {like.PeriodKey.Value};
+            INSERT INTO doc.PermitSegment (DocumentId, TableDefId, RowKey, ColumnDefId, ValidFrom, RegistryEntryId, CreatedByUserId, CreatedAt)
+            SELECT d.Id, {like.TableDefId}, N'R1', {like.ColumnDefIds[0]}, '20260101', {permit}, (SELECT MIN(u.Id) FROM sec.[User] AS u), SYSUTCDATETIME()
+              FROM doc.Document AS d WHERE d.ProjectId = {like.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
+            INSERT INTO doc.CellPermitPart (PeriodKey, DocumentId, TableDefId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric)
+            SELECT {like.PeriodKey.Value}, d.Id, {like.TableDefId}, N'R1', {like.ColumnDefIds[0]}, 1, {permit}, '20260201', '20260212', 3
+              FROM doc.Document AS d WHERE d.ProjectId = {like.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
+            UPDATE STATISTICS doc.PermitSegment; UPDATE STATISTICS doc.CellPermitPart;
             UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.TableInstance; UPDATE STATISTICS doc.Document;
             """);
     }

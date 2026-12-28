@@ -55,6 +55,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         var projects = projectIds?.ToList();
 
         var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, [permitId], ct).ConfigureAwait(false);
+        var entries = PermitHistoryUsage.Entries([permitId]);
 
         // An archived month is not in the live tables: its cells, parts and rows are asked for in arc.* and added below.
         var archivedMonths = await ArchivedEntryUsage.SegmentMonthsAsync(db, permitId, periodKey, tables, ct).ConfigureAwait(false);
@@ -130,8 +131,8 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         // ValidFrom <= PeriodStart (інакше він закінчився до початку періоду). «Та сама ціль» — як UQ_PermitSegment_Header/_Row:
         // шапка — документ + поле; рядок — документ + таблиця + копія аркуша + ключ рядка + колонка (рівність з NULL — як у C#).
         var liveSegments = periodKey is { } period
-            ? PermitHistoryUsage.LiveSegmentsIn(db, tables, period)
-            : PermitHistoryUsage.LiveSegments(db, tables);
+            ? PermitHistoryUsage.LiveSegmentsIn(db, tables, entries, period)
+            : PermitHistoryUsage.LiveSegments(db, tables, entries);
         var segmentRows =
             from s in liveSegments.Union(db.PermitSegments.Where(a => EF.Parameter(archivedSegments).Contains(a.Id)))
             where s.RegistryEntryId == permitId
@@ -164,7 +165,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                 s.ValidFrom,
             };
         var partRows =
-            from part in PermitHistoryUsage.LiveParts(db, tables)
+            from part in PermitHistoryUsage.LiveParts(db, tables, entries)
             where part.RegistryEntryId == permitId && (periodKey == null || part.PeriodKeyValue == periodKey)
             join d in db.Documents.AsNoTracking() on part.DocumentId equals d.Id
             where projects == null || projects.Contains(d.ProjectId)
@@ -414,16 +415,17 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             .Distinct().ToListAsync(ct).ConfigureAwait(false);
 
         var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, permits, ct).ConfigureAwait(false);
+        var entries = PermitHistoryUsage.Entries(permits);
 
         // ⛔ B56: історія дозволів (j) — той самий предикат, що в FindUsagesAsync; пари (дозвіл, документ), не сегменти.
         var fromHistory = await (
-                from s in PermitHistoryUsage.LiveSegments(db, tables)
+                from s in PermitHistoryUsage.LiveSegments(db, tables, entries)
                 where permits.Contains(s.RegistryEntryId)
                 join d in db.Documents.AsNoTracking() on s.DocumentId equals d.Id
                 where projects == null || projects.Contains(d.ProjectId)
                 select new { Permit = s.RegistryEntryId, Document = d.Id })
             .Union(
-                from part in PermitHistoryUsage.LiveParts(db, tables)
+                from part in PermitHistoryUsage.LiveParts(db, tables, entries)
                 where permits.Contains(part.RegistryEntryId)
                 join d in db.Documents.AsNoTracking() on part.DocumentId equals d.Id
                 where projects == null || projects.Contains(d.ProjectId)
@@ -482,17 +484,18 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             .Select(e => new { e.Id, e.RegistryDefId })
             .ToDictionaryAsync(e => e.Id, e => e.RegistryDefId, ct).ConfigureAwait(false);
         var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, typeOf.Keys, ct).ConfigureAwait(false);
+        var entries = PermitHistoryUsage.Entries(typeOf.Keys);
 
         // ⛔ B56: історія дозволів (j) — як у CountUsedInDocumentsAsync; пари (тип, документ), не сегменти.
         var fromHistory = await (
-                from s in PermitHistoryUsage.LiveSegments(db, tables)
+                from s in PermitHistoryUsage.LiveSegments(db, tables, entries)
                 join e in db.RegistryEntries.AsNoTracking() on s.RegistryEntryId equals e.Id
                 where !e.IsDeleted && types.Contains(e.RegistryDefId)
                 join d in db.Documents.AsNoTracking() on s.DocumentId equals d.Id
                 where projects == null || projects.Contains(d.ProjectId)
                 select new { Type = e.RegistryDefId, Document = d.Id })
             .Union(
-                from part in PermitHistoryUsage.LiveParts(db, tables)
+                from part in PermitHistoryUsage.LiveParts(db, tables, entries)
                 join e in db.RegistryEntries.AsNoTracking() on part.RegistryEntryId equals e.Id
                 where !e.IsDeleted && types.Contains(e.RegistryDefId)
                 join d in db.Documents.AsNoTracking() on part.DocumentId equals d.Id

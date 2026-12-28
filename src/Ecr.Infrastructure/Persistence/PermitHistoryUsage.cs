@@ -104,6 +104,9 @@ internal static class PermitHistoryUsage
                 JsonSerializer.Serialize(ids)))
             .ToListAsync(ct).ConfigureAwait(false));
 
+    /// <summary>The permits a question is about, for <see cref="LiveSegments"/>, <see cref="LiveSegmentsIn"/> and <see cref="LiveParts"/>.</summary>
+    public static string Entries(IEnumerable<long> entryIds) => JsonSerializer.Serialize(entryIds);
+
     /// <summary>The pairs of <see cref="TablesOfEntriesAsync"/> as a table.</summary>
     public static IQueryable<ColumnTable> Pairs(EcrDbContext db, string tables)
         => db.Database.SqlQuery<ColumnTable>(
@@ -121,15 +124,18 @@ internal static class PermitHistoryUsage
     /// корельованим підзапитом оптимізатор не розкладає на seek-и (F13 p227, сторож <c>RegistryEntryUsageTests</c>).
     /// The hints lead from the segment to the periods of its project, its tables and its row. Without them the server copied every row of
     /// <c>doc.TableRow</c>, of all projects, into a temporary index by the row key for one question about one document.
+    /// Only the history of <paramref name="entries"/> (<see cref="Entries"/>) is asked whether it is alive, some fifteen pages a record. TOP keeps that order: as
+    /// a plain condition the server put it last and asked for the history of every permit in the database. The history itself has no index by permit and is
+    /// read whole: the pages follow its size (some 80 records a page), not the documents, rows or permits of others.
     /// </remarks>
-    public static IQueryable<PermitSegment> LiveSegments(EcrDbContext db, string tables)
+    public static IQueryable<PermitSegment> LiveSegments(EcrDbContext db, string tables, string entries)
         => db.PermitSegments.AsNoTracking().Where(s => s.HeaderFieldDefId != null)
             .Concat(db.PermitSegments.FromSql($"""
                 SELECT s.Id, s.DocumentId, s.HeaderFieldDefId, s.TableDefId, s.SheetCopyId, s.RowKey, s.ColumnDefId, s.ValidFrom, s.RegistryEntryId,
                        s.CreatedByUserId, s.CreatedAt
-                  FROM doc.PermitSegment AS s
-                 WHERE s.HeaderFieldDefId IS NULL
-                   AND EXISTS (SELECT 1
+                  FROM (SELECT TOP (9223372036854775807) h.* FROM doc.PermitSegment AS h
+                         WHERE h.HeaderFieldDefId IS NULL AND h.RegistryEntryId IN (SELECT e.Id FROM OPENJSON({entries}) WITH (Id bigint '$') AS e)) AS s
+                 WHERE EXISTS (SELECT 1
                                  FROM doc.Document AS d
                                  JOIN doc.Period AS p WITH (FORCESEEK (UQ_Period (ProjectId))) ON p.ProjectId = d.ProjectId AND p.PeriodEnd >= s.ValidFrom
                                  JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
@@ -152,14 +158,14 @@ internal static class PermitHistoryUsage
     /// періоді (як комірки під фільтром періоду). Рядок, видалений лише в цьому періоді, але живий в іншому, тут не рахується;
     /// без фільтра періоду — <see cref="LiveSegments"/> («бодай в одному періоді»).
     /// </summary>
-    public static IQueryable<PermitSegment> LiveSegmentsIn(EcrDbContext db, string tables, int periodKey)
+    public static IQueryable<PermitSegment> LiveSegmentsIn(EcrDbContext db, string tables, string entries, int periodKey)
         => db.PermitSegments.AsNoTracking().Where(s => s.HeaderFieldDefId != null)
             .Concat(db.PermitSegments.FromSql($"""
                 SELECT s.Id, s.DocumentId, s.HeaderFieldDefId, s.TableDefId, s.SheetCopyId, s.RowKey, s.ColumnDefId, s.ValidFrom, s.RegistryEntryId,
                        s.CreatedByUserId, s.CreatedAt
-                  FROM doc.PermitSegment AS s
-                 WHERE s.HeaderFieldDefId IS NULL
-                   AND EXISTS (SELECT 1
+                  FROM (SELECT TOP (9223372036854775807) h.* FROM doc.PermitSegment AS h
+                         WHERE h.HeaderFieldDefId IS NULL AND h.RegistryEntryId IN (SELECT e.Id FROM OPENJSON({entries}) WITH (Id bigint '$') AS e)) AS s
+                 WHERE EXISTS (SELECT 1
                                  FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                                  JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
                                    ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = s.RowKey AND r.IsDeleted = 0
@@ -174,11 +180,12 @@ internal static class PermitHistoryUsage
     /// A split window opened in a later month writes the parts of an older one with the ids of its own version. F308: <c>PeriodKey</c> of the answer is the period
     /// that keeps the number, as for a cell; the key the parts are stored under may be a month the project does not have (<c>rpt.fn_PeriodOfParts</c>).
     /// </remarks>
-    public static IQueryable<CellPermitPart> LiveParts(EcrDbContext db, string tables)
+    public static IQueryable<CellPermitPart> LiveParts(EcrDbContext db, string tables, string entries)
         => db.CellPermitParts.FromSql($"""
                 SELECT p.Id, h.PeriodKey, p.DocumentId, p.TableDefId, p.SheetCopyId, p.RowKey, p.ColumnDefId, p.PartNo, p.RegistryEntryId, p.DayFrom, p.DayTo,
                        p.ValueNumeric, p.MethodologyId, p.OutputCode, p.SubstanceEntryId
-                  FROM doc.CellPermitPart AS p
+                  FROM (SELECT TOP (9223372036854775807) q.* FROM doc.CellPermitPart AS q
+                         WHERE q.RegistryEntryId IN (SELECT e.Id FROM OPENJSON({entries}) WITH (Id bigint '$') AS e)) AS p
                  CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
                  WHERE EXISTS (SELECT 1
                                  FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
