@@ -95,12 +95,15 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
         Assert.Equal((cells, cells), (await MarksAsync(asYear), await MarksAsync(byMonth)));
 
         // Rows of the plans, not pages of the session: those hold what the server reads to compile, which differs between two runs.
+        // A plan may start from the twelve tables of the year and read the found cells once for each: that is twelve rows for a cell, whatever the number of
+        // cells. The defect read all found cells for each entry of the journal: 7,200 rows for a cell here.
+        const int readsOfAYear = 4 * 12;
         foreach (var ranges in new[] { asYear, byMonth })
         {
             var read = await ReadAsync(ranges);
             var told = $"{ranges.Length} calls:\n" + string.Join('\n', read.OrderByDescending(s => s.Rows).Take(12));
             Assert.True(3 * cells == read.Where(s => s.Index == "IX_CellChange_Cell").Sum(s => s.Rows), "Each entry of the journal is read once. " + told);
-            Assert.True(read.Where(s => s.Table.StartsWith('@')).Sum(s => s.Rows) <= 20 * cells, "The tables of the command are read a few times for a cell. " + told);
+            Assert.True(read.Where(s => s.Table.StartsWith('@')).Sum(s => s.Rows) <= readsOfAYear * cells, "The tables of the command are read a few times for a cell. " + told);
         }
 
         async Task<List<PlanStep>> ReadAsync((int From, int To)[] ranges)
