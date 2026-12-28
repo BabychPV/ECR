@@ -24,8 +24,7 @@ export function lazyPiece<T>(load: () => Promise<T>, failedKey: string, stays?: 
     now: () => loaded,
     get: () =>
       read().catch(() => {
-        if (stays === undefined) showWarning(t(failedKey));
-        else showWarning(t(failedKey), stays);
+        showWarning(t(failedKey), ...(stays === undefined ? [] : [stays]));
         return null;
       }),
   };

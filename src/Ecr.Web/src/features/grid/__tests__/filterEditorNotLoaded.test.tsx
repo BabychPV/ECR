@@ -63,6 +63,7 @@ it('the person has gone on to a cell before it came: the editor does not open an
   cell.focus();
   await act(async () => {
     arrive();
+    network.load = () => Promise.resolve();
     await filterEditorPiece.get();
   });
   expect(editor()).toBeNull();
