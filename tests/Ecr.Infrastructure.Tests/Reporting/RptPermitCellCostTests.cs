@@ -134,7 +134,8 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
     /// </summary>
     /// <remarks>
     /// Measured on 2025: a result makes one search in the parts. It goes to every month of the year, but only the month that has parts costs pages, one for
-    /// each level of the index: 2 with 1,000 divided cells, 3 with 10,000.
+    /// each level of the index: 2 with 1,000 divided cells, 3 with 10,000. Whole pages of a result are compared: two runs of a thousand results differ by
+    /// about ten pages of 85,000 with nothing changed. What grows once for the whole report is seen with one result, where each page counts.
     /// </remarks>
     [Theory]
     [Trait("Requirement", "F200")]
@@ -149,18 +150,18 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
         try
         {
             var pages = new Dictionary<int, long>();
-            var limits = new Dictionary<int, long>();
+            var limits = new Dictionary<int, int>();
             foreach (var cells in new[] { 0, 1000, 10000 })
             {
                 await world.DivideInAnotherProjectAsync(cells);
                 await world.ExpectAsync(expectsFewCells);
                 pages[cells] = await world.SessionPagesAsync(report);
-                limits[cells] = (long)results * PartSearches * int.Parse((await world.ScalarAsync(PartsDepth))!, CultureInfo.InvariantCulture);
+                limits[cells] = PartSearches * int.Parse((await world.ScalarAsync(PartsDepth))!, CultureInfo.InvariantCulture);
             }
 
             Assert.True(
-                pages[0] > 0 && pages.All(p => p.Value - pages[0] <= limits[p.Key]),
-                $"{document}: {string.Join(", ", pages.Select(p => $"{p.Key} divided cells elsewhere - {p.Value} pages, the limit of the difference is {limits[p.Key]}"))}");
+                pages[0] > 0 && pages.All(p => (p.Value - pages[0]) / results <= limits[p.Key]),
+                $"{document}: {string.Join(", ", pages.Select(p => $"{p.Key} divided cells elsewhere - {p.Value} pages, the limit is {limits[p.Key]} more for each result"))}");
         }
         finally
         {
