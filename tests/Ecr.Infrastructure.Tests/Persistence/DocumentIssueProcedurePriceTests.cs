@@ -65,7 +65,8 @@ public sealed class DocumentIssueProcedurePriceTests(ITestOutputHelper output)
                         await forget.ExecuteNonQueryAsync();
                     }
 
-                    _ = await MeasureAsync(db, maker == 0 ? [long.MaxValue] : ids[..maker], exact, sources);
+                    // Not measured: for no document the procedure may read no page at all.
+                    _ = await CallAsync(connection, maker == 0 ? [long.MaxValue] : ids[..maker], exact, sources);
                     var one = await MeasureAsync(db, ids[^1..], exact, sources);
                     var some = await MeasureAsync(db, ids[..(Documents / 4)], exact, sources);
                     var all = await MeasureAsync(db, ids, exact, sources);
