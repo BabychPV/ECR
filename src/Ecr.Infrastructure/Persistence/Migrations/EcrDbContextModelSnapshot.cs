@@ -4718,7 +4718,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex("DocumentId")
                         .HasDatabaseName("IX_DocumentSheet_Document");
 
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId"), new[] { "SheetDefId", "IsIncluded", "CopyOfId", "CopyOrdinal" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId"), new[] { "SheetDefId", "IsIncluded", "CopyOfId", "CopyOrdinal", "NameOverrideL10n" });
 
                     b.HasIndex("DocumentId", "SheetDefId")
                         .IsUnique()

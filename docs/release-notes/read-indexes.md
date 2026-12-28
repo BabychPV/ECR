@@ -16,6 +16,7 @@
 | `IX_CalculationRun_CurrentMonth` | `calc.CalculationRun` | до 1 с, якщо чинний кожен п'ятий розрахунок | 11 МБ |
 | `IX_ColumnDef_CascadeFromColumnId` | `cfg.ColumnDef` | таблиця мала: 0,2 с на 149 617 рядків | - |
 | `IX_ColumnDef_TableLookup` (дозвіл результату у звітах) | `cfg.ColumnDef` | таблиця мала: 0,1 с | - |
+| `IX_DocumentSheet_Document` | `doc.DocumentSheet` | 0,3 с на 200 000 аркушів документів | 8 МБ на 200 000 аркушів; власна назва аркуша, якщо вона є, займе місце і в індексі |
 | `IX_Document_Template` (додано проєкт) | `doc.Document` | таблиця мала: до 0,13 с на копії робочої бази | - |
 | `IX_CalculationRun_Running` (додано проєкт, місяць, документ) | `calc.CalculationRun` | до 0,13 с на копії робочої бази: таблицю читають один раз, в індексі лише розрахунки, що йдуть | - |
 
