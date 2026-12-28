@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type APIResponse, type Browser, type Page } from '@playwright/test';
 import { openDocumentMore } from './documentMore';
 import { openNoticeDetails } from './notices';
+import { postWhenRecalcDone, submitWhenRecalcDone } from './calcIdle';
 
 /**
  * P-1129-ACCESS (AC-0, AC-12): режим власника документа наскрізь на РЕАЛЬНОМУ сервері стенда.
@@ -377,8 +378,8 @@ test.describe('Режим власника документа (P-1129-ACCESS)', 
       await page.request.get(`${api}/tables?periodKey=${String(world.periodKey)}`), 'таблиці заступника');
     const sheetDefId = tables.find((x) => x.sheetCode === 'S1')?.sheetDefId;
     const body = { sheetDefId, periodKey: world.periodKey };
-    await ok(await page.request.post(`${api}/submit`, { data: { ...body, acknowledgeWarnings: true } }), 'подання заступника');
-    await ok(await page.request.post(`${api}/approve`, { data: { ...body, approved: true, reason: null } }), 'затвердження заступника');
+    await ok(await submitWhenRecalcDone(page.request, world.documentId, { ...body, acknowledgeWarnings: true }), 'подання заступника');
+    await ok(await postWhenRecalcDone(page.request, `${api}/approve`, { ...body, approved: true, reason: null }), 'затвердження заступника');
     await page.reload();
     await page.getByRole('button', { name: /Reopen for edits/i }).first().click({ timeout: 30_000 });
     const dialog = page.getByRole('dialog');
