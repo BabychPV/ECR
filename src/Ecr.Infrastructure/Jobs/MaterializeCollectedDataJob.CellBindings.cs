@@ -174,6 +174,10 @@ public sealed partial class MaterializeCollectedDataJob
     /// before the job of a later month stored its answer (<c>@readAt</c>) does not put an older month back. An older month that answers
     /// because the source has taken the later points back is read after that, so it is stored.
     /// </para>
+    /// <para>
+    /// ⛔ The marks (<c>doc.CellFormulaOverride</c>) are sought by the whole key of the cell: left to choose, the server went through all marks of the month for
+    /// each cell while they were few. The name of the index alone is not enough: it then seeks the partition only.
+    /// </para>
     /// </remarks>
     internal const string SyncCellsSql = """
         SET NOCOUNT ON;
@@ -226,7 +230,7 @@ public sealed partial class MaterializeCollectedDataJob
             ON d.Id = i.DocumentId AND d.ProjectId = @project
           LEFT JOIN doc.TableRow AS r
             ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = s.RowKey AND r.IsDeleted = 0
-          LEFT JOIN doc.CellFormulaOverride AS o
+          LEFT JOIN doc.CellFormulaOverride AS o WITH (FORCESEEK (PK_CellFormulaOverride (PeriodKey, TableRowId, ColumnDefId)))
             ON o.PeriodKey = i.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = s.ColumnDefId
           LEFT JOIN doc.CellValue AS v
             ON v.PeriodKey = i.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = s.ColumnDefId
