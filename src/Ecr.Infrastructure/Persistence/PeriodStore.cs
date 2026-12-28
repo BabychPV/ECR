@@ -123,6 +123,22 @@ public sealed class PeriodStore(
     }
 
     /// <inheritdoc />
+    public async Task<ProjectCalendarCopy?> ReadCalendarCopyAsync(int projectId, CancellationToken ct)
+    {
+        // Not tracked: the caller works the calendar out on it only to compare, and reads both again under the lock.
+        var project = await db.Projects.AsNoTracking()
+            .Include(p => p.Periods)
+            .FirstOrDefaultAsync(p => p.Id == projectId, ct)
+            .ConfigureAwait(false);
+        var policy = project is null
+            ? null
+            : await db.PeriodPolicies.AsNoTracking()
+                .FirstOrDefaultAsync(p => p.Id == project.PeriodPolicyId, ct)
+                .ConfigureAwait(false);
+        return project is null || policy is null ? null : new ProjectCalendarCopy(project, policy);
+    }
+
+    /// <inheritdoc />
     public void AddRange(IEnumerable<Period> periods) => db.Periods.AddRange(periods);
 
     /// <inheritdoc />
