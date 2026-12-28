@@ -335,8 +335,10 @@ public sealed class CellStoreTests(SqlServerFixture sql)
     public async Task Claim_that_waits_too_long_for_its_last_row_changes_no_row()
     {
         var ct = CancellationToken.None;
-        var (doc, store) = await ArrangeAsync(rowCount: 100);
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(rowCount: 100, ct: ct);
         await using var db = sql.CreateContext();
+        await using var own = sql.CreateContext();
+        var store = new NormalizedCellStore(own);
         var last = doc.RowIds.Max();
         var before = await VersionsAsync();
         Assert.Equal(100, before.Count);
@@ -348,10 +350,13 @@ public sealed class CellStoreTests(SqlServerFixture sql)
         Exception? refusal;
         await using (var other = sql.CreateContext())
         await using (var holder = await other.Database.BeginTransactionAsync(ct))
+        // As the save of a person does: only inside a transaction of the caller the wait has its shorter limit.
+        await using (var save = await own.Database.BeginTransactionAsync(ct))
         {
             Assert.Equal(1, await other.Database.ExecuteSqlAsync(
                 $"UPDATE doc.TableRow SET ModifiedAt = ModifiedAt WHERE PeriodKey = {doc.PeriodKey.Value} AND Id = {last}", ct));
             refusal = await Record.ExceptionAsync(() => store.ApplyAsync(change, ct));
+            await save.RollbackAsync(ct);
             await holder.RollbackAsync(ct);
         }
 
