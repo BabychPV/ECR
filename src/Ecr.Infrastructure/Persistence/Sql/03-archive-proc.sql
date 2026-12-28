@@ -235,13 +235,66 @@ BEGIN
 END;
 GO
 
+-- F329: a year is in the archive or outside of it, never in both places: the views of a year sheet read the months of a row together, and the nightly
+-- transfer waits for a person. Called by `usp_ArchiveYear` and `usp_RestoreYear` under their lock, before the journal and before any change. A call
+-- that ends such a state (the rest of the year follows, or comes back) passes. Where a month is: the last completed run that covers it, of any
+-- project, as in ArchiveReadinessStore.ArchivedPeriodKeysAsync.
+CREATE OR ALTER PROCEDURE arc.usp_RefusePartOfYear
+    @ProjectId     int,
+    @FromPeriodKey int,
+    @ToPeriodKey   int,
+    @ToArchive     bit
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @months TABLE (PeriodKey int NOT NULL PRIMARY KEY, IsArchived bit NOT NULL, IsAsked bit NOT NULL);
+    INSERT @months (PeriodKey, IsArchived, IsAsked)
+    SELECT p.PeriodKey,
+           CASE WHEN r.Direction = N'ToArchive' THEN 1 ELSE 0 END,
+           CASE WHEN p.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey THEN 1 ELSE 0 END
+      FROM (SELECT DISTINCT d.PeriodKey FROM doc.Period AS d
+             WHERE d.PeriodKey BETWEEN @FromPeriodKey / 100 * 100 AND @ToPeriodKey / 100 * 100 + 99) AS p
+     OUTER APPLY (SELECT TOP (1) a.Direction FROM itg.ArchiveRun AS a
+                   WHERE a.Status = N'Completed' AND a.FromPeriodKey <= p.PeriodKey AND a.ToPeriodKey >= p.PeriodKey
+                   ORDER BY a.StartedAt DESC, a.Id DESC) AS r;
+
+    DECLARE @left nvarchar(1000);
+    SELECT @left = STRING_AGG(CAST(m.PeriodKey AS nvarchar(10)), N', ') WITHIN GROUP (ORDER BY m.PeriodKey)
+      FROM @months AS m WHERE m.IsAsked = 0 AND m.IsArchived <> @ToArchive;
+    IF @left IS NULL RETURN;
+
+    -- The call that keeps the year whole. To the archive: all months outside of it, in one range; when archived months lie between them, the year
+    -- comes back first. From the archive: all archived months.
+    DECLARE @lo int, @hi int, @back bit = CASE WHEN @ToArchive = 1 THEN 0 ELSE 1 END;
+    SELECT @lo = MIN(PeriodKey), @hi = MAX(PeriodKey) FROM @months WHERE IsArchived = @back;
+    IF @ToArchive = 1 AND EXISTS (SELECT 1 FROM @months WHERE IsArchived = 1 AND PeriodKey BETWEEN @lo AND @hi)
+    BEGIN
+        SET @back = 1;
+        SELECT @lo = MIN(PeriodKey), @hi = MAX(PeriodKey) FROM @months WHERE IsArchived = 1;
+    END;
+
+    DECLARE @msg nvarchar(2000) =
+        CONCAT(N'The range ', @FromPeriodKey, N'..', @ToPeriodKey, N' is only a part of the year: ',
+               CASE WHEN @ToArchive = 1 THEN N'these months would stay outside of the archive: ' ELSE N'these months would stay in the archive: ' END,
+               @left, N'. A year is archived and returned as a whole. Nothing was changed. Run instead: EXEC ',
+               CASE WHEN @back = 1 THEN N'arc.usp_RestoreYear' ELSE N'arc.usp_ArchiveYear' END,
+               N' @ProjectId = ', @ProjectId, N', @FromPeriodKey = ', @lo, N', @ToPeriodKey = ', @hi,
+               CASE WHEN @ToArchive = 1 AND @back = 1 THEN N'; then archive the whole year.' ELSE N';' END);
+
+    THROW 50026, @msg, 1;
+END;
+GO
+
 CREATE OR ALTER PROCEDURE arc.usp_ArchiveYear
     @ProjectId     int,
     @FromPeriodKey int,
     @ToPeriodKey   int,
     @BatchSize     int = 500000,
     -- H04: 0 - the live results stay and `usp_PurgeArchivedCalcResults` takes them later (the application, a minute after the mark).
-    @RemoveResults bit = 1
+    @RemoveResults bit = 1,
+    -- F329: 1 is for the tests, which share one database and move one month of it. A half year is no state to work with.
+    @PartOfYear    bit = 0
 WITH EXECUTE AS OWNER
 AS
 BEGIN
@@ -398,6 +451,17 @@ BEGIN
     EXEC @lock = sp_getapplock @Resource = N'arc.transfer', @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0;
     IF @lock < 0
         THROW 50025, N'Another transfer to the archive, return from it or removal of archived results is running now. Nothing was changed. Start again when it has ended.', 1;
+
+    IF @PartOfYear = 0
+    BEGIN
+        BEGIN TRY
+            EXEC arc.usp_RefusePartOfYear @ProjectId = @ProjectId, @FromPeriodKey = @FromPeriodKey, @ToPeriodKey = @ToPeriodKey, @ToArchive = 1;
+        END TRY
+        BEGIN CATCH
+            EXEC sp_releaseapplock @Resource = N'arc.transfer', @LockOwner = 'Session';
+            THROW;
+        END CATCH;
+    END;
 
     ------------------------------------------------------------------------
     -- ЖУРНАЛ — на КОЖЕН зачеплений проєкт, а не лише на @ProjectId.
@@ -1310,7 +1374,8 @@ CREATE OR ALTER PROCEDURE arc.usp_RestoreYear
     @ProjectId     int,
     @FromPeriodKey int,
     @ToPeriodKey   int,
-    @BatchSize     int = 500000
+    @BatchSize     int = 500000,
+    @PartOfYear    bit = 0  -- F329: 1 is for the tests, see `usp_ArchiveYear`
 WITH EXECUTE AS OWNER
 AS
 BEGIN
@@ -1336,6 +1401,17 @@ BEGIN
     EXEC @lock = sp_getapplock @Resource = N'arc.transfer', @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0;
     IF @lock < 0
         THROW 50025, N'Another transfer to the archive, return from it or removal of archived results is running now. Nothing was changed. Start again when it has ended.', 1;
+
+    IF @PartOfYear = 0
+    BEGIN
+        BEGIN TRY
+            EXEC arc.usp_RefusePartOfYear @ProjectId = @ProjectId, @FromPeriodKey = @FromPeriodKey, @ToPeriodKey = @ToPeriodKey, @ToArchive = 0;
+        END TRY
+        BEGIN CATCH
+            EXEC sp_releaseapplock @Resource = N'arc.transfer', @LockOwner = 'Session';
+            THROW;
+        END CATCH;
+    END;
 
     ------------------------------------------------------------------------
     -- ЖУРНАЛ — на КОЖЕН проєкт, чиї дані повертаються, а не лише на @ProjectId.

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Application.Projects;
+using Ecr.Application.Projects.Archive;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
@@ -109,7 +110,19 @@ public sealed class ArchiveJob(
                 + "archiving is premature.");
         }
 
-        var range = ArchiveRange.ForYear(request.Year, project.PeriodKind);
+        // F329: the partition belongs to every project of the year, so the range is the widest of them, as in the nightly transfer
+        // (ArchiveTransferPlanner.RangeOf): four quarters of one project would leave the months of another outside of the archive.
+        var firstKey = request.Year * 100;
+        var kinds = await db.Projects.AsNoTracking()
+            .Where(p => p.Id == project.Id
+                        || db.Periods.Any(x => x.ProjectId == p.Id && x.PeriodKeyValue > firstKey && x.PeriodKeyValue < firstKey + 100))
+            .Select(p => p.PeriodKind)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var range = ArchiveTransferPlanner.RangeOf(request.Year, kinds)
+            ?? throw new InvalidOperationException(
+                $"The range of {request.Year} is unknown: a project of this year has periods of its own length.");
 
         await progress
             .ReportKeyAsync(
@@ -166,7 +179,7 @@ public sealed record ArchiveYearRun(long RunId, string Status, long RowsMoved, i
 /// </summary>
 /// <remarks>
 /// ⛔ Перевірок «можна чи ні» тут немає: їх роблять викликачі (стан і грейс — <see cref="ArchiveJob"/>, план —
-/// диригент) і, остаточно, ЗАПОБІЖНИКИ процедури (50012/50013/50016/50017 — відмова до будь-якого запису).
+/// диригент) і, остаточно, ЗАПОБІЖНИКИ процедури (50012/50013/50016/50017/50026 — відмова до будь-якого запису).
 /// </remarks>
 /// <param name="db">Контекст (scoped задачі).</param>
 /// <param name="capabilities">Розмір пакета копіювання.</param>
@@ -219,46 +232,6 @@ public class ArchiveYearExecutor(EcrDbContext db, ISqlCapabilities capabilities)
             .Select(r => new ArchiveYearRun(r.Id, r.Status, r.RowsMoved, r.LastDonePeriodKey))
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
-    }
-}
-
-/// <summary>
-/// Діапазон ключів періодів року.
-/// </summary>
-/// <remarks>
-/// ⛔ Виводиться з <see cref="PeriodKind"/>, а не жорстко як
-/// <c>YYYY01…YYYY12</c>. <c>PeriodKey = Year*100 + Sequence</c> (R-A6), і
-/// <c>Sequence</c> — порядковий номер періоду в році: у квартальному проєкті
-/// їх чотири. Жорсткий діапазон до дванадцяти пройшовся б по восьми
-/// неіснуючих партиціях — і кожна з них зробила б `TRUNCATE` по чужих даних,
-/// якби ключ випадково збігся з іншим проєктом.
-/// </remarks>
-public static class ArchiveRange
-{
-    /// <summary>Скільки періодів має рік за гранулярністю.</summary>
-    /// <param name="kind">Гранулярність періодів проєкту.</param>
-    /// <exception cref="ArgumentOutOfRangeException">Невідома гранулярність.</exception>
-    public static int PeriodsInYear(PeriodKind kind)
-        => kind switch
-        {
-            PeriodKind.Monthly => 12,
-            PeriodKind.Quarterly => 4,
-            PeriodKind.Yearly => 1,
-
-            // ⚠ Custom не має відомого наперед числа періодів (R-B5): діапазон
-            // для нього рахується з календаря проєкту, а не з гранулярності.
-            // Мовчазна дванадцятка тут була б здогадкою про чужі дані.
-            _ => throw new ArgumentOutOfRangeException(
-                nameof(kind), kind, "The number of periods in a year is unknown for this granularity."),
-        };
-
-    /// <summary>Діапазон ключів року.</summary>
-    /// <param name="year">Рік.</param>
-    /// <param name="kind">Гранулярність періодів проєкту.</param>
-    public static (int From, int To) ForYear(int year, PeriodKind kind)
-    {
-        var count = PeriodsInYear(kind);
-        return ((year * 100) + 1, (year * 100) + count);
     }
 }
 

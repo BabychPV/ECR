@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ecr.Application.Projects.Archive;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
@@ -189,7 +190,7 @@ public sealed class ArchiveJobTests(SqlServerFixture sql) : IClassFixture<SqlSer
         Assert.Equal(0, await CountAsync("doc.CellValue", doc.PeriodKey.Value));
 
         await ExecuteAsync(
-            $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, "
+            $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, "
             + $"@FromPeriodKey = 202606, @ToPeriodKey = 202606");
 
         // Рівно стільки ж рядків, скільки було: розархівація, що втратила
@@ -486,16 +487,15 @@ public sealed class ArchiveJobTests(SqlServerFixture sql) : IClassFixture<SqlSer
         // ⛔ Діапазон виводиться з PeriodKind, а не жорстко YYYY01…YYYY12.
         // `PeriodKey = Year*100 + Sequence` (R-A6), і Sequence — порядковий
         // номер періоду в році: у квартальному проєкті їх чотири.
-        Assert.Equal((202601, 202612), ArchiveRange.ForYear(2026, PeriodKind.Monthly));
-        Assert.Equal((202601, 202604), ArchiveRange.ForYear(2026, PeriodKind.Quarterly));
-        Assert.Equal((202601, 202601), ArchiveRange.ForYear(2026, PeriodKind.Yearly));
+        Assert.Equal((202601, 202612), ArchiveTransferPlanner.RangeOf(2026, [PeriodKind.Monthly]));
+        Assert.Equal((202601, 202604), ArchiveTransferPlanner.RangeOf(2026, [PeriodKind.Quarterly]));
+        Assert.Equal((202601, 202601), ArchiveTransferPlanner.RangeOf(2026, [PeriodKind.Yearly]));
 
         // ⚠ Custom не має відомого наперед числа періодів (R-B5) — і мовчазна
         // дванадцятка тут була б здогадкою про чужі дані: `TRUNCATE` по
         // восьми неіснуючих партиціях зачепив би те, чого архівувати не
         // просили.
-        Assert.Throws<ArgumentOutOfRangeException>(
-            () => ArchiveRange.ForYear(2026, PeriodKind.Custom));
+        Assert.Null(ArchiveTransferPlanner.RangeOf(2026, [PeriodKind.Monthly, PeriodKind.Custom]));
     }
 
     /// <summary>Ланцюг «шаблон → документ → рядки» для періоду.</summary>
@@ -550,7 +550,7 @@ public sealed class ArchiveJobTests(SqlServerFixture sql) : IClassFixture<SqlSer
             """).ConfigureAwait(false);
 
         await ExecuteAsync(
-            $"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, "
+            $"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @PartOfYear = 1, "
             + $"@FromPeriodKey = {from}, @ToPeriodKey = {to}").ConfigureAwait(false);
     }
 

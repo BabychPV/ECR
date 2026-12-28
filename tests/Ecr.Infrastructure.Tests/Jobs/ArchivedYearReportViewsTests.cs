@@ -98,7 +98,7 @@ public sealed partial class ArchivedYearReportViewsTests(SqlServerFixture sql)
 
         // 4. Повернення (повтор після часткової копії пропускає наявне) — архів порожній, рядок один і гарячий.
         await ExecuteAsync(
-            $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period}");
+            $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period}");
         Assert.Equal(0, await ScalarAsync<int>($"SELECT COUNT(*) FROM arc.CellValue WHERE PeriodKey = {Period}"));
         Assert.Equal((1, 0, 5.25m), await StableAsync(stable, column, doc.DocumentId));
         Assert.Equal((1, 0, 5.25m), await StableAsync(versioned, column, doc.DocumentId));
@@ -185,7 +185,7 @@ public sealed partial class ArchivedYearReportViewsTests(SqlServerFixture sql)
              WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {Period});
             """);
         await ExecuteAsync(
-            $"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period}");
+            $"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period}");
     }
 
     private async Task ExecuteAsync(string text)

@@ -260,7 +260,7 @@ public sealed class ArchivePortionedRemovalTests(SqlServerFixture sql)
             {
                 await caller.OpenAsync();
                 await using var command = caller.CreateCommand();
-                command.CommandText = $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {CutPeriod}, @ToPeriodKey = {CutPeriod};";
+                command.CommandText = $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {CutPeriod}, @ToPeriodKey = {CutPeriod};";
                 command.CommandTimeout = 300;
                 using var cut = new CancellationTokenSource();
                 var returning = command.ExecuteNonQueryAsync(cut.Token);
@@ -440,7 +440,7 @@ public sealed class ArchivePortionedRemovalTests(SqlServerFixture sql)
             }
 
             // The other session has ended: its lock went with it.
-            await ExecuteAsync($"EXEC arc.usp_ArchiveYear {doc.ProjectId}, {BusyPeriod}, {BusyPeriod}, @RemoveResults = 0;");
+            await ExecuteAsync($"EXEC arc.usp_ArchiveYear {doc.ProjectId}, {BusyPeriod}, {BusyPeriod}, @RemoveResults = 0, @PartOfYear = 1;");
             Assert.Equal(2, await LiveCountAsync(seed));
             await RemoveAsync(BusyPeriod);
             Assert.Equal(0, await LiveCountAsync(seed));
@@ -590,11 +590,11 @@ public sealed class ArchivePortionedRemovalTests(SqlServerFixture sql)
             UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
              WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {period});
             """);
-        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @PartOfYear = 1, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
     }
 
     private Task RestoreAsync(int projectId, int period)
-        => ExecuteAsync($"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+        => ExecuteAsync($"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @PartOfYear = 1, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
 
     private Task RemoveAsync(int period)
         => ExecuteAsync($"EXEC arc.usp_PurgeArchivedCalcResults @FromPeriodKey = {period}, @ToPeriodKey = {period};");

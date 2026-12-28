@@ -64,7 +64,7 @@ public sealed partial class RestoreYearTests
 
         async Task ReturnAsync()
         {
-            await using var context = builder.CreateContext();
+            await using var context = PartOfYearInterceptor.Context(sql.ConnectionString);
             var capabilities = NSubstitute.Substitute.For<Ecr.Application.Ports.ISqlCapabilities>();
             NSubstitute.SubstituteExtensions.Returns(capabilities.ArchiveBatchSize, 500_000);
             var run = await new Ecr.Infrastructure.Jobs.ArchiveRestoreExecutor(context, capabilities)

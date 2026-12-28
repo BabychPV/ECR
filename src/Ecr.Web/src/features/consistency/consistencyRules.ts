@@ -11,6 +11,7 @@ export const ConsistencyRuleCodes = [
   'ORPHANED_CELL',
   'BROKEN_FK',
   'ARCHIVE_CHECKSUM',
+  'ARCHIVE_PART_OF_YEAR',
   'UNBOUND_CALCULATED_COLUMN',
   'UNSOURCED_FORMULA_COLUMN',
   'NON_CURRENT_RUN_ROWS',
@@ -62,6 +63,8 @@ export function ruleLabel(code: string): string {
       return t('consistency.rule.NON_CURRENT_RUN_ROWS');
     case 'STALE_APPROVED_DEPENDENT':
       return t('consistency.rule.STALE_APPROVED_DEPENDENT');
+    case 'ARCHIVE_PART_OF_YEAR': // hardcode-ok: server rule code
+      return t('consistency.rule.ARCHIVE_PART_OF_YEAR');
     case 'RECALCULATION_UNREADABLE':
       return t('consistency.rule.RECALCULATION_UNREADABLE');
     case 'SOURCE_UNIT_NOT_OF_CELL': // hardcode-ok: server rule code

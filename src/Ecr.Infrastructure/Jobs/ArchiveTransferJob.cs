@@ -93,7 +93,7 @@ public sealed partial class ArchiveTransferJob(
     public const string RefusedStatus = "Refused";
 
     /// <summary>Номери <c>THROW</c> запобіжників <c>arc.usp_ArchiveYear</c>, що спрацьовують ДО будь-якого запису.</summary>
-    public static readonly IReadOnlySet<int> GuardErrorNumbers = new HashSet<int> { 50012, 50013, 50016, 50017, 50025 };
+    public static readonly IReadOnlySet<int> GuardErrorNumbers = new HashSet<int> { 50012, 50013, 50016, 50017, 50025, 50026 };
 
     /// <summary>A live result of an archived month differs from its archive copy: this month waits for a person, the others go on.</summary>
     private const int ArchivedResultsDiffer = 50019;

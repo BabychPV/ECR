@@ -175,7 +175,7 @@ public sealed class MaterializeIntegrationActorTests(SqlServerFixture sql)
         var stand = await ArrangeAsync(TableRowMode.Fixed, newRow: false, periodKey: periodKey);
         await ExecuteAsync($"""
             UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {stand.Chain.ProjectId};
-            EXEC arc.usp_ArchiveYear @ProjectId = {stand.Chain.ProjectId}, @FromPeriodKey = {periodKey}, @ToPeriodKey = {periodKey};
+            EXEC arc.usp_ArchiveYear @ProjectId = {stand.Chain.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {periodKey}, @ToPeriodKey = {periodKey};
             """);
         try
         {
@@ -209,7 +209,7 @@ public sealed class MaterializeIntegrationActorTests(SqlServerFixture sql)
         {
             await ExecuteAsync($"""
                 UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {stand.Chain.ProjectId};
-                EXEC arc.usp_RestoreYear @ProjectId = {stand.Chain.ProjectId}, @FromPeriodKey = {periodKey}, @ToPeriodKey = {periodKey};
+                EXEC arc.usp_RestoreYear @ProjectId = {stand.Chain.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {periodKey}, @ToPeriodKey = {periodKey};
                 """);
             await RevokeAsync(stand.RoleId);
         }

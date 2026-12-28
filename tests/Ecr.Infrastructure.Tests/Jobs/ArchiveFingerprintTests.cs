@@ -334,11 +334,11 @@ public sealed class ArchiveFingerprintTests(SqlServerFixture sql)
             UPDATE doc.Project SET Status = 4
              WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {period});
             """);
-        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @PartOfYear = 1, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
     }
 
     private Task RestoreAsync(int projectId, int period)
-        => ExecuteAsync($"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+        => ExecuteAsync($"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @PartOfYear = 1, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
 
     private static async Task<int> TableCountAsync(SqlConnection connection, SqlTransaction transaction)
     {

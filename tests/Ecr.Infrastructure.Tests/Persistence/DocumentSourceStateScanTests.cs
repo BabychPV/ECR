@@ -212,7 +212,7 @@ public sealed partial class DocumentSourceStateScanTests(SqlServerFixture sql)
 
             await world.ExecAsync($"UPDATE doc.Project SET Status = 4 WHERE Id = {document.ProjectId}");
             await world.ExecAsync(
-                $"EXEC arc.usp_ArchiveYear @ProjectId = {document.ProjectId}, @FromPeriodKey = {archived}, @ToPeriodKey = {archived}");
+                $"EXEC arc.usp_ArchiveYear @ProjectId = {document.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {archived}, @ToPeriodKey = {archived}");
 
             var after = await world.AssertSameAsync(sources);
             Assert.StartsWith("0:|F2:", after[(document.DocumentId, archived)], StringComparison.Ordinal);
