@@ -36,18 +36,20 @@ public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
         await own.InitializeAsync();
         try
         {
-            var small = await MeasureAsync(own, documents: 10, sheets: 8);
-            var sheets = await MeasureAsync(own, documents: 10, sheets: 32);
-            var documents = await MeasureAsync(own, documents: 40, sheets: 8);
-            var numbers = string.Join('\n', small.Concat(sheets).Concat(documents));
+            // The stand has few documents and many versions of its templates: there the rule per row reads all sheets of all versions for each cell.
+            var small = await MeasureAsync(own, documents: 3, sheets: 20, otherVersions: 0);
+            var versions = await MeasureAsync(own, documents: 3, sheets: 20, otherVersions: 10);
+            var sheets = await MeasureAsync(own, documents: 3, sheets: 60, otherVersions: 0);
+            var documents = await MeasureAsync(own, documents: 40, sheets: 20, otherVersions: 0);
+            var numbers = string.Join('\n', small.Concat(versions).Concat(sheets).Concat(documents));
             output.WriteLine(numbers);
 
             for (var i = 0; i < small.Count; i++)
             {
-                foreach (var more in new[] { sheets[i], documents[i] })
+                foreach (var more in new[] { versions[i], sheets[i], documents[i] })
                 {
                     Assert.True(more.Commands == small[i].Commands, numbers);
-                    Assert.True(more.PerCell <= PagesOfCell && more.PerCell <= small[i].PerCell * 1.25, numbers);
+                    Assert.True(more.PerCell <= small[i].PerCell * 1.25, numbers);
                 }
             }
         }
@@ -57,9 +59,9 @@ public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
         }
     }
 
-    private static async Task<List<Cost>> MeasureAsync(SqlServerFixture own, int documents, int sheets)
+    private static async Task<List<Cost>> MeasureAsync(SqlServerFixture own, int documents, int sheets, int otherVersions)
     {
-        var project = await ArrangeAsync(own, documents, sheets);
+        var project = await ArrangeAsync(own, documents, sheets, otherVersions);
         var cells = documents * sheets * Months;
         return
         [
@@ -79,6 +81,7 @@ public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
     {
         var counter = new CommandCounter();
         await using var db = own.CreateContext(counter);
+        db.Database.SetCommandTimeout(180);
         await db.Database.OpenConnectionAsync();
         var pages = long.MaxValue;
         var commands = 0;
@@ -93,7 +96,10 @@ public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
             pages = Math.Min(pages, await ReadsAsync(db) - before);
         }
 
-        return new Cost(name, documents, sheets, commands, pages);
+        // Asked here, not at the end: the rule per row does not get through the larger sizes in time.
+        var cost = new Cost(name, documents, sheets, commands, pages);
+        Assert.True(cost.PerCell <= PagesOfCell, cost.ToString());
+        return cost;
     }
 
     private static async Task<long> ReadsAsync(EcrDbContext db)
@@ -104,7 +110,7 @@ public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
     }
 
     /// <summary>A project whose documents move to a second version of the template in July: every sheet is matched by its code in both halves.</summary>
-    private static async Task<int> ArrangeAsync(SqlServerFixture own, int documents, int sheets)
+    private static async Task<int> ArrangeAsync(SqlServerFixture own, int documents, int sheets, int otherVersions)
     {
         await using var db = own.CreateContext();
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
@@ -117,6 +123,17 @@ public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
             DocumentListLoadWorld.Sheet(db, v1, $"S{i:D2}{tag}", i);
             return DocumentListLoadWorld.Sheet(db, v2, $"S{i:D2}{tag}", i);
         }).ToList();
+        for (var v = 0; v < otherVersions; v++)
+        {
+            var version = new TemplateVersion(template.Id, $"{v + 3}", 1, DocumentListLoadWorld.Now, v2.Id);
+            db.TemplateVersions.Add(version);
+            await db.SaveChangesAsync();
+            for (var i = 1; i <= sheets; i++)
+            {
+                DocumentListLoadWorld.Sheet(db, version, $"S{i:D2}{tag}", i);
+            }
+        }
+
         var project = DocumentListLoadWorld.Project(db, "YP" + tag, v2.Id, await db.PeriodPolicies.Select(p => p.Id).FirstAsync());
         await db.SaveChangesAsync();
 
