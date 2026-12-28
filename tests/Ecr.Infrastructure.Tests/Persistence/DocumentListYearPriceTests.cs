@@ -20,7 +20,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <remarks>
 /// Pages decide, counted by the server for the session; processor time is written out only, it follows the load of the machine. Mutation: work the rule out per row again
 /// (<c>SqlStateSheetDefIdForVersion</c> in <c>PeriodSheetScope.SqlStateSheetDefIdYearTable</c>): a cell costs 30 to 38 pages at every size,
-/// so its limit turns red, not the comparison of sizes. Drop the filter by <c>@pssProjects</c>: the small project pays for the 1,000 documents.
+/// so its limit turns red, not the comparison of sizes. Read the documents of the strip from
+/// <c>doc.Document</c> without <c>@pssProjects</c>: the small project pays for the 1,000 documents, on SQL Server 2025 (88 pages for a cell).
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]

@@ -207,10 +207,9 @@ internal static partial class PeriodSheetScope
 
         RequireIdentifier(sheetAlias, nameof(sheetAlias));
         var version = $"ISNULL({SqlYearVersion(documentAlias, periodColumn)}, -1)";
-        return $"(ISNULL((SELECT pss_m.st FROM @pssMapY pss_m WHERE pss_m.v = {version} AND pss_m.own = {sheetAlias}.SheetDefId), "
-               + $"CASE WHEN EXISTS (SELECT 1 FROM @pssOwnY pss_o WHERE pss_o.d = {sheetAlias}.DocumentId AND pss_o.v = {version}) "
-               + $"OR NOT EXISTS (SELECT 1 FROM @pssMapY pss_n WHERE pss_n.v = {version} AND pss_n.own = {sheetAlias}.SheetDefId) "
-               + $"THEN {sheetAlias}.SheetDefId END))";
+        return $"(SELECT CASE WHEN pss_m.v IS NULL THEN {sheetAlias}.SheetDefId WHEN pss_m.st IS NOT NULL THEN pss_m.st "
+               + $"WHEN EXISTS (SELECT 1 FROM @pssOwnY pss_o WHERE pss_o.d = {sheetAlias}.DocumentId AND pss_o.v = pss_k.v) THEN {sheetAlias}.SheetDefId END "
+               + $"FROM (SELECT {version} AS v) pss_k LEFT JOIN @pssMapY pss_m ON pss_m.v = pss_k.v AND pss_m.own = {sheetAlias}.SheetDefId)";
     }
 
     /// <summary>

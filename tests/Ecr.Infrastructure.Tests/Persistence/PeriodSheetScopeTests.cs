@@ -281,7 +281,7 @@ public sealed class PeriodSheetScopeTests(SqlServerFixture sql)
     /// F304: a document moves to another version after the map of the year is made and before the cells are read. Its new sheet is not in the map; the cell
     /// must stay, or a year with work left would look ready for the archive.
     /// </summary>
-    /// <remarks>Mutation: drop <c>OR NOT EXISTS (… @pssMapY pss_n …)</c> in <c>SqlStateSheetDefIdYearTable</c> - no sheet for these cells.</remarks>
+    /// <remarks>Mutation: drop <c>WHEN pss_m.v IS NULL</c> in <c>SqlStateSheetDefIdYearTable</c> - no sheet for these cells.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

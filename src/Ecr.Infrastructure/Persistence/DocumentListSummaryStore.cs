@@ -525,7 +525,8 @@ public sealed class DocumentListSummaryStore(
                                                             ON hi.d = d.Id AND hi.c = sdi.Code COLLATE DATABASE_DEFAULT
                                                           WHERE si.DocumentId = d.Id AND si.IsIncluded = 1)))
                                 THEN 1 ELSE 0 END AS HasIssues
-                    FROM doc.Document d
+                    FROM @pssProjects pj   -- F304: from the asked projects, not from all documents: the OR below is no way into an index
+                    JOIN doc.Document d ON d.ProjectId = pj.v
                     LEFT JOIN doc.DocumentSheet s
                       ON s.DocumentId = d.Id AND s.IsIncluded = 1
                      AND NOT EXISTS (SELECT 1
@@ -538,16 +539,17 @@ public sealed class DocumentListSummaryStore(
                                      JOIN @participantHidden hp
                                        ON hp.d = d.Id AND hp.c = sdp.Code COLLATE DATABASE_DEFAULT
                                      WHERE sdp.Id = s.SheetDefId)
-                    LEFT JOIN doc.Period p
-                      ON s.SheetDefId IS NOT NULL AND p.ProjectId = d.ProjectId
+                    OUTER APPLY (SELECT p.PeriodKey, st.SheetDefId   -- F304: the sheet of the month is looked up once for a cell
+                                 FROM doc.Period p CROSS APPLY (SELECT @@PSS_STATE_YEAR@@ AS SheetDefId) st
+                     WHERE s.SheetDefId IS NOT NULL AND p.ProjectId = d.ProjectId
                      AND p.PeriodKey > {from} AND p.PeriodKey < {to} AND p.State <> 0
-                     AND @@PSS_STATE_YEAR@@ IS NOT NULL   -- B2 L1: клітинка — лише там, де аркуш є у версії ЦЬОГО періоду
+                     AND st.SheetDefId IS NOT NULL   -- B2 L1: клітинка — лише там, де аркуш є у версії ЦЬОГО періоду
                      AND NOT EXISTS (SELECT 1   -- B147: період без погодження клітинок не дає
                                      FROM @none nk
                                      WHERE nk.p = d.ProjectId AND nk.k = p.PeriodKey
-                                       AND nk.t = ISNULL(d.TemplateId, -1))
+                                       AND nk.t = ISNULL(d.TemplateId, -1))) p
                     LEFT JOIN wf.ApprovalState a
-                      ON a.DocumentId = s.DocumentId AND a.SheetDefId = @@PSS_STATE_YEAR@@ AND a.PeriodKey = p.PeriodKey
+                      ON a.DocumentId = s.DocumentId AND a.SheetDefId = p.SheetDefId AND a.PeriodKey = p.PeriodKey
                      AND a.PeriodKey > {from} AND a.PeriodKey < {to}
                      AND (a.SheetCopyId = s.Id OR (a.SheetCopyId IS NULL AND s.CopyOfId IS NULL))
                     WHERE ({restrict} = 0
