@@ -91,9 +91,9 @@ public sealed class ExcelExporterMarksTests(ITestOutputHelper output)
         for (var table = 1; table <= tables; table++)
         {
             var sheet = workbook.Worksheet($"Sheet {table}");
-            Assert.Equal("[ru] divided", sheet.Cell(3, 1).GetComment().Text);
-            Assert.Equal("[ru] late row", sheet.Cell(2 + rows, 3).GetComment().Text);
-            Assert.Equal("[ru] typed", sheet.Cell(2 + rows, 2).GetComment().Text);
+            Assert.Equal(
+                ["A3 [ru] divided", $"B{2 + rows} [ru] typed", $"C{2 + rows} [ru] late row"],
+                sheet.CellsUsed(XLCellsUsedOptions.All).Where(c => c.HasComment).Select(c => $"{c.Address} {c.GetComment().Text}").Order(StringComparer.Ordinal));
         }
 
         await world.History.Received(1).PartsAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());

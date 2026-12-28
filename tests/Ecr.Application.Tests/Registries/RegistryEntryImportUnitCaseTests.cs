@@ -44,12 +44,12 @@ public sealed class RegistryEntryImportUnitCaseTests
 
         // The collation of the database: without regard to case.
         var milligram = WithId(new Unit(EcrCode.Create("mg"), Text("mg"), Text("Milligram"), 1, false, 0.000001m, 0m), 7);
-        _units.FindUnitByCodeAsync(Arg.Is<string>(c => c.ToUpperInvariant() == "MG"), Arg.Any<CancellationToken>()).Returns(milligram);
+        _units.FindUnitByCodeAsync(Arg.Is<string>(c => string.Equals(c, "mg", StringComparison.OrdinalIgnoreCase)), Arg.Any<CancellationToken>()).Returns(milligram);
 
         var csv = new StringBuilder("code,UNIT\r\n");
         for (var i = 0; i < rowsOfEach; i++)
         {
-            csv.Append("A").Append(i).Append(",mg\r\n").Append("B").Append(i).Append(",Mg\r\n");
+            csv.Append('A').Append(i).Append(",mg\r\n").Append('B').Append(i).Append(",Mg\r\n");
         }
 
         var content = csv.ToString();
@@ -70,9 +70,9 @@ public sealed class RegistryEntryImportUnitCaseTests
     }
 
     private static T WithId<T>(T entity, int id)
-        where T : Entity<int>
+        where T : class
     {
-        typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(entity, id);
+        typeof(T).GetProperty("Id")!.DeclaringType!.GetProperty("Id")!.SetValue(entity, id);
         return entity;
     }
 
