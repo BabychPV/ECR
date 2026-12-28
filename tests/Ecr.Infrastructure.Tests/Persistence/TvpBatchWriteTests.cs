@@ -120,13 +120,22 @@ public sealed class TvpBatchWriteTests(SqlServerFixture sql)
         await writer.WriteCellChangesAsync([changes[0]], ct);
         counter.Tally.Reset();
 
-        await writer.WriteCellChangesAsync(changes, ct);
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            await writer.WriteCellChangesAsync(changes, ct);
+            await transaction.CommitAsync(ct);
+        }
 
         counter.AssertObserved();
         var seen = counter.Tally.Snapshot();
 
         // ⛔ PSS-05: аудит іде тими самими чанками ≤ CellWriteChunkSize.
         Assert.Equal(ExpectedChunks, seen["INSERT aud.CellChange"]);
+
+        // The table of the changes and the status of a submitted sheet, nothing per change; every chunk in the transaction of the caller.
+        var insert = seen.Categories.Single(c => c.Category == "INSERT aud.CellChange");
+        Assert.Equal((2, 2), (insert.MinParameters, insert.MaxParameters));
+        Assert.Equal(ExpectedChunks, insert.InTransaction);
 
         // Журнал мусить лягти ПОВНІСТЮ — «N команд» без цієї перевірки
         // означало б лише «N команд», а не «N команд, що все записали».

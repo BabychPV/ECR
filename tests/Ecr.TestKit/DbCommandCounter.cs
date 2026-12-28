@@ -394,6 +394,13 @@ public static class CommandCategory
             verbAt = write < 0 ? verbAt : write;
         }
 
+        // The order of the journal in front of an entry of one document (JournalOrder.EnterOne) is part of that command: it is named after the entry.
+        if (verbAt + 1 < tokens.Count && tokens[verbAt + 1] == "@joDocument")
+        {
+            var entry = tokens.FindIndex(verbAt, t => t is "INSERT");
+            verbAt = entry < 0 ? verbAt : entry;
+        }
+
         var verb = tokens[verbAt].ToUpperInvariant();
         if (string.Equals(verb, "EXECUTE", StringComparison.Ordinal))
         {
