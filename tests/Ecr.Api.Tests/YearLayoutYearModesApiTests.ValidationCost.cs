@@ -72,7 +72,8 @@ public sealed partial class YearLayoutYearModesApiTests
     /// year 8,100. A statement of the year alone read 24,400, also for the one month: each use of each formula was looked up by its key in each month. With
     /// twice the numbers a month has room, and one such lookup of 684 uses (2,000 pages) has none.
     /// Beside the document lie the tables of another template: the search for changes before a move began from all tables of the database and sought the journal
-    /// for each of them, so the pages grew with what other tests had left (a year 66,500 to 163,000).
+    /// for each of them, so the pages grew with what other tests had left (a year 66,500 to 163,000). And the columns of all templates were copied once for each
+    /// sheet, to look up those of the few edited cells: 10,900 pages each time beside 5,100 columns.
     /// </remarks>
     /// <param name="state">What happened after the run.</param>
     /// <param name="wrongEstimate">The server is told that the tables are empty.</param>
@@ -120,6 +121,9 @@ public sealed partial class YearLayoutYearModesApiTests
                 await using var db = sql.CreateContext();
                 await db.Database.ExecuteSqlAsync(
                     $"""
+                    DELETE c FROM cfg.ColumnDef AS c JOIN cfg.TableDef AS t ON t.Id = c.TableDefId JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                                                     JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId JOIN cfg.Template AS o ON o.Id = v.TemplateId
+                     WHERE o.Code = {other};
                     DELETE t FROM cfg.TableDef AS t JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
                                                     JOIN cfg.Template AS o ON o.Id = v.TemplateId WHERE o.Code = {other};
                     DELETE s FROM cfg.SheetDef AS s JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId JOIN cfg.Template AS o ON o.Id = v.TemplateId
@@ -130,7 +134,7 @@ public sealed partial class YearLayoutYearModesApiTests
             }
         }, asked);
 
-    /// <summary>A template of 600 tables that the document does not use.</summary>
+    /// <summary>A template of 600 tables with 4,800 columns that the document does not use.</summary>
     private async Task AddOtherTablesAsync(string code)
     {
         const string Name = """{"en":"Other"}""";
@@ -144,7 +148,9 @@ public sealed partial class YearLayoutYearModesApiTests
             INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal) VALUES (@id, N'S', {Name}, 1); SET @id = SCOPE_IDENTITY();
             INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode)
             SELECT @id, CONCAT(N'T', n.N), {Name}, n.N, 0, 0 FROM (SELECT TOP (600) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns) AS n;
-            UPDATE STATISTICS cfg.TableDef;
+            INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType)
+            SELECT t.Id, CONCAT(N'C', n.N), {Name}, n.N, 0 FROM cfg.TableDef AS t CROSS JOIN (VALUES (1), (2), (3), (4), (5), (6), (7), (8)) AS n (N) WHERE t.SheetDefId = @id;
+            UPDATE STATISTICS cfg.TableDef; UPDATE STATISTICS cfg.ColumnDef;
             """).ConfigureAwait(false);
     }
 
