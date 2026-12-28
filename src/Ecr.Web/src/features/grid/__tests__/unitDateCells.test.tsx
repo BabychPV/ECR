@@ -10,7 +10,8 @@ import { captureEdit, coerce } from '../edits';
 import { resetPending } from '../pendingStore';
 import { DocumentGrid, gridColumns } from '../DocumentGrid';
 import { listEditorPiece } from '../gridPieces';
-import { entryTextsOf, unitTextsOf } from '../pastedIdentifier';
+import { unitTextsOf } from '@/features/units/unitTexts';
+import { entryTextsOf } from '../pastedIdentifier';
 import { unitCellDisplay } from '../UnitCellEditor';
 import { PickerChangeWindowMs } from '../DateCellEditor';
 

@@ -34,8 +34,9 @@ export interface LoadedRow {
 /** Row form values: all strings, as in input fields; `Lookup` — target record id, `Bool` — `true`/`false`. */
 export type FormValues = Readonly<Record<string, string>>;
 
-// Names — in `names.ts` (without paste parsing; route budget, D-132); here — a re-export for existing imports.
-export { localName, unitLabels } from './names';
+// Names — in `names.ts` and `unitLabels.ts` (without paste parsing; route budget, D-132); here — a re-export for existing imports.
+export { localName } from './names';
+export { unitLabels } from './unitLabels';
 
 function columnType(source: PermitTypeColumn): PermitColumnType {
   switch (source.dataType) {

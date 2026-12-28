@@ -1,5 +1,5 @@
 {
-  "note": "Written text, listed code: is the one another unit than the other, by the case of an SI prefix? Read by the tests of UnitCodeCase.cs and of pastedIdentifier.ts.",
+  "note": "Written text, listed code: is the one another unit than the other, by the case of an SI prefix? Read by the tests of UnitCodeCase.cs and of unitTexts.ts.",
   "another": [
     ["Mg", "mg"], ["mg", "Mg"], ["MW", "mW"], ["mW", "MW"], ["pa", "Pa"], ["kg/mJ", "kg/MJ"], ["Mg/M3", "mg/m3"]
   ],

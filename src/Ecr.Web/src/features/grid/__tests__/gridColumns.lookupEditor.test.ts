@@ -6,7 +6,8 @@ import { gridColumns } from '../DocumentGrid';
 import { NoLocalFlags } from '../cellState';
 import { coerce } from '../edits';
 import { listEditorPiece } from '../gridPieces';
-import { entryTextsOf, unitTextsOf } from '../pastedIdentifier';
+import { unitTextsOf } from '@/features/units/unitTexts';
+import { entryTextsOf } from '../pastedIdentifier';
 
 /** `EditorBase.render` is typed as a UNION (`VNode | VNode[] | string | void`) — the editor here always returns exactly a `VNode`, so the test narrows it once here rather than in every call. */
 function renderOf(instance: EditorBase): VNode {
