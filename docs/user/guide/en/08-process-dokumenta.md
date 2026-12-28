@@ -142,7 +142,7 @@ Note: this is a check of the executor’s work inside the document, not the fina
 
 Who: the owner, or an executor with the level “Fill in and submit”.
 
-1. In the document, choose the sheet and month you need (in the strip of months). You can submit a sheet in the state “Draft” or “Rejected”.
+1. In the document, choose the sheet and month you need (in the strip of months). You can submit a sheet in the state “Draft” or “Returned”.
 
 ![Choosing a month: the state of each month is visible](img/user/month-picker.webp)
 
@@ -188,11 +188,11 @@ Who: the approver.
 
 ![The “Approve” dialog](img/user/approve-dialog.webp)
 
-5. To return, select “Return for edits”. The dialog has a required field: write what needs to be fixed. The author sees only this text. After you confirm, the sheet gets the state “Rejected”.
+5. To return, select “Return for edits”. The dialog has a required field: write what needs to be fixed. The author sees only this text. After you confirm, the sheet gets the state “Returned”.
 
 ![The “Return for edits” dialog](img/user/reject-dialog.webp)
 
-6. You can open an already approved sheet for edits again: the “Return for edits” button. The reason is required and stays in the log forever.
+6. You can open an already approved sheet for edits again: the “Reopen for edits” button. The reason is required and stays in the log forever.
 
 If the period is closed, it must be reopened (by an administrator) before the return, otherwise the author cannot correct the data and send it again.
 
@@ -208,7 +208,7 @@ If the sheet is a source for other documents, before “Approve” and “Return
 | 4. Check | Owner | The access panel, “Approve” or “Return…” | → “Approved” or “Returned” |
 | 5. Submit | Owner | The “Submit” button | “Draft” → “Submitted” |
 | 6. Pass along the route | Approvers, step by step | “Approve” on their own step | step → “Step approved” |
-| 7. Approve or return | The last approver | “Approve” / “Return for edits” | “Submitted” → “Approved” or “Rejected” |
-| 8. Reopen | Approver | “Return for edits” | “Approved” → can be edited again |
+| 7. Approve or return | The last approver | “Approve” / “Return for edits” | “Submitted” → “Approved” or “Returned” |
+| 8. Reopen | Approver | “Reopen for edits” | “Approved” → can be edited again |
 
 At any moment you can see the progress in “More” → “History”: it shows every submission, return and approval with the author, the time and the reason.

@@ -9,7 +9,7 @@ This section describes how to submit a sheet for approval, and how to approve, r
 
 The state belongs not to the document as a whole but to a “sheet × month” pair. Different sheets of one document can be in different states.
 
-The path of a sheet: “Draft” → “Submitted” → “Approved” (or “Rejected”).
+The path of a sheet: “Draft” → “Submitted” → “Approved” (or “Returned”).
 
 Besides the sheet state, each month has a period state. It decides whether you can enter data:
 
@@ -28,7 +28,7 @@ The rights to submit, approve and return depend not on one role alone but also o
 
 ## 5.3. How to submit a sheet
 
-1. Choose a month and a sheet in the state “Draft” or “Rejected”.
+1. Choose a month and a sheet in the state “Draft” or “Returned”.
 2. Check the data (section 4.9). You must fix the errors.
 3. Select the “Submit” button.
 4. If there are only warnings, the system shows their list and offers to submit anyway. Your confirmation is written to the log. You cannot get around errors this way.
@@ -48,7 +48,7 @@ If you need to cancel a submission, select “Recall submission”. The sheet be
 
 ## 5.5. A sheet was returned
 
-If the sheet was returned (“Rejected”), you can see the reason in the history and on the sheet tabs. Correct the data and submit the sheet again. The previous submission stays in the history, and a new submission creates a new version that you can compare with the old one.
+If the sheet was returned (“Returned”), you can see the reason in the history and on the sheet tabs. Correct the data and submit the sheet again. The previous submission stays in the history, and a new submission creates a new version that you can compare with the old one.
 
 In “My tasks” (section 6), all sheets returned to you are collected in one list.
 
@@ -79,7 +79,7 @@ If a multi-step approval route is set for the project, the sheet goes through th
 ## 5.9. Return for edits and reopen
 
 - “Return for edits” — for a submitted sheet. The reason is required: the author will see exactly this text.
-- “Return for edits” — for a submitted or an already approved sheet. A special right is needed. In a project where work goes “via the owner”, the document owner can also do it, and while the owner is away, the owner’s deputy. The reason is required and stays in the log forever.
+- “Reopen for edits” — for a submitted or an already approved sheet. A special right is needed. In a project where work goes “via the owner”, the document owner can also do it, and while the owner is away, the owner’s deputy. The reason is required and stays in the log forever.
 - A closed period must first be reopened by an administrator.
 - A calculated value that is the same for the whole year (a column without a month) does not change while any month of the year is approved. The Issues list names the column and the approved months. After you reopen these months, it is calculated again by itself. Totals for the year made by formulas are different: they follow the open months and may change.
 

@@ -7,7 +7,7 @@ The sub-screens of a registry (entries, designer, the “master — subordinate�
 
 ## A3.1. Registries
 
-![Registries for the administrator: the “Switch master source” and “New registry” buttons, the “Used in” and “State” columns](img/admin/admin_registries.webp)
+![Registries for the administrator: the “Switch master source” and “New registry” buttons, the “In templates” and “State” columns](img/admin/admin_registries.webp)
 
 The buttons: “Switch master source” and “New registry”. Extra columns compared with the user view: “In templates” (how many template columns refer to the registry) and “State” (“Published”). In the indicators, instead of the number of registries with a validity period, there is the number of template columns that use registries.
 
@@ -48,7 +48,7 @@ What you need to know:
 
 ![Units for the administrator: the “Check a conversion” and “New unit” buttons, the “Used in” column](img/admin/admin_units.webp)
 
-The buttons: “Check a conversion” and “New unit”. An extra indicator: “not used anywhere” (44 in the example). The extra “Used in” column shows how many template columns and registry fields refer to the unit. A new unit is added by someone who has the right to the unit catalog.
+The buttons: “Check a conversion” and “New unit”. An extra indicator: “not used anywhere”. The extra “Used in” column shows how many template columns and registry fields refer to the unit. A new unit is added by someone who has the right to the unit catalog.
 
 ## A3.6. Gas composition
 

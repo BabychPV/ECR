@@ -130,7 +130,7 @@ You need the right to import. Only an .xlsx file is accepted.
 2. The “Review the import” window appears: what will change, what conflicts, which rows are rejected.
 3. Select “Apply”. The button works only if the check is clean.
 
-Import does not create new rows and does not change calculated cells. First add a new row in the document itself with the “Add row” button, then export the file again. If there is even one conflict or one rejected cell, the system says that the file cannot be applied as it is: correct the file and upload it again. The “Header” sheet in the file is ignored during import: the header is edited in the document. A large file is applied in the background, and you can see the progress in “My tasks”.
+Import does not create new rows and does not change calculated cells. First add a new row in the document itself with the “Add row” button, then export the file again. If there is even one conflict or one rejected cell, the system says that the file cannot be applied as it is: correct the file and upload it again. The “Document header” sheet in the file is ignored during import: the header is edited in the document. A large file is applied in the background, and you can see the progress in “My tasks”.
 
 ## 4.15. The “More” menu
 

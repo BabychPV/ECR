@@ -173,6 +173,8 @@ public sealed partial class SeedTextUpdateTests
     /// <summary>The user guide quotes no name that the screen had before: a replaced or a removed text of the catalog.</summary>
     /// <remarks>
     /// Only what the seed itself knows to be former is judged: examples and headings in quotation marks are not names of the screen.
+    /// ⚠ A former name that another key still has ("Rejected": no more a state of a sheet, still a word of the journal) passes: the guide
+    /// does not say which key it quotes. A renamed text with a double needs a reading by a person.
     /// Mutation: put a former name back into a page ("Assign month…") - red.
     /// </remarks>
     [Theory]

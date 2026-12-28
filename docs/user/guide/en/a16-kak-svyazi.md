@@ -50,7 +50,7 @@ Goal: correct the dates, parameters and sources of a permit.
 4. On the “Used in” tab, see the documents that refer to the permit.
 5. Click “Save changes” or “Discard changes”.
 
-![The permit card: the tabs “Overview”, “Sources & parameters”, “Used in” and the save buttons](img/admin-howto/a11-permit-card.webp)
+![The permit card: the tabs “Overview”, “Used in” and the save buttons](img/admin-howto/a11-permit-card.webp)
 
 **Result:** the card is saved. Documents that refer to the permit see the new dates.
 
