@@ -27,6 +27,7 @@ import { projectsQuery } from '@/features/projects/allProjects';
 import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { problemText } from '@/shared/ui/problemText';
 import {
@@ -108,11 +109,13 @@ interface StreamFormProps {
   readonly onDraftChange?: ((draft: CalcSubjectStream | null) => void) | undefined;
   /** ✎ SRC-4: saving needs `Integration.Manage` and `Calculation.ManageSourceBinding`; without them the button is disabled with a reason. */
   readonly canSave?: boolean | undefined;
+  /** F322: the stream could not be read again. The server keeps no version of it, so a save could write over a newer edit unseen. */
+  readonly isOld?: boolean | undefined;
   /** Block after the projects section that saves itself (entries «year → source project»); a new stream does not have it. */
   readonly afterProjects?: ReactNode | undefined;
 }
 
-function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel, canSave = true, afterProjects }: StreamFormProps): JSX.Element {
+function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel, canSave = true, isOld = false, afterProjects }: StreamFormProps): JSX.Element {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<CalcSubjectStream>(restored ?? initial);
   const [saveError, setSaveError] = useState<unknown>(null);
@@ -575,7 +578,7 @@ function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel
           </Button>
         )}
         <Button
-          disabled={reason !== null}
+          disabled={reason !== null || isOld}
           loading={saveLoading}
           data-testid="extcalc-save"
           title={reason ?? undefined}
@@ -653,10 +656,13 @@ export function StreamEditor({
     </Stack>
   );
   if (chain.isSuccess && isEmptyChain(chain.data)) return notStream;
-  if (stream.isPending) return <Skeleton h={480} data-testid="extcalc-editor-loading" />;
   if (isNotStream(stream.error)) return notStream;
-  if (stream.error !== null) return <ErrorAlert error={stream.error} onRetry={() => void stream.refetch()} />;
+  const { lost, notice } = keptRead(stream);
+  if (lost !== null) return lost;
+  if (stream.data === undefined) return <Skeleton h={480} data-testid="extcalc-editor-loading" />;
   return (
+    <>
+    {notice}
     <StreamForm
       key={`${String(streamId)}-${String(version)}`}
       initial={stream.data}
@@ -665,7 +671,9 @@ export function StreamEditor({
       onSaved={saved}
       onCancel={onCancel}
       canSave={canSave}
+      isOld={notice !== null}
       afterProjects={<SourceProjectYears subjectId={streamId} subjectName={subjectName ?? stream.data.name} />}
     />
+    </>
   );
 }

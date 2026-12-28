@@ -3,13 +3,14 @@ import { Progress, Stack, Text } from '@mantine/core';
 import type { JobStatus, JobSummary } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
-import { ErrorAlert, TechnicalDetails } from '@/shared/ui/ErrorAlert';
 import { KeyValue } from '@/shared/ui/KeyValue';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { useJobStatus } from './useJobStatus';
 import { JobErrorDetails } from './JobErrorDetails';
 import { JobFailure, attemptText, jobAuthor } from './JobFacts';
 import { jobMessage } from './myTasks';
+import { TechnicalDetails } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 
 /**
  * Derived state of a schedule parent (P4): "scheduled N, completed M of N, errors K".
@@ -72,11 +73,9 @@ export default function JobDetailBody({
 }): JSX.Element {
   const job = useJobStatus(jobId);
 
-  if (job.error !== null) {
-        // ⚠ An unknown identifier is a `404` with a code, not an eternal progress of a job
-        // that does not exist.
-    return <ErrorAlert error={job.error} onRetry={() => void job.refetch()} />;
-  }
+  // ⚠ An unknown identifier is a `404` with a code, not an eternal progress of a job that does not exist.
+  const { lost, notice } = keptRead(job);
+  if (lost !== null) return lost;
 
   const status = job.data;
 
@@ -93,6 +92,7 @@ export default function JobDetailBody({
 
   return (
     <Stack gap="md" data-job-detail={status.jobId}>
+      {notice}
       {status.state === 'Failed' && (
         <Banner
           tone="danger"

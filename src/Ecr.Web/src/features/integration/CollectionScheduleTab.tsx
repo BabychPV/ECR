@@ -28,6 +28,7 @@ import {
 } from '@/features/integration/useCollectionSchedules';
 import { DataSourcesQueryKey } from '@/features/integration/dataSourcesKey';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
 
@@ -139,11 +140,9 @@ export function CollectionScheduleTab({
   });
 
   // A name for the screen reader: a bare `Loader` announces nothing, and waiting is indistinguishable from emptiness.
-  if (schedules.isPending) return <Loader size="sm" role="status" aria-label={t('common.loading')} />;
-
-  if (schedules.isError) {
-    return <ErrorAlert error={schedules.error} onRetry={() => void schedules.refetch()} />;
-  }
+  const { lost, notice } = keptRead(schedules);
+  if (lost !== null) return lost;
+  if (schedules.data === undefined) return <Loader size="sm" role="status" aria-label={t('common.loading')} />;
 
   const schedule = schedules.data.find((row) => row.sourceEntityId === sourceEntityId) ?? null;
 
@@ -154,6 +153,7 @@ export function CollectionScheduleTab({
 
   return (
     <Stack gap="sm" data-collection-schedule={sourceEntityId}>
+      {notice}
       {failure !== null && (
         <Stack gap="xs">
           <ErrorAlert error={failure} />

@@ -5,7 +5,6 @@ import { Link, NavLink, Outlet, useLocation, useParams } from 'react-router-dom'
 import { apiFetch } from '@/api/client';
 import type { PeriodCalendarDto } from '@/api/types';
 import { projectsQuery } from '@/features/projects/allProjects';
-import { NotReadAgain } from '@/features/projects/NotReadAgain';
 import { ProjectRecalculationFailure } from '@/features/projects/ProjectRecalculationFailure';
 import { ProjectTabs, projectTabPath, type ProjectTabId } from '@/features/projects/projectPaths';
 import { calendarYears } from '@/features/projects/projectYear';
@@ -74,8 +73,7 @@ export function ProjectLayout(): JSX.Element {
   return (
     <AsyncBoundary
       isPending={projects.isPending}
-      // F318: only without data. A failed new reading must not take away the tab and what is being done in it.
-      error={projects.isLoadingError ? projects.error : null}
+      error={projects.error}
       data={projects.data}
       skeleton="table"
       onRetry={() => void projects.refetch()}
@@ -88,7 +86,6 @@ export function ProjectLayout(): JSX.Element {
             badge={project === undefined ? undefined : <StatusBadge kind="project" state={project.status} />}
             meta={meta.length === 0 ? undefined : <Text component="span" size="sm" c="dimmed" data-project-meta="">{meta.join(' · ')}</Text>}
           />
-          {projects.isRefetchError && <NotReadAgain error={projects.error} onRetry={() => void projects.refetch()} />}
           {project !== undefined && <ProjectRecalculationFailure projectId={projectId} />}
           <nav className="ecr-project-tabs" aria-label={t('projects.sections')}>
             {ProjectTabs.map((tab) => (

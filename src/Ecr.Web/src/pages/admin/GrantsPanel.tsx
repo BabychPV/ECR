@@ -330,7 +330,7 @@ export function GrantsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
                 selected resource (`resourceId` 0 — a grant «on nothing»). */}
             <Button
               loading={save.isPending}
-              disabled={grants.isPending || Boolean(grants.error) || !seeded || !dirty || incomplete}
+              disabled={grants.isPending || grants.isLoadingError || !seeded || !dirty || incomplete}
               onClick={() => save.mutate({ roleId, grants: draft, etag: seed?.etag ?? null })}
             >
               {t('common.save')}

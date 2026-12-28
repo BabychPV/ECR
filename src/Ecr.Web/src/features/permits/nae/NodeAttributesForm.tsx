@@ -10,7 +10,7 @@ import { useSaveWithReaders } from '@/features/registries/readers/useSaveWithRea
 import { invalidateRegistryTree } from '@/features/registries/tree/useRegistryTree';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { LocalizedInput, type LocalizedValue } from '@/shared/ui/LocalizedInput';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import type { TreeNode } from '@/shared/ui/TreeEditor';
@@ -99,15 +99,19 @@ export function NodeAttributesForm(props: NodeAttributesFormProps): JSX.Element 
     return <Form {...props} initial={EmptyNodeForm} initialVersion={null} parentEntryId={target.parent === null ? null : Number(target.parent.id)} />;
   }
 
-  if (detail.error !== null && detail.error !== undefined) {
-    return <ErrorAlert error={detail.error} onRetry={() => void detail.refetch()} />;
-  }
+  const { lost, notice } = keptRead(detail);
+  if (lost !== null) return lost;
 
   if (detail.data === undefined) {
     return pending ? <Skeleton height={160} radius="sm" data-nae-form="pending" /> : <div aria-busy="true" data-nae-form="pending" />;
   }
 
-  return <Form {...props} initial={formOfDetail(detail.data)} initialVersion={detail.data.version ?? null} parentEntryId={detail.data.parentEntryId} />;
+  return (
+    <>
+      {notice}
+      <Form {...props} initial={formOfDetail(detail.data)} initialVersion={detail.data.version ?? null} parentEntryId={detail.data.parentEntryId} />
+    </>
+  );
 }
 
 function Form({

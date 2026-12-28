@@ -18,7 +18,7 @@ import type { components } from '@/api/schema';
 import type { RoleView } from '@/api/types';
 import { formatDateOnly } from '@/shared/format';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { ValidityZones } from './DatedRoleNotices';
@@ -148,6 +148,7 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
   });
 
   const dangerous = dangerousPermissions(assign.error);
+  const { lost, notice } = keptRead(list);
 
   return (
     <Stack gap="xs" mb="lg">
@@ -156,21 +157,21 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
       {/* ⛔ A list failure is NOT "no groups have anything assigned": an empty table
           under the header read exactly that way. The form below stays - it does not
           depend on the list. */}
-      <ErrorAlert error={list.error} onRetry={() => void list.refetch()} />
+      {lost ?? notice}
 
       {/* ⛔ X-14: until then a list in flight and an empty list looked the same -
           a bare table header without a single row. */}
-      {list.error === null && list.isPending && (
+      {lost === null && list.data === undefined && (
         <Skeleton height={80} radius="sm" data-group-assignments="pending" />
       )}
 
-      {list.error === null && !list.isPending && list.data.length === 0 && (
+      {lost === null && list.data !== undefined && list.data.length === 0 && (
         <Text size="sm" c="dimmed" data-group-assignments="empty">
           {t('groupRoles.empty')}
         </Text>
       )}
 
-      {list.error === null && !list.isPending && list.data.length > 0 && (
+      {lost === null && list.data !== undefined && list.data.length > 0 && (
       <Table striped>
         <Table.Thead>
           <Table.Tr>

@@ -6,6 +6,7 @@ import { queryKeys } from '@/api/queryKeys';
 import { normalizeDecimal } from '@/shared/format';
 import { language, t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showDone } from '@/shared/ui/notify';
 import { problemText } from '@/shared/ui/problemText';
 import { getUnit, unitUsage, updateUnit, type UnitDetail, type UsageResponse } from './api';
@@ -119,10 +120,16 @@ function UnitEditLoader({ unitId, onDone }: { readonly unitId: number; readonly 
     staleTime: 0,
   });
 
-  if (detail.error !== null) return <ErrorAlert error={detail.error} />;
+  const { lost, notice } = keptRead(detail);
+  if (lost !== null) return lost;
   if (detail.data === undefined) return <Loader size="sm" />;
 
-  return <UnitEditForm unit={detail.data} onDone={onDone} />;
+  return (
+    <>
+      {notice}
+      <UnitEditForm unit={detail.data} onDone={onDone} />
+    </>
+  );
 }
 
 interface Draft {

@@ -4,12 +4,12 @@ import { t } from '@/shared/i18n';
 import { formatMonthName } from '@/shared/format';
 import { useSearchSelect } from '@/shared/theme/menuDefaults';
 import { DialogFooter } from '@/shared/ui/FormModal';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { LocalizedInput } from '@/shared/ui/LocalizedInput';
 import { rowKindLabel } from './enumLabels';
 import { type RowBlocker, type RowDraft, RowKindOptions, whyCannotSaveRow } from './row';
 import { useUnitOptions } from './useUnitOptions';
 import { findUnit } from '@/features/units/unitChoice';
+import { keptRead } from '@/shared/ui/keptRead';
 
 const MONTHS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
@@ -70,6 +70,8 @@ export function RowEditor({
   const { units, unitOptions } = useUnitOptions(true);
   const unitValue = draft.unitId === null ? null : String(draft.unitId);
   const unitSearch = useSearchSelect(unitOptions, unitValue);
+
+  const unitsRead = keptRead(units);
 
   return (
     <Stack gap="sm">
@@ -134,11 +136,11 @@ export function RowEditor({
         />
       )}
 
-      {units.error !== null && <ErrorAlert error={units.error} onRetry={() => void units.refetch()} />}
+      {unitsRead.lost ?? unitsRead.notice}
 
-      {units.error === null && units.isPending && <Skeleton height={60} radius="sm" data-unit-select="pending" />}
+      {unitsRead.lost === null && units.data === undefined && <Skeleton height={60} radius="sm" data-unit-select="pending" />}
 
-      {units.error === null && !units.isPending && (
+      {unitsRead.lost === null && units.data !== undefined && (
         <Select
           label={t('rows.unit')}
           description={t('rows.unitHint')}
