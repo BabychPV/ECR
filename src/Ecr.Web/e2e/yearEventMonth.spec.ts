@@ -35,6 +35,9 @@ interface TableOfDocument {
   readonly monthInstances?: { readonly periodKey: number; readonly tableInstanceId: number }[] | null;
 }
 
+/** Volume of the event of a month, as the grid shows it. */
+const volumeOf = (month: number): string => `${String(month)}7.25`;
+
 async function arrange(request: APIRequestContext): Promise<World> {
   const year = new Date().getUTCFullYear() - 1;
   const stamp = `${String(Date.now())}${randomBytes(2).toString('hex')}`;
@@ -109,6 +112,15 @@ async function arrange(request: APIRequestContext): Promise<World> {
     expect(events?.monthInstances, 'the table of events is marked').toBeInstanceOf(Array);
     expect(tables.find((table) => table.tableCode === 'NOTES')?.monthInstances ?? null, 'a table filled in by hand is not').toBeNull();
     await ok(await request.post(`${api}/rows`, { data: { tableInstanceId: events?.tableInstanceId, rowKey: `EVENT_${String(month)}` } }), `event of month ${String(month)}`);
+    // The grid does not show the key of a row: the volume tells the events apart (`volumeOf`).
+    const slice = await ok<{ rows: { rowKey: string; rowVersion: string }[] }>(
+      await request.get(`${api}/tables/${String(events?.tableInstanceId)}?periodKey=${String(year * 100 + month)}`), 'slice');
+    await ok(await request.patch(`${api}/cells`, {
+      data: {
+        tableInstanceId: events?.tableInstanceId, periodKey: year * 100 + month, origin: 'UserEdit',
+        rows: slice.rows.map((one) => ({ rowKey: one.rowKey, baseVersion: one.rowVersion, cells: [{ columnCode: 'VOL', value: Number(volumeOf(month)) }] })),
+      },
+    }), `volume of month ${String(month)}`);
   }
 
   return { documentId: document.documentId, year, dataSourceId: source.id, mapId: map.id };
@@ -140,7 +152,7 @@ test('yearEventMonth: the table of events goes with the month of the page and na
     const key = (month: number): string => String(world.year * 100 + month);
     const named = page.locator('[data-table-slot][data-table-selected="true"] [data-table-month]');
     const strip = page.getByTestId('document-month-strip');
-    const row = (month: number) => page.locator('revo-grid').getByText(`EVENT_${String(month)}`, { exact: true }).first();
+    const row = (month: number) => page.locator('revo-grid').getByText(volumeOf(month), { exact: true }).first();
 
     // The link names March: its event, not that of January.
     await page.goto(`/documents/${String(world.documentId)}?periodKey=${key(3)}&table=EVENTS`);
