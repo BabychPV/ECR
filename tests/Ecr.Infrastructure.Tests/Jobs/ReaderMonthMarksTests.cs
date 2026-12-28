@@ -11,10 +11,12 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
+using Ecr.Infrastructure.Tests.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Xunit;
@@ -347,7 +349,13 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         // the months have the written rows, and the marks.
         Assert.Equal(first.Commands - 2, again.Commands);
 
-        Assert.True(again.Pages <= againOfTwo.Pages * 1.5, numbers);
+        var stepsOfYear = await StepsOfNextEditAsync(year, again.Commands);
+        var stepsOfTwo = await StepsOfNextEditAsync(two, againOfTwo.Commands);
+        var (pagesOfYear, pagesOfTwo) = (stepsOfYear.Sum(p => p.Pages), stepsOfTwo.Sum(p => p.Pages));
+        var told = $"Pages by the plans, the same again: 12 months {pagesOfYear}, 2 months {pagesOfTwo}.";
+        output.WriteLine(told);
+        Assert.Contains(stepsOfYear, p => p.Table == "RowChange");
+        Assert.True(pagesOfYear <= pagesOfTwo * 1.5, told + "\n12 months:\n" + string.Join('\n', stepsOfYear) + "\n2 months:\n" + string.Join('\n', stepsOfTwo));
 
         // The waiting jobs are looked for once, not per month and sheet: by their table alone, the total has room for a small one read twelve times.
         await QueueAsync(many, "Succeeded"); // An empty table has no pages, however often it is read.
@@ -370,6 +378,22 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
             sheetId, EcrCode.Create($"FILLER{i}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "t" }), 100 + i, TableLayoutKind.Static, TableRowMode.Fixed)));
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlRawAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE");
+    }
+
+    /// <summary>
+    /// What one more edit of the common column reads, by the plans of its commands; it is rolled back. Not the pages of the session: they hold what the
+    /// server reads to compile, and it compiles again when it had to drop a plan.
+    /// </summary>
+    private async Task<List<PlanStep>> StepsOfNextEditAsync(Scenario s, int commands)
+    {
+        var recorder = new PlanRecorder();
+        await using var db = sql.CreateContext(recorder);
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        recorder.IsOn = true;
+        await WriteAsync(db, s, s.Common, CellChangeOrigins.UserEdit, EditAt, marks: true);
+        recorder.IsOn = false;
+        Assert.Equal(commands, recorder.Commands.Count); // Each of them reads: none is missing here.
+        return await PlanStep.ReplayAsync((SqlConnection)db.Database.GetDbConnection(), (SqlTransaction)transaction.GetDbTransaction(), recorder);
     }
 
     /// <summary>
