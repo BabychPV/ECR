@@ -1,10 +1,10 @@
-import { Suspense, useEffect, type JSX } from 'react';
-import { Badge, Button, Group, Stack, Text, Title } from '@mantine/core';
+import { Suspense, useEffect, type JSX, type MouseEvent } from 'react';
+import { Button, Select, UnstyledButton, VisuallyHidden } from '@mantine/core';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
-import { formatDateOnly, formatNumber, parseDateOnly } from '@/shared/format';
+import { formatDate, formatDateOnly, formatDateTime, formatNumber, parseDateOnly } from '@/shared/format';
 import type { SourceEntityStatus } from '@/api/types';
-import { CollectionRunStateBadge } from './CollectionRunStateBadge';
+import { CollectionRunStateBadge, runStateLabel } from './CollectionRunStateBadge';
 import {
   CollectionRunStates,
   collectionRunsQueryKey,
@@ -15,37 +15,27 @@ import {
 import { dataSourceName } from './dataSourceName';
 import { listDataSources } from './dataSourceApi';
 import { DataSourcesQueryKey } from './dataSourcesKey';
+import { SourceEntitiesQueryKey } from './sourceEntityApi';
+import { RunPanelPrefix } from './sourcesPage/place';
+import { Everything, type ReadScope } from './sourcesPage/scope';
 import { DataTable } from '@/shared/ui/DataTable';
-import { FilterBar, type FilterOption, FilterRow } from '@/shared/ui/FilterBar';
-import { Timestamp } from '@/shared/ui/Timestamp';
-import { useUrlNumber, useUrlState } from '@/shared/ui/useUrlState';
+import { useUrlNumber, useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 import { DrawerNotLoaded } from '@/shared/ui/drawerNotLoaded';
 import { InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
- * Collection run log (FR-5.23) — a section of the `/admin/sources` page.
+ * "Read history" (the collection run log, FR-5.23) - a tab of the Sources page for everything, for one connection and for one item (F294).
  *
- * ⛔ NOT a separate route: the right is the same as already opens `/admin/sources`
- * (`Integration.View` OR `Integration.Manage`, `routes.ts:adminSources`,
- * mirrors `ListCollectionRunsHandler`/`ListDataSourcesHandler` on the
- * server), and a new route would introduce a NEW `labelKey` in `routes.ts` that
- * cannot be added to the static list `EndpointCoverageTests.RouteLabelKeys`
- * (`tests/Ecr.Architecture.Tests`, a file outside this task's allowed list).
- * A section on the existing route has no such restriction: the page does NOT add
- * any new `t('nav.…')` call from `routes.ts`.
+ * ⛔ NOT a route of its own: the right is the one that opens `/admin/sources` (`Integration.View` OR `Integration.Manage`).
  *
- * ⚠ The details drawer does NOT use the shared `useDetailPanel()`/`?panel=`
- * directly with its `run.id`: the same address parameter is already taken by
- * `DataSourcesTable` on this same page (the connection code). `panelId`
- * here is `run:<id>`, a prefix: the numeric string `"5"` (a run drawer) and the code
- * of a connection (a string, usually not purely numeric) differ by construction, and
- * the prefix removes even a theoretical match.
+ * ⛔ F294: the filter by item writes `?item=`, not `?entity=`: that one is the address of the item's page, so choosing an item in the filter
+ * threw the person out of the list.
+ *
+ * ⚠ The drawer's `?panel=run:<id>` shares the parameter with the code of a connection; inside a connection the code moves to `?connection=`
+ * for as long as the run is open (`connectionOf`).
  */
-
-/** Size of the entity list in the filter — the same request `SourcesPage` already makes. */
-const SourceEntitiesQueryKey = ['sources'] as const;
 
 /** Start of the day `value` in UTC — the `from` boundary (inclusive, like the contract). */
 function startOfDayUtc(value: string): string | null {
@@ -98,27 +88,31 @@ const CollectionRunDetailDrawer = lazyPart(async () => ({
   default: (await loadRunDetailDrawer()).CollectionRunDetailDrawer,
 }), DrawerNotLoaded);
 
-/** Prefix of the run drawer's `panelId` — see the comment at the top of the file. */
-const RunPanelPrefix = 'run:';
-
 function runPanelId(id: number): string {
   return `${RunPanelPrefix}${id}`;
 }
 
-export function CollectionRunsPanel(): JSX.Element {
-  const [dataSource] = useUrlNumber('dataSource');
-  const [entity] = useUrlNumber('entity');
-  const [state] = useUrlState('state');
+export function CollectionRunsPanel({ scope = Everything }: { readonly scope?: ReadScope }): JSX.Element {
+  const [dataSourceParam, setDataSource] = useUrlNumber('dataSource');
+  const [itemParam, setItem] = useUrlNumber('item');
+  const [state, setState] = useUrlState('state');
   const [fromDate, setFromDate] = useUrlState('from');
   const [toDate, setToDate] = useUrlState('to');
   // ⚠ `?panel=` — via `useUrlState`, not `useDetailPanel` from `DetailDrawer`: that pulled the Mantine `Drawer` into
   // the route even though the drawer is lazy. The key is the same — `panel`.
-  const [panel, setPanel] = useUrlState('panel');
+  const [panel] = useUrlState('panel');
+  const setParams = useUrlParamsSetter();
+
+  // On an item only its own reads; on a connection only its own, narrowed by an item.
+  const dataSource = scope.entityId !== null ? null : (scope.connection?.id ?? dataSourceParam);
+  const entity = scope.entityId ?? itemParam;
 
   const sources = useQuery({ queryKey: DataSourcesQueryKey, queryFn: listDataSources });
   const entities = useQuery({
     queryKey: SourceEntitiesQueryKey,
     queryFn: () => apiFetch<SourceEntityStatus[]>('/api/v1/sources'),
+    // Its only use is the filter by item.
+    enabled: scope.entityId === null,
   });
 
   const filters: CollectionRunFilters = {
@@ -128,6 +122,7 @@ export function CollectionRunsPanel(): JSX.Element {
     from: fromDate === null ? null : startOfDayUtc(fromDate),
     to: toDate === null ? null : startOfNextDayUtc(toDate),
   };
+  const filtered = state !== null || fromDate !== null || toDate !== null || (scope.entityId === null && itemParam !== null) || (scope.connection === null && dataSourceParam !== null);
 
   /*
    * ⚠ `useInfiniteQuery`, not `useQuery` with its own cursor in state: the log
@@ -141,12 +136,7 @@ export function CollectionRunsPanel(): JSX.Element {
     queryKey: collectionRunsQueryKey(filters),
     queryFn: ({ pageParam }: { pageParam: string | null }) => listCollectionRuns(filters, pageParam),
     initialPageParam: null as string | null,
-    // ⚠ `last?.nextCursor ?? null`, not a bare `last.nextCursor`: tests of other
-    // consumers of `/admin/sources` (for example `DataSourcesTable.test.tsx`)
-    // that know nothing about this endpoint mock fetch with a single fallback
-    // `json(null)` for any address outside their interest — the page must not
-    // crash entirely because of a `null` response to a request that test does not
-    // check.
+    // ⚠ `last?.nextCursor ?? null`: tests of other consumers of the page answer `null` to addresses they do not check.
     getNextPageParam: (last) => last?.nextCursor ?? null,
   });
 
@@ -158,130 +148,161 @@ export function CollectionRunsPanel(): JSX.Element {
     if (hasRows) preloadPart(loadRunDetailDrawer);
   }, [hasRows]);
 
-  /*
-   * ⚠ The variant label is the NAME WITH THE CODE in one text node, not the
-   * name alone. The reason is not cosmetic: this page already shows the same name
-   * as a separate element in the connection list (`DataSourcesTable`), and the Mantine
-   * `Combobox` (`FilterBar` does not let us control its `keepMounted`) keeps
-   * the variants in the DOM always, only visually hidden. Without the code in the label
-   * `getByText('Main PI server')` in tests that mount the whole page
-   * (`DataSourcesTable.test.tsx`) would find TWO nodes — the visible list row
-   * and the hidden variant of this filter — and fail with
-   * `Found multiple elements`. The code makes the text node unique and as a
-   * side effect distinguishes sources with the same name.
-   */
-  const dataSourceOptions: readonly FilterOption[] = (sources.data ?? [])
-    .map((source) => ({ value: String(source.id), label: `${dataSourceName(source)} (${source.code})` }));
-
-  const entityOptions: readonly FilterOption[] = (entities.data ?? [])
-    // ⚠ Narrowed by the chosen connection — when there is one: an entity without a connection does not
-    // exist, and the full list would confuse with a choice the state filter cannot give.
+  const connectionNames = new Map((sources.data ?? []).map((source) => [source.code, dataSourceName(source)]));
+  // ⚠ The name WITH THE CODE: two sources can have one name, and the name alone already stands in the list on the left.
+  const dataSourceOptions = (sources.data ?? []).map((source) => ({
+    value: String(source.id),
+    label: `${dataSourceName(source)} (${source.code})`,
+  }));
+  const entityOptions = (entities.data ?? [])
+    // ⚠ Narrowed by the chosen connection: an item of another one would give an empty list.
     .filter((candidate) => dataSource === null || candidate.dataSourceId === dataSource)
     .map((candidate) => ({
       value: String(candidate.id),
       label: `${candidate.displayName ?? candidate.code} (${candidate.code})`,
     }));
-
-  const stateOptions: readonly FilterOption[] = CollectionRunStates.map((value) => ({
-    value,
-    label: stateFilterLabel(value),
-  }));
+  const stateOptions = CollectionRunStates.map((value) => ({ value, label: stateFilterLabel(value) }));
 
   const openId = panel?.startsWith(RunPanelPrefix) === true ? Number(panel.slice(RunPanelPrefix.length)) : null;
 
-  // ⚠ The drawer opens only for a run that actually exists in the visible
-  // log page (the same technique as `DataSourcesTable.tsx`): a stale
-  // `?panel=` does not give an empty drawer with a bare number instead of a heading.
+  // ⚠ The drawer opens only for a run that is in the shown part of the log: a stale `?panel=` gives no empty drawer.
   const openRun = openId === null ? undefined : rows.find((run) => run.id === openId);
+  const open = (run: CollectionRunView): void =>
+    setParams({
+      panel: runPanelId(run.id),
+      connection: scope.entityId === null ? (scope.connection?.code ?? null) : null,
+      // Without it the closed drawer would leave the address of another tab.
+      tab: 'runs',
+    });
+
+  const clearProps = { clearable: true, clearButtonProps: { 'aria-label': t('filters.clear') } } as const;
 
   return (
-    <Stack gap="sm" data-collection-runs-panel="">
-      <Title order={2} size="h4">
-        {t('collectionRuns.title')}
-      </Title>
-
-      <FilterBar
-        filters={[
-          { id: 'dataSource', label: t('collectionRuns.filterDataSource'), options: dataSourceOptions },
-          { id: 'entity', label: t('collectionRuns.filterEntity'), options: entityOptions },
-          { id: 'state', label: t('collectionRuns.filterState'), options: stateOptions },
-        ]}
-        right={
-          <Suspense fallback={null}>
-            <FilterRow size="sm">
-              <DateInput
-                size="sm"
-                miw={160}
-                label={t('collectionRuns.filterFrom')}
-                clearable
-                value={parseDateOnly(fromDate)}
-                onChange={(next) => setFromDate(formatDateOnly(next))}
-              />
-              <DateInput
-                size="sm"
-                miw={160}
-                label={t('collectionRuns.filterTo')}
-                clearable
-                value={parseDateOnly(toDate)}
-                onChange={(next) => setToDate(formatDateOnly(next))}
-              />
-            </FilterRow>
-          </Suspense>
-        }
-      />
+    <div data-collection-runs-panel="">
+      <div className="ecr-src-filters">
+        {scope.connection === null && (
+          <Select
+            size="xs"
+            miw={200}
+            aria-label={t('collectionRuns.filterDataSource')}
+            placeholder={t('sources.page.all')}
+            data={dataSourceOptions}
+            value={dataSourceParam === null ? null : String(dataSourceParam)}
+            // The chosen item may belong to another connection.
+            onChange={(value) => (value === null ? setDataSource(null) : setParams({ dataSource: value, item: null }))}
+            searchable
+            {...clearProps}
+            data-runs-filter="dataSource"
+          />
+        )}
+        {scope.entityId === null && (
+          <Select
+            size="xs"
+            miw={220}
+            aria-label={t('sources.page.whatWasRead')}
+            placeholder={t('sources.page.everythingRead')}
+            data={entityOptions}
+            value={itemParam === null ? null : String(itemParam)}
+            onChange={(value) => setItem(value === null ? null : Number(value))}
+            searchable
+            {...clearProps}
+            data-runs-filter="item"
+          />
+        )}
+        <Select
+          size="xs"
+          miw={170}
+          aria-label={t('collectionRuns.filterState')}
+          placeholder={t('sources.page.allStates')}
+          data={stateOptions}
+          value={state}
+          onChange={setState}
+          {...clearProps}
+          data-runs-filter="state"
+        />
+        <Suspense fallback={null}>
+          <DateInput
+            size="xs"
+            w={140}
+            aria-label={t('collectionRuns.filterFrom')}
+            placeholder={t('collectionRuns.filterFrom')}
+            clearable
+            value={parseDateOnly(fromDate)}
+            onChange={(next) => setFromDate(formatDateOnly(next))}
+          />
+          <DateInput
+            size="xs"
+            w={140}
+            aria-label={t('collectionRuns.filterTo')}
+            placeholder={t('collectionRuns.filterTo')}
+            clearable
+            value={parseDateOnly(toDate)}
+            onChange={(next) => setToDate(formatDateOnly(next))}
+          />
+        </Suspense>
+      </div>
 
       <DataTable<CollectionRunView>
         columns={[
-          {
-            key: 'entity',
-            label: t('collectionRuns.entity'),
-            minWidth: 200,
-            sortValue: (run) => run.sourceEntityName ?? run.sourceEntityCode,
-            render: (run) => (
-              <Stack gap="xs">
-                <Text size="sm">{run.sourceEntityName ?? run.sourceEntityCode}</Text>
-                <Text size="xs" c="dimmed" ff="monospace">
-                  {run.dataSourceCode}
-                </Text>
-              </Stack>
-            ),
-          },
+          ...(scope.entityId !== null
+            ? []
+            : [
+                {
+                  key: 'entity',
+                  label: t('sources.page.whatWasRead'),
+                  minWidth: 180,
+                  sortValue: (run: CollectionRunView) => run.sourceEntityName ?? run.sourceEntityCode,
+                  render: (run: CollectionRunView) => (
+                    <>
+                      <span className="ecr-src-wrap">{run.sourceEntityName ?? run.sourceEntityCode}</span>
+                      <span className="ecr-src-two">{connectionNames.get(run.dataSourceCode) ?? run.dataSourceCode}</span>
+                    </>
+                  ),
+                },
+              ]),
           {
             key: 'status',
             label: t('collectionRuns.state'),
             render: (run) => (
-              <Stack gap="xs">
+              // ⛔ A button, not only a click on the row: a table row cannot be reached from the keyboard.
+              <UnstyledButton
+                onClick={(event: MouseEvent) => {
+                  event.stopPropagation();
+                  open(run);
+                }}
+                aria-label={`${runStateLabel(run.status)}: ${t('sources.page.openRead')}`}
+                data-run-open={run.id}
+              >
                 <CollectionRunStateBadge state={run.status} />
-                {run.hasError && (
-                  <Text size="xs" c="statusError">
-                    {t('collectionRuns.hasError')}
-                  </Text>
-                )}
-              </Stack>
+              </UnstyledButton>
             ),
           },
           {
             key: 'startedAt',
-            label: t('collectionRuns.range'),
+            label: t('sources.page.started'),
             render: (run) => (
-              <Stack gap="xs">
-                <Timestamp value={run.startedAt} />
-                <Text size="xs" c="dimmed">
-                  <Timestamp value={run.rangeFrom} dateOnly /> – <Timestamp value={run.rangeTo} dateOnly />
-                </Text>
-                {run.isCatchUp && (
-                  <Badge size="xs" variant="outline" color="gray" miw="fit-content">
-                    {t('collectionRuns.catchUp')}
-                  </Badge>
-                )}
-              </Stack>
+              <>
+                <span className="ecr-src-nowrap">
+                  <ShortTime value={run.startedAt} time />
+                </span>
+                <span className="ecr-src-two" title={t('collectionRuns.duration')}>
+                  <VisuallyHidden>{t('collectionRuns.duration')}: </VisuallyHidden>
+                  {formatDurationMs(run.durationMs)}
+                </span>
+              </>
             ),
           },
           {
-            key: 'durationMs',
-            label: t('collectionRuns.duration'),
-            sortable: false,
-            render: (run) => formatDurationMs(run.durationMs),
+            key: 'rangeFrom',
+            label: t('collectionRuns.range'),
+            render: (run) => (
+              <>
+                <span className="ecr-src-nowrap">
+                  <ShortTime value={run.rangeFrom} /> – <ShortTime value={run.rangeTo} />
+                </span>
+                {run.isCatchUp && <span className="ecr-src-two">{t('collectionRuns.catchUp')}</span>}
+              </>
+            ),
           },
           {
             key: 'pointsRetrieved',
@@ -293,9 +314,9 @@ export function CollectionRunsPanel(): JSX.Element {
             label: t('collectionRuns.triggeredBy'),
             render: (run) =>
               run.triggeredByUserId === null ? (
-                <Text c="dimmed">{t('collectionRuns.system')}</Text>
+                <span className="ecr-src-muted">{t('collectionRuns.system')}</span>
               ) : (
-                <Text ff="monospace">{run.triggeredByUserId}</Text>
+                t('sources.page.user', { id: String(run.triggeredByUserId) })
               ),
           },
         ]}
@@ -306,14 +327,19 @@ export function CollectionRunsPanel(): JSX.Element {
         onRetry={() => void runs.refetch()}
         emptyTitle={t('collectionRuns.empty')}
         emptyHint={t('collectionRuns.emptyHint')}
-        onRowClick={(run) => setPanel(runPanelId(run.id))}
-        selectedKey={openId === null ? undefined : runPanelId(openId)}
+        filtered={filtered}
+        noMatchTitle={t('sources.page.nothingMatches')}
+        noMatchHint={t('sources.page.nothingMatchesHint')}
+        clearFiltersLabel={t('sources.page.clearFilters')}
+        onClearFilters={() => setParams({ dataSource: null, item: null, state: null, from: null, to: null })}
+        onRowClick={open}
+        selectedKey={openId === null ? undefined : String(openId)}
       />
 
       {/* ⚠ The button lives exactly as long as the server gives a cursor — a button that
           reads nothing more promises rows that do not exist. */}
       {runs.hasNextPage && (
-        <Group justify="center">
+        <div className="ecr-src-more">
           <Button
             variant="default"
             loading={runs.isFetchingNextPage}
@@ -322,7 +348,7 @@ export function CollectionRunsPanel(): JSX.Element {
           >
             {t('collectionRuns.more')}
           </Button>
-        </Group>
+        </div>
       )}
 
       {openRun !== undefined && (
@@ -330,7 +356,22 @@ export function CollectionRunsPanel(): JSX.Element {
           <CollectionRunDetailDrawer run={openRun} panelId={runPanelId(openRun.id)} />
         </Suspense>
       )}
-    </Stack>
+    </div>
+  );
+}
+
+/** A date without the year while it is this year's: the seven things of a read must stand in a row at 1366. The hint has it whole. */
+function ShortTime({ value, time = false }: { readonly value: string; readonly time?: boolean }): JSX.Element {
+  const whole = time ? formatDateTime(value) : formatDate(value);
+  if (new Date(value).getFullYear() !== new Date().getFullYear()) {
+    return <time dateTime={value}>{whole === '' ? value : whole}</time>;
+  }
+  const options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', ...(time ? { hour: '2-digit', minute: '2-digit' } : {}) };
+
+  return (
+    <time dateTime={value} title={whole}>
+      {formatDate(value, options)}
+    </time>
   );
 }
 

@@ -379,27 +379,21 @@ describe('Контраст токенів (ФВ-14.17)', () => {
      * like a regression.
      *
      * ⛔ A lesson wider than this line: a guard on the source text protects not
-     * a property but a wording. Now the property is checked — the page does not
-     * have its OWN decision about the run status color; it comes from the set
-     * (`StatusBadge`, the `collectionRun` kind), and the set's tones are guarded by
-     * `shared/ui/__tests__/statusBadgeContrast.test.ts`. The distribution of states over
-     * tones is proved by `SourcesPage.runStatusTone.test.tsx` — by rendering, not by
-     * text.
+     * a property but a wording. ✎ F294: the state in the list is a word, whose tone is a class of the page; so the property is that
+     * these classes take the theme tokens and that the page has no colours of its own. The distribution of states over tones is
+     * proved by `SourcesPage.runStatusTone.test.tsx` — by rendering, not by text.
      */
-    it('SourcesPage: статус прогону йде через набір, а не через власну тернарку', () => {
-      const source = readFileSync(
-        // ✎ integ-pi-wizard-6: entity rows moved from the `SourcesPage` table into connection cards.
-        path.resolve(process.cwd(), 'src/features/integration/ConnectionCards.tsx'),
-        'utf8',
-      );
+    it('SourcesPage: тони станів — токени теми, власних кольорів сторінка не має', () => {
+      const folder = path.resolve(process.cwd(), 'src/features/integration/sourcesPage');
+      const css = readFileSync(path.join(folder, 'sourcesPage.css'), 'utf8');
 
-      expect(source).toMatch(/<StatusBadge kind="collectionRun" state=\{entity\.lastRun\.status\}/);
+      for (const tone of ['danger', 'warning', 'muted']) {
+        expect(css).toMatch(new RegExp(`\\.ecr-src-${tone} \\{\\s*color: var\\(--ecr-${tone}\\);`));
+      }
+      expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
 
-      // ⚠ Precisely the `color` prop computed from `lastRun`, not any mention
-      // of the state: the comment next to the fix quotes the old ternary, and the guard
-      // on "mention" would fail on its own explanation.
-      expect(source).not.toMatch(/color=\{[^}]*lastRun/);
-      expect(source).not.toMatch(/color="green"|color=\{'green'\}/);
+      const cells = readFileSync(path.join(folder, 'ReadCells.tsx'), 'utf8');
+      expect(cells).not.toMatch(/color=\{?["']|\bc=\{?["']/);
     });
 
     // The same `blend` as for Q-272: proves not only the presence of the line,

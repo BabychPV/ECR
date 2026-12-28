@@ -44,7 +44,7 @@ const Colors: Readonly<Record<string, string>> = {
  * `DynamicKeySites` — a file outside this task's allowed list. A `switch` with
  * a literal in each branch stays an ordinary `t('...')` for the guard.
  */
-function stateLabel(state: string): string {
+export function runStateLabel(state: string): string {
   switch (state) {
     case 'Running':
       return t('collectionRuns.stateRunning');
@@ -67,12 +67,13 @@ export function CollectionRunStateBadge({ state }: { readonly state: string }): 
   return (
     <Badge
       size="sm"
-      miw="fit-content"
+      // Not `fit-content`: inside a table cell it still lets the column squeeze the word to "SUC…".
+      miw="max-content"
       variant="light"
       color={Colors[state] ?? 'statusWarning'}
       data-state-known={String(known)}
     >
-      {stateLabel(state)}
+      {runStateLabel(state)}
     </Badge>
   );
 }

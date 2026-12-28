@@ -3,14 +3,14 @@ import { configure, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { SourceEntitiesTab } from '@/features/integration/SourceEntitiesTab';
+import { SetupTab } from './SetupTab';
 import type { DataSource } from '@/features/integration/dataSourceApi';
 import { testTheme } from '@/test/render';
 
 /**
  * ux-sources-panel (людина 16.12, «це вікно … не зручне»): вкладка Entities на сторінці з'єднання — один рядок на
  * сутність, «не прив'язана» пояснено ОДИН раз над таблицею, а не в кожному рядку; назва веде на сторінку сутності,
- * «Feeds» — на картку зовнішнього розрахунку, що читає сутність.
+ * куди сутність пише — у стовпцях «State» (F294), тож тут про розрахунки не питають зовсім.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -44,11 +44,6 @@ function serve(entities: unknown[], permissions: string[]): void {
       const path = new URL(String(input), 'http://localhost').pathname;
       if (path === '/api/v1/sources') return json(entities);
       if (path === '/api/v1/registries') return json([{ id: 3, code: 'FLARES', nameL10n: { en: 'Flares' } }]);
-      if (path === '/api/v1/calc-subjects') {
-        return json({ canApprove: false, canRun: false, items: [{ id: 501, code: 'FLARE_CALC', methodologyCode: 'GHG-FL-3' }] });
-      }
-      if (path === '/api/v1/calc-subjects/501/pipeline') return json({ steps: [{ order: 1 }] });
-      if (path === '/api/v1/calc-subjects/501/stream') return json({ sourceEntityId: 22 });
       if (path === '/api/v1/me') {
         return json({
           denies: [],
@@ -72,7 +67,7 @@ function show(): void {
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <MemoryRouter>
-          <SourceEntitiesTab source={Source} />
+          <SetupTab source={Source} />
         </MemoryRouter>
       </QueryClientProvider>
     </MantineProvider>,
@@ -124,26 +119,12 @@ describe('SourceEntitiesTab: розкладка сторінки з\'єднан�
     expect(rowOf('FLARE_EF').textContent).toContain('FLARE_EF');
   });
 
-  it('«Feeds»: розрахунок, що читає сутність, — посилання на його картку з методологією', async () => {
+  it('розрахунки по одному не читаються: запити не ростуть із кількістю сутностей', async () => {
     serve(entities, ['Integration.View', 'Integration.Manage', 'Calculation.View']);
     show();
 
-    const open = await waitFor(() => {
-      const node = rowOf('FLARE_EF')?.querySelector<HTMLAnchorElement>('[data-entity-feeds-open="FLARE_CALC"]');
-      expect(node).toBeTruthy();
-      return node as HTMLAnchorElement;
-    });
-    expect(open.getAttribute('href')).toBe('/admin/external-calculations?panel=subject-501');
-    expect(rowOf('FLARE_EF').textContent).toContain('GHG-FL-3');
-    // Сутність, яку не читає жоден розрахунок, — прочерк.
-    expect(rowOf('BH2').querySelector('[data-entity-feeds]')?.getAttribute('data-entity-feeds')).toBe('');
-  });
-
-  it('без Calculation.View — назва розрахунку текстом, без посилання на сторінку, куди немає доступу', async () => {
-    serve(entities, ['Integration.View', 'Integration.Manage']);
-    show();
-
-    await waitFor(() => expect(rowOf('FLARE_EF')?.textContent).toContain('FLARE_CALC'));
-    expect(document.querySelector('[data-entity-feeds-open]')).toBeNull();
+    await waitFor(() => expect(rowOf('BH2')).not.toBeNull());
+    const asked = vi.mocked(fetch).mock.calls.map(([input]) => new URL(String(input), 'http://localhost').pathname);
+    expect(asked.filter((path) => path.includes('calc-subjects'))).toEqual([]);
   });
 });

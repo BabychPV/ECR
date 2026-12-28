@@ -704,7 +704,7 @@ dotnet run --project tools/Ecr.Bootstrap.Excel -- `
 
 | Екран | Право |
 |---|---|
-| `/admin/sources` | `Integration.View` або `Integration.Manage` — перегляд з'єднань, сутностей, журналу прогонів і подій покриття; лише `Integration.Manage` — дії (збір, правка, вкладки «Сутності» і «Події з PI»); вкладка «Розклад» — `Integration.EditSchedule` |
+| `/admin/sources` | `Integration.View` або `Integration.Manage` — перегляд з'єднань, сутностей, журналу прогонів і подій покриття; лише `Integration.Manage` — дії (читання, правка, «Налаштування» у «Що читається», вкладка «Події з PI», кошик); вкладка «Розклад» — `Integration.EditSchedule` |
 | `/admin/mapping` | `Integration.Manage` |
 | `/admin/pi-data` | `Integration.View` або `Integration.Manage` (`D-463`) |
 
@@ -724,7 +724,7 @@ AF (C-3), обліковий запис для з'єднання.
 `collectionScheduleExists`). Право — `Integration.EditSchedule` (типово SysAdm); воно
 потрібне навіть для перегляду переліку.
 
-**Де:** `/admin/sources` → шухляда з'єднання → вкладка «Розклад» (перелік розкладів цього
+**Де:** `/admin/sources` → з'єднання ліворуч → вкладка «Розклад» (перелік розкладів цього
 з'єднання з колонкою «Залежить від» і форма для вибраної сутності). Без
 `Integration.EditSchedule` вкладка показує відмову 403.
 
@@ -827,7 +827,7 @@ NetBIOS-ім'я) завжди дає `422 ECR-REQ-0422` `dataSourceEndpointMalfo
   одиниця, якість, коли отримано, номер прогону.
 - **Чому значення не потрапили в документи** — події журналу покриття цієї сутності (закритий
   період, ручне значення, неповне покриття, стеля точок тощо); журнал прогонів сутності —
-  посилання на `/admin/sources?entity=<id>`.
+  посилання на `/admin/sources?entity=<id>&tab=runs`.
 - **Експорт CSV** — потоком, UTF-8 з BOM, час UTC ISO 8601; текстові значення, що починаються
   з `= + - @`, нейтралізуються апострофом. Стеля — `Integration:RawDataExportMaxRows`
   (`appsettings.json`, типово 100 000); понад неї — відмова «звузьте період». Кожен експорт —

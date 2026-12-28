@@ -77,6 +77,7 @@ export function SourceEventFrequency({
         saved,
       ]);
       void queryClient.invalidateQueries({ queryKey: DataSourcesQueryKey });
+      void queryClient.invalidateQueries({ queryKey: collectionSchedulesKey('') });
       setDraft(null);
       notifications.show({ message: t('schedule.saved') });
     },

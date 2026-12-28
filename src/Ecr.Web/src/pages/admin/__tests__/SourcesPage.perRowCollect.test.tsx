@@ -28,6 +28,8 @@ const sources = [
     isActive: true,
     lastRun: null,
     oldestGap: null,
+    dataSourceCode: 'FIELD',
+    dataSourceId: 5,
     transport: 'Rest',
   },
   {
@@ -38,6 +40,8 @@ const sources = [
     isActive: true,
     lastRun: null,
     oldestGap: null,
+    dataSourceCode: 'FIELD',
+    dataSourceId: 5,
     transport: 'Rest',
   },
 ];

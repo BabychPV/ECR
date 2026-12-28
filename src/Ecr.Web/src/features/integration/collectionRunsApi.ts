@@ -139,18 +139,30 @@ export const CoverageEventStatuses = [
 ] as const;
 export type CoverageEventStatus = (typeof CoverageEventStatuses)[number];
 
+/** Filter of the events: a reason, one connection, one item. */
+export interface CoverageEventFilters {
+  readonly status: string | null;
+  readonly dataSource: number | null;
+  readonly entity: number | null;
+}
+
 /** Event query key — without a cursor, for the same reason as {@link collectionRunsQueryKey}. */
-export function coverageEventsQueryKey(status: string | null): readonly unknown[] {
-  return ['coverageEvents', status];
+export function coverageEventsQueryKey(filters: CoverageEventFilters): readonly unknown[] {
+  return ['coverageEvents', filters.status, filters.dataSource, filters.entity];
 }
 
 /** A page of coverage log events, newest first. */
-export function listCoverageEvents(status: string | null, cursor: string | null): Promise<CoverageEventPage> {
+export function listCoverageEvents(
+  { status, dataSource, entity }: CoverageEventFilters,
+  cursor: string | null,
+): Promise<CoverageEventPage> {
   const query = new URLSearchParams();
 
   if (status !== null && status.length > 0) {
     query.set('status', status);
   }
+  if (dataSource !== null) query.set('dataSource', String(dataSource));
+  if (entity !== null) query.set('entity', String(entity));
   if (cursor !== null && cursor.length > 0) {
     query.set('cursor', cursor);
   }

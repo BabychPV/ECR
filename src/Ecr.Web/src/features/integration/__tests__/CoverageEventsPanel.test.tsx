@@ -328,7 +328,8 @@ describe('CoverageEventsPanel', () => {
     const seen = respond(() => ({ items: [], nextCursor: null, totalCount: null }));
     show('/admin/sources?coverageStatus=RegistrySourceMissing');
 
-    await screen.findByText('⟦coverageEvents.empty⟧');
+    // A filter that finds nothing says so, not «the log is empty».
+    await screen.findByText('⟦sources.page.nothingMatches⟧');
 
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.every((params) => params.get('status') === 'RegistrySourceMissing')).toBe(true);
@@ -338,7 +339,8 @@ describe('CoverageEventsPanel', () => {
     const seen = respond(() => ({ items: [], nextCursor: null, totalCount: null }));
     show('/admin/sources?coverageStatus=SkippedWriteConflict');
 
-    await screen.findByText('⟦coverageEvents.empty⟧');
+    // A filter that finds nothing says so, not «the log is empty».
+    await screen.findByText('⟦sources.page.nothingMatches⟧');
 
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.every((params) => params.get('status') === 'SkippedWriteConflict')).toBe(true);

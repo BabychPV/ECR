@@ -4,6 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { routes } from '@/app/routes';
+import type { SourceEntityStatus } from '@/api/types';
 import { SourceEntityPage } from '@/features/integration/SourceEntityPage';
 import { testTheme } from '@/test/render';
 
@@ -11,11 +12,10 @@ import { testTheme } from '@/test/render';
  * Людина (Live): сторінка сутності завжди відкривалась на «Подіях» (зіставлення подій PI → таблиця документа). Сутність,
  * що пише в зовнішній розрахунок чи реєстр, зіставлень подій не має — людина бачила лише «немає зіставлень подій».
  * Тепер «Події» є лише в сутності, що не йде в розрахунок/реєстр (там вони — типова вкладка); інакше — одразу
- * «Читання», а там посилання на «Дані PI» цієї сутності.
+ * «Історія читання», а посилання на «Дані PI» цієї сутності — у меню «More actions» (F294).
  *
- * Мутації: повернути `defaultValue="events"` і безумовну вкладку — тести розрахунку й реєстру падають (вкладка «Події»
- * є й активна); прибрати посилання — падає перевірка `data-source-entity-pi-data`; сховати «Події» для всіх — падає
- * тест сутності документа. Коди — вигадані в тесті.
+ * Мутації: безумовна вкладка «Події» — тести розрахунку й реєстру падають (вкладка є й активна); прибрати посилання —
+ * падає перевірка `data-source-entity-pi-data`; сховати «Події» для всіх — падає тест сутності документа. Коди — вигадані.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -35,6 +35,8 @@ const Base = {
   dataSourceId: 7,
   dataSourceCode: 'CONN-A',
   isActive: true,
+  gapOverDays: null,
+  target: null,
 } as const;
 
 /** Пише в таблицю документа (не розрахунок і не реєстр). */
@@ -42,9 +44,10 @@ const DocumentEntity = { ...Base, id: 21, code: 'Doc_Event_Template', kind: 'Eve
 /** Інша сутність документа (не розрахунок і не реєстр): AC-U — те саме правило на іншій сутності. */
 const SecondDocumentEntity = { ...Base, id: 24, code: 'Other_Event_Template', kind: 'EventTemplate' };
 /** З неї читає зовнішній розрахунок 501. */
-const CalcEntity = { ...Base, id: 22, code: 'Calc_Element', kind: 'Element' };
+const CalcEntity = { ...Base, id: 22, code: 'Calc_Element', kind: 'Element', target: { kind: 'Calculation', id: 501, code: 'FLARE_CALC', nameL10n: null, methodologyId: 9, methodologyCode: 'GHG-FL-3' } };
 /** Пише в реєстр 3. */
-const RegistryEntity = { ...Base, id: 23, code: 'Registry_View', kind: 'TemplateView', registryDefId: 3 };
+const RegistryEntity = { ...Base, id: 23, code: 'Registry_View', kind: 'TemplateView', registryDefId: 3, target: { kind: 'Registry', id: 3, code: 'FLARES', nameL10n: { values: { en: 'Flares' } }, methodologyId: null, methodologyCode: null } };
+const All = [DocumentEntity, CalcEntity, RegistryEntity, SecondDocumentEntity] as unknown as SourceEntityStatus[];
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -58,11 +61,6 @@ function serve(mapsByEntity: Readonly<Record<number, number>> = { 21: 1 }): void
       if (path === '/api/v1/sources') return json([DocumentEntity, CalcEntity, RegistryEntity, SecondDocumentEntity]);
       if (path === '/api/v1/registries') return json([{ id: 3, code: 'FLARES', nameL10n: { en: 'Flares' } }]);
       if (path === '/api/v1/data-sources') return json([]);
-      if (path === '/api/v1/calc-subjects') {
-        return json({ canApprove: false, canRun: false, items: [{ id: 501, code: 'FLARE_CALC', methodologyCode: 'GHG-FL-3' }] });
-      }
-      if (path === '/api/v1/calc-subjects/501/pipeline') return json({ steps: [{ order: 1 }] });
-      if (path === '/api/v1/calc-subjects/501/stream') return json({ sourceEntityId: 22 });
       const mapsOf = /\/api\/v1\/sources\/(\d+)\/raw-data\/events\/maps$/.exec(path);
       if (mapsOf !== null) {
         const id = Number(mapsOf[1]);
@@ -82,13 +80,14 @@ function renderPage(entityId: number): void {
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <MemoryRouter>
           <SourceEntityPage
-            entityId={entityId}
+            entity={All.find((row) => row.id === entityId) as SourceEntityStatus}
+            context={{ connectionNames: new Map(), schedules: new Map() }}
             canManage
             canSchedule={false}
             mayCollect={false}
             collecting={false}
             onCollect={() => undefined}
-            onBack={() => undefined}
+            onDeleted={() => undefined}
           />
         </MemoryRouter>
       </QueryClientProvider>
@@ -96,16 +95,26 @@ function renderPage(entityId: number): void {
   );
 }
 
-const tab = (value: string): HTMLElement | null => document.querySelector(`[data-source-entity-tab="${value}"]`);
+const tab = (value: string): HTMLElement | null => document.querySelector(`[data-sources-tab="${value}"]`);
 
-function expectReadsOnly(entityId: number): void {
+async function expectPiDataLink(entityId: number): Promise<void> {
+  fireEvent.click(document.querySelector('[data-source-entity-more]') as HTMLElement);
+  const link = await waitFor(() => {
+    const node = document.querySelector('[data-source-entity-pi-data]');
+    expect(node).not.toBeNull();
+
+    return node as HTMLElement;
+  });
+  expect(link.getAttribute('href')).toBe(`${routes.adminPiData.path}?entity=${String(entityId)}`);
+  expect(link.textContent).toContain('sources.entityPage.openPiData');
+}
+
+async function expectReadsOnly(entityId: number): Promise<void> {
   expect(tab('events')).toBeNull();
   expect(document.querySelector('[data-source-entity-events]')).toBeNull();
-  expect(tab('reads')?.getAttribute('aria-selected')).toBe('true');
-  expect(document.querySelector('[data-source-entity-reads]')).not.toBeNull();
-  const link = document.querySelector('[data-source-entity-pi-data]');
-  expect(link?.getAttribute('href')).toBe(`${routes.adminPiData.path}?entity=${String(entityId)}`);
-  expect(link?.textContent).toContain('sources.entityPage.openPiData');
+  await waitFor(() => expect(tab('runs')?.getAttribute('aria-selected')).toBe('true'));
+  await waitFor(() => expect(document.querySelector('[data-collection-runs-panel]')).not.toBeNull());
+  await expectPiDataLink(entityId);
 }
 
 afterEach(() => {
@@ -117,10 +126,9 @@ describe('сторінка сутності джерела: вкладки «П�
     serve();
     renderPage(22);
 
-    // Ціль «розрахунок» відома лише після завантаження потоків — чекаємо назву розрахунку в ланцюгу.
     await screen.findByText('FLARE_CALC');
     await waitFor(() => expect(tab('events')).toBeNull());
-    expectReadsOnly(22);
+    await expectReadsOnly(22);
   });
 
   it('сутність реєстру: «Подій» немає, активні «Читання» з посиланням на «Дані PI»', async () => {
@@ -128,7 +136,7 @@ describe('сторінка сутності джерела: вкладки «П�
     renderPage(23);
 
     await screen.findByText((_, el) => el?.getAttribute('data-source-entity-page') === 'Registry_View');
-    expectReadsOnly(23);
+    await expectReadsOnly(23);
   });
 
   it('сутність, що пише в таблицю документа: «Події» є й типові; «Читання» з посиланням відкриваються кліком', async () => {
@@ -136,14 +144,13 @@ describe('сторінка сутності джерела: вкладки «П�
     renderPage(21);
 
     await screen.findByText((_, el) => el?.getAttribute('data-source-entity-page') === 'Doc_Event_Template');
-    // Потоки розрахунків довантажились, а ціль лишилась «не розрахунок» — «Події» не зникають.
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/v1/calc-subjects/501/stream'), expect.anything()));
+    await waitFor(() => expect(tab('events')).not.toBeNull());
     expect(tab('events')?.getAttribute('aria-selected')).toBe('true');
     expect(document.querySelector('[data-source-entity-events]')).not.toBeNull();
 
-    fireEvent.click(tab('reads') as HTMLElement);
-    await waitFor(() => expect(tab('reads')?.getAttribute('aria-selected')).toBe('true'));
-    expect(document.querySelector('[data-source-entity-pi-data]')?.getAttribute('href')).toBe(`${routes.adminPiData.path}?entity=21`);
+    fireEvent.click(tab('runs') as HTMLElement);
+    await waitFor(() => expect(tab('runs')?.getAttribute('aria-selected')).toBe('true'));
+    await expectPiDataLink(21);
   });
 
   // ✎ fx-live-b87-meds AC-1/AC-U (тестер b87): «Події» показувались і для сутності без жодного зіставлення подій («This entity has
@@ -158,7 +165,7 @@ describe('сторінка сутності джерела: вкладки «П�
     await screen.findByText((_, el) => el?.getAttribute('data-source-entity-page') === code);
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining(`/api/v1/sources/${String(entityId)}/raw-data/events/maps`), expect.anything()));
     await waitFor(() => expect(tab('events')).toBeNull());
-    expectReadsOnly(entityId);
+    await expectReadsOnly(entityId);
   });
 
   it.each([

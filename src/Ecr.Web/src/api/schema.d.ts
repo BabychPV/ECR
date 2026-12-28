@@ -46612,6 +46612,11 @@ export interface components {
         /** @description Підсумок прогону збору. */
         CollectionRunStatus: {
             /**
+             * @description F294: why the run did not succeed, as the run log keeps it (an envelope of a key and parameters); `null` - it did. The same right and
+             *     the same text as in the details of the run.
+             */
+            errorMessage?: null | string;
+            /**
              * Format: date-time
              * @description Коли завершився; `null` — ще виконується.
              */
@@ -63123,6 +63128,12 @@ export interface components {
             entityPath: null | string;
             /**
              * Format: int32
+             * @description F294: the gap is older than the days looked back, so OldestGap is only the edge of the look-back and not the day the
+             *     reading stopped; `null` - the date is the real one.
+             */
+            gapOverDays?: null | number;
+            /**
+             * Format: int32
              * @description Ідентифікатор сутності.
              */
             id: number;
@@ -63135,7 +63146,8 @@ export interface components {
             lastRun: null | components["schemas"]["CollectionRunStatus"];
             /**
              * Format: date-time
-             * @description Початок найстарішої непокритої прогалини; `null` — покриття суцільне.
+             * @description Початок найстарішої непокритої прогалини; `null` — покриття суцільне. ⚠ F294: the time since the last read is no gap while the next
+             *     read of the schedule is not due yet, or when the entity never had a schedule (it is read by hand) and the last read succeeded; an entity never read, and one not read as points (registry, view, event template) has no gap.
              */
             oldestGap: null | string;
             /** @description Політика синку: зникнення елемента в джерелі (`D-212`). */
@@ -63150,6 +63162,18 @@ export interface components {
              * @description Довідник, до якого прив'язана сутність; `null` — не прив'язана.
              */
             registryDefId?: null | number;
+            /**
+             * @description F294: there is no gap in the reading; OldestGap is the moment when a mass deletion of events was stopped by the limit
+             *     and waits for a person.
+             * @default false
+             */
+            removalBlocked: boolean;
+            /**
+             * @description F294: the entity has a schedule, and it is switched off: nothing is read by itself any more, so the time since the last read is a gap.
+             * @default false
+             */
+            scheduleOff: boolean;
+            target?: null | components["schemas"]["SourceEntityTarget"];
             /** @description Транспорт джерела (ФВ-11.2). */
             transport: string;
             /** @description Атрибут початку чинності; `null` — не синхронізується. */
@@ -63159,6 +63183,31 @@ export interface components {
             /** @description Кінець у джерелі — останній чинний день. */
             validToInclusive: boolean;
         };
+        /** @description Where a collection entity writes (F294). */
+        SourceEntityTarget: {
+            /** @description Its code; `null` - no right. */
+            code: null | string;
+            /**
+             * Format: int32
+             * @description Identifier of the calculation or of the registry; `null` - the reader has no right to see it.
+             */
+            id: null | number;
+            /** @description External calculation or registry. */
+            kind: components["schemas"]["SourceEntityTargetKind"];
+            /** @description Code of this methodology. */
+            methodologyCode?: null | string;
+            /**
+             * Format: int32
+             * @description Methodology of the calculation.
+             */
+            methodologyId?: null | number;
+            nameL10n?: null | components["schemas"]["LocalizedText"];
+        };
+        /**
+         * @description What a collection entity writes to.
+         * @enum {unknown}
+         */
+        SourceEntityTargetKind: "Calculation" | "Registry";
         /** @description Подія джерела — нейтральне поняття ядра (V-16); у PI AF це Event Frame. */
         SourceEvent: {
             /** @description Атрибути в порядку, у якому їх повернуло джерело. */

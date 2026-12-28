@@ -91,6 +91,8 @@ export function CollectionScheduleTab({
    */
   const countersChanged = (): void => {
     void queryClient.invalidateQueries({ queryKey: DataSourcesQueryKey });
+    // The list on the Sources page shows the schedule of every item: it is kept under the key of "all connections".
+    void queryClient.invalidateQueries({ queryKey: collectionSchedulesKey('') });
   };
 
   const onFailure = (error: unknown): void => {

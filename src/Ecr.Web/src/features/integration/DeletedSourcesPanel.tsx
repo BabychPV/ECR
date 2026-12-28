@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Button, Stack, Table, Text, Title } from '@mantine/core';
+import { Button, VisuallyHidden } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
@@ -10,6 +10,8 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { DataSourcesQueryKey } from './dataSourcesKey';
 import { SourceEntitiesQueryKey } from './sourceEntityApi';
 import { listOf } from './sourceImpactNames';
+import { PaneHeading, Notice } from './sourcesPage/parts';
+import { LoadingRows } from './sourcesPage/ReadsState';
 import {
   listSourceDeletions,
   restoreSourceObject,
@@ -26,7 +28,10 @@ import {
  * is unavailable (the period passed, being erased, the parent is in the trash) — the reason is told by the server (`409`), the button is absent only where
  * `canRestore = false`.
  */
-export function DeletedSourcesPanel(): JSX.Element | null {
+export function DeletedSourcesPanel({ readOnly }: {
+  /** Simulation: the server refuses every change, so there is no "Restore". */
+  readonly readOnly: boolean;
+}): JSX.Element {
   const queryClient = useQueryClient();
   const deletions = useQuery({ queryKey: SourceDeletionsQueryKey, queryFn: listSourceDeletions });
 
@@ -43,94 +48,83 @@ export function DeletedSourcesPanel(): JSX.Element | null {
   const restoreLoading = usePendingLoading(restore.isPending);
 
   const rows = (deletions.data ?? []).filter((row) => row.state !== 'Restored');
-  if (deletions.isError) {
-    return <ErrorAlert error={deletions.error} onRetry={() => void deletions.refetch()} />;
-  }
-  if (deletions.isPending) {
-    return null;
-  }
-
   return (
-    <Stack gap="sm" mt="lg" data-deleted-sources="">
-      <Title order={2} size="h4">
-        {t('sources.trash.title')}
-      </Title>
+    <section data-deleted-sources="">
+      <PaneHeading>{t('sources.page.trash')}</PaneHeading>
+      <span className="ecr-src-muted">{t('sources.page.trashHint')}</span>
+      {readOnly && <Notice data-sources-simulation-read-only="">{t('deny.SimulationReadOnly')}</Notice>}
+      {deletions.isError && <ErrorAlert error={deletions.error} onRetry={() => void deletions.refetch()} />}
       {restore.error !== null && <ErrorAlert error={restore.error} />}
-      {rows.length === 0 ? (
-        <Text size="sm" c="dimmed" data-deleted-sources-empty="">
+      {deletions.isPending && <LoadingRows />}
+      {deletions.data !== undefined && rows.length === 0 && (
+        <p className="ecr-src-muted" data-deleted-sources-empty="">
           {t('sources.trash.empty')}
-        </Text>
-      ) : (
-      <Table.ScrollContainer minWidth={760}>
-        <Table striped>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>{t('sources.trash.object')}</Table.Th>
-              <Table.Th>{t('sources.trash.deletedAt')}</Table.Th>
-              <Table.Th>{t('sources.trash.reason')}</Table.Th>
-              <Table.Th>{t('sources.trash.purgeAfter')}</Table.Th>
-              <Table.Th>{t('sources.trash.state')}</Table.Th>
-              <Table.Th />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {rows.map((row) => (
-              <Table.Tr key={row.id} data-deleted-source={row.code}>
-                <Table.Td>
-                  <Text size="sm">
-                    {kindLabel(row.kind)}{' '}
-                    <Text span ff="monospace" size="sm">
-                      {row.code}
-                    </Text>
-                  </Text>
-                </Table.Td>
-                <Table.Td>
-                  <Text size="sm">{formatDateTime(row.deletedAt)}</Text>
-                </Table.Td>
-                <Table.Td>
-                  <Text size="sm" truncate="end" maw={280} title={row.reason}>
-                    {row.reason}
-                  </Text>
-                </Table.Td>
-                <Table.Td>
-                  <Text size="sm">{formatDateTime(row.purgeAfter)}</Text>
-                </Table.Td>
-                <Table.Td>
-                  <Text size="sm">
-                    {row.state === 'Purging'
-                      ? t('sources.trash.purging', { done: formatNumber(row.rowsPurged), total: formatNumber(row.rowsTotal) })
-                      : stateLabel(row.state)}
-                  </Text>
-                  {row.state === 'PurgeBlocked' && row.blocked && (
-                    <Text size="xs" c="dimmed" maw={320} data-source-trash-blocked={row.blocked.key}>
-                      {t(row.blocked.key, {
-                        list: listOf(row.blocked.items),
-                      })}
-                    </Text>
-                  )}
-                </Table.Td>
-                <Table.Td>
-                  {row.canRestore && (
-                    <Button
-                      size="xs"
-                      variant="default"
-                      loading={restoreLoading && restore.variables?.id === row.id}
-                      onClick={() => {
-                        if (!restore.isPending) restore.mutate(row);
-                      }}
-                      data-restore-source={row.code}
-                    >
-                      {t('sources.trash.restore')}
-                    </Button>
-                  )}
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
+        </p>
       )}
-    </Stack>
+      {rows.length > 0 && (
+        <table className="ecr-src-table" data-actions={readOnly ? undefined : ''}>
+          <caption><VisuallyHidden>{t('sources.page.trash')}</VisuallyHidden></caption>
+          <thead>
+            <tr>
+              <th scope="col">{t('sources.page.trashWhat')}</th>
+              <th scope="col">{t('sources.page.trashWhen')}</th>
+              <th scope="col">{t('sources.trash.reason')}</th>
+              <th scope="col">{t('sources.trash.purgeAfter')}</th>
+              <th scope="col">{t('sources.trash.state')}</th>
+              {!readOnly && (
+                <th scope="col">
+                  <VisuallyHidden>{t('sources.page.colActions')}</VisuallyHidden>
+                </th>
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id} data-deleted-source={row.code}>
+                <td>
+                  <span className="ecr-src-wrap">{row.name.length > 0 ? row.name : row.code}</span>
+                  <span className="ecr-src-two ecr-src-wrap">{`${kindLabel(row.kind)} ${row.code}`}</span>
+                </td>
+                <td className="ecr-src-nowrap">{formatDateTime(row.deletedAt)}</td>
+                <td className="ecr-src-wrap">{row.reason}</td>
+                <td className="ecr-src-nowrap">{formatDateTime(row.purgeAfter)}</td>
+                <td>
+                  {row.state === 'PurgeBlocked' ? <span className="ecr-src-warning">{stateLabel(row.state)}</span> : stateLabel(row.state)}
+                  {row.state === 'Purging' && (
+                    <span className="ecr-src-two">
+                      {t('sources.page.purgedRows', { done: formatNumber(row.rowsPurged), total: formatNumber(row.rowsTotal) })}
+                    </span>
+                  )}
+                  {row.state === 'PurgeBlocked' && row.blocked && (
+                    <span className="ecr-src-two" data-source-trash-blocked={row.blocked.key}>
+                      {t(row.blocked.key, { list: listOf(row.blocked.items) })}
+                    </span>
+                  )}
+                </td>
+                {!readOnly && (
+                  <td>
+                    {row.canRestore && (
+                      <Button
+                        size="xs"
+                        variant="default"
+                        loading={restoreLoading && restore.variables?.id === row.id}
+                        aria-label={`${t('sources.trash.restore')}: ${row.name.length > 0 ? row.name : row.code}`}
+                        onClick={() => {
+                          if (!restore.isPending) restore.mutate(row);
+                        }}
+                        data-restore-source={row.code}
+                      >
+                        {t('sources.trash.restore')}
+                      </Button>
+                    )}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
   );
 }
 

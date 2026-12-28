@@ -8,7 +8,7 @@ import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe'
  * B149 (група 3, «тіло знімається разом зі станом»): діалог нового з'єднання не створює вдруге.
  *
  * Зонд (справжній діалог, закритий `Modal` лишається в DOM, відповідь віддає тест): обидва власники
- * (`DataSourcesTable`, `DataSourceDrawer`) монтують діалог під `{creating && …}` / `{editing && …}`, а сам діалог
+ * (`SourcesPage`, `DataSourcePage`) монтують діалог під `{creating && …}` / `{editing && …}`, а сам діалог
  * — форму під `{opened && …}`. `onSuccess` не чекає перечитування (`void invalidateQueries`) і закриває одразу —
  * вікна «ще відкритий після відповіді» немає; закриття знімає діалог цілком, кнопка від'єднана.
  * Під час запиту кнопка `loading` → `disabled`.
