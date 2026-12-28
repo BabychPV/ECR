@@ -21,6 +21,7 @@ import {
 } from '@/features/templates/templateListModel';
 import { can, useSession } from '@/shared/session/useSession';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
+import { joinedError } from '@/shared/ui/failedRead';
 import { FilterBar } from '@/shared/ui/FilterBar';
 import { DialogFooter, fieldProblem, FormModal } from '@/shared/ui/FormModal';
 import { ListPage } from '@/shared/ui/ListPage';
@@ -94,7 +95,6 @@ export function TemplatesPage(): JSX.Element {
     enabled: templateIds.length > 0,
   });
 
-  const versionsError = versionsBatch.error;
 
   /**
    * Template creation (`FR-2.1`).
@@ -405,7 +405,7 @@ export function TemplatesPage(): JSX.Element {
             rowKey={(row) => String(row.template.id)}
             urlSortParam="sort"
             isPending={templates.isPending || (rows === undefined && versionsBatch.isPending)}
-            error={templates.error ?? versionsError}
+            error={joinedError(templates, versionsBatch)}
             emptyTitle={t('templates.empty')}
             emptyHint={t('templates.emptyHint')}
             filtered={filtered}

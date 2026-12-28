@@ -199,7 +199,7 @@ describe('ProjectLifecycleTab: a dialog closes on the answer (F318)', () => {
       // The list (said by the layout) and the calendar (said by the tab); the tab itself stays.
       await waitFor(() => expect(said()).toHaveLength(2));
       for (const one of said()) {
-        expect(one.textContent).toContain('⟦projects.notReadAgain⟧');
+        expect(one.textContent).toContain('common.notReadAgain');
         expect(one.textContent).toContain('ECR-SYS-0503');
       }
       expect(button('projects.lifecycle.archive').disabled).toBe(true);

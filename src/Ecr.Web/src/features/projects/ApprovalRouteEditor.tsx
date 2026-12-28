@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { AffectedStepsResponse, ApprovalRouteDto, RoleView } from '@/api/types';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { joinedError } from '@/shared/ui/failedRead';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 
@@ -102,7 +103,7 @@ export function ApprovalRouteEditor({
          */}
         <AsyncBoundary<ApprovalRouteDto>
           isPending={opened && (route.isPending || roles.isPending)}
-          error={route.error ?? roles.error}
+          error={joinedError(route, roles)}
           data={opened ? route.data : undefined}
           isEmpty={() => steps.length === 0}
           emptyTitle={t('workflow.routeNone')}

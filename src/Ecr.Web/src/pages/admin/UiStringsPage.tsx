@@ -8,6 +8,7 @@ import { UiStringsCsvPanel } from '@/features/localization/UiStringsCsvPanel';
 import { UiStringsTable } from '@/features/localization/UiStringsTable';
 import { useLanguages } from '@/shared/i18n/useLanguages';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { joinedError } from '@/shared/ui/failedRead';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { FilterInline, FilterRow } from '@/shared/ui/FilterBar';
 import { PageHeader } from '@/shared/ui/PageHeader';
@@ -399,7 +400,7 @@ export function UiStringsPage(): JSX.Element {
 
       <AsyncBoundary<UiStringCatalog>
         isPending={catalog.isPending || reference.isPending || (onlyMissing && missing.isPending)}
-        error={catalog.error ?? reference.error ?? (onlyMissing ? missing.error : null)}
+        error={joinedError(catalog, reference, ...(onlyMissing ? [missing] : []))}
         data={catalog.data}
         isEmpty={() => keys.length === 0}
         emptyTitle={t('uiStrings.empty')}
@@ -408,6 +409,7 @@ export function UiStringsPage(): JSX.Element {
         onRetry={() => {
           void catalog.refetch();
           void reference.refetch();
+          if (onlyMissing) void missing.refetch();
         }}
       >
         {() => (

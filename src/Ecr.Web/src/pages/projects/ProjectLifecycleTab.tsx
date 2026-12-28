@@ -26,7 +26,7 @@ import { useDeleteProject } from '@/features/projects/deleteProject';
 import { PurgeProjectModal } from '@/features/projects/PurgeProjectModal';
 import { DocumentAccessModeRow } from '@/features/projects/DocumentAccessModeRow';
 import { NextYearPanel } from '@/features/projects/NextYearPanel';
-import { NotReadAgain } from '@/features/projects/NotReadAgain';
+import { NotReadAgain } from '@/shared/ui/NotReadAgain';
 import { archiveBlock, calendarYears, deleteAllowed, monthList, type ArchiveBlock } from '@/features/projects/projectYear';
 import { t } from '@/shared/i18n';
 import { can, MeQueryKey, useSession } from '@/shared/session/useSession';
@@ -342,7 +342,7 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
 
   return (
     <>
-      {stale !== undefined && <NotReadAgain error={stale.error} onRetry={() => void refresh()} />}
+      {stale !== undefined && <NotReadAgain error={stale.error} since={stale.dataUpdatedAt} onRetry={() => void refresh()} />}
       {/* ✎ b29 AC-5: видалення проєкту обірвалось — видно всім, хто відкрив проєкт; продовжити може лише носій права. */}
       {project.purgeIncomplete != null && (
         <Alert color="statusError" mb="sm" data-purge-incomplete-banner="">
