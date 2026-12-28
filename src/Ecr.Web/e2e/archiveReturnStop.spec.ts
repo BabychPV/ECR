@@ -117,6 +117,12 @@ test('archiveReturnStop: a return that runs as a job is stopped, the project sta
     await page.goto(`/projects/${String(projectId)}/lifecycle`);
     const returnIt = page.getByRole('button', { name: 'Return from archive…', exact: true });
     const confirm = page.getByRole('dialog').locator('[data-dialog-primary]');
+    // What the page still waits for, said when the dialog does not close.
+    const asked = new Set<string>();
+    page.on('request', (request) => asked.add(`${request.method()} ${new URL(request.url()).pathname}`));
+    for (const over of ['requestfinished', 'requestfailed'] as const) {
+      page.on(over as 'requestfinished', (request) => asked.delete(`${request.method()} ${new URL(request.url()).pathname}`));
+    }
     const press = async (reason: string): Promise<void> => {
       await returnIt.click({ timeout: 60_000 });
       await expect(page.locator('[data-unarchive-dialog]')).toBeVisible({ timeout: 30_000 });
@@ -129,7 +135,9 @@ test('archiveReturnStop: a return that runs as a job is stopped, the project sta
       const told = await answer.text();
       expect(answer.status(), `the press is answered at once by a job: ${told.slice(0, 800)}`).toBe(202);
       expect(told).toContain('Returning');
-      await expect(page.locator('[data-unarchive-dialog]')).toHaveCount(0, { timeout: 30_000 });
+      await expect
+        .poll(async () => ((await page.locator('[data-unarchive-dialog]').count()) === 0 ? 'closed' : `open, still asked: ${[...asked].join(', ')}`), { timeout: 30_000 })
+        .toBe('closed');
     };
 
     // 1. It runs, and "Stop" is asked about before it is done.
