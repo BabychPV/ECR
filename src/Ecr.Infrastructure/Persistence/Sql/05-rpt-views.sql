@@ -6160,8 +6160,9 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
   -- name each of them may have: 1.5 GB for a report of a thousand results that used 5 MB. A sort alone, to have equal keys side by side for a lookup,
   -- asked for 150 MB, however few rows it held; a lookup that also asks for the result (cr.Id <> 0, always true) is of no two rows, and no sort is made.
   -- Two lookups ask for it because of that: the sheet copy and the table of today. For each of them the server sorted all results in batch mode, 36 columns
-  -- wide: 130 and 160 MB for a thousand rows, 659 MB for a hundred thousand. The names below do not ask: no sort is made for them, and a name found once is
-  -- kept for the next result with the same key. Asked with the result, each was looked for again: 35 to 50 % more time.
+  -- wide: 130 and 160 MB for a thousand rows, 356 MB for a year of one document beside a hundred thousand results. The names below do not ask: a report of
+  -- one document makes no sort for them, and a name found once is kept for the next result with the same key. Asked with the result, each was looked for
+  -- again: 35 to 50 % more time. A report of all documents still sorts its rows for them: 40,000 expected rows, 659 MB, with 5,600 results 20 MB.
  OUTER APPLY (SELECT TOP (1) ISNULL((SELECT own.Names FROM rpt.fn_OwnSheetName(cr.DocumentId, td.SheetDefId) AS own),
                                     (SELECT x.NameL10n FROM cfg.SheetDef AS x WITH (FORCESEEK) WHERE x.Id = td.SheetDefId)) AS SheetNames,   -- not COALESCE: it looks twice
                      (SELECT x.NameL10n FROM cfg.TableDef AS x WITH (FORCESEEK) WHERE x.Id = td.Id) AS TableNames,
