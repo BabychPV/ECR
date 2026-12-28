@@ -1,5 +1,7 @@
 import type { ColumnDto, RegistryEntryDto, UnitRef } from '@/api/types';
 import { entryLabelsOf } from '@/features/registries/lookupEntryLabels';
+import { unitNameById } from '@/features/units/unitChoice';
+import { unitSymbol } from '@/features/units/unitFormat';
 import { t } from '@/shared/i18n';
 import { copiedTextOf, type ListNames } from './listClipboard';
 import { entriesOfLevel } from './lookupLevel';
@@ -107,9 +109,20 @@ function cached<T extends object>(cache: WeakMap<T, ListIndex>, list: T, build: 
 
 const filled = (texts: readonly (string | undefined)[]): string[] => texts.map((text) => (text ?? '').trim()).filter((text) => text.length > 0);
 
-/** ⚠ `mW` and `MW` are two units: the case decides first. */
+/**
+ * ⚠ `mW` and `MW` are two units: the case decides first. A text that is the code of a unit means that unit (files carry codes); else the name the
+ * page shows, or the symbol alone - refused when several units have it.
+ */
 export const unitTextsOf = (units: readonly UnitRef[]): ListIndex =>
-  cached(unitCache, units, () => indexOf(units.map(({ id, code }) => ({ id, texts: filled([code]), leads: [] }))));
+  cached(unitCache, units, () => {
+    const codes = new Set(units.map((unit) => unit.code));
+
+    return indexOf(units.map((unit) => ({
+      id: unit.id,
+      texts: filled([unit.code, ...[unitNameById(units, unit.id), unitSymbol(unit)].filter((text) => text === undefined || !codes.has(text))]),
+      leads: [],
+    })));
+  });
 
 export const entryTextsOf = (entries: readonly RegistryEntryDto[]): ListIndex =>
   cached(entryCache, entries, () => {

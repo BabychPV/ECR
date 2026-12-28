@@ -1,7 +1,7 @@
 import type { UnitRef } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { createListCellEditor, type ListOption } from './listCellEditor';
-import { unitSymbol } from '@/features/units/unitFormat';
+import { unitNameById } from '@/features/units/unitChoice';
 import { NameOnItsWay } from './LookupCellEditor';
 
 /**
@@ -11,7 +11,7 @@ import { NameOnItsWay } from './LookupCellEditor';
  * which the operator typed `kg`, and the server refused "expects the identifier":
  * the cell stores the unit IDENTIFIER (`ValueUnitId`), and a person is not
  * obliged to know it. Now it is the same list editor as in `Lookup`
- * (`listCellEditor.ts`): unit code, dimension as a hint, search by both.
+ * (`listCellEditor.ts`): the name of the unit, dimension as a hint, search by both and by the code.
  *
  * ⚠ `null` means the unit list is still on its way: "loading", not an empty list.
  */
@@ -29,7 +29,7 @@ function unitOptionsOf(units: readonly UnitRef[]): readonly ListOption[] {
 
   const built: ListOption[] = [
     { value: null, label: t('grid.listClear') },
-    ...units.map((unit) => ({ value: String(unit.id), label: unit.code, hint: unit.dimensionCode })),
+    ...units.map((unit) => ({ value: String(unit.id), label: unitNameById(units, unit.id) ?? unit.code, hint: unit.dimensionCode, code: unit.code })),
   ];
   optionsCache.set(units, built);
 
@@ -39,7 +39,8 @@ function unitOptionsOf(units: readonly UnitRef[]): readonly ListOption[] {
 const optionsCache = new WeakMap<readonly UnitRef[], readonly ListOption[]>();
 
 /**
- * Display of the unit outside editing: its code (`kg`), not the identifier.
+ * The name of a unit wherever the grid shows one (F310): in a cell, in its list, beside a total. Its symbol, with the code after it when two units
+ * share the symbol (`unitNames`).
  *
  * ⛔ Never the identifier (fx-head-preview-raw-codes): while the list is on its way (`null`) - «…», a unit that is not in it (deleted) - in words.
  */
@@ -49,25 +50,5 @@ export function unitCellDisplay(value: unknown, units: readonly UnitRef[] | null
   const id = Number(value);
   if (!Number.isFinite(id)) return String(value);
 
-  return units === null || units === undefined ? NameOnItsWay : (codeIndexOf(units).get(id) ?? t('grid.nameUnknown'));
-}
-
-const codeCache = new WeakMap<readonly UnitRef[], ReadonlyMap<number, string>>();
-
-function codeIndexOf(units: readonly UnitRef[]): ReadonlyMap<number, string> {
-  const known = codeCache.get(units);
-  if (known !== undefined) return known;
-
-  const index = new Map(units.map((unit) => [unit.id, unit.code] as const));
-  codeCache.set(units, index);
-
-  return index;
-}
-
-/** A unit beside a number: its symbol, as in the head of a column. */
-export function unitSymbolDisplay(id: number, units: readonly UnitRef[] | null | undefined): string {
-  if (units === null || units === undefined) return NameOnItsWay;
-  const unit = units.find((known) => known.id === id);
-
-  return unit === undefined ? t('grid.nameUnknown') : unitSymbol(unit);
+  return units === null || units === undefined ? NameOnItsWay : (unitNameById(units, id) ?? t('grid.nameUnknown'));
 }

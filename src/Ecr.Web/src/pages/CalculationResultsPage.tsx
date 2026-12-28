@@ -44,6 +44,7 @@ import '@/features/calcResults/calcResults.css';
 import { isYearLayout } from '@/features/documents/yearLayout';
 import { formatDate, formatDateTime } from '@/shared/format';
 import { t } from '@/shared/i18n';
+import { unitSymbolOf } from '@/features/units/unitFormat';
 import { localized } from '@/shared/i18n/localized';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { Banner } from '@/shared/ui/Banner';
@@ -104,7 +105,7 @@ function labelsOf(year: number): ResultLabels {
         </>
       );
     },
-    unit: (row) => (row.unit === null ? '' : localized(row.unit.symbolL10n) || row.unit.code),
+    unit: (row) => (row.unit === null ? '' : unitSymbolOf(row.unit.code, localized(row.unit.symbolL10n))),
   };
 }
 

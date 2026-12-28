@@ -95,6 +95,7 @@ describe('fx-live-b70-meds: ланцюг потоку з невдалим ост
   it('одиниця «one» (безрозмірна) у результатах не показується; решта — як є', () => {
     expect(displayUnit('one')).toBe('');
     expect(displayUnit('t')).toBe('t');
+    expect(displayUnit('kg_per_m3')).toBe('kg/m³');
     expect(displayUnit(undefined)).toBe('');
   });
 });

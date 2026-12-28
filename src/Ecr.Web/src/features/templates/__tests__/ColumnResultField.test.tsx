@@ -45,6 +45,8 @@ const Results: TableResultsDto = {
   columns: [column('JAN', 1, 'CO2', true, 5), column('FEB', 2, null, false, 5), column('MAR', 3, null, false, 5), column('CO2_M04', 4, 'CO2', false)],
 };
 
+const Units = [{ id: 1, code: 't', dimensionCode: 'Mass' }, { id: 2, code: 'kg_per_m3', dimensionCode: 'MassPerVolume' }];
+
 const latest: { draft: ColumnDraft | null } = { draft: null };
 
 function Harness({ code, month }: { readonly code: string; readonly month: number | null }): JSX.Element {
@@ -77,7 +79,7 @@ const state = (): string | null | undefined => document.querySelector('[data-res
 const field = (): HTMLInputElement => screen.getByRole('textbox', { name: 'Shows result' });
 
 async function open(code: string, month: number | null, results: TableResultsDto = Results): Promise<void> {
-  fetchMock.mockResolvedValue(results as never);
+  fetchMock.mockImplementation((path: string) => Promise.resolve((path === '/api/v1/units' ? Units : results) as never));
   render(<Harness code={code} month={month} />);
   await screen.findByRole('textbox', { name: 'Shows result' });
 }
@@ -104,6 +106,20 @@ describe('ColumnResultField', () => {
     expect(state()).toBe('unknown');
     expect(document.body.textContent).toContain('stays empty until such a methodology is published');
     expect(document.body.textContent).not.toContain('⟦');
+  });
+
+  it('the list names the unit of a result as every page does; a unit of no catalogue by its code', async () => {
+    await open('NEW', 3, {
+      ...Results,
+      available: [
+        { result: 'DENSITY', unitCode: 'kg_per_m3', methodologyNameL10n: name('Burning of gas') },
+        { result: 'OTHER', unitCode: 'made_up', methodologyNameL10n: name('Burning of gas') },
+      ],
+    });
+    fireEvent.click(field());
+
+    await waitFor(() => expect(screen.getByText('DENSITY, kg/m³')).toBeTruthy());
+    expect(screen.getByText('OTHER, made_up')).toBeTruthy();
   });
 
   it('an empty field works by the code of the column, and an untouched one sends nothing', async () => {

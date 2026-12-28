@@ -19,6 +19,30 @@ export function unitNames(units: readonly UnitRef[]): (unit: UnitRef) => string 
   };
 }
 
+const namesById = new WeakMap<readonly UnitRef[], ReadonlyMap<number, string>>();
+
+/** `unitNames` by id, worked out once for a list; `undefined` - the unit is not in it. */
+export function unitNameById(units: readonly UnitRef[], id: number): string | undefined {
+  let names = namesById.get(units);
+  if (names === undefined) {
+    const nameOf = unitNames(units);
+    names = new Map(units.map((unit) => [unit.id, nameOf(unit)]));
+    namesById.set(units, names);
+  }
+
+  return names.get(id);
+}
+
+/** The unit a pasted text means: by its code (files carry codes), else by the name on the page or a symbol that only one unit has. */
+export function pastedUnit(units: readonly UnitRef[], text: string): UnitRef | undefined {
+  const wanted = text.trim().toLowerCase();
+  const byCode = units.find((unit) => unit.code.toLowerCase() === wanted);
+  if (byCode !== undefined) return byCode;
+  const named = units.filter((unit) => unitNameById(units, unit.id)?.toLowerCase() === wanted);
+
+  return named.length === 1 ? named[0] : undefined;
+}
+
 /** The unit catalogue as choices of a field: name and dimension, by id. */
 export function unitChoices(units: readonly UnitRef[]): UnitChoice[] {
   const nameOf = unitNames(units);

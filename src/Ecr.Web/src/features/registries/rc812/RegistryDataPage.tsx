@@ -11,6 +11,7 @@ import { useSystemRegistryCodes } from '@/features/registries/systemRegistryCode
 import { RegistryExportButton } from '@/features/registries/export/RegistryExportButton';
 import { saveBatch, type RegistryBatchResult, type RegistryRow } from '@/features/registries/rows/api';
 import { formatDateOnly, formatTime, parseDateOnly, todayDateOnly } from '@/shared/format';
+import { pastedUnit } from '@/features/units/unitChoice';
 import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
@@ -255,7 +256,7 @@ export function RegistryDataPage(): JSX.Element {
         else if ('part' in hit) cuts.push({ text: cell.text.trim(), part: hit.part });
         else onEdit(rowKey, field.code, hit.id, hit.display);
       } else if (field.dataType === 'Unit') {
-        const unit = units.data?.find((u) => u.code.toLowerCase() === cell.text.toLowerCase());
+        const unit = units.data === undefined ? undefined : pastedUnit(units.data, cell.text);
         if (unit === undefined) misses += 1;
         else onEdit(rowKey, field.code, String(unit.id), unit.code);
       } else if (field.dataType === 'Bool') {

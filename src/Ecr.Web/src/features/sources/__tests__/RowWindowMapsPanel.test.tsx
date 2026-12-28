@@ -112,7 +112,7 @@ function respond({
           ],
         });
       }
-      if (path === '/api/v1/units') return json([{ id: 9, code: 'Sm3' }, { id: 8, code: 'kg' }]);
+      if (path === '/api/v1/units') return json([{ id: 9, code: 'Sm3', dimensionCode: 'VOLUME' }, { id: 8, code: 'kg', dimensionCode: 'MASS' }]);
 
       return json(null);
     }),
@@ -146,7 +146,7 @@ async function row(id: number): Promise<HTMLElement> {
   });
 }
 
-async function pick(input: HTMLElement | null, option: string): Promise<void> {
+async function pick(input: HTMLElement | null, option: string | RegExp): Promise<void> {
   expect(input).not.toBeNull();
   // The column/document list comes from a request: until it arrives, the field is disabled, and a click on it does not open the list. "Request
   // sent" (sent) does not guarantee this: we wait until the field becomes available, not only for indByRole('option') (5 s).
@@ -292,7 +292,7 @@ describe('RowWindowMapsPanel', () => {
     await pick(form.querySelector('[data-row-window-target]'), 'Volume · Volume (Decimal)');
     await pick(form.querySelector('[data-row-window-start]'), 'Start · Start (Date)');
     await pick(form.querySelector('[data-row-window-end]'), 'End · End (Date)');
-    await pick(form.querySelector('[data-row-window-unit]'), 'Sm3');
+    await pick(form.querySelector('[data-row-window-unit]'), /^Sm³ \(/);
 
     await waitFor(() => expect(save.hasAttribute('disabled')).toBe(false));
 

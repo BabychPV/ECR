@@ -3,6 +3,7 @@ import { useReturnFocusOnUnmount } from '@/shared/a11y/focusHooks';
 import { Button, Divider, Group, List, Loader, Modal, Select, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { DocumentSummary, SourceEntityStatus } from '@/api/types';
+import { findUnit, unitChoices } from '@/features/units/unitChoice';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showDone } from '@/shared/ui/notify';
@@ -126,7 +127,7 @@ export function RowWindowMapModal({
   const units = useQuery({ queryKey: SourceEventsKeys.units, queryFn: fetchUnits });
 
   const columnList: readonly MapColumn[] = columns.data ?? [];
-  const unitOptions = (units.data ?? []).map((unit) => ({ value: String(unit.id), label: unit.code }));
+  const unitOptions = unitChoices(units.data ?? []);
   const problems = validateForm(state, columnList);
 
   const save = useMutation({
@@ -235,6 +236,7 @@ export function RowWindowMapModal({
             label={t('rowWindow.targetUnit')}
             searchable
             required
+            filter={findUnit}
             data={unitOptions}
             value={fromId(state.targetUnitId)}
             onChange={(value) => patch({ targetUnitId: toId(value) })}
@@ -322,6 +324,7 @@ export function RowWindowMapModal({
                       searchable
                       aria-label={t('rowWindow.sourceUnit')}
                       placeholder={t('rowWindow.sourceUnit')}
+                      filter={findUnit}
                       data={unitOptions}
                       value={fromId(source.sourceUnitId)}
                       onChange={(value) => patchSource(source.key, { sourceUnitId: toId(value) })}

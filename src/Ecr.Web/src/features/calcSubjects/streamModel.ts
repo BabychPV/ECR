@@ -1,3 +1,4 @@
+import { humanizeUnitCode } from '@/features/units/unitFormat';
 import { EcrApiError } from '@/api/client';
 import type { PipelineStepState } from '@/features/pipeline/pipelineSteps';
 import { t } from '@/shared/i18n';
@@ -168,7 +169,7 @@ export function chainOf(
 
 /** Result unit for display: the dimensionless «one» is not a label («0,00000193 one») but the absence of a unit. */
 export function displayUnit(unitCode: string | undefined | null): string {
-  return unitCode === undefined || unitCode === null || unitCode === 'one' ? '' : unitCode;
+  return unitCode === undefined || unitCode === null || unitCode === 'one' ? '' : humanizeUnitCode(unitCode);
 }
 
 /** One row of the «input | calculated | permit» table: results grouped by the source row key. */

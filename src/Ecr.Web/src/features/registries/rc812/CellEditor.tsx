@@ -3,6 +3,7 @@ import { Select, TextInput } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { formatDateOnly, parseDateOnly } from '@/shared/format';
 import { t } from '@/shared/i18n';
+import { unitNames } from '@/features/units/unitChoice';
 import { lookupLabel, useLookupOptions, useUnits } from './data';
 import { truncatedOption } from '@/shared/ui/truncatedOption';
 import type { RegistryField } from './rowModel';
@@ -155,7 +156,8 @@ function ChoiceEditor({
 
 function UnitEditor(props: CellEditorProps): JSX.Element {
   const units = useUnits(true);
-  const data = (units.data ?? []).map((unit) => ({ value: String(unit.id), label: unit.code }));
+  const nameOf = unitNames(units.data ?? []);
+  const data = (units.data ?? []).map((unit) => ({ value: String(unit.id), label: nameOf(unit) }));
   if (props.value !== null && !data.some((d) => d.value === props.value)) {
     data.unshift({ value: props.value, label: props.display || props.value });
   }

@@ -112,7 +112,7 @@ describe('R-01: комірка Unit', () => {
       '⟦grid.listClear⟧',
       'kgMass',
       'tMass',
-      'm3Volume',
+      'm³Volume',
     ]);
 
     const input = node.querySelector('input');
@@ -132,6 +132,35 @@ describe('R-01: комірка Unit', () => {
     // Never the identifier (owner 23.12, fx-head-preview-raw-codes): in words, or «…» while the list is on its way.
     expect(unitCellDisplay(99, Units)).toBe('⟦grid.nameUnknown⟧');
     expect(unitCellDisplay(99, null)).toBe('…');
+  });
+
+  it('F310: a unit has one name in a cell, in its list and in a paste; its code still finds it', () => {
+    const units = [
+      ...Units,
+      { ...Units[1]!, id: 23, code: 'tonne_uk', symbolL10n: { en: 't' } },
+      { ...Units[2]!, id: 32, code: 'kg_per_m3' },
+    ] as UnitRef[];
+    expect([21, 22, 23, 31, 32].map((id) => unitCellDisplay(id, units))).toEqual(['kg', 't [t]', 't [tonne_uk]', 'm³', 'kg/m³']);
+
+    const { node } = open(columnsWith(column(), units).editor as EditorCtrCallable, null);
+    const input = node.querySelector('input')!;
+    const found = (text: string): (string | null)[] => {
+      input.value = text;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return [...document.querySelectorAll('[role="option"]')].map((item) => item.textContent);
+    };
+    expect(found('kg_per_m3')).toEqual(['kg/m³Volume']);
+    expect(found('kg/m3')).toEqual(['kg/m³Volume']);
+    expect(found('tonne_uk')).toEqual(['t [tonne_uk]Mass']);
+
+    const paste = unitTextsOf(units);
+    for (const id of [21, 22, 23, 31, 32]) expect(paste.find(unitCellDisplay(id, units))).toEqual([id]);
+    expect(paste.find('tonne_uk')).toEqual([23]);
+    // The code of one unit and the symbol of another: a file carries codes.
+    expect(paste.find('t')).toEqual([22]);
+    // Two units with one symbol that is nobody's code: not guessed.
+    const twins = [{ ...Units[0]!, id: 1, code: 'lb_a', symbolL10n: { en: 'lb' } }, { ...Units[0]!, id: 2, code: 'lb_b', symbolL10n: { en: 'lb' } }] as UnitRef[];
+    expect(unitTextsOf(twins).find('lb')).toEqual([1, 2]);
   });
 
   it('перелік одиниць ще їде — «завантаження»', () => {
