@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { connection, item, openSources, pagePaths, run, serve } from './sourcesPageServer';
 
@@ -21,6 +21,11 @@ const ready = async (): Promise<void> => {
 };
 
 afterEach(() => vi.unstubAllGlobals());
+
+// The setup columns come in a chunk of their own: its first import is not the time under test.
+beforeAll(async () => {
+  await import('@/features/integration/SourceEntitiesTab');
+}, 60_000);
 
 describe('Sources: opening', () => {
   it('asks for the same number of things with 1 and with 10 connections and items', async () => {
@@ -93,6 +98,42 @@ describe('Sources: opening', () => {
     fireEvent.click(within(link('[data-reads-more]') as HTMLElement).getByRole('button'));
     expect(rows()).toHaveLength(70);
     expect(document.querySelector('[data-reads-more]')).toBeNull();
+  });
+
+  it('the setup columns show 50 rows at a time too', async () => {
+    serve({ connections: [A], items: Array.from({ length: 70 }, (_, index) => item(index + 1, A)) });
+    openSources('?panel=PI_A&columns=setup');
+    const setupRows = (): number => document.querySelectorAll('[data-entities-tab] tbody tr').length;
+    await waitFor(() => expect(setupRows()).toBe(50), { timeout: 20_000 });
+
+    fireEvent.click(within(link('[data-reads-more]') as HTMLElement).getByRole('button'));
+    expect(setupRows()).toBe(70);
+  }, 60_000);
+
+  it('a chosen order stays while the person types in the search', async () => {
+    serve({ connections: [A], items: [item(1, A), item(2, A), item(3, A)] });
+    const page = openSources();
+    await ready();
+    fireEvent.click(link('[data-sort-key="name"]'));
+    fireEvent.click(link('[data-sort-key="name"]'));
+    expect(rows()).toEqual(['ITEM_3', 'ITEM_2', 'ITEM_1']);
+
+    fireEvent.change(link('[data-reads-search]'), { target: { value: 'Item' } });
+
+    await waitFor(() => expect(page.address()).toContain('Item'));
+    expect(rows()).toEqual(['ITEM_3', 'ITEM_2', 'ITEM_1']);
+  });
+
+  it('a deletion on hold is not called a gap in the reading, and there is nothing to read from', async () => {
+    serve({ connections: [A], items: [item(1, A, { oldestGap: DayAgo(1), removalBlocked: true })] });
+    openSources();
+    await ready();
+    expect(link('[data-connection-entity="ITEM_1"]').querySelector('[data-gap]')?.getAttribute('data-gap')).toBe('removal');
+
+    cleanup();
+    openSources('?entity=1');
+    await waitFor(() => expect(document.querySelector('[data-source-entity-problem="removal"]')).not.toBeNull(), { timeout: 10_000 });
+    expect(document.querySelector('[data-read-from]')).toBeNull();
   });
 
   it('a gap at the edge of the look-back is "over 45 days", not a date; 0 points of a successful read are marked', async () => {
@@ -213,6 +254,25 @@ describe('Sources: reading', () => {
     expect((collects(asked)[0]?.body as { fromUtc: string }).fromUtc).toBe(gap);
   });
 
+  it('a reason from the catalog is no quotation', async () => {
+    serve({ connections: [A], items: [item(1, A, { lastRun: { ...Failed, errorMessage: '{"k":"jobs.collectionTimeout","p":{"minutes":"15"}}' } })] });
+    openSources('?entity=1');
+
+    await waitFor(() => expect(document.querySelector('[data-last-error]')).not.toBeNull(), { timeout: 10_000 });
+    expect(document.querySelector('[data-last-error] q')).toBeNull();
+    expect(document.querySelector('[data-last-error]')?.textContent).not.toContain('{');
+  });
+
+  it('beyond the look-back the question names the same 45 days as the button', async () => {
+    serve({ connections: [A], items: [item(1, A, { oldestGap: DayAgo(45), gapOverDays: 45 })] });
+    openSources('?entity=1');
+
+    fireEvent.click(await waitFor(() => link('[data-read-from]'), { timeout: 10_000 }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('45');
+    expect(dialog.textContent).not.toContain('46');
+  });
+
   it('a short gap is read at once', async () => {
     const gap = DayAgo(2);
     const asked = serve({ connections: [A], items: [item(1, A, { oldestGap: gap })] });
@@ -228,6 +288,8 @@ describe('Sources: reading', () => {
     openSources('?entity=1');
 
     await waitFor(() => expect(document.querySelector('[data-last-error]')?.textContent).toContain('The source did not answer in 300 s.'), { timeout: 10_000 });
+    // Words that are not ours are set apart as a quotation.
+    expect(document.querySelector('[data-last-error="recorded"] q')?.textContent).toBe('The source did not answer in 300 s.');
     // There is no gap, so there is nothing to read from.
     expect(document.querySelector('[data-read-from]')).toBeNull();
   });

@@ -76,7 +76,7 @@ function many(connections: number, itemsEach: number): World {
     connection(900_001 + index, `E2E_MANY_${String(index)}`, `Demonstration_measuring_system_of_plant_number_${String(index)}`),
   );
   const states: Row[] = [
-    { lastRun: { errorMessage: 'The source did not answer within 90 s.', finishedAt: ago(50), pointsRetrieved: 0, startedAt: ago(50), status: 'Failed' }, oldestGap: ago(50) },
+    { lastRun: { errorMessage: JSON.stringify({ k: 'jobs.collectionTimeout', p: { minutes: '15' } }), finishedAt: ago(50), pointsRetrieved: 0, startedAt: ago(50), status: 'Failed' }, oldestGap: ago(50) },
     { gapOverDays: 45, oldestGap: ago(45 * 24) },
     { lastRun: { errorMessage: null, finishedAt: ago(3), pointsRetrieved: 0, startedAt: ago(3), status: 'Succeeded' } },
     { lastRun: null },
@@ -110,7 +110,7 @@ function small(): World {
     items: [
       item(900_001, main, 'Расход топливного газа', { target: calculation(1, 'STACK_FUEL_GAS', 'STACK_BALANCE') }),
       item(900_002, main, 'Температура камеры', {
-        lastRun: { errorMessage: 'The source did not answer within 90 s.', finishedAt: ago(50), pointsRetrieved: 0, startedAt: ago(50), status: 'Failed' },
+        lastRun: { errorMessage: JSON.stringify({ k: 'jobs.collectionTimeout', p: { minutes: '15' } }), finishedAt: ago(50), pointsRetrieved: 0, startedAt: ago(50), status: 'Failed' },
         oldestGap: ago(50),
         target: calculation(2, 'CHAMBER_LIMITS', 'CHAMBER_LIMITS'),
       }),
@@ -129,6 +129,88 @@ function small(): World {
   };
 }
 
+/** The same connections and items on a day without problems. */
+function calm(): World {
+  const { connections, items } = small();
+
+  return {
+    connections: connections.map((source) => ({ ...source, credentialsState: 'Ok' })),
+    items: items.map((entry) => ({
+      ...entry,
+      gapOverDays: null,
+      lastRun: { errorMessage: null, finishedAt: ago(1), pointsRetrieved: 1_440, startedAt: ago(1), status: 'Succeeded' },
+      oldestGap: null,
+    })),
+  };
+}
+
+/** Reads of the first items, one in each state. */
+function reads({ connections, items }: World): Row[] {
+  return items.slice(0, 12).map((entry, index) => ({
+    dataSourceCode: connections.find((source) => source['id'] === entry['dataSourceId'])?.['code'],
+    dataSourceId: entry['dataSourceId'],
+    durationMs: 61_000,
+    finishedAt: ago(index + 1),
+    hasError: index % 4 > 1,
+    id: 900_001 + index,
+    isCatchUp: index % 3 === 0,
+    pointsRetrieved: 28_800,
+    rangeFrom: ago(index + 170),
+    rangeTo: ago(index + 1),
+    sourceEntityCode: entry['code'],
+    sourceEntityId: entry['id'],
+    sourceEntityName: entry['displayName'],
+    startedAt: ago(index + 1),
+    status: ['Succeeded', 'Degraded', 'Failed', 'Running'][index % 4],
+    triggeredByUserId: null,
+  }));
+}
+
+/** What was read and did not reach the cells. */
+function refusals({ connections, items }: World): Row[] {
+  return items.slice(0, 6).map((entry, index) => ({
+    at: ago(index + 1),
+    dataSourceCode: connections.find((source) => source['id'] === entry['dataSourceId'])?.['code'],
+    details: index % 2 === 0 ? null : JSON.stringify({ k: 'jobs.collectionPageLimit', p: { path: 'Flow', pages: '10', limit: '50000', cursor: '2026-12-01' } }),
+    id: 900_001 + index,
+    periodKey: 202_611,
+    sourceEntityCode: entry['code'],
+    sourceEntityId: entry['id'],
+    sourceEntityName: entry['displayName'],
+    status: ['Skipped', 'SourceDataRefused'][index % 2],
+  }));
+}
+
+/** Nothing of a table is behind a scroll of its own. */
+async function tableFits(page: Page, where: string): Promise<void> {
+  const hidden = await page.locator('[data-sources-pane] table').evaluateAll((tables) =>
+    tables.map((table) => {
+      let over = 0;
+      for (let box = table.parentElement; box !== null && box.dataset['sourcesPane'] === undefined; box = box.parentElement) {
+        over = Math.max(over, box.scrollWidth - box.clientWidth);
+      }
+
+      return over;
+    }),
+  );
+  expect(hidden.filter((over) => over > 1), `${where}: columns behind a scroll`).toEqual([]);
+}
+
+/** The chain of an item stands as one row of equal boxes. */
+async function chainIsEven(page: Page, where: string): Promise<void> {
+  const boxes = await page.locator('[data-source-entity-chain] > li:not([data-aside]) > div').evaluateAll((elements) =>
+    elements.map((element) => {
+      const { top, height } = element.getBoundingClientRect();
+
+      return { top: Math.round(top), height: Math.round(height) };
+    }),
+  );
+  const tops = [...new Set(boxes.map((box) => box.top))];
+  for (const top of tops) {
+    expect(new Set(boxes.filter((box) => box.top === top).map((box) => box.height)).size, `${where}: heights of the chain ${JSON.stringify(boxes)}`).toBe(1);
+  }
+}
+
 /** Answers of the lists come from `world`; returns the reading requests of the page. */
 async function serve(page: Page, world: () => World): Promise<string[]> {
   const asked: string[] = [];
@@ -138,6 +220,10 @@ async function serve(page: Page, world: () => World): Promise<string[]> {
   });
   await page.route(/\/api\/v1\/data-sources$/, (route) => route.fulfill({ json: world().connections }));
   await page.route(/\/api\/v1\/sources$/, (route) => route.fulfill({ json: world().items }));
+  await page.route(/\/api\/v1\/collection-runs\/coverage-events(\?|$)/, (route) =>
+    route.fulfill({ json: { items: refusals(world()), nextCursor: null, totalCount: null } }),
+  );
+  await page.route(/\/api\/v1\/collection-runs(\?|$)/, (route) => route.fulfill({ json: { items: reads(world()), nextCursor: null, totalCount: null } }));
 
   return asked;
 }
@@ -196,6 +282,16 @@ test.describe('sourcesPageGeometry: the Sources page as drawn', () => {
     await page.waitForLoadState('networkidle');
     expect([...asked].sort()).toEqual(few);
 
+    // All 300 in one connection: both sets of columns draw 50 rows, not 300 with a list in each.
+    world = many(1, 300);
+    const only = String(world.connections[0]?.['code']);
+    for (const columns of ['', '&columns=setup']) {
+      await page.goto(`/admin/sources?panel=${only}${columns}`);
+      await expect(page.locator('[data-sources-pane] tbody tr'), `300 items${columns}`).toHaveCount(50, { timeout: 30_000 });
+      await noSideways(page, `300 items${columns}`);
+    }
+    world = many(30, 10);
+
     const first = String(world.connections[0]?.['code']);
     try {
       for (const language of ['en', 'ru', 'kz'] as const) {
@@ -207,6 +303,8 @@ test.describe('sourcesPageGeometry: the Sources page as drawn', () => {
             ['connection', `/admin/sources?panel=${first}`, '[data-connection-page] [data-connection-entity]'],
             ['setup', `/admin/sources?panel=${first}&columns=setup`, '[data-entities-tab] tbody tr'],
             ['item', '/admin/sources?entity=900001', '[data-source-entity-page]'],
+            ['runs', '/admin/sources?tab=runs', '[data-run-open]'],
+            ['notApplied', '/admin/sources?tab=notApplied', '[data-coverage-events-panel] tbody tr'],
           ] as const;
           for (const [place, address, ready] of places) {
             const where = `${language} ${String(width)} ${place}`;
@@ -216,6 +314,9 @@ test.describe('sourcesPageGeometry: the Sources page as drawn', () => {
             await hiddenStaysHidden(page, where);
             await whole(page.locator('[data-sources-pane] th'), where);
             await whole(page.locator('[data-sources-pane] button, [data-sources-pane] [role="tab"]'), where);
+            await whole(page.locator('[data-run-open] *'), where);
+            if (place === 'runs' || place === 'notApplied') await tableFits(page, where);
+            if (place === 'item') await chainIsEven(page, where);
           }
         }
       }
@@ -238,7 +339,7 @@ test.describe('sourcesPageGeometry: the Sources page as drawn', () => {
         const real = (await (await route.fetch()).json()) as { key: string }[];
         await route.fulfill({ json: [...real.filter((entry) => entry.key !== 'theme'), { key: 'theme', value: scheme, updatedAt: ago(1) }] });
       });
-      const world = small();
+      let world = small();
       await serve(page, () => world);
       await setLanguage(page, 'ru');
       try {
@@ -246,17 +347,21 @@ test.describe('sourcesPageGeometry: the Sources page as drawn', () => {
           await page.setViewportSize({ width, height: width === 1366 ? 768 : 900 });
           for (const [place, address, ready] of [
             ['all', '/admin/sources', '[data-connection-entity]'],
+            ['all-calm', '/admin/sources', '[data-connection-entity]'],
             ['connection', '/admin/sources?panel=PI_MAIN', '[data-connection-page] [data-connection-entity]'],
             ['setup', '/admin/sources?panel=PI_MAIN&columns=setup', '[data-entities-tab] tbody tr'],
             ['item', '/admin/sources?entity=900002', '[data-source-entity-problem]'],
+            ['runs', '/admin/sources?tab=runs', '[data-run-open]'],
             ['trash', '/admin/sources?view=trash', '[data-deleted-sources]'],
           ] as const) {
+            world = place === 'all-calm' ? calm() : small();
             await page.goto(address);
             await expect(page.locator(ready).first(), place).toBeVisible({ timeout: 30_000 });
             await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', scheme);
             await page.waitForLoadState('networkidle');
             await noSideways(page, `${place} ${String(width)}`);
             await hiddenStaysHidden(page, `${place} ${String(width)}`);
+            if (place === 'item') await chainIsEven(page, place);
             await page.screenshot({ path: path.join(ReportDir, `sources-${place}-${String(width)}-${scheme}-ru.png`) });
           }
         }

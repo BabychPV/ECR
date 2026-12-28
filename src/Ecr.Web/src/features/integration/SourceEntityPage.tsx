@@ -12,7 +12,7 @@ import { can, useSession } from '@/shared/session/useSession';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { lazyPart } from '@/shared/ui/lazyPart';
-import { collectionRunErrorText } from './collectionRunMessage';
+import { collectionRunErrorText, isRecordedText } from './collectionRunMessage';
 import { KeyAttributeModal, KeyedKinds } from './KeyAttributeModal';
 import type { CollectionSchedule } from './scheduleApi';
 import { SourceDeleteDialog } from './SourceDeleteDialog';
@@ -331,14 +331,15 @@ function Problem({
 
   const from = gapReadFrom(entity);
   const over = entity.gapOverDays ?? null;
-  const days = from === null ? 0 : daysSince(from, new Date());
+  // The question names the same number as the button.
+  const days = from === null ? 0 : (over ?? daysSince(from, new Date()));
   const reason = failed ? (entity.lastRun?.errorMessage ?? null) : null;
 
   return (
     <>
       <Notice
         {...(failed ? { tone: 'danger' as const } : {})}
-        data-source-entity-problem={failed ? 'failed' : 'gap'}
+        data-source-entity-problem={failed ? 'failed' : entity.removalBlocked === true ? 'removal' : 'gap'}
         action={
           mayCollect && from !== null ? (
             <Button
@@ -356,11 +357,23 @@ function Problem({
         }
       >
         {failed && <strong>{t('sources.page.lastFailed')}</strong>}
-        {reason !== null && <span data-last-error="">{` ${collectionRunErrorText(reason)}`}</span>}
+        {reason !== null &&
+          (isRecordedText(reason) ? (
+            <span data-last-error="recorded">
+              {` ${t('sources.page.recordedText')} `}
+              <q>{reason}</q>
+            </span>
+          ) : (
+            <span data-last-error="">{` ${collectionRunErrorText(reason)}`}</span>
+          ))}
         {gap !== null && (
           <span>
             {failed ? ' ' : ''}
-            {over === null ? t('sources.page.nothingSince', { at: formatDateTime(gap) }) : formatCount(over, 'sources.page.nothingFor')}
+            {entity.removalBlocked === true
+              ? t('sources.page.removalBlockedText')
+              : over === null
+                ? t('sources.page.nothingSince', { at: formatDateTime(gap) })
+                : formatCount(over, 'sources.page.nothingFor')}
           </span>
         )}
       </Notice>

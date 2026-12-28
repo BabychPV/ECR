@@ -1052,12 +1052,12 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 .ConfigureAwait(false))
             .ToDictionary(x => x.Id, x => x.At);
 
-        // F294: only schedules that really stand in the scheduler; the others promise no next read.
-        var cronById = await db.CollectionSchedules
+        // F294: enabled schedules; one the scheduler refused has no expression here: its reads are promised and never come.
+        var scheduled = await db.CollectionSchedules
             .AsNoTracking()
-            .Where(s => ids.Contains(s.SourceEntityId) && s.IsEnabled && s.LastError == null)
-            .Select(s => new { s.SourceEntityId, s.CronExpression })
-            .ToDictionaryAsync(s => s.SourceEntityId, s => s.CronExpression, ct)
+            .Where(s => ids.Contains(s.SourceEntityId) && s.IsEnabled)
+            .Select(s => new { s.SourceEntityId, Cron = s.LastError == null ? s.CronExpression : null })
+            .ToDictionaryAsync(s => s.SourceEntityId, s => s.Cron, ct)
             .ConfigureAwait(false);
 
         var transportById = transports.ToDictionary(s => s.Id, s => s.Transport.ToString());
@@ -1072,15 +1072,20 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             // and collect another. Merging in SQL does not change the gaps; GapFinder
             // merges the same way.
             var covered = coverage[entity.Id].ToList();
-            var gaps = covered.Count == 0 && !IsReadAsPoints(entity.Kind, entity.RegistryDefId)
+            // Never read is a state of its own: it has no moment the reading stopped at.
+            var gaps = run is null || (covered.Count == 0 && !IsReadAsPoints(entity.Kind, entity.RegistryDefId))
                 ? []
                 : Ecr.Application.Integration.GapFinder.Find(covered, gapWindowFrom, now);
 
             // ⛔ F294: from the last read to this moment there is always something not read, so every entity had a "gap" and the list
-            // could not show which one needs a person. While the next read of the schedule is not due, that time is no gap.
-            var first = gaps.Count == 0 || IsWaitingForSchedule(gaps[0], cronById.GetValueOrDefault(entity.Id), now)
-                ? (DateTime?)null
-                : gaps[0].From;
+            // could not show which one needs a person. While the next read of the schedule is not due, that time is no gap; without an
+            // enabled schedule nobody promised a read, so it is a gap only when the last read did not succeed.
+            var sinceLastRead = gaps.Count > 0 && gaps[0].To == now;
+            var expected = scheduled.TryGetValue(entity.Id, out var cron)
+                ? !(sinceLastRead && IsWaitingForSchedule(gaps[0], cron, now))
+                : run?.Status is "Failed" or "Degraded";
+            var first = gaps.Count == 0 || (sinceLastRead && !expected) ? (DateTime?)null : gaps[0].From;
+            DateTime? blockedAt = removalBlocked.TryGetValue(entity.Id, out var at) ? at : null;
 
             return new SourceEntityStatus(
                 entity.Id,
@@ -1091,7 +1096,7 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 entity.IsActive,
                 run is null ? null : new CollectionRunStatus(
                     run.FinishedAt, run.Status, run.PointsRetrieved, run.Status == "Succeeded" ? null : run.ErrorMessage),
-                first ?? (removalBlocked.TryGetValue(entity.Id, out var blockedAt) ? blockedAt : null),
+                first ?? blockedAt,
                 entity.DataSourceId,
                 codeById[entity.DataSourceId],
                 entity.OnMissingInSource,
@@ -1102,7 +1107,8 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 entity.Kind,
                 entity.OwnerEntityId,
                 entity.KeyAttribute,
-                first == gapWindowFrom ? GapLookbackDays : null);
+                first == gapWindowFrom ? GapLookbackDays : null,
+                RemovalBlocked: first is null && blockedAt is not null);
         });
     }
 
@@ -1116,12 +1122,12 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                or SourceEntityKind.EventTemplate or SourceEntityKind.EventTemplateAttribute);
 
     /// <summary>
-    /// F294: the gap is only the time since the last read, and the next read of the schedule is not due yet (with
-    /// <see cref="ScheduledReadGrace"/> for the read itself).
+    /// F294: the next read of the schedule after the start of this gap is not due yet (with <see cref="ScheduledReadGrace"/> for the read
+    /// itself).
     /// </summary>
     private static bool IsWaitingForSchedule((DateTime From, DateTime To) gap, string? cron, DateTime now)
     {
-        if (cron is null || gap.To != now || !Jobs.QuartzJobScheduler.IsValidCron(cron, out _))
+        if (cron is null || !Jobs.QuartzJobScheduler.IsValidCron(cron, out _))
         {
             return false;
         }

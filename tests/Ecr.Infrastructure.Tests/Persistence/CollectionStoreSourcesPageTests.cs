@@ -4,6 +4,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
+using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -55,8 +56,11 @@ public sealed class CollectionStoreSourcesPageTests(SqlServerFixture sql)
         Assert.Equal(gap ? last : null, Single(await store.ListSourceEntitiesAsync(CancellationToken.None), id).OldestGap);
     }
 
-    [Fact]
-    public async Task Without_a_working_schedule_the_time_since_the_last_read_stays_a_gap()
+    [Theory]
+    [InlineData("Succeeded", false)]
+    [InlineData("Failed", true)]
+    [InlineData("Degraded", true)]
+    public async Task Without_an_enabled_schedule_the_time_since_the_last_read_is_a_gap_only_when_that_read_did_not_succeed(string status, bool gap)
     {
         await using var db = sql.CreateContext();
         var byHand = await ArrangeAsync(db);
@@ -65,14 +69,68 @@ public sealed class CollectionStoreSourcesPageTests(SqlServerFixture sql)
         var store = new CollectionStore(db, new TestClock(Now));
         foreach (var id in new[] { byHand, paused })
         {
-            await store.WriteCoverageAsync(await Run(store, id), id, [new TimeInterval(Now.AddDays(-60), last)], CancellationToken.None);
+            var run = await Run(store, id);
+            await store.WriteCoverageAsync(run, id, [new TimeInterval(Now.AddDays(-60), last)], CancellationToken.None);
+            await store.FinishRunAsync(run, status, 5, null, CancellationToken.None);
         }
 
         var rows = await store.ListSourceEntitiesAsync(CancellationToken.None);
 
-        Assert.Equal(last, Single(rows, byHand).OldestGap);
-        Assert.Equal(last, Single(rows, paused).OldestGap);
+        Assert.Equal(gap ? last : null, Single(rows, byHand).OldestGap);
+        Assert.Equal(gap ? last : null, Single(rows, paused).OldestGap);
         Assert.Null(Single(rows, byHand).GapOverDays);
+    }
+
+    [Fact]
+    public async Task A_schedule_the_scheduler_refused_promises_reads_that_never_come()
+    {
+        await using var db = sql.CreateContext();
+        var id = await ArrangeAsync(db, cron: "0 0 * * * ?");
+        (await db.CollectionSchedules.SingleAsync(s => s.SourceEntityId == id)).MarkInvalid("refused", Now);
+        await db.SaveChangesAsync();
+        var last = Now.AddMinutes(-20);
+        var store = new CollectionStore(db, new TestClock(Now));
+        var run = await Run(store, id);
+        await store.WriteCoverageAsync(run, id, [new TimeInterval(Now.AddDays(-60), last)], CancellationToken.None);
+        await store.FinishRunAsync(run, "Succeeded", 5, null, CancellationToken.None);
+
+        Assert.Equal(last, Single(await store.ListSourceEntitiesAsync(CancellationToken.None), id).OldestGap);
+    }
+
+    [Fact]
+    public async Task A_stopped_deletion_of_events_is_told_apart_from_a_gap_in_the_reading()
+    {
+        await using var db = sql.CreateContext();
+        var id = await ArrangeAsync(db, kind: SourceEntityKind.EventTemplate);
+        var store = new CollectionStore(db, new TestClock(Now));
+        var run = await Run(store, id);
+        await store.FinishRunAsync(run, "Succeeded", 5, null, CancellationToken.None);
+        var at = Now.AddHours(-2);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO itg.CollectionCoverage (SourceEntityId, CoveredFrom, CoveredTo, CollectionRunId, Status, Details)
+            VALUES ({id}, {at}, {at}, {run}, {CollectionCoverage.SourceDataRefused}, {"coverageEvents.eventRemovalLimit"});
+            """);
+
+        var row = Single(await store.ListSourceEntitiesAsync(CancellationToken.None), id);
+
+        Assert.Equal((at, true, (int?)null), (row.OldestGap, row.RemovalBlocked, row.GapOverDays));
+    }
+
+    [Fact]
+    public async Task A_hole_before_the_last_read_is_a_gap_without_a_schedule_too()
+    {
+        await using var db = sql.CreateContext();
+        var id = await ArrangeAsync(db);
+        var store = new CollectionStore(db, new TestClock(Now));
+        var run = await Run(store, id);
+        await store.WriteCoverageAsync(
+            run, id,
+            [new TimeInterval(Now.AddDays(-60), Now.AddDays(-2)), new TimeInterval(Now.AddDays(-1), Now.AddMinutes(-20))], CancellationToken.None);
+        await store.FinishRunAsync(run, "Succeeded", 5, null, CancellationToken.None);
+
+        var row = Single(await store.ListSourceEntitiesAsync(CancellationToken.None), id);
+
+        Assert.Equal((Now.AddDays(-2), false), (row.OldestGap, row.RemovalBlocked));
     }
 
     [Fact]
@@ -94,13 +152,22 @@ public sealed class CollectionStoreSourcesPageTests(SqlServerFixture sql)
         await using var db = sql.CreateContext();
         var points = await ArrangeAsync(db);
         var view = await ArrangeAsync(db, kind: SourceEntityKind.TemplateView);
+        var never = await ArrangeAsync(db);
+        var store = new CollectionStore(db, new TestClock(Now));
+        await store.FinishRunAsync(await Run(store, points), "Failed", 0, "reason", CancellationToken.None);
+        await store.FinishRunAsync(await Run(store, view), "Failed", 0, "reason", CancellationToken.None);
 
-        var rows = await new CollectionStore(db, new TestClock(Now)).ListSourceEntitiesAsync(CancellationToken.None);
+        var rows = await store.ListSourceEntitiesAsync(CancellationToken.None);
 
         Assert.Equal(Now.AddDays(-45), Single(rows, points).OldestGap);
         Assert.Equal(45, Single(rows, points).GapOverDays);
         Assert.Null(Single(rows, view).OldestGap);
         Assert.Null(Single(rows, view).GapOverDays);
+
+        // Never read is a state of its own, not a gap as well.
+        Assert.Null(Single(rows, never).LastRun);
+        Assert.Null(Single(rows, never).OldestGap);
+        Assert.Null(Single(rows, never).GapOverDays);
     }
 
     [Fact]

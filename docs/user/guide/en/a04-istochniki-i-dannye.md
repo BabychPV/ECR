@@ -22,6 +22,8 @@ On the left are the connections, on the right is one thing at a time: all connec
 1. “What is read” — each row is an item: a table, a view, an element or an event template. The columns are “Writes to” (a calculation or a registry), “Schedule”, “Last read”, “Gap” and the button “Read now”. Items with problems stand first. The counters above the list (failed, with a gap, never read, inactive) show only those rows; there is also a search and filters by destination and by schedule.
    - “0 points” in the warning colour means that the source answered and gave nothing: check the item and the period.
    - “since Dec 26” is the moment the reading stopped. “over 45 days” means that the gap is older than ECR looks back, so its real beginning is not known.
+   - An item read only by hand has a gap when its last read failed or a period before it was missed; the time since a successful read is no gap.
+   - “deletion on hold” means that more events have gone from the source than may be deleted at once: check them and confirm in the “Events” tab of the item.
    - On the page of a connection the switch “State / Setup” shows the setup of the same items: the key attribute, the registry, what to do when an element disappears in PI, and whether the item is active.
 2. “Read history” — every read with its state, period and number of points. Filters: connection, what was read, state, “From” and “To”. The state opens the details of the read.
 3. “Not applied” — values that were collected but did not reach the cells: the period was closed, a manually entered value was kept, or the field has too many points. Filter: “Reason”.

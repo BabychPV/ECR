@@ -67,7 +67,8 @@ export function CollectionRunStateBadge({ state }: { readonly state: string }): 
   return (
     <Badge
       size="sm"
-      miw="fit-content"
+      // Not `fit-content`: inside a table cell it still lets the column squeeze the word to "SUC…".
+      miw="max-content"
       variant="light"
       color={Colors[state] ?? 'statusWarning'}
       data-state-known={String(known)}

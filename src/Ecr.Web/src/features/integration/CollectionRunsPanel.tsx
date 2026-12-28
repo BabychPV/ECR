@@ -1,8 +1,8 @@
 import { Suspense, useEffect, type JSX, type MouseEvent } from 'react';
-import { Button, Select, UnstyledButton } from '@mantine/core';
+import { Button, Select, UnstyledButton, VisuallyHidden } from '@mantine/core';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
-import { formatDateOnly, formatNumber, parseDateOnly } from '@/shared/format';
+import { formatDate, formatDateOnly, formatDateTime, formatNumber, parseDateOnly } from '@/shared/format';
 import type { SourceEntityStatus } from '@/api/types';
 import { CollectionRunStateBadge, runStateLabel } from './CollectionRunStateBadge';
 import {
@@ -16,11 +16,9 @@ import { dataSourceName } from './dataSourceName';
 import { listDataSources } from './dataSourceApi';
 import { DataSourcesQueryKey } from './dataSourcesKey';
 import { SourceEntitiesQueryKey } from './sourceEntityApi';
-import { Tag } from './sourcesPage/parts';
 import { RunPanelPrefix } from './sourcesPage/place';
 import { Everything, type ReadScope } from './sourcesPage/scope';
 import { DataTable } from '@/shared/ui/DataTable';
-import { Timestamp } from '@/shared/ui/Timestamp';
 import { useUrlNumber, useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 import { DrawerNotLoaded } from '@/shared/ui/drawerNotLoaded';
@@ -283,9 +281,15 @@ export function CollectionRunsPanel({ scope = Everything }: { readonly scope?: R
             key: 'startedAt',
             label: t('sources.page.started'),
             render: (run) => (
-              <span className="ecr-src-nowrap">
-                <Timestamp value={run.startedAt} />
-              </span>
+              <>
+                <span className="ecr-src-nowrap">
+                  <ShortTime value={run.startedAt} time />
+                </span>
+                <span className="ecr-src-two" title={t('collectionRuns.duration')}>
+                  <VisuallyHidden>{t('collectionRuns.duration')}: </VisuallyHidden>
+                  {formatDurationMs(run.durationMs)}
+                </span>
+              </>
             ),
           },
           {
@@ -294,22 +298,11 @@ export function CollectionRunsPanel({ scope = Everything }: { readonly scope?: R
             render: (run) => (
               <>
                 <span className="ecr-src-nowrap">
-                  <Timestamp value={run.rangeFrom} dateOnly /> – <Timestamp value={run.rangeTo} dateOnly />
+                  <ShortTime value={run.rangeFrom} /> – <ShortTime value={run.rangeTo} />
                 </span>
-                {run.isCatchUp && (
-                  <>
-                    {' '}
-                    <Tag tone="muted">{t('collectionRuns.catchUp')}</Tag>
-                  </>
-                )}
+                {run.isCatchUp && <span className="ecr-src-two">{t('collectionRuns.catchUp')}</span>}
               </>
             ),
-          },
-          {
-            key: 'durationMs',
-            label: t('collectionRuns.duration'),
-            sortable: false,
-            render: (run) => <span className="ecr-src-nowrap">{formatDurationMs(run.durationMs)}</span>,
           },
           {
             key: 'pointsRetrieved',
@@ -364,6 +357,21 @@ export function CollectionRunsPanel({ scope = Everything }: { readonly scope?: R
         </Suspense>
       )}
     </div>
+  );
+}
+
+/** A date without the year while it is this year's: the seven things of a read must stand in a row at 1366. The hint has it whole. */
+function ShortTime({ value, time = false }: { readonly value: string; readonly time?: boolean }): JSX.Element {
+  const whole = time ? formatDateTime(value) : formatDate(value);
+  if (new Date(value).getFullYear() !== new Date().getFullYear()) {
+    return <time dateTime={value}>{whole === '' ? value : whole}</time>;
+  }
+  const options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', ...(time ? { hour: '2-digit', minute: '2-digit' } : {}) };
+
+  return (
+    <time dateTime={value} title={whole}>
+      {formatDate(value, options)}
+    </time>
   );
 }
 

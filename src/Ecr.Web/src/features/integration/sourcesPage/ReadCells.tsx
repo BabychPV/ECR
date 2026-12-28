@@ -84,6 +84,13 @@ export function GapText({ entity }: { readonly entity: SourceEntityStatus }): JS
   const gap = entity.oldestGap;
   // An inactive item is not collected: its gap is no defect (as in Health).
   if (gap === null || !entity.isActive) return <span className="ecr-src-muted">—</span>;
+  if (entity.removalBlocked === true) {
+    return (
+      <span className="ecr-src-warning" title={formatDateTime(gap)} data-gap="removal">
+        {t('sources.page.removalBlocked')}
+      </span>
+    );
+  }
   if (entity.gapOverDays != null) {
     return <span className="ecr-src-warning ecr-src-nowrap" data-gap="over">{formatCount(entity.gapOverDays, 'sources.page.gapOverDays')}</span>;
   }

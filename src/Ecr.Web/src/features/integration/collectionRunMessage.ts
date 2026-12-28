@@ -28,6 +28,11 @@ export function collectionRunErrorText(raw: string): string {
   return resolve(envelope) ?? raw;
 }
 
+/** The text is not from the catalog: it is shown in the words it was recorded with, whatever the language of the reader. */
+export function isRecordedText(raw: string): boolean {
+  return collectionRunErrorText(raw) === raw;
+}
+
 /**
  * The reference sync event (`RegistrySyncJob`) writes details NOT as an envelope but as a string `name=value; …`, where
  * `messageKey=` is the catalog key (AN-95: the `codeModeManual` event stayed a raw `reason=codeModeManual`, and the advice

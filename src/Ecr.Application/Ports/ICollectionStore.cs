@@ -354,7 +354,7 @@ public interface ICollectionStore
 /// <param name="LastRun">Останній прогін; <c>null</c> — не збирали жодного разу.</param>
 /// <param name="OldestGap">
 /// Початок найстарішої непокритої прогалини; <c>null</c> — покриття суцільне. ⚠ F294: the time since the last read is no gap while the next
-/// read of the schedule is not due yet, and an entity that is not read as points (registry, view, event template) has no gap.
+/// read of the schedule is not due yet, or when there is no enabled schedule and the last read succeeded; an entity never read, and one not read as points (registry, view, event template) has no gap.
 /// </param>
 /// <param name="DataSourceId">З'єднання, якому належить сутність.</param>
 /// <param name="DataSourceCode">Код цього з'єднання.</param>
@@ -371,6 +371,10 @@ public interface ICollectionStore
 /// reading stopped; <c>null</c> - the date is the real one.
 /// </param>
 /// <param name="Target">Where the entity writes; <c>null</c> - nowhere yet (F294).</param>
+/// <param name="RemovalBlocked">
+/// F294: there is no gap in the reading; <paramref name="OldestGap"/> is the moment when a mass deletion of events was stopped by the limit
+/// and waits for a person.
+/// </param>
 /// <remarks>
 /// ⚠ The four sync policy fields are mandatory: <c>PUT …/registry/policy</c> is
 /// a full replacement, and the form must start from the CURRENT policy, not from the default
@@ -396,7 +400,8 @@ public sealed record SourceEntityStatus(
     int? OwnerEntityId = null,
     string? KeyAttribute = null,
     int? GapOverDays = null,
-    SourceEntityTarget? Target = null);
+    SourceEntityTarget? Target = null,
+    bool RemovalBlocked = false);
 
 /// <summary>What a collection entity writes to.</summary>
 public enum SourceEntityTargetKind

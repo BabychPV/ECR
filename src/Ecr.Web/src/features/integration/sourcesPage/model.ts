@@ -210,9 +210,9 @@ export function transportLabel(transport: string): string {
 /** From this many days on "Read from ..." asks first. */
 export const LongReadDays = 7;
 
-/** "Read from ...": the moment the reading stopped; `null` - there is no gap to close, or its item is not read by dates. */
+/** "Read from ...": the moment the reading stopped; `null` - there is no gap to close, its item is not read by dates, or what stopped is a deletion. */
 export function gapReadFrom(entity: SourceEntityStatus): string | null {
-  if (!entity.isActive || entity.oldestGap === null || entity.registryDefId != null) return null;
+  if (!entity.isActive || entity.oldestGap === null || entity.registryDefId != null || entity.removalBlocked === true) return null;
 
   return entity.oldestGap;
 }

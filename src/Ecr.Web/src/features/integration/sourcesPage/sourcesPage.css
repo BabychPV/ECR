@@ -486,12 +486,12 @@
 
 .ecr-src-flow > li {
   display: flex;
-  align-items: center;
   max-width: 100%;
 }
 
 .ecr-src-flow > li:not(:first-child, [data-aside])::before {
   content: '→' / '';
+  align-self: center;
   padding: 0 8px;
   color: var(--ecr-muted);
 }
@@ -536,6 +536,13 @@
   align-items: center;
   gap: 4px 10px;
   margin: 0;
+}
+
+/* Two words of a schedule stay together where there is room for them. */
+@media (min-width: 1500px) {
+  .ecr-src-schedule {
+    white-space: nowrap;
+  }
 }
 
 /* A narrow screen: the connections stand above and scroll in their own box. */
