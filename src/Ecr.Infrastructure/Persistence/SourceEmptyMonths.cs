@@ -41,9 +41,9 @@ namespace Ecr.Infrastructure.Persistence;
 /// </para>
 /// <para>
 /// ⚠ Немає порожніх місяців (звичайний стан) — лише читання складу з кешу; запити рядків — сталою кількістю на весь виклик,
-/// незалежно від кількості періодів. Виняток — архів: ще дві команди на кожен документ, що має архівований місяць
-/// (<see cref="ArchivedResultsAsync"/>). Живі таблиці читаються раніше за архів, тож місяць, повернутий з архіву саме між цими
-/// читаннями, один раз лишається без позначки; наступне читання її показує.
+/// незалежно від кількості періодів.
+/// The archive is the exception: two more commands for each document with an archived month (<see cref="ArchivedResultsAsync"/>). The live
+/// tables are read before it, so a month brought back exactly in between has no note in that one read; the next read shows it.
 /// </para>
 /// </remarks>
 /// <param name="db">Контекст.</param>
