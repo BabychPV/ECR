@@ -1,13 +1,14 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Button } from '@mantine/core';
 import type { RegistryEntryDto } from '@/api/types';
 import { t } from '@/shared/i18n';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * ⚠ The dialog is a separate chunk (`import()`): the registries page does not need it until someone
  * presses the button, and it must not weigh on any initial bundle.
  */
-const EntryUsageModal = lazy(() => import('./EntryUsageModal'));
+const EntryUsageModal = lazyPart(() => import('./EntryUsageModal'));
 
 /**
  * The "Where used" button in an entry row (FR-8.14) together with its own dialog.

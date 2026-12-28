@@ -1,4 +1,4 @@
-import { Suspense, lazy, type JSX } from 'react';
+import { Suspense, type JSX } from 'react';
 import { Group, Skeleton, Stack, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -18,6 +18,7 @@ import {
   useProjectSheets,
   type ScopeEntry,
 } from './roleScope';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * Scopes of a user's roles in the access form (FR-6.14, D-214).
@@ -139,7 +140,7 @@ export function validityToSend(
 }
 
 /* Lazy chunk of the date field — as in `GroupAssignmentsPanel` (route budget). */
-const DateInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
+const DateInput = lazyPart(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
 
 /**
  * ✎ P-1201-OWNER-ROLE / -DEPUTY (AC-7): the term of each selected role — with the same fields and texts as for an AD group. Dates are

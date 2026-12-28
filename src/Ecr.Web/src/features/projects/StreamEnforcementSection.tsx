@@ -1,10 +1,11 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { t } from '@/shared/i18n';
 import type { ProjectSummary } from './projectYear';
 import { SettingRow } from './SettingRow';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /* The dialog is behind `import()` (route budget `D-132`): needed only after a click. */
-const StreamEnforcementDialog = lazy(async () => ({
+const StreamEnforcementDialog = lazyPart(async () => ({
   default: (await import('./StreamEnforcementDialog')).StreamEnforcementDialog,
 }));
 

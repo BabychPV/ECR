@@ -14,6 +14,10 @@ SELECT v.[Key], v.Lang, v.Val
     (N'registries.readers.failedTitle', N'kz', N'Өзгертілген мәндерді кім оқитынын тексеру мүмкін болмады'),
     (N'registries.readers.failed', N'ru', N'Формулы и скрипты могут читать эти значения и после сохранения дать другой результат. Нажмите «Сохранить» ещё раз, чтобы повторить проверку, или сохраните без неё.'),
     (N'registries.readers.failed', N'kz', N'Формулалар мен скрипттер бұл мәндерді оқып, сақталғаннан кейін басқа нәтиже беруі мүмкін. Тексеруді қайталау үшін «Сақтау» түймесін қайта басыңыз немесе онсыз сақтаңыз.'),
+    (N'registries.readers.notLoadedTitle', N'ru', N'Не удалось показать, кто читает изменённые значения'),
+    (N'registries.readers.notLoadedTitle', N'kz', N'Өзгертілген мәндерді кім оқитынын көрсету мүмкін болмады'),
+    (N'registries.readers.notLoaded', N'ru', N'Часть страницы со списком формул и скриптов не загрузилась. Ничего не сохранено, всё введённое на месте. Проверьте соединение и попробуйте ещё раз.'),
+    (N'registries.readers.notLoaded', N'kz', N'Беттің формулалар мен скрипттер тізімі бар бөлігі жүктелмеді. Ештеңе сақталған жоқ, енгізгеніңіз орнында. Байланысты тексеріп, қайталап көріңіз.'),
     (N'registries.readers.keepEditing', N'ru', N'Продолжить правку'),
     (N'registries.readers.keepEditing', N'kz', N'Өңдеуді жалғастыру'),
     (N'registries.readers.saveAnyway', N'ru', N'Всё равно сохранить'),
@@ -31,6 +35,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'registries.readers.namesHidden', N'en', N'Their names are shown to people who may change the definition of the registry. Ask one of them to check the formulas before you save.', 1),
     (N'registries.readers.failedTitle', N'en', N'It could not be checked who reads what you changed', 1),
     (N'registries.readers.failed', N'en', N'Formulas and scripts may read these values and give another result after the save. Press Save again to repeat the check, or save without it.', 1),
+    (N'registries.readers.notLoadedTitle', N'en', N'It could not be shown who reads what you changed', 1),
+    (N'registries.readers.notLoaded', N'en', N'The part of the page with the list of formulas and scripts was not loaded. Nothing is saved, and what you typed is still here. Check the connection and try again.', 1),
     (N'registries.readers.keepEditing', N'en', N'Keep editing', 1),
     (N'registries.readers.saveAnyway', N'en', N'Save anyway', 1)
        ) AS v ([Key], Lang, Val, Scope)

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState, type JSX } from 'react';
+import { Suspense, useEffect, useState, type JSX } from 'react';
 import { useMediaQuery } from '@mantine/hooks';
 import {
   Alert,
@@ -99,6 +99,7 @@ import { SheetOverview, VersionOverview } from '@/features/templates/ctor/Struct
 import { VersionStateLine } from '@/features/templates/ctor/VersionStateLine';
 import { VersionMoreMenu } from '@/features/templates/ctor/VersionMoreMenu';
 import { CtorIcon as Icon } from '@/features/templates/ctor/CtorIcon';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * Editors that open ONLY by an action — behind `import()`.
@@ -127,7 +128,7 @@ import { CtorIcon as Icon } from '@/features/templates/ctor/CtorIcon';
  * and deliberately NOT the one that caused the livelock in #295: there a single boundary wrapped 91
  * lazy grids (`SheetTables.tsx`).
  */
-const ColumnEditor = lazy(async () => ({
+const ColumnEditor = lazyPart(async () => ({
   default: (await import('@/features/templates/ColumnEditor')).ColumnEditor,
 }));
 
@@ -137,38 +138,38 @@ const ColumnEditor = lazy(async () => ({
  * (`D-132`, comment above `ColumnEditor`): it is mounted only inside its own
  * `<Modal>`, the chunk loads when the form is actually opened.
  */
-const HeaderFieldEditor = lazy(async () => ({
+const HeaderFieldEditor = lazyPart(async () => ({
   default: (await import('@/features/templates/HeaderFieldEditor')).HeaderFieldEditor,
 }));
 
-const SheetEditor = lazy(async () => ({
+const SheetEditor = lazyPart(async () => ({
   default: (await import('@/features/templates/SheetEditor')).SheetEditor,
 }));
 
-const TableEditor = lazy(async () => ({
+const TableEditor = lazyPart(async () => ({
   default: (await import('@/features/templates/TableEditor')).TableEditor,
 }));
 
-const RowEditor = lazy(async () => ({
+const RowEditor = lazyPart(async () => ({
   default: (await import('@/features/templates/RowEditor')).RowEditor,
 }));
 
-const FormulaEditor = lazy(async () => ({
+const FormulaEditor = lazyPart(async () => ({
   default: (await import('@/features/templates/FormulaEditor')).FormulaEditor,
 }));
 
-const ValidationRuleEditor = lazy(async () => ({
+const ValidationRuleEditor = lazyPart(async () => ({
   default: (await import('@/features/templates/ValidationRuleEditor')).ValidationRuleEditor,
 }));
 
 // ⚠ Two exports of one module — two `lazy`, but ONE chunk: both `import()`
 // point to the same path, and Rollup merges them into one file, and the
 // runtime into one load.
-const PeriodAccessRuleEditor = lazy(async () => ({
+const PeriodAccessRuleEditor = lazyPart(async () => ({
   default: (await import('@/features/templates/PeriodAccessRuleEditor')).PeriodAccessRuleEditor,
 }));
 
-const PeriodAccessRuleManager = lazy(async () => ({
+const PeriodAccessRuleManager = lazyPart(async () => ({
   default: (await import('@/features/templates/PeriodAccessRuleEditor')).PeriodAccessRuleManager,
 }));
 
@@ -177,11 +178,11 @@ const PeriodAccessRuleManager = lazy(async () => ({
  * above. Rules are read and stored on the server (`If-Match`,
  * `conditionalFormatApi.ts`).
  */
-const ConditionalFormatPanel = lazy(async () => ({
+const ConditionalFormatPanel = lazyPart(async () => ({
   default: (await import('@/features/templates/ConditionalFormatPanel')).ConditionalFormatPanel,
 }));
 
-const TemplateColumnUsage = lazy(async () => ({
+const TemplateColumnUsage = lazyPart(async () => ({
   default: (await import('@/features/templates/ColumnUsage')).TemplateColumnUsage,
 }));
 
@@ -201,15 +202,15 @@ const TemplateColumnUsage = lazy(async () => ({
  * a lazy chunk. The route is already near the `D-132` ceiling (250 KB), and `Tabs` and
  * tabs are needed only after the structure has arrived.
  */
-const TableWorkspace = lazy(async () => ({
+const TableWorkspace = lazyPart(async () => ({
   default: (await import('@/features/templates/ctor/TableWorkspace')).TableWorkspace,
 }));
 
-const ColumnGroupsDialog = lazy(async () => ({
+const ColumnGroupsDialog = lazyPart(async () => ({
   default: (await import('@/features/templates/ColumnGroupsDialog')).ColumnGroupsDialog,
 }));
 
-const PresentationEditor = lazy(async () => ({
+const PresentationEditor = lazyPart(async () => ({
   default: (await import('@/features/templates/PresentationEditor')).PresentationEditor,
 }));
 
@@ -217,7 +218,7 @@ const PresentationEditor = lazy(async () => ({
  * ✎ D-474: the version "Layout" — a lazy chunk, like the rest of the editors above: `Select` pulls in `Combobox`/`Popover`, and the route
  * is near the `D-132` ceiling. Shown only when the structure has already arrived, so the placeholder is `null`.
  */
-const TemplateLayoutControl = lazy(async () => ({
+const TemplateLayoutControl = lazyPart(async () => ({
   default: (await import('@/features/templates/TemplateLayoutControl')).TemplateLayoutControl,
 }));
 
@@ -245,8 +246,8 @@ const TemplateLayoutControl = lazy(async () => ({
  * (250 KB gzip), and a closed modal renders nothing — the chunk arrives while the person looks at the page.
  */
 const loadFormModal = () => import('@/shared/ui/FormModal');
-const LazyFormModal = lazy(async () => ({ default: (await loadFormModal()).FormModal }));
-const LazyDialogFooter = lazy(async () => ({ default: (await loadFormModal()).DialogFooter }));
+const LazyFormModal = lazyPart(async () => ({ default: (await loadFormModal()).FormModal }));
+const LazyDialogFooter = lazyPart(async () => ({ default: (await loadFormModal()).DialogFooter }));
 
 function FormModal(props: FormModalProps): JSX.Element {
   return (
@@ -257,7 +258,7 @@ function FormModal(props: FormModalProps): JSX.Element {
 }
 
 // Formula windows — via the same lazy shell chunk (ResizableModal takes Enter/"Discard?" from FormModal).
-const LazyResizableModal = lazy(async () => ({ default: (await import('@/shared/ui/ResizableModal')).ResizableModal }));
+const LazyResizableModal = lazyPart(async () => ({ default: (await import('@/shared/ui/ResizableModal')).ResizableModal }));
 
 function ResizableModal(props: ResizableModalProps): JSX.Element {
   return (
@@ -277,20 +278,20 @@ function DialogFooter(props: DialogFooterProps): JSX.Element {
 const loadReasonModal = () => import('@/shared/ui/ReasonModal');
 const loadConfirmModal = () => import('@/shared/ui/ConfirmModal');
 
-const ReasonModal = lazy(async () => ({ default: (await loadReasonModal()).ReasonModal }));
+const ReasonModal = lazyPart(async () => ({ default: (await loadReasonModal()).ReasonModal }));
 
-const ConfirmModal = lazy(async () => ({ default: (await loadConfirmModal()).ConfirmModal }));
+const ConfirmModal = lazyPart(async () => ({ default: (await loadConfirmModal()).ConfirmModal }));
 
-const TemplateVersionImpactNote = lazy(async () => ({
+const TemplateVersionImpactNote = lazyPart(async () => ({
   default: (await import('@/features/reportDatasets/TemplateVersionImpactNote')).TemplateVersionImpactNote,
 }));
-const TemplateConnectionsNote = lazy(async () => ({
+const TemplateConnectionsNote = lazyPart(async () => ({
   default: (await import('@/features/templates/TemplateConnections')).TemplateConnectionsNote,
 }));
-const TemplateConnectionsAnswer = lazy(async () => ({
+const TemplateConnectionsAnswer = lazyPart(async () => ({
   default: (await import('@/features/templates/TemplateConnections')).TemplateConnectionsAnswer,
 }));
-const PublishProblemsAlert = lazy(async () => ({
+const PublishProblemsAlert = lazyPart(async () => ({
   default: (await import('@/features/templates/PublishProblems')).PublishProblemsAlert,
 }));
 
@@ -300,7 +301,7 @@ const PublishProblemsAlert = lazy(async () => ({
  */
 const loadRowExclusionEditor = () => import('@/features/templates/ctor/RowExclusionEditor');
 
-const RowExclusionEditor = lazy(async () => ({ default: (await loadRowExclusionEditor()).RowExclusionEditor }));
+const RowExclusionEditor = lazyPart(async () => ({ default: (await loadRowExclusionEditor()).RowExclusionEditor }));
 
 /** Preloading dialog chunks; a failure is silent — `lazy` will try itself on open. */
 function preloadDialogs(): void {

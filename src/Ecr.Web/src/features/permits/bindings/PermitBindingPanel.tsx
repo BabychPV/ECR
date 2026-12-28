@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Badge, Button, Group, Skeleton, Text } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TemplateTable } from '@/features/templates/ctor/ctorModel';
@@ -15,10 +15,11 @@ import type { PermitBinding } from '../api/bindingsTypes';
 import { getPermitType } from '../api/typesApi';
 import { pickName } from '../typeEditor/dialogs/names';
 import { bindingsKey } from './bindingsKeys';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 // ⚠ Both are separate chunks (route budget `D-132`): the wizard and the preview are needed only after a user action.
-const BindingWizard = lazy(async () => ({ default: (await import('./BindingWizard')).BindingWizard }));
-const BindingPreview = lazy(async () => ({ default: (await import('./BindingPreview')).BindingPreview }));
+const BindingWizard = lazyPart(async () => ({ default: (await import('./BindingWizard')).BindingWizard }));
+const BindingPreview = lazyPart(async () => ({ default: (await import('./BindingPreview')).BindingPreview }));
 
 export interface PermitBindingPanelProps {
   readonly templateVersionId: number;

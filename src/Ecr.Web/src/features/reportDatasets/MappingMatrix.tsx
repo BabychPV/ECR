@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type JSX, type KeyboardEvent } from 'react';
+import { memo, Suspense, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type JSX, type KeyboardEvent } from 'react';
 import { ActionIcon, Box, Button, Checkbox, Group, Select, Stack, Table, Text, TextInput, UnstyledButton } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import type { RemovedNotice } from './ColumnBulkBar';
@@ -16,9 +16,10 @@ import {
 } from './draftModel';
 import { copyText, liveCells, pasteResult, rectangle, sameCell, toggleCell, type MapChange } from './matrixSelection';
 import { createValueStore, useStoreValue, type ValueStore } from './valueStore';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 // Bulk actions panel (with a confirmation dialog) — as a separate chunk: the editor route budget (D-132, 250 KB gzip).
-const ColumnBulkBar = lazy(async () => ({ default: (await import('./ColumnBulkBar')).ColumnBulkBar }));
+const ColumnBulkBar = lazyPart(async () => ({ default: (await import('./ColumnBulkBar')).ColumnBulkBar }));
 
 const ColumnKinds: readonly DatasetColumnKind[] = ['Text', 'Number', 'WideNumber', 'Date', 'Bool', 'Key'];
 const KindOptions = ColumnKinds.map((kind) => ({ value: kind, label: kind }));

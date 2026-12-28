@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState, type JSX } from 'react';
+import { Suspense, useMemo, useState, type JSX } from 'react';
 import {
   Badge,
   Group,
@@ -24,13 +24,14 @@ import { localized } from '@/shared/i18n/localized';
 import { can, useSession } from '@/shared/session/useSession';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { listStreams } from '../streamReads';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /*
  * ✎ integ-pi-wizard-inline-create: the "+ New …" forms are separate chunks, loaded only on click (route budget
  * ExternalCalculationsPage, D-132: the wizard is reachable from there too, via "Add input from PI").
  */
-const NewStreamInline = lazy(async () => ({ default: (await import('./NewStreamInline')).NewStreamInline }));
-const NewRegistryInline = lazy(async () => ({ default: (await import('./NewRegistryInline')).NewRegistryInline }));
+const NewStreamInline = lazyPart(async () => ({ default: (await import('./NewStreamInline')).NewStreamInline }));
+const NewRegistryInline = lazyPart(async () => ({ default: (await import('./NewRegistryInline')).NewRegistryInline }));
 import { columnWithRole, hasRole, roleLabel, type Destination, type WizardColumn } from './wizardModel';
 
 /** Cell target for one Value column (variant C). */

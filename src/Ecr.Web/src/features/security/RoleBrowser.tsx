@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Button, Checkbox, SegmentedControl } from '@mantine/core';
 import type { PermissionCatalogItem, RoleView } from '@/api/types';
 import { PermissionCaption } from '@/features/security/PermissionCaption';
@@ -16,18 +16,19 @@ import { Banner } from '@/shared/ui/Banner';
 import { useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 import './securityRoles.css';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * Role comparison — behind `import()`: opened rarely, and it is the largest
  * table of the screen (rights × roles). The roles tab shows a single
  * role by default, and every visitor should not pay for the matrix (`D-132`).
  */
-const RoleMatrix = lazy(async () => ({
+const RoleMatrix = lazyPart(async () => ({
   default: (await import('@/features/security/RoleMatrix')).RoleMatrix,
 }));
 
 /** Impact preview and saving — as a separate chunk: opened only after editing rights. */
-const RolePermissionsReview = lazy(async () => ({
+const RolePermissionsReview = lazyPart(async () => ({
   default: (await import('@/features/security/RolePermissionsReview')).RolePermissionsReview,
 }));
 

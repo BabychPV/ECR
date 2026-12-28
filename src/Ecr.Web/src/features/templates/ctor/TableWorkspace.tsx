@@ -1,4 +1,4 @@
-import { Suspense, lazy, type JSX, type ReactNode } from 'react';
+import { Suspense, type JSX, type ReactNode } from 'react';
 import { Button, Code, Group, Skeleton, Table, Tabs, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { listValidationRules, validationRulesKey } from '@/features/templates/validationRuleApi';
@@ -9,21 +9,22 @@ import { cellFormulasOf, formulasOf, type CtorTab, type FormulaTarget, type Loca
 import { FormulaManualOverrideToggle } from '@/features/templates/FormulaManualOverrideToggle';
 import { permitSheetBindingsEnabled } from '@/features/permits/permitFeatures';
 import { sheetNameOf, tableNameOf } from './CtorTree';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 // ⚠ Both tabs are separate chunks (the 250 KB route budget, `D-132`): the same module
 // is already lazy in the page dialogs, so no second code appears in the bundle.
-const ValidationRuleList = lazy(async () => ({
+const ValidationRuleList = lazyPart(async () => ({
   default: (await import('@/features/templates/ValidationRuleList')).ValidationRuleList,
 }));
-const TablePreview = lazy(async () => ({
+const TablePreview = lazyPart(async () => ({
   default: (await import('@/features/templates/TablePreview')).TablePreview,
 }));
 // The "Permit binding" tab (PM-11): a separate chunk, needed only by whoever opened it.
-const PermitBindingPanel = lazy(async () => ({
+const PermitBindingPanel = lazyPart(async () => ({
   default: (await import('@/features/permits/bindings/PermitBindingPanel')).PermitBindingPanel,
 }));
 // ✎ D-603 step 8: the "PI" tab is a separate chunk; the binding dialog inside is another, lazy one (`useBindingModal`).
-const TableBindingsPanel = lazy(async () => ({
+const TableBindingsPanel = lazyPart(async () => ({
   default: (await import('@/features/piBinding/TableBindingsPanel')).TableBindingsPanel,
 }));
 

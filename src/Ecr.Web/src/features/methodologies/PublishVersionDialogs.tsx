@@ -1,12 +1,13 @@
-import { lazy, Suspense, type JSX } from 'react';
+import { Suspense, type JSX } from 'react';
 import { Alert, Anchor, Button, Code, Skeleton, Stack, Table, Text, Textarea } from '@mantine/core';
 import type { MethodologyPublicationDiff } from '@/api/types';
 import { formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { ResizableModal } from '@/shared/ui/ResizableModal';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /** A1-02: the date field — behind `import()` (`D-132`), the same technique as `DocumentHeaderPanel`. */
-const DateOnlyInput = lazy(async () => ({
+const DateOnlyInput = lazyPart(async () => ({
   default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput,
 }));
 

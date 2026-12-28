@@ -1,0 +1,96 @@
+import { Component, lazy, useLayoutEffect, useRef, type ComponentProps, type ComponentType, type ErrorInfo, type JSX, type LazyExoticComponent, type ReactNode } from 'react';
+import { Alert, Button, Group, Stack, Text } from '@mantine/core';
+import { t } from '@/shared/i18n';
+
+/** What stands in the place of a part that was not loaded. */
+export interface NotLoadedProps<P> {
+  readonly onRetry: () => void;
+  /** The props the part would have got. */
+  readonly part: P;
+}
+
+/** The message in the place of the part: it comes to the person, who may have pressed a button far from it. */
+export function PartNotLoadedAlert({ title, text, onRetry, children }: {
+  readonly title?: string;
+  readonly text: string;
+  readonly onRetry: () => void;
+  readonly children?: ReactNode;
+}): JSX.Element {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => box.current?.scrollIntoView({ block: 'nearest' }), []);
+
+  return (
+    <Alert ref={box} color="statusWarning" title={title} data-part-not-loaded="">
+      <Stack gap="xs">
+        <Text size="sm">{text}</Text>
+        <Group gap="sm">
+          <Button variant="default" onClick={onRetry}>{t('common.partTryAgain')}</Button>
+          {children}
+        </Group>
+      </Stack>
+    </Alert>
+  );
+}
+
+function PartNotLoaded({ onRetry }: { readonly onRetry: () => void }): JSX.Element {
+  return <PartNotLoadedAlert text={t('common.partNotLoaded')} onRetry={onRetry} />;
+}
+
+/**
+ * `React.lazy` for a part INSIDE a form: a part that was not loaded says so in its own place and can be loaded again.
+ *
+ * ⛔ With a bare `lazy()` the failure goes up to the boundary of the route, the page is replaced by the error screen, and everything typed on it is
+ * lost. An error of the part itself, not of its loading, still goes there.
+ *
+ * ⚠ While it loads, the caller's `Suspense` shows its fallback, as with `lazy()`.
+ *
+ * @param NotLoaded What to show instead, if the common message is not enough.
+ */
+// ⚠ The signature of `React.lazy`: with anything narrower the props of the part are not inferred.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function lazyPart<T extends ComponentType<any>>(
+  load: () => Promise<{ default: T }>,
+  NotLoaded: ComponentType<NotLoadedProps<ComponentProps<T>>> = PartNotLoaded,
+): ComponentType<ComponentProps<T>> {
+  const failures = new Set<unknown>();
+  // `lazy()` keeps a failure for good: every new attempt needs a new one.
+  const attempt = (): LazyExoticComponent<T> =>
+    lazy(() =>
+      load().catch((error: unknown) => {
+        failures.add(error);
+        throw error;
+      }),
+    );
+  let next = attempt();
+
+  return class LazyPart extends Component<ComponentProps<T>, { readonly Part: LazyExoticComponent<T>; readonly thrown: { readonly error: unknown } | null }> {
+    override state = { Part: next, thrown: null as { readonly error: unknown } | null };
+
+    static getDerivedStateFromError(error: unknown): { thrown: { error: unknown } } {
+      return { thrown: { error } };
+    }
+
+    override componentDidCatch(error: unknown, info: ErrorInfo): void {
+      if (!failures.has(error)) return;
+      console.error('A part of the form was not loaded.', error, info.componentStack);
+      // The part opened anew (a dialog) does not start with the old failure.
+      if (next === this.state.Part) next = attempt();
+    }
+
+    readonly retry = (): void => {
+      if (next === this.state.Part) next = attempt();
+      this.setState({ Part: next, thrown: null });
+    };
+
+    override render(): ReactNode {
+      const { thrown } = this.state;
+      // `ComponentProps<T>` of an open `T` is not reduced by the compiler, so the types are said here.
+      const props = this.props as ComponentProps<T>;
+      const Part = this.state.Part as ComponentType<ComponentProps<T>>;
+      if (thrown === null) return <Part {...props} />;
+      if (!failures.has(thrown.error)) throw thrown.error;
+
+      return <NotLoaded onRetry={this.retry} part={props} />;
+    }
+  };
+}

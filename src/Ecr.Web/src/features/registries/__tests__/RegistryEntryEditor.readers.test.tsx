@@ -26,6 +26,14 @@ vi.mock('@/features/registries/systemRegistryCodes', async (importOriginal) => (
   useSystemRegistryCodes: () => ({ data: new Map(), isSuccess: true, isPending: false, error: null, refetch: () => undefined }),
 }));
 
+// The network of the parts inside the form.
+const network = vi.hoisted(() => ({ load: (): Promise<void> => Promise.resolve() }));
+vi.mock('@/shared/ui/lazyPart', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/shared/ui/lazyPart')>();
+  const lazyPart: typeof original.lazyPart = (load, NotLoaded) => original.lazyPart(() => network.load().then(load), NotLoaded);
+  return { ...original, lazyPart };
+});
+
 const answer = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -69,10 +77,39 @@ async function rename(): Promise<void> {
 }
 
 afterEach(() => {
+  network.load = () => Promise.resolve();
   vi.unstubAllGlobals();
 });
 
 describe('RegistryEntryEditor: who reads a changed value', () => {
+  // ⚠ First: the list is not loaded yet.
+  it('the list was not loaded: the form stays with what was typed, nothing can be saved past it, and the second try shows it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    network.load = () => Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
+    const net = serve({ total: 2, mayRead: 0, namesShown: false, items: [] });
+    await rename();
+
+    expect(await screen.findByText(/registries\.readers\.notLoaded⟧/)).toBeDefined();
+    const title = (): string => (screen.getByLabelText(/^Title/) as HTMLInputElement).value;
+    expect(title()).toBe('New title');
+    expect(screen.queryByRole('button', { name: /saveAnyway/ })).toBeNull();
+
+    // Still no network, then «Keep editing»: the question goes away, the value stays.
+    fireEvent.click(screen.getByRole('button', { name: /partTryAgain/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /registries\.readers\.keepEditing/ }));
+    await waitFor(() => expect(document.querySelector('[data-part-not-loaded]')).toBeNull());
+    expect(title()).toBe('New title');
+
+    fireEvent.click(screen.getByRole('button', { name: '⟦common.save⟧' }));
+    const again = await screen.findByRole('button', { name: /partTryAgain/ });
+    network.load = () => Promise.resolve();
+    fireEvent.click(again);
+    expect(await screen.findByRole('button', { name: /saveAnyway/ })).toBeDefined();
+    expect(title()).toBe('New title');
+    expect(net.posted).toHaveLength(0);
+    vi.restoreAllMocks();
+  });
+
   it('names the readers; the save waits for the answer', async () => {
     const net = serve({
       total: 1, mayRead: 0, namesShown: true,

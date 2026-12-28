@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { publishHeaderRow, useHeadSlot } from './header/headSlots';
 import { publishRequiredHeader } from './header/headSignals';
@@ -54,6 +54,7 @@ import {
   splitContractFields,
   type ContractKey,
 } from './contractSection';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * Document header: template-version fields together with the current values
@@ -117,7 +118,7 @@ const EmptyLookupEntries: readonly RegistryEntryDto[] = [];
  * inside it would mean the date is loaded together with the rest of the panel for
  * EVERY document — even one that has no date among its header fields
  * at all. */
-const DateInput = lazy(async () => {
+const DateInput = lazyPart(async () => {
   const module = await import('@/shared/dates/DateInputWithStyles');
 
   return { default: module.DateInput };

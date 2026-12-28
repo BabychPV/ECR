@@ -1,8 +1,9 @@
-import { lazy, Suspense, type JSX } from 'react';
+import { Suspense, type JSX } from 'react';
 import { Input, Skeleton } from '@mantine/core';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 // Date field — `@mantine/dates` together with its styles, only via `import()` (route budget, D-132; D15-09: not the native `type="date"`).
-const DateOnlyInput = lazy(async () => ({
+const DateOnlyInput = lazyPart(async () => ({
   default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput,
 }));
 

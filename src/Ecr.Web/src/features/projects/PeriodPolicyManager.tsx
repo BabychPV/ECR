@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Button, Group, Modal, Stack, Table, Text, TextInput, VisuallyHidden } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -27,9 +27,10 @@ import {
 } from './policyCalendarModel';
 import { fetchProjectTemplates, projectTemplatesKey, type ProjectTemplateDto } from './projectTemplatesApi';
 import { ruleKindHint, ruleKindOf, ruleLabel } from './windowModel';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /* ✎ project-window: the template rule editor is behind `import()`: needed only after a click on a lane. */
-const TemplateRuleEditor = lazy(async () => ({
+const TemplateRuleEditor = lazyPart(async () => ({
   default: (await import('./TemplateRuleEditor')).TemplateRuleEditor,
 }));
 

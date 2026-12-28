@@ -8,10 +8,7 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react';
  * mark into `aud.CellChange.IsOutOfWindow`, so the icon on the grid and the change-log row
  * say the same thing.
  *
- * ⛔ The module is NOT statically imported from the `DocumentPage` graph (`D-132`, the route
- * budget): `useCellPatch.ts` pulls it via `import()` only when the
- * response actually named such cells, and it is statically taken only by
- * `DocumentGrid` — which lives in the lazy grid chunk anyway.
+ * ⚠ Part of the grid's chunk: `DocumentGrid` reads it and `cellPatchRequest.ts` writes it, both by an ordinary import.
  *
  * ⚠ The marks of a slice are only added: an edit outside the window stays such after the
  * next save of the same cell. I20: a tab is open for days, so the slices written last are

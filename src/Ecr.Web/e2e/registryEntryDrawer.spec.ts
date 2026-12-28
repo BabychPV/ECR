@@ -254,6 +254,37 @@ test.describe('Шторка запису довідника: адреса, гл�
     await expect(grid).toBeVisible();
   });
 
+  test('registryEntryDrawer: the list of readers was not loaded - what is typed stays, «Try again» loads it', async ({ page }, info) => {
+    const data = seed;
+    if (data === null) throw new Error('beforeAll has made no data');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await signIn(page);
+    await page.goto(`/admin/registries/${data.registry}/entries?panel=entry-${String(data.entryId)}`);
+    await drawerOf(page, data).getByRole('button', { name: 'Edit', exact: true }).click({ timeout: 30_000 });
+    const editor = page.getByRole('dialog', { name: 'Edit', exact: true });
+    const input = editor.getByRole('textbox', { name: new RegExp(`^${FieldName}`) });
+    await expect(input).toHaveValue(data.note, { timeout: 15_000 });
+
+    // The question is always asked when it could not be checked who reads the value.
+    await page.route(/\/value-readers/, (route) => route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"title":"Failed","status":500,"errorCode":"ECR-SYS-0500"}' }));
+    const chunk = /\/assets\/ValueReadersAlert-[^/]+\.js/;
+    await page.route(chunk, (route) => route.abort('failed'));
+    await input.fill('typed and not saved');
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+
+    await expect(editor.locator('[data-part-not-loaded]')).toBeVisible({ timeout: 15_000 });
+    await expect(input).toHaveValue('typed and not saved');
+    await expect(editor.getByRole('button', { name: 'Save anyway' })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('readers-not-loaded.png') });
+
+    // ⚠ Only a browser can say it: `import()` of a file that failed once reads it again.
+    await page.unroute(chunk);
+    await editor.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect(editor.locator('[data-value-readers]')).toBeVisible({ timeout: 15_000 });
+    await expect(input).toHaveValue('typed and not saved');
+    expect(noteOf(await readRow(page.request, data)), 'nothing was saved').toBe(data.note);
+  });
+
   test('правка поля в шторці: нове значення в шторці й після перезавантаження, потім повертається', async ({ page }) => {
     const data = seed;
     if (data === null) throw new Error('beforeAll не завів дані');

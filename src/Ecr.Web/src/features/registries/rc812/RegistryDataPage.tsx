@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { Anchor, Button, Group, Stack, Text, TextInput, VisuallyHidden } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -50,13 +50,10 @@ import {
   type RegistryField,
   type RowDraft,
 } from './rowModel';
+import { ReadersQuestionAlert } from '@/features/registries/readers/ReadersQuestionAlert';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
-/** F158: the question is rare, so it is not in the chunk of the route. */
-const ValueReadersAlert = lazy(async () => ({
-  default: (await import('@/features/registries/readers/ValueReadersAlert')).ValueReadersAlert,
-}));
-
-const DateInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
+const DateInput = lazyPart(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
 
 /**
  * The record drawer — as a separate chunk (`D-132`): it opens on click/Enter on a row, and pulled into the route
@@ -72,7 +69,7 @@ interface CutPaste {
   readonly text: string;
   readonly part: ListPart;
 }
-const EntryDrawer = lazy(async () => ({ default: (await loadEntryDrawer()).EntryDrawer }));
+const EntryDrawer = lazyPart(async () => ({ default: (await loadEntryDrawer()).EntryDrawer }));
 
 /** Pause before the live `dryRun` check (§8.4). */
 export const LiveCheckDelayMs = 600;
@@ -449,11 +446,7 @@ export function RegistryDataPage(): JSX.Element {
         />
       )}
 
-      {checked.question !== null && (
-        <Suspense fallback={null}>
-          <ValueReadersAlert question={checked.question} />
-        </Suspense>
-      )}
+      <ReadersQuestionAlert question={checked.question} />
 
       {gasMissing ? (
         // The gas composition registry does not exist yet: the "managed by the Gas composition page" strip above already explains what to do.

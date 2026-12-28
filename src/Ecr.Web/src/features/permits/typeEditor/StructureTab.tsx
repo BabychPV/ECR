@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Button, Code, Menu } from '@mantine/core';
 import { useSearchParams } from 'react-router-dom';
 import { t } from '@/shared/i18n';
@@ -17,10 +17,11 @@ import { sameCode } from './header/headerRoles';
 import { StructureTree } from './StructureTree';
 import { UnderTheHood } from './UnderTheHood';
 import './typeEditor.css';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
-const ColumnInspector = lazy(() => import('./ColumnInspector').then((module) => ({ default: module.ColumnInspector })));
+const ColumnInspector = lazyPart(() => import('./ColumnInspector').then((module) => ({ default: module.ColumnInspector })));
 
-const HeaderPanel = lazy(() => import('./header/HeaderPanel').then((module) => ({ default: module.HeaderPanel })));
+const HeaderPanel = lazyPart(() => import('./header/HeaderPanel').then((module) => ({ default: module.HeaderPanel })));
 
 const MaxProblemsShown = 5;
 

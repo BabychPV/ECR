@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { Suspense, useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { Alert, Badge, Box, Button, Card, Group, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
@@ -40,29 +40,30 @@ import { MappingMatrix, sourceTitle } from '@/features/reportDatasets/MappingMat
 import { liveCells, type MapChange } from '@/features/reportDatasets/matrixSelection';
 import { useMatrixSpec } from '@/features/reportDatasets/useMatrixSpec';
 import { useDatasetEditor } from '@/features/reportDatasets/useDatasetEditor';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 // ⚠ Route budget (D-132, 250 KB gzip): everything not needed for the editor's first screen - the cards under the matrix and
 // dialogs - as separate chunks. A static import of these five gave 260.7 KB.
 // The cell editor appears only after clicking a cell - also as a separate chunk.
-const MappingCellEditor = lazy(async () => ({
+const MappingCellEditor = lazyPart(async () => ({
   default: (await import('@/features/reportDatasets/MappingCellEditor')).MappingCellEditor,
 }));
-const CheckResult = lazy(async () => ({ default: (await import('@/features/reportDatasets/CheckResult')).CheckResult }));
-const CoverageCard = lazy(async () => ({ default: (await import('@/features/reportDatasets/CoverageCard')).CoverageCard }));
-const DatasetContractDialog = lazy(async () => ({
+const CheckResult = lazyPart(async () => ({ default: (await import('@/features/reportDatasets/CheckResult')).CheckResult }));
+const CoverageCard = lazyPart(async () => ({ default: (await import('@/features/reportDatasets/CoverageCard')).CoverageCard }));
+const DatasetContractDialog = lazyPart(async () => ({
   default: (await import('@/features/reportDatasets/DatasetContractDialog')).DatasetContractDialog,
 }));
-const DatasetPreviewPanel = lazy(async () => ({
+const DatasetPreviewPanel = lazyPart(async () => ({
   default: (await import('@/features/reportDatasets/DatasetPreviewPanel')).DatasetPreviewPanel,
 }));
-const PublishDatasetDialog = lazy(async () => ({
+const PublishDatasetDialog = lazyPart(async () => ({
   default: (await import('@/features/reportDatasets/PublishDatasetDialog')).PublishDatasetDialog,
 }));
-const RevisionsCard = lazy(async () => ({ default: (await import('@/features/reportDatasets/RevisionsCard')).RevisionsCard }));
+const RevisionsCard = lazyPart(async () => ({ default: (await import('@/features/reportDatasets/RevisionsCard')).RevisionsCard }));
 // The sources panel (timeline, connection dialogs) - as a separate chunk: route budget D-132.
-const SourcesPanel = lazy(async () => ({ default: (await import('@/features/reportDatasets/SourcesPanel')).SourcesPanel }));
+const SourcesPanel = lazyPart(async () => ({ default: (await import('@/features/reportDatasets/SourcesPanel')).SourcesPanel }));
 // PI-FLOW-B (D-600): "Show chain" - a dialog on click, as a separate chunk.
-const ColumnChainModal = lazy(async () => ({
+const ColumnChainModal = lazyPart(async () => ({
   default: (await import('@/features/reportDatasets/ColumnChainModal')).ColumnChainModal,
 }));
 

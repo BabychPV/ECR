@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Alert, Box, Button, Fieldset, Group, Modal, Skeleton, Stack, Text, TextInput } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
@@ -24,19 +24,16 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { isExternalRegistry, isGasCompositionRegistryCode } from './externalRegistry';
 import { useSaveWithReaders } from './readers/useSaveWithReaders';
 import { useSystemRegistryCodes } from './systemRegistryCodes';
+import { ReadersQuestionAlert } from '@/features/registries/readers/ReadersQuestionAlert';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 // ✎ D-132: `isExternalRegistry` is in `./externalRegistry`, so the registry data page does not pull the entry editor
 // into the route chunk for the sake of one check. The re-export is for existing imports.
 export { isExternalRegistry };
 
 /** A1-02: the date field is behind `import()` (`D-132`), the same technique as `DocumentHeaderPanel`. */
-const DateOnlyInput = lazy(async () => ({
+const DateOnlyInput = lazyPart(async () => ({
   default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput,
-}));
-
-/** F158: the question is rare, so it is not in the chunk of the route (`D-132`). */
-const ValueReadersAlert = lazy(async () => ({
-  default: (await import('@/features/registries/readers/ValueReadersAlert')).ValueReadersAlert,
 }));
 
 type RegistryEntryDetailDto = components['schemas']['RegistryEntryDetailDto'];
@@ -342,11 +339,7 @@ function EntryForm({
         </Stack>
       )}
 
-      {checked.question !== null && (
-        <Suspense fallback={null}>
-          <ValueReadersAlert question={checked.question} />
-        </Suspense>
-      )}
+      <ReadersQuestionAlert question={checked.question} />
 
       <Group justify="flex-end" mt="md">
         <Button variant="default" onClick={onClose}>

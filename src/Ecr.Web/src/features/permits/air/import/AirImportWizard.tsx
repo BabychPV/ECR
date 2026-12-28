@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { Button, FileButton, Skeleton, Text, Title } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -50,9 +50,10 @@ import {
 } from './importModel';
 import { getImportProfile } from '../airApi';
 import { useAirColumnNames } from './fieldLabels';
+import { lazyPart } from '@/shared/ui/lazyPart';
 // «Mapping» (header rows, added columns, rules editor, profile form) is its own chunk: the page stays within the client
 // budget, and the step is only needed after the file is analysed.
-const MappingStep = lazy(() => import('./MappingStep').then((module) => ({ default: module.MappingStep })));
+const MappingStep = lazyPart(() => import('./MappingStep').then((module) => ({ default: module.MappingStep })));
 import { PreviewStep } from './PreviewStep';
 import '../air.css';
 

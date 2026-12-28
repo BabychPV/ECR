@@ -1,4 +1,4 @@
-import { Suspense, lazy, useRef, useState, type JSX, type KeyboardEvent } from 'react';
+import { Suspense, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import { Select, TextInput } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { formatDateOnly, parseDateOnly } from '@/shared/format';
@@ -6,12 +6,13 @@ import { t } from '@/shared/i18n';
 import { lookupLabel, useLookupOptions, useUnits } from './data';
 import { truncatedOption } from '@/shared/ui/truncatedOption';
 import type { RegistryField } from './rowModel';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * The date field — behind `import()`, as on `PeriodsPage`: `@mantine/dates` pulls `dayjs`, and not everyone
  * who opened the registry edits a date.
  */
-const DateInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
+const DateInput = lazyPart(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
 
 /** Where to go after confirming: `Enter` — down, `Tab` — right/left. */
 export type CommitMove = 'down' | 'right' | 'left' | 'none';
