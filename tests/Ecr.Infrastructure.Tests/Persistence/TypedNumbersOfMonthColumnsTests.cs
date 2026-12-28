@@ -5,7 +5,9 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using NSubstitute;
 using Xunit;
 
@@ -20,8 +22,13 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
 {
     private static readonly DateTime At = new(2026, 11, 3, 0, 0, 0, DateTimeKind.Utc);
 
-    /// <summary>Twelve calls for one month each read about as much as one call for the year, and mark the same numbers.</summary>
-    /// <remarks>Mutation: read the journal of the whole year for a month column.</remarks>
+    /// <summary>
+    /// Twelve calls for one month each read about as much as one call for the year, and mark the same numbers. A mark is looked for by its cell,
+    /// not among all marks of the month, those of other documents too.
+    /// </summary>
+    /// <remarks>
+    /// Mutations: read the journal of the whole year for a month column; look for a mark without naming the key.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -36,7 +43,8 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
             _ = await builder.AddPeriodInstanceAsync(doc, new PeriodKey(202600 + month));
         }
 
-        await using var db = builder.CreateContext();
+        var recorder = new PlanRecorder();
+        await using var db = sql.CreateContext(recorder);
         await db.Database.OpenConnectionAsync();
         db.Database.SetCommandTimeout(300);
         var user = await CellSourceBindingTestKit.AnyUserIdAsync(db);
@@ -66,6 +74,19 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
              CROSS JOIN (VALUES (1), (2), (3)) AS e (N)
              WHERE i.DocumentId = {doc.DocumentId};
             """);
+
+        // First, while the table of the marks is as small as it gets here: this is when the server took the other index.
+        List<PlanStep> steps;
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            steps = [.. (await StepsOfMarchAsync(db, recorder, transaction, doc.ProjectId)).Where(s => s.Table == "CellFormulaOverride")];
+            await transaction.RollbackAsync();
+        }
+
+        Assert.True(steps.Count(s => s.Lookups >= rows) >= 2, "The look before the marks and that at their insert:\n" + string.Join('\n', steps));
+        Assert.True(
+            steps.TrueForAll(s => s is { Index: "PK_CellFormulaOverride", SoughtBy: "ColumnDefId, PeriodKey, TableRowId" }),
+            "A mark is looked for by something else than its cell:\n" + string.Join('\n', steps));
 
         var year = await PriceAsync([(202601, 202612)]);
         var months = await PriceAsync([.. Enumerable.Range(202601, 12).Select(m => (m, m))]);
@@ -166,6 +187,66 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
         Assert.True(await MarkedAsync(builder, db, doc, february, numberIn: 1, rows, february, typedIn: 1));
     }
 
+    /// <summary>
+    /// The marks of a returned month read the tables of the documents of that project only: 6,000 tables of other documents, 500 in each month, add none.
+    /// </summary>
+    /// <remarks>Mutation: ask for the tables of the month first and for their project after.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "H14")]
+    public async Task The_tables_of_other_documents_in_the_month_are_not_read()
+    {
+        var (builder, doc, rows) = await YearTableAsync();
+        var other = await builder.BuildAsync(202601, columnCount: 1, rowCount: 1);
+        var recorder = new PlanRecorder();
+        await using var db = sql.CreateContext(recorder);
+        await ArrangeNumberAsync(db, doc, doc.MonthColumnDefIds[2], numberIn: 3, rows, doc.MonthColumnDefIds[2], typedIn: 3);
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var alone = await TablesReadAsync();
+        await db.Database.ExecuteSqlAsync($"""
+            DECLARE @added TABLE (Id bigint NOT NULL);
+            INSERT INTO doc.Document (ProjectId, BusinessKey, NameL10n, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+            OUTPUT inserted.Id INTO @added (Id)
+            SELECT d.ProjectId, LEFT(CONVERT(nvarchar(36), NEWID()), 30), d.NameL10n, d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, d.TemplateId
+              FROM doc.Document AS d
+             CROSS JOIN (SELECT TOP (500) 1 AS One FROM sys.all_columns) AS n
+             WHERE d.Id = {other.DocumentId};
+            INSERT doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+            SELECT 202600 + m.N, NEXT VALUE FOR doc.TableInstanceSeq, a.Id, {other.TableDefId}, SYSUTCDATETIME(), SYSUTCDATETIME()
+              FROM @added AS a
+             CROSS JOIN (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS m (N);
+            """);
+        var beside = await TablesReadAsync();
+        await transaction.RollbackAsync();
+
+        // The project has one table in March. Among a few tables the server may read them all, it costs the same; among 6,000 no step may.
+        Assert.True(
+            beside.Exists(s => s.Rows > 0) && beside.TrueForAll(s => s.Rows <= 1),
+            $"tables read alone\n{string.Join('\n', alone)}\nbeside 6,000 of others\n{string.Join('\n', beside)}");
+
+        async Task<List<PlanStep>> TablesReadAsync()
+            => [.. (await StepsOfMarchAsync(db, recorder, transaction, doc.ProjectId)).Where(s => s.Table == "TableInstance")];
+    }
+
+    /// <summary>The seeks and scans of the marks of March, from the actual plans of its commands. The transaction is left as it was.</summary>
+    private static async Task<List<PlanStep>> StepsOfMarchAsync(EcrDbContext db, PlanRecorder recorder, IDbContextTransaction transaction, int projectId)
+    {
+        // A savepoint is gone once the transaction was rolled back to it.
+        await transaction.CreateSavepointAsync("recorded");
+        recorder.Commands.Clear();
+        recorder.IsOn = true;
+        await new FieldMapConversionStore(db, Router()).KeepHumanCellsOfReturnedMonthsAsync(projectId, 202603, 202603, At, CancellationToken.None);
+        recorder.IsOn = false;
+        await transaction.RollbackToSavepointAsync("recorded");
+
+        await transaction.CreateSavepointAsync("replayed");
+        var steps = await PlanStep.ReplayAsync((SqlConnection)db.Database.GetDbConnection(), (SqlTransaction)transaction.GetDbTransaction(), recorder);
+        await transaction.RollbackToSavepointAsync("replayed");
+        return steps;
+    }
+
     /// <summary>A table with a column for each of the first five months and one for the year, with a copy in January, March and May.</summary>
     private async Task<(TestDocumentBuilder Builder, TestDocument Doc, Dictionary<int, long> Rows)> YearTableAsync()
     {
@@ -184,6 +265,17 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
     private static async Task<bool> MarkedAsync(
         TestDocumentBuilder builder, EcrDbContext db, TestDocument doc, int column, int numberIn, Dictionary<int, long> rows, int former, int typedIn)
     {
+        var month = await ArrangeNumberAsync(db, doc, column, numberIn, rows, former, typedIn);
+
+        await using var own = builder.CreateContext();
+        await new FieldMapConversionStore(own, Router()).KeepHumanCellsOfReturnedMonthsAsync(doc.ProjectId, month, month, At, CancellationToken.None);
+        return await own.CellFormulaOverrides.AnyAsync(o => o.TableRowId == rows[numberIn] && o.ColumnDefId == column);
+    }
+
+    /// <summary>A connected cell with a number whose entry stands under the former column; answers its month.</summary>
+    private static async Task<int> ArrangeNumberAsync(
+        EcrDbContext db, TestDocument doc, int column, int numberIn, Dictionary<int, long> rows, int former, int typedIn)
+    {
         var user = await CellSourceBindingTestKit.AnyUserIdAsync(db);
         var rowKey = await CellSourceBindingTestKit.RowKeyAsync(db, doc, 0);
         _ = await CellSourceBindingTestKit.BindAsync(db, doc, column, rowKey);
@@ -196,10 +288,7 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
             VALUES ({new DateTime(2026, 11, 2, 1, 0, 0, DateTimeKind.Utc)}, {202600 + typedIn}, {doc.DocumentId}, {rows[typedIn]}, {rowKey}, {former},
                     NULL, N'9', {user}, N'UserEdit', 0, 0)
             """);
-
-        await using var own = builder.CreateContext();
-        await new FieldMapConversionStore(own, Router()).KeepHumanCellsOfReturnedMonthsAsync(doc.ProjectId, month, month, At, CancellationToken.None);
-        return await own.CellFormulaOverrides.AnyAsync(o => o.TableRowId == rows[numberIn] && o.ColumnDefId == column);
+        return month;
     }
 
     private static IMonthColumnRouter Router()

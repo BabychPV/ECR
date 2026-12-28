@@ -152,13 +152,14 @@ public sealed class SourceDocumentCompositionYearRangeTests(SqlServerFixture sql
     }
 
     /// <summary>
-    /// Ceiling: logical reads of every statement with 1 and 10 other documents of the project (each 20 tables x 12 months) and with
-    /// 3 000 and 6 000 tables of other templates.
+    /// Every statement looks up and reads exactly as many rows with 1, 10 and 100 other documents of the project (each 20 tables x 12 months)
+    /// and with 3 000 and 6 000 tables of other templates.
     /// </summary>
     /// <remarks>
     /// The catalogue starts large on purpose (39 000 columns; a live copy has about 150 000): in a nearly empty one a scan is cheaper
     /// than a seek, and the reads would show the size of the test database, not the shape of the statement.
-    /// Both sizes have the same index depth.
+    /// Rows and lookups are compared, not pages: an index that gets one more level, or a range that crosses a page, costs a page more for the same rows.
+    /// One row of another document is already red.
     /// </remarks>
     [Fact]
     public async Task Reads_do_not_grow_with_other_documents_and_templates()
@@ -184,10 +185,19 @@ public sealed class SourceDocumentCompositionYearRangeTests(SqlServerFixture sql
             await world.CloneTablesAsync(other, 3000);
             await world.AddConsumersAsync(s, other, tables, 9);
             var ten = await world.ReadsAsync(s);
+            await world.AddConsumersAsync(s, other, tables, 90);
+            var hundred = await world.ReadsAsync(s);
 
-            var report = string.Join('\n', one.Zip(ten, (x, y) => $"{x.Reads} -> {y.Reads}  {x.Statement}  scans: [{x.Scans}] -> [{y.Scans}]"));
-            Assert.Equal(one.Select(x => x.Statement), ten.Select(y => y.Statement));
-            Assert.True(one.Zip(ten).All(x => x.Second.Reads <= x.First.Reads * 1.1), "Reads with 1 -> 10 other documents:\n" + report);
+            var report = string.Join('\n', one.Zip(ten, hundred).Select(x =>
+                $"{x.First.Statement}: rows {x.First.Rows} -> {x.Second.Rows} -> {x.Third.Rows}, lookups {x.First.Lookups} -> {x.Second.Lookups} -> {x.Third.Lookups}, "
+                + $"pages {x.First.Reads} -> {x.Second.Reads} -> {x.Third.Reads}, scans [{x.First.Scans}] -> [{x.Second.Scans}] -> [{x.Third.Scans}]"));
+            Assert.Contains(one, x => x.Rows > 0);
+            foreach (var more in new[] { ten, hundred })
+            {
+                Assert.True(
+                    one.Select(x => (x.Statement, x.Rows, x.Lookups)).SequenceEqual(more.Select(x => (x.Statement, x.Rows, x.Lookups))),
+                    "With 1 -> 10 -> 100 other documents:\n" + report);
+            }
         }
         finally
         {
@@ -381,8 +391,8 @@ public sealed class SourceDocumentCompositionYearRangeTests(SqlServerFixture sql
         => new SourceDocumentCompositionReader(db, EmptyResults(), s.TemplateCode, cache)
             .ReadCompositionAsync(approvedOnly: false, CancellationToken.None, s.Shape.ProjectId, years);
 
-    /// <summary>A statement of the warm read, its logical reads and the tables its plan scans.</summary>
-    private sealed record StatementReads(string Statement, long Reads, string Scans);
+    /// <summary>A statement of the warm read, its logical reads, the tables its plan scans, the rows it read there and how often it looked.</summary>
+    private sealed record StatementReads(string Statement, long Reads, string Scans, long Rows, long Lookups);
 
     /// <summary>
     /// The statements of a warm read of one year, replayed with their parameters on plans compiled for the present size of the tables
@@ -415,7 +425,7 @@ public sealed class SourceDocumentCompositionYearRangeTests(SqlServerFixture sql
             await using var command = connection.CreateCommand();
             command.Parameters.AddRange(parameters);
             command.CommandText = "SET STATISTICS XML ON;\n" + text + "\nSET STATISTICS XML OFF;";
-            var scans = await ScansAsync(command);
+            var (scans, rows, lookups) = await AccessAsync(command);
 
             command.CommandText = "SET STATISTICS IO ON;\n" + text + "\nSET STATISTICS IO OFF;";
             await command.ExecuteNonQueryAsync();
@@ -428,31 +438,47 @@ public sealed class SourceDocumentCompositionYearRangeTests(SqlServerFixture sql
             Assert.NotEmpty(reads);
             var tables = Regex.Matches(text, @"(?:FROM|JOIN) \[?(?:doc|cfg|calc|wf)\]?\.\[?(\w+)", RegexOptions.None, TimeSpan.FromSeconds(5))
                 .Select(m => m.Groups[1].Value).Distinct();
-            found.Add(new StatementReads(string.Join('+', tables), reads.Sum(), scans));
+            found.Add(new StatementReads(string.Join('+', tables), reads.Sum(), scans, rows, lookups));
         }
 
         return found;
     }
 
-    private static async Task<string> ScansAsync(SqlCommand command)
+    private static async Task<(string Scans, long Rows, long Lookups)> AccessAsync(SqlCommand command)
     {
+        XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
         var scans = new SortedSet<string>(StringComparer.Ordinal);
+        var (rows, lookups) = (0L, 0L);
         await using var reader = await command.ExecuteReaderAsync();
         do
         {
             while (await reader.ReadAsync())
             {
-                if (reader.FieldCount == 1 && reader.GetValue(0) is string xml && xml.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
+                if (reader.FieldCount != 1 || reader.GetValue(0) is not string xml || !xml.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
                 {
-                    XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
-                    scans.UnionWith(XDocument.Parse(xml).Descendants(ns + "RelOp")
-                        .Where(o => o.Attribute("PhysicalOp")!.Value.EndsWith("Index Scan", StringComparison.Ordinal))
-                        .Select(o => o.Descendants(ns + "Object").First().Attribute("Table")!.Value));
+                    continue;
+                }
+
+                foreach (var step in XDocument.Parse(xml).Descendants(ns + "RelOp"))
+                {
+                    var kind = step.Attribute("PhysicalOp")!.Value;
+                    if (kind.EndsWith("Index Scan", StringComparison.Ordinal))
+                    {
+                        scans.Add(step.Descendants(ns + "Object").First().Attribute("Table")!.Value);
+                    }
+                    else if (!kind.EndsWith("Index Seek", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var threads = step.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread").ToList();
+                    rows += threads.Sum(t => Math.Max((long?)t.Attribute("ActualRowsRead") ?? 0, (long?)t.Attribute("ActualRows") ?? 0));
+                    lookups += threads.Sum(t => (long?)t.Attribute("ActualExecutions") ?? 0);
                 }
             }
         }
         while (await reader.NextResultAsync());
-        return string.Join(',', scans);
+        return (string.Join(',', scans), rows, lookups);
     }
 
     private sealed class Recorder : DbCommandInterceptor

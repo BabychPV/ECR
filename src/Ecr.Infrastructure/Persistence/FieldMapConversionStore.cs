@@ -122,7 +122,7 @@ public sealed partial class FieldMapConversionStore(
          INNER LOOP JOIN doc.CellValue AS v
             ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = a.ColumnDefId
            AND v.IsEmpty = 0 AND v.IsCalculated = 0
-          LEFT JOIN doc.CellFormulaOverride AS o
+          LEFT JOIN doc.CellFormulaOverride AS o WITH ({ByCell})
             ON o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = a.ColumnDefId
         OPTION (RECOMPILE);
 
@@ -143,7 +143,7 @@ public sealed partial class FieldMapConversionStore(
                   JOIN doc.TableInstance AS i
                     ON i.DocumentId = f.DocumentId AND i.TableDefId = f.TableDefId AND i.SheetCopyId IS NULL
                    AND i.PeriodKey BETWEEN f.FromKey AND f.ToKey
-                  JOIN doc.TableRow AS r
+                  JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
                     ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = f.RowKey
                   JOIN aud.CellChange AS c ON c.DocumentId = f.DocumentId AND c.TableRowId = r.Id
                   JOIN cfg.ColumnDef AS known ON known.Id = c.ColumnDefId
@@ -189,6 +189,12 @@ public sealed partial class FieldMapConversionStore(
          WHERE m.Place BETWEEN @from AND @from + @portion - 1
         """;
 
+    /// <summary>
+    /// ⛔ The key is named: left to choose, the server took <c>IX_CellFormulaOverride_Instance (PeriodKey, TableInstanceId)</c> by the month alone, read all marks
+    /// of the month, those of other documents too, for each cell.
+    /// </summary>
+    private const string ByCell = "FORCESEEK (PK_CellFormulaOverride (PeriodKey, TableRowId, ColumnDefId))";
+
     private const string SameMarkSql = "o.PeriodKey = m.PeriodKey AND o.TableRowId = m.TableRowId AND o.ColumnDefId = m.ColumnDefId";
 
     /// <summary>Marks them as manual values instead of PI, those that have no mark yet; answers how many numbers stay for each binding.</summary>
@@ -217,11 +223,11 @@ public sealed partial class FieldMapConversionStore(
         BEGIN
             IF @@TRANCOUNT = 0
                 {InsertMarksSql}
-                   AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o WITH (UPDLOCK, HOLDLOCK, ROWLOCK, FORCESEEK) WHERE {SameMarkSql})
+                   AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o WITH (UPDLOCK, HOLDLOCK, ROWLOCK, {ByCell}) WHERE {SameMarkSql})
                  ORDER BY m.Place;
             ELSE
                 {InsertMarksSql}
-                   AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o WITH (UPDLOCK, ROWLOCK, FORCESEEK) WHERE {SameMarkSql})
+                   AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o WITH (UPDLOCK, ROWLOCK, {ByCell}) WHERE {SameMarkSql})
                  ORDER BY m.Place;
             IF @@ERROR <> 0 BREAK;
             SET @from += @portion;
@@ -356,14 +362,11 @@ public sealed partial class FieldMapConversionStore(
     /// <inheritdoc />
     public async Task KeepHumanCellsOfReturnedMonthsAsync(int? projectId, int fromPeriodKey, int toPeriodKey, DateTime at, CancellationToken ct)
     {
-        var originals = db.TableInstances.AsNoTracking().OriginalOnly()
-            .Where(i => i.PeriodKeyValue >= fromPeriodKey && i.PeriodKeyValue <= toPeriodKey);
-        if (projectId is { } project)
-        {
-            originals = originals.Where(i => db.Documents.Any(d => d.Id == i.DocumentId && d.ProjectId == project));
-        }
-
-        var tables = await originals.Select(i => i.TableDefId).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        var tables = projectId is { } project
+            ? (await TablesOfProjectAsync(project, fromPeriodKey, toPeriodKey, ct).ConfigureAwait(false)).ConvertAll(t => t.TableDefId)
+            : await db.TableInstances.AsNoTracking().OriginalOnly()
+                .Where(i => i.PeriodKeyValue >= fromPeriodKey && i.PeriodKeyValue <= toPeriodKey)
+                .Select(i => i.TableDefId).Distinct().ToListAsync(ct).ConfigureAwait(false);
         if (tables.Count == 0)
         {
             return;
@@ -397,6 +400,25 @@ public sealed partial class FieldMapConversionStore(
             db.Database.SetCommandTimeout(previousTimeout);
         }
     }
+
+    /// <summary>
+    /// The tables a project has in these months, not of sheet copies, each with a document of it: from its documents to their tables, by the key for each month.
+    /// The months are counted out and not taken from the calendar: a table may stand in a month the calendar has no more.
+    /// </summary>
+    private Task<List<TableOfProject>> TablesOfProjectAsync(int projectId, int fromPeriodKey, int toPeriodKey, CancellationToken ct)
+        => db.Database.SqlQuery<TableOfProject>($"""
+                SELECT i.TableDefId, MIN(i.DocumentId) AS DocumentId
+                  FROM doc.Document AS d
+                 CROSS JOIN OPENJSON({JsonSerializer.Serialize(Enumerable.Range(fromPeriodKey, Math.Max(0, toPeriodKey - fromPeriodKey + 1)))}) WITH (PeriodKey int '$') AS m
+                 INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                    ON i.PeriodKey = m.PeriodKey AND i.DocumentId = d.Id
+                 WHERE d.ProjectId = {projectId} AND i.SheetCopyId IS NULL
+                 GROUP BY i.TableDefId
+                """)
+            .ToListAsync(ct);
+
+    /// <summary>A line of <see cref="TablesOfProjectAsync"/>.</summary>
+    internal sealed record TableOfProject(int TableDefId, long DocumentId);
 
     /// <summary>
     /// The month columns whose numbers stand in a month outside of the range, so none of their cells is looked for: a return that goes month by month
@@ -457,7 +479,7 @@ public sealed partial class FieldMapConversionStore(
     private async Task<Dictionary<int, int>> KeepAsync(
         IReadOnlyCollection<ConvertedCellTarget> cells, string reason, int? userId, DateTime at, (int From, int To, int? ProjectId)? range, CancellationToken ct)
     {
-        var renamed = await RenamedParameterAsync(cells, ct, range?.ProjectId).ConfigureAwait(false);
+        var renamed = await RenamedParameterAsync(cells, ct, range).ConfigureAwait(false);
         return await AgainAfterACollisionAsync(
             () => MarkAsync(cells, reason, userId, at, range, (SqlParameter)((ICloneable)renamed).Clone(), ct)).ConfigureAwait(false);
     }
@@ -519,14 +541,19 @@ public sealed partial class FieldMapConversionStore(
     /// <see cref="EntriesUnderCodesOfToday.OfTablesAsync"/> gives them. A rename holds only in the project whose move made it.
     /// </summary>
     private async Task<SqlParameter> RenamedParameterAsync(
-        IReadOnlyCollection<ConvertedCellTarget> cells, CancellationToken ct, int? ofProject = null)
+        IReadOnlyCollection<ConvertedCellTarget> cells, CancellationToken ct, (int From, int To, int? ProjectId)? range = null)
     {
         var tables = cells.Select(c => c.TableDefId).Distinct().ToList();
-        var used = await (
+        // Of one project the tables in its months are enough: a number is found there, and its entries belong to the same table of the same document.
+        var used = range is { } of && of.ProjectId is { } own
+            ? (await TablesOfProjectAsync(own, of.From, of.To, ct).ConfigureAwait(false))
+                .Where(t => tables.Contains(t.TableDefId))
+                .Select(t => new { ProjectId = own, t.TableDefId, t.DocumentId })
+                .ToList()
+            : await (
                 from i in db.TableInstances.AsNoTracking().OriginalOnly()
                 where tables.Contains(i.TableDefId)
                 join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
-                where ofProject == null || d.ProjectId == ofProject
                 group d.Id by new { d.ProjectId, i.TableDefId } into g
                 select new { g.Key.ProjectId, g.Key.TableDefId, DocumentId = g.Min() })
             .ToListAsync(ct)
@@ -538,10 +565,10 @@ public sealed partial class FieldMapConversionStore(
         var projects = new List<string>();
         foreach (var project in used.GroupBy(u => u.ProjectId).OrderBy(g => g.Key))
         {
-            var own = project.Select(u => u.TableDefId).ToList();
-            var today = columns.Where(c => own.Contains(c.TableDefId))
+            var tablesOfIt = project.Select(u => u.TableDefId).ToList();
+            var today = columns.Where(c => tablesOfIt.Contains(c.TableDefId))
                 .ToDictionary(c => c.Id, c => new ColumnOfToday(c.Code, c.IsMonthColumn ? c.MonthNumber : null));
-            var former = await entries.OfTablesAsync(project.Key, project.Min(u => u.DocumentId), own, today, ct).ConfigureAwait(false);
+            var former = await entries.OfTablesAsync(project.Key, project.Min(u => u.DocumentId), tablesOfIt, today, ct).ConfigureAwait(false);
             if (former != EntriesUnderCodesOfToday.None)
             {
                 projects.Add(string.Create(CultureInfo.InvariantCulture, $"{{\"p\":{project.Key},\"e\":{former}}}"));

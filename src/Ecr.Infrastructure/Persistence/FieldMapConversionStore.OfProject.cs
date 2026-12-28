@@ -63,9 +63,9 @@ public sealed partial class FieldMapConversionStore
           FROM doc.Document AS d
           JOIN doc.TableInstance AS i ON i.DocumentId = d.Id AND i.SheetCopyId IS NULL
           JOIN @place AS a ON a.TableDefId = i.TableDefId AND a.PeriodKey = i.PeriodKey
-          JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = a.RowKey AND r.IsDeleted = 0
+          JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey))) ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = a.RowKey AND r.IsDeleted = 0
           JOIN doc.CellValue AS v ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = a.ColumnDefId AND v.IsEmpty = 0 AND v.IsCalculated = 0
-          LEFT JOIN doc.CellFormulaOverride AS o ON o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = a.ColumnDefId
+          LEFT JOIN doc.CellFormulaOverride AS o WITH ({ByCell}) ON o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = a.ColumnDefId
          WHERE d.ProjectId = @projectId
            AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS held
                             WHERE held.DocumentId = d.Id AND held.SheetDefId = a.ApprovalSheetId AND held.PeriodKey BETWEEN a.HeldFrom AND a.HeldTo
@@ -98,7 +98,7 @@ public sealed partial class FieldMapConversionStore
         SELECT r.Id, f.DocumentId, f.TableDefId, f.RowKey, f.FromKey, r.PeriodKey
           FROM (SELECT DISTINCT DocumentId, TableDefId, RowKey, FromKey, ToKey FROM @found WHERE Marked = 0) AS f
           JOIN doc.TableInstance AS i ON i.DocumentId = f.DocumentId AND i.TableDefId = f.TableDefId AND i.SheetCopyId IS NULL AND i.PeriodKey BETWEEN f.FromKey AND f.ToKey
-          JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = f.RowKey
+          JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey))) ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = f.RowKey
         OPTION (RECOMPILE);
 
         -- The last entry of each row and column, for each stay: one pass over the journal of a document.

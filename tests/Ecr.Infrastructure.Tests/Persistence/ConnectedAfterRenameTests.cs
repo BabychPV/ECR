@@ -68,4 +68,45 @@ public sealed class ConnectedAfterRenameTests(SqlServerFixture sql)
 
         Assert.Equal((Told: own ? 1 : 0, Connection: own, Move: own), (Told: told, Connection: connection, Move: move));
     }
+
+    /// <summary>
+    /// A load names cells of two versions, that of today and the former one, whose table stands only in another month of the project. In the month of the
+    /// load the former column is no column of today: its entry is that of the renamed one, and the typed number stays.
+    /// </summary>
+    /// <remarks>Mutation: take the tables of the project in all its months.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "H14")]
+    public async Task A_former_table_in_another_month_does_not_hide_the_rename()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(202601, columnCount: 2, rowCount: 1);
+        await using var db = builder.CreateContext();
+        var user = await CellSourceBindingTestKit.AnyUserIdAsync(db);
+        var rowKey = await CellSourceBindingTestKit.RowKeyAsync(db, doc, 0);
+        var column = doc.ColumnDefIds[1];
+        var (formerTable, formerColumns) = await EntriesUnderCodesOfTodayTests.VersionAsync(db, doc, "0", layout: 0, [("NAMED_BEFORE", null)]);
+        var former = formerColumns[0];
+        db.ColumnRenames.Add(new ColumnRename(former, column));
+        db.ColumnRenameProjects.Add(new ColumnRenameProject(former, column, doc.ProjectId));
+        db.CellValues.Add(new CellValue(new CellAddress(doc.PeriodKey, doc.RowIds[0], column), doc.TableDefId, new CellValueData { ValueNumeric = 9m }));
+        var binding = await CellSourceBindingTestKit.BindAsync(db, doc, column, rowKey);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+            VALUES (202602, NEXT VALUE FOR doc.TableInstanceSeq, {doc.DocumentId}, {formerTable}, SYSUTCDATETIME(), SYSUTCDATETIME());
+            INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
+                                        ChangedByUserId, Origin, IsLateEdit, IsOutOfWindow)
+            VALUES ({new DateTime(2026, 11, 2, 1, 0, 0, DateTimeKind.Utc)}, {doc.PeriodKey.Value}, {doc.DocumentId}, {doc.RowIds[0]}, {rowKey}, {former},
+                    NULL, N'9', {user}, N'UserEdit', 0, 0)
+            """);
+        ConvertedCellTarget[] cells = [new(binding.Id, doc.TableDefId, column, rowKey), new(binding.Id, formerTable, former, rowKey)];
+        var router = Substitute.For<IMonthColumnRouter>();
+        router.AllVersions.Returns(false);
+
+        await new FieldMapConversionStore(db, router).KeepHumanCellsOfFoldAsync(
+            cells, doc.ProjectId, 202601, 202601, new DateTime(2026, 11, 3, 0, 0, 0, DateTimeKind.Utc), CancellationToken.None);
+
+        Assert.True(await db.CellFormulaOverrides.AnyAsync(o => o.TableRowId == doc.RowIds[0] && o.ColumnDefId == column));
+    }
 }
