@@ -2,8 +2,10 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Ecr.Application.ReportDatasets;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.ReportDatasets;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Reporting;
 using Ecr.TestKit;
