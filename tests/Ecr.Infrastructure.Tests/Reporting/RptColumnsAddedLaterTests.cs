@@ -217,7 +217,9 @@ public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql, ITestOutputH
 
     /// <summary>
     /// The versions are read once for a table, not once for each of its columns: twelve versions with 45 columns cost little more than with five. The
-    /// same rows show what a search for each column costs: the rule word for word, run as such searches, grows by more than the limit.
+    /// same rows show what a search for each column costs: the rule word for word, run as such searches; the function has to grow by less than half of that.
+    /// Not by a number of pages: where other templates have many columns, the server finds each column by an index and then reads its row, two or three
+    /// pages for a column of a version instead of a part of one, and that is still once for each.
     /// </summary>
     [Fact]
     public async Task The_price_does_not_grow_with_a_search_for_each_column()
@@ -225,9 +227,6 @@ public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql, ITestOutputH
         const int versions = 12;
         const int few = 5;
         const int many = 45;
-
-        // Each column added is sought in each other version, for the table of each version; the limit is half a page for each such search.
-        const int limit = versions * (versions - 1) * (many - few) / 2;
 
         await using var db = sql.CreateContext();
         await using var transaction = await db.Database.BeginTransactionAsync();
@@ -243,8 +242,12 @@ public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql, ITestOutputH
         var function = await PagesAsync(db, OfTheFunction, wide) - await PagesAsync(db, OfTheFunction, narrow);
         var searches = await PagesAsync(db, WordForWord + " OPTION (LOOP JOIN)", wide) - await PagesAsync(db, WordForWord + " OPTION (LOOP JOIN)", narrow);
 
-        Assert.True(searches > limit, $"The rows do not show a search for each column: it costs {searches} pages more, the limit is {limit}");
-        Assert.True(function <= limit, $"{many - few} columns more cost {function} pages, a search for each of them {searches}; the limit is {limit}");
+        Console.WriteLine($"{many - few} columns more: {function} pages, a search for each of them {searches}");
+
+        // A search is at least a page: each column added is sought in each other version, for the table of each version.
+        const int least = versions * (versions - 1) * (many - few);
+        Assert.True(searches >= least, $"The rows do not show a search for each column: it costs {searches} pages more, at least {least} were expected");
+        Assert.True(function * 2 < searches, $"{many - few} columns more cost {function} pages, a search for each of them {searches}: not even half of it saved");
     }
 
     /// <summary>
