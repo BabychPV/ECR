@@ -33,10 +33,11 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// паузою).
 /// </para>
 /// </remarks>
-[Collection("SqlServer")]
+// Its failed runs of the archive stay in the journal, where the digests of other tests find them: a database of its own.
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "project-window")]
-public sealed class ArchiveTransferJobTests(SqlServerFixture sql)
+public sealed class ArchiveTransferJobTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>
 {
     private const int TargetYear = 2060;
     private const int IdleYear = 2061;

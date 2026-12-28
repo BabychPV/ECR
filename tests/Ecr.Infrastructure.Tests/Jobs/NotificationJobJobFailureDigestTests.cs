@@ -26,13 +26,14 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <see cref="NotificationJob.AlertedJobKinds"/> — червоний на ньому; прибрати фільтр
 /// <c>State == "Failed"</c> — червоний на «Succeeded/Cancelled».
 /// </remarks>
-[Collection("SqlServer")]
+// A digest counts all failed jobs of the database, those of other tests too: a database of its own.
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "ФВ-12.4")]
 [Trait("Requirement", "ФВ-12.5")]
 [Trait("Finding", "Q-149")]
-public sealed class NotificationJobJobFailureDigestTests(SqlServerFixture sql)
+public sealed class NotificationJobJobFailureDigestTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>
 {
     private static readonly DateTime Now = new(2029, 3, 4, 3, 0, 0, DateTimeKind.Utc);
 

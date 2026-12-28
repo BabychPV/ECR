@@ -52,10 +52,11 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <c>true</c> — червоні «Третій_збій…» і «Відмова_50015…».
 /// </para>
 /// </remarks>
-[Collection("SqlServer")]
+// Its failed runs of the archive stay in the journal, where the digests of other tests find them: a database of its own.
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "project-window")]
-public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
+public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>
 {
     private const int RestoreYear = 2070;
     private const int OtherYear = 2071;

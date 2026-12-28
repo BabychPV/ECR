@@ -16,8 +16,9 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// відрізняє відновлювану операцію від такої, що при збої лишає систему в
 /// напівстані.
 /// </remarks>
-[Collection("SqlServer")]
-public sealed class ArchiveJobTests(SqlServerFixture sql)
+// It archives months of 2026, those of nearly every other test, and leaves them archived: a database of its own.
+[Collection(SqlServerLargeCollection.Name)]
+public sealed class ArchiveJobTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>
 {
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
