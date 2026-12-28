@@ -98,6 +98,81 @@ public sealed partial class PermitUsageAfterMoveTests
     }
 
     /// <summary>
+    /// Rows of other projects cost a question about this one nothing: ten times as many of them, the same pages. The server used to copy all rows of the
+    /// database into a temporary index first.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Rows_of_other_projects_are_not_read()
+    {
+        var world = await CostWorldAsync(1, oldVersions: 3);
+        var foreign = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Months[1], columnCount: 1, rowCount: 5);
+        var prefix = $"CR{Guid.NewGuid():N}"[..10];
+        try
+        {
+            await CrowdAsync(foreign, prefix + "a", 1_000);
+            var few = await PagesOfQuestionsAsync(world);
+            await CrowdAsync(foreign, prefix + "b", 9_000);
+            var many = await PagesOfQuestionsAsync(world);
+
+            output.WriteLine(string.Join(Environment.NewLine, few.Zip(many, (f, m) => $"{f.Name}: {f.Pages} pages, with ten times the foreign rows {m.Pages}")));
+            Assert.DoesNotContain(few.Zip(many), q => q.Second.Pages > (q.First.Pages * 3 / 2) + 100);  // an index may get one more level
+        }
+        finally
+        {
+            await using var db = sql.CreateContext();
+            db.Database.SetCommandTimeout(300);
+            await db.Database.ExecuteSqlAsync($"""
+                DELETE r FROM doc.TableRow AS r JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+                  JOIN doc.Document AS d ON d.Id = i.DocumentId WHERE d.ProjectId = {foreign.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
+                DELETE i FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId
+                 WHERE d.ProjectId = {foreign.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
+                DELETE doc.Document WHERE ProjectId = {foreign.ProjectId} AND BusinessKey LIKE {prefix + "%"};
+                """);
+            await RemoveArchivedAsync(world);
+        }
+    }
+
+    /// <summary>Documents of another project, five rows each, and statistics that know them.</summary>
+    private async Task CrowdAsync(TestDocument like, string prefix, int count)
+    {
+        await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(300);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO doc.Document (ProjectId, BusinessKey, NameL10n, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+            SELECT d.ProjectId, CONCAT({prefix}, n.i), d.NameL10n, d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, d.TemplateId
+              FROM doc.Document AS d
+             CROSS JOIN (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+             WHERE d.Id = {like.DocumentId};
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+            SELECT {like.PeriodKey.Value}, NEXT VALUE FOR doc.TableInstanceSeq, d.Id, {like.TableDefId}, SYSUTCDATETIME(), SYSUTCDATETIME()
+              FROM doc.Document AS d WHERE d.ProjectId = {like.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
+            INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
+            SELECT i.PeriodKey, NEXT VALUE FOR doc.TableRowSeq, i.Id, CONCAT(N'R', n.n), n.n, SYSUTCDATETIME()
+              FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId AND d.ProjectId = {like.ProjectId} AND d.BusinessKey LIKE {prefix + "%"}
+             CROSS JOIN (VALUES (1), (2), (3), (4), (5)) AS n(n)
+             WHERE i.PeriodKey = {like.PeriodKey.Value};
+            UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.TableInstance; UPDATE STATISTICS doc.Document;
+            """);
+    }
+
+    private async Task<List<(string Name, long Pages)>> PagesOfQuestionsAsync(CostWorld world)
+    {
+        var pages = new List<(string Name, long Pages)>();
+        foreach (var (name, _, ask) in Questions(world))
+        {
+            await using var first = new CommandCosts(sql.ConnectionString);
+            await first.RunAsync(ask);
+            await using var second = new CommandCosts(sql.ConnectionString);
+            await second.RunAsync(ask);
+            pages.Add((name, second.All.Sum(c => c.Reads)));
+        }
+
+        return pages;
+    }
+
+    /// <summary>
     /// The text of the most expensive command and what its plan reads, the most pages first. It runs once more for this, so its plan is made anew.
     /// </summary>
     private async Task ExplainAsync(Measured measured, CommandCosts costs)

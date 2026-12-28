@@ -119,29 +119,33 @@ internal static class PermitHistoryUsage
     /// <c>usedInDocumentCount</c>, ні в C-13. Ті самі періоди дає <c>PermitStore</c> для перевірки меж читання.
     /// ⛔ Дві непересічні гілки через <c>UNION ALL</c>, а не <c>HeaderFieldDefId IS NOT NULL OR EXISTS (…)</c>: OR над
     /// корельованим підзапитом оптимізатор не розкладає на seek-и (F13 p227, сторож <c>RegistryEntryUsageTests</c>).
+    /// The hints lead from the segment to the periods of its project, its tables and its row. Without them the server copied every row of
+    /// <c>doc.TableRow</c>, of all projects, into a temporary index by the row key for one question about one document.
     /// </remarks>
     public static IQueryable<PermitSegment> LiveSegments(EcrDbContext db, string tables)
-    {
-        var pairs = Pairs(db, tables);
-        return db.PermitSegments.AsNoTracking().Where(s => s.HeaderFieldDefId != null)
-            .Concat(db.PermitSegments.AsNoTracking().Where(s =>
-                s.HeaderFieldDefId == null
-                && db.TableInstances.Any(ti =>
-                    ti.DocumentId == s.DocumentId && ti.SheetCopyId == s.SheetCopyId
-                    && pairs.Any(t => t.ColumnDefId == s.ColumnDefId && t.TableDefId == ti.TableDefId)
-                    && db.TableRows.Any(r =>
-                        r.PeriodKeyValue == ti.PeriodKeyValue && r.TableInstanceId == ti.Id
-                        && r.RowKeyValue == s.RowKey && !r.IsDeleted)
-                    && db.Periods.Any(p =>
-                        p.PeriodKeyValue == ti.PeriodKeyValue
-                        && db.Documents.Any(d => d.Id == s.DocumentId && d.ProjectId == p.ProjectId)
-                        && s.ValidFrom <= p.PeriodEnd
-                        && !db.PermitSegments.Any(n =>
-                            n.DocumentId == s.DocumentId && n.HeaderFieldDefId == s.HeaderFieldDefId
-                            && n.TableDefId == s.TableDefId && n.SheetCopyId == s.SheetCopyId
-                            && n.RowKey == s.RowKey && n.ColumnDefId == s.ColumnDefId
-                            && n.ValidFrom > s.ValidFrom && n.ValidFrom <= p.PeriodStart)))));
-    }
+        => db.PermitSegments.AsNoTracking().Where(s => s.HeaderFieldDefId != null)
+            .Concat(db.PermitSegments.FromSql($"""
+                SELECT s.Id, s.DocumentId, s.HeaderFieldDefId, s.TableDefId, s.SheetCopyId, s.RowKey, s.ColumnDefId, s.ValidFrom, s.RegistryEntryId,
+                       s.CreatedByUserId, s.CreatedAt
+                  FROM doc.PermitSegment AS s
+                 WHERE s.HeaderFieldDefId IS NULL
+                   AND EXISTS (SELECT 1
+                                 FROM doc.Document AS d
+                                 JOIN doc.Period AS p WITH (FORCESEEK (UQ_Period (ProjectId))) ON p.ProjectId = d.ProjectId AND p.PeriodEnd >= s.ValidFrom
+                                 JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                   ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id
+                                  AND (i.SheetCopyId = s.SheetCopyId OR (i.SheetCopyId IS NULL AND s.SheetCopyId IS NULL))
+                                 JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
+                                   ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = s.RowKey AND r.IsDeleted = 0
+                                WHERE d.Id = s.DocumentId
+                                  AND i.TableDefId IN (SELECT t.TableDefId FROM OPENJSON({tables}) WITH (ColumnDefId int, TableDefId int) AS t
+                                                        WHERE t.ColumnDefId = s.ColumnDefId)
+                                  AND NOT EXISTS (SELECT 1 FROM doc.PermitSegment AS n
+                                                   WHERE n.DocumentId = s.DocumentId AND n.TableDefId = s.TableDefId
+                                                     AND (n.SheetCopyId = s.SheetCopyId OR (n.SheetCopyId IS NULL AND s.SheetCopyId IS NULL))
+                                                     AND n.RowKey = s.RowKey AND n.ColumnDefId = s.ColumnDefId
+                                                     AND n.ValidFrom > s.ValidFrom AND n.ValidFrom <= p.PeriodStart))
+                """).AsNoTracking());
 
     /// <summary>
     /// Сегменти, чия ціль жива САМЕ в періоді <paramref name="periodKey"/>: поле шапки або рядок, невидалений у цьому
@@ -149,19 +153,21 @@ internal static class PermitHistoryUsage
     /// без фільтра періоду — <see cref="LiveSegments"/> («бодай в одному періоді»).
     /// </summary>
     public static IQueryable<PermitSegment> LiveSegmentsIn(EcrDbContext db, string tables, int periodKey)
-    {
-        var pairs = Pairs(db, tables);
-        return db.PermitSegments.AsNoTracking().Where(s => s.HeaderFieldDefId != null)
-            .Concat(db.PermitSegments.AsNoTracking().Where(s =>
-                s.HeaderFieldDefId == null
-                && db.TableInstances.Any(ti =>
-                    ti.PeriodKeyValue == periodKey
-                    && ti.DocumentId == s.DocumentId && ti.SheetCopyId == s.SheetCopyId
-                    && pairs.Any(t => t.ColumnDefId == s.ColumnDefId && t.TableDefId == ti.TableDefId)
-                    && db.TableRows.Any(r =>
-                        r.PeriodKeyValue == ti.PeriodKeyValue && r.TableInstanceId == ti.Id
-                        && r.RowKeyValue == s.RowKey && !r.IsDeleted))));
-    }
+        => db.PermitSegments.AsNoTracking().Where(s => s.HeaderFieldDefId != null)
+            .Concat(db.PermitSegments.FromSql($"""
+                SELECT s.Id, s.DocumentId, s.HeaderFieldDefId, s.TableDefId, s.SheetCopyId, s.RowKey, s.ColumnDefId, s.ValidFrom, s.RegistryEntryId,
+                       s.CreatedByUserId, s.CreatedAt
+                  FROM doc.PermitSegment AS s
+                 WHERE s.HeaderFieldDefId IS NULL
+                   AND EXISTS (SELECT 1
+                                 FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                 JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
+                                   ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = s.RowKey AND r.IsDeleted = 0
+                                WHERE i.PeriodKey = {periodKey} AND i.DocumentId = s.DocumentId
+                                  AND (i.SheetCopyId = s.SheetCopyId OR (i.SheetCopyId IS NULL AND s.SheetCopyId IS NULL))
+                                  AND i.TableDefId IN (SELECT t.TableDefId FROM OPENJSON({tables}) WITH (ColumnDefId int, TableDefId int) AS t
+                                                        WHERE t.ColumnDefId = s.ColumnDefId))
+                """).AsNoTracking());
 
     /// <summary>Частини поділених місяців, чий рядок у цьому місяці не видалено.</summary>
     /// <remarks>
@@ -175,8 +181,9 @@ internal static class PermitHistoryUsage
                   FROM doc.CellPermitPart AS p
                  CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
                  WHERE EXISTS (SELECT 1
-                                 FROM doc.TableInstance AS i
-                                 JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = p.RowKey AND r.IsDeleted = 0
+                                 FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                 JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
+                                   ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = p.RowKey AND r.IsDeleted = 0
                                 WHERE i.PeriodKey = h.PeriodKey AND i.DocumentId = p.DocumentId
                                   AND (i.SheetCopyId = p.SheetCopyId OR (i.SheetCopyId IS NULL AND p.SheetCopyId IS NULL))
                                   AND i.TableDefId IN (SELECT t.TableDefId FROM OPENJSON({tables}) WITH (ColumnDefId int, TableDefId int) AS t
