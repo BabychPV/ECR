@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Ecr.Application.Validation;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -71,7 +72,9 @@ public sealed partial class YearLayoutYearModesApiTests
     /// year 8,100. A statement of the year alone read 24,400, also for the one month: each use of each formula was looked up by its key in each month. With
     /// twice the numbers a month has room, and one such lookup of 684 uses (2,000 pages) has none.
     /// Beside the document lie the tables of another template: the search for changes before a move began from all tables of the database and sought the journal
-    /// for each of them, so the pages grew with what other tests had left (a year 66,500 to 163,000).
+    /// for each of them, so the pages grew with what other tests had left (a year 66,500 to 163,000). And the columns of all templates were copied once for each
+    /// sheet, to look up those of the few edited cells: 10,900 pages each time beside 5,100 columns. That plan came only after the tests of other classes, and
+    /// neither 4,800 columns of another template nor counted edits brought it here: so the plan is judged as well, not the pages alone.
     /// </remarks>
     /// <param name="state">What happened after the run.</param>
     /// <param name="wrongEstimate">The server is told that the tables are empty.</param>
@@ -104,7 +107,12 @@ public sealed partial class YearLayoutYearModesApiTests
                 var (ofMonth, ofYear) = (await PagesAsync(month).ConfigureAwait(false), await PagesAsync(year).ConfigureAwait(false));
                 var numbers = $"month {ofMonth.Pages}: {ofMonth.Text}\nyear {ofYear.Pages}: {ofYear.Text}";
                 output.WriteLine(numbers);
-                Assert.True(ofMonth.Pages <= allowedOfMonth && ofYear.Pages <= AllowedOfYear, numbers);
+                if (ofMonth.Pages > allowedOfMonth || ofYear.Pages > AllowedOfYear)
+                {
+                    Assert.Fail($"{numbers}\n{await DearestPlanAsync(year).ConfigureAwait(false)}");
+                }
+
+                await AssertColumnsAreSoughtByKeyAsync(month.Concat(year).Where(AsksFreshness)).ConfigureAwait(false);
             }
             finally
             {
@@ -116,6 +124,9 @@ public sealed partial class YearLayoutYearModesApiTests
                 await using var db = sql.CreateContext();
                 await db.Database.ExecuteSqlAsync(
                     $"""
+                    DELETE c FROM cfg.ColumnDef AS c JOIN cfg.TableDef AS t ON t.Id = c.TableDefId JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                                                     JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId JOIN cfg.Template AS o ON o.Id = v.TemplateId
+                     WHERE o.Code = {other};
                     DELETE t FROM cfg.TableDef AS t JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
                                                     JOIN cfg.Template AS o ON o.Id = v.TemplateId WHERE o.Code = {other};
                     DELETE s FROM cfg.SheetDef AS s JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId JOIN cfg.Template AS o ON o.Id = v.TemplateId
@@ -126,7 +137,7 @@ public sealed partial class YearLayoutYearModesApiTests
             }
         }, asked);
 
-    /// <summary>A template of 600 tables that the document does not use.</summary>
+    /// <summary>A template of 600 tables with 4,800 columns that the document does not use.</summary>
     private async Task AddOtherTablesAsync(string code)
     {
         const string Name = """{"en":"Other"}""";
@@ -140,7 +151,9 @@ public sealed partial class YearLayoutYearModesApiTests
             INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal) VALUES (@id, N'S', {Name}, 1); SET @id = SCOPE_IDENTITY();
             INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode)
             SELECT @id, CONCAT(N'T', n.N), {Name}, n.N, 0, 0 FROM (SELECT TOP (600) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns) AS n;
-            UPDATE STATISTICS cfg.TableDef;
+            INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType)
+            SELECT t.Id, CONCAT(N'C', n.N), {Name}, n.N, 0 FROM cfg.TableDef AS t CROSS JOIN (VALUES (1), (2), (3), (4), (5), (6), (7), (8)) AS n (N) WHERE t.SheetDefId = @id;
+            UPDATE STATISTICS cfg.TableDef; UPDATE STATISTICS cfg.ColumnDef;
             """).ConfigureAwait(false);
     }
 
@@ -152,11 +165,104 @@ public sealed partial class YearLayoutYearModesApiTests
         return (reads.Values.Sum(), PagedOpenLoadKit.FormatReads(reads));
     }
 
+    /// <summary>What a red test needs to be repaired: the pages of each question, and the plan of the dearest one as it ran, one line for each operation.</summary>
+    private async Task<string> DearestPlanAsync(List<SqlCommand> commands)
+    {
+        var questions = new List<(long Pages, string Text, SqlCommand Command)>();
+        foreach (var command in commands.Where(c => AsksFreshness(c) || AsksOtherMonths(c) || AsksSubmissions(c)))
+        {
+            var (reads, _, _) = await PagedOpenLoadKit.LogicalReadsAsync(sql.ConnectionString, [command]).ConfigureAwait(false);
+            questions.Add((reads.Values.Sum(), PagedOpenLoadKit.FormatReads(reads), command));
+        }
+
+        var dearest = questions.MaxBy(q => q.Pages);
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using (var on = new SqlCommand("SET STATISTICS XML ON", connection))
+        {
+            await on.ExecuteNonQueryAsync().ConfigureAwait(false);
+        }
+
+        var plan = new List<string>();
+        dearest.Command.Connection = connection;
+        await using var reader = await dearest.Command.ExecuteReaderAsync().ConfigureAwait(false);
+        do
+        {
+            while (await reader.ReadAsync().ConfigureAwait(false))
+            {
+                if (reader.GetName(0).Contains("Showplan", StringComparison.Ordinal))
+                {
+                    plan.AddRange(XDocument.Parse(reader.GetString(0)).Descendants().Where(e => e.Name.LocalName == "RelOp").Select(OperationText));
+                }
+            }
+        }
+        while (await reader.NextResultAsync().ConfigureAwait(false));
+
+        return string.Join('\n', questions.Select((q, n) => $"#{n} {q.Pages}: {q.Text}").Concat(plan));
+    }
+
+    /// <summary>
+    /// The columns are sought by their key in every plan of these questions, and the statement binds the server to that (<c>ForceSeek</c>): a seek that the
+    /// server chose itself is one that it may give up for a copy of all columns.
+    /// </summary>
+    private async Task AssertColumnsAreSoughtByKeyAsync(IEnumerable<SqlCommand> questions)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using (var on = new SqlCommand("SET STATISTICS XML ON", connection))
+        {
+            await on.ExecuteNonQueryAsync().ConfigureAwait(false);
+        }
+
+        var found = 0;
+        foreach (var question in questions)
+        {
+            question.Connection = connection;
+            await using var reader = await question.ExecuteReaderAsync().ConfigureAwait(false);
+            do
+            {
+                while (await reader.ReadAsync().ConfigureAwait(false))
+                {
+                    if (!reader.GetName(0).Contains("Showplan", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    foreach (var read in XDocument.Parse(reader.GetString(0)).Descendants().Where(e => e.Name.LocalName == "IndexScan"
+                                 && e.Elements().Any(o => o.Name.LocalName == "Object" && o.Attribute("Table")?.Value == "[ColumnDef]")))
+                    {
+                        found++;
+                        Assert.True(
+                            read.Parent!.Attribute("PhysicalOp")!.Value.EndsWith("Seek", StringComparison.Ordinal)
+                            && read.Attribute("ForceSeek")?.Value is ("1" or "true"),
+                            OperationText(read.Parent));
+                    }
+                }
+            }
+            while (await reader.NextResultAsync().ConfigureAwait(false));
+        }
+
+        Assert.True(found > 0, "the plans read the columns");
+    }
+
+    private static string OperationText(XElement operation)
+    {
+        var own = operation.Elements().Where(e => e.Name.LocalName is not ("RunTimeInformation" or "OutputList")).ToList();
+        var source = own.Elements().FirstOrDefault(e => e.Name.LocalName == "Object");
+        var many = own.Any(e => e.Attribute("ManyToMany")?.Value is "1" or "true") ? " many to many" : string.Empty;
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{new string(' ', operation.Ancestors().Count(e => e.Name.LocalName == "RelOp"))}{operation.Attribute("NodeId")!.Value} {operation.Attribute("PhysicalOp")!.Value} ({operation.Attribute("LogicalOp")!.Value}){many} rows {Counted("ActualRows")} times {Counted("ActualExecutions")} estimated {operation.Attribute("EstimateRows")!.Value} {source?.Attribute("Table")?.Value} {source?.Attribute("Index")?.Value} {source?.Attribute("Alias")?.Value}").TrimEnd();
+
+        double Counted(string counter)
+            => operation.Elements().Where(e => e.Name.LocalName == "RunTimeInformation").Elements()
+                .Sum(e => double.Parse(e.Attribute(counter)?.Value ?? "0", CultureInfo.InvariantCulture));
+    }
+
     /// <summary>One statement for each table whose size decides the plan; the plans made before are forgotten.</summary>
     private async Task EstimatesAsync(string? statement)
     {
-        string[] tables =
-            ["cfg.RegistryUse", "cfg.FormulaDef", "cfg.RegistryDef", "cfg.SheetDef", "calc.CalculationRun", "aud.RowChange", "doc.TableInstance"];
+        string[] tables = ["cfg.RegistryUse", "cfg.FormulaDef", "cfg.RegistryDef", "cfg.SheetDef", "calc.CalculationRun", "aud.RowChange", "doc.TableInstance"];
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync().ConfigureAwait(false);
         await using var command = connection.CreateCommand();

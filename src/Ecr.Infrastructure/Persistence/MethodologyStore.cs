@@ -1756,7 +1756,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                   FROM (SELECT y.TableDefId, MAX(y.At) AS At FROM (
                         SELECT cd.TableDefId, c.ChangedAt AS At
                           FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
-                          JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
+                          JOIN cfg.ColumnDef AS cd WITH (FORCESEEK (PK_ColumnDef (Id))) ON cd.Id = c.ColumnDefId
                          WHERE c.DocumentId = {documentId} AND c.PeriodKey = {periodKey} AND c.ChangedAt > {since}
                            AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
                         UNION ALL
@@ -1870,6 +1870,8 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
     /// any other document it walks all documents' edits since the run. For the tables of a sheet each entry is looked up for its column, and when the
     /// document has much of the journal the server took one read of the journal of everybody instead, kept for the question: 272,000 pages for a month with
     /// three edits beside 50,000 entries of others, 34 with the index. Statistics were fresh.
+    /// ⛔ The key of the column is named for the same reason: told of some 500 edits the server copied the columns of all templates into a spool first, once
+    /// for each sheet, to look up 36 of them there (10,900 pages of 11,800 beside 5,100 columns).
     /// The price that stays: about three pages for each entry after the run. 100,000 of them in a month cost 313,434 pages, with this index too.
     /// </remarks>
     /// <param name="period">The month in the statement.</param>
@@ -1879,7 +1881,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
         var cellTables = filterTables
             ? """
               AND EXISTS (SELECT 1
-                            FROM cfg.ColumnDef AS cd
+                            FROM cfg.ColumnDef AS cd WITH (FORCESEEK (PK_ColumnDef (Id)))
                            WHERE cd.Id = c.ColumnDefId
                              AND cd.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j))
               """
