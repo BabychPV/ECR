@@ -58,8 +58,9 @@ public sealed class ChecksOfTheMonthTests
 
         var found = await FindAsync(builder.Build(), table, [.. months, common], ["R1"], checkedOnly);
 
-        string[] ofBoth = ["M1M2", "COMMON", "NOPERIOD"];
-        string[] ofOne = month == 1 ? ["M1", "SETON1"] : ["M2", "M2COMMON", "NAMED2", "SETON2"];
+        // Rows of this table are added by people, so a row named by its key is not resolved: NAMED2 is not left to February.
+        string[] ofBoth = ["M1M2", "COMMON", "NOPERIOD", "NAMED2"];
+        string[] ofOne = month == 1 ? ["M1", "SETON1"] : ["M2", "M2COMMON", "SETON2"];
         Assert.Equal(
             ofBoth.Concat(ofOne).Order(StringComparer.Ordinal),
             found.Select(m => m.RuleCode).Where(c => c is not ("OTHER" or "WHERE") && c != ValidationEngine.BrokenRuleCode)

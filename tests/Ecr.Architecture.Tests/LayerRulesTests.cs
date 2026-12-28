@@ -179,7 +179,6 @@ public sealed class LayerRulesTests
         ("src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs", "SqlQuery<MonthNameRow>", 1),
 
         // One row for each column of the edit, read by its key; a column left out would leave the months that read it without their mark.
-        ("src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs", "SqlQuery<WrittenColumn>", 1),
         ("src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs", "SqlQuery<ColumnOfVersion>", 1),
 
         // At most two rows for each table of one document; a table left out would let its sheet be approved without a word about it.

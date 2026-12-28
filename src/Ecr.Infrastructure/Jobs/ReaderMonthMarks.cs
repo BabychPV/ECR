@@ -148,9 +148,10 @@ public sealed partial class ReaderMonthMarks(
                                          AND c.DataType NOT IN ({(byte)CellDataType.Formula}, {(byte)CellDataType.Calculated}))), 1, 0) AS bit) AS IsCommon,
                        CAST(IIF(v.Layout = {(byte)TemplateLayout.YearWithMonthColumns}, 1, 0) AS bit) AS OfYearVersion,
                        CAST(IIF(v.Status = {(byte)TemplateVersionStatus.Draft}, 0, 1) AS bit) AS Frozen,
-                       (SELECT STRING_AGG(CAST(IIF(d.IsMonthColumn = 1, {ChangedNames.AnyColumn}, d.Code) AS nvarchar(max)), N'|')
+                       (SELECT N'|' + IIF(d.IsMonthColumn = 1, {ChangedNames.AnyColumn}, d.Code)
                           FROM cfg.ColumnDef AS d
-                         WHERE d.TableDefId = c.TableDefId AND d.IsDeleted = 0 AND d.DefaultValue <> N'') AS Defaults
+                         WHERE d.TableDefId = c.TableDefId AND d.IsDeleted = 0 AND d.DefaultValue <> N''
+                           FOR XML PATH('')) AS Defaults
                   FROM OPENJSON({JsonSerializer.Serialize(ask)}) AS j
                   JOIN cfg.ColumnDef AS c ON c.Id = CAST(j.[value] AS int)
                   JOIN cfg.TableDef AS t ON t.Id = c.TableDefId

@@ -1,4 +1,5 @@
 // src/Ecr.Application/Calculations/Scripting/ScriptTableColumns.cs
+using System.Runtime.CompilerServices;
 using Ecr.Domain.Enums;
 using Ecr.Expressions.Ast;
 using Ecr.Scripting;
@@ -31,12 +32,20 @@ public static class ScriptTableColumns
         // Libraries are not looked for, and a version of the level "Module" has no rows: neither hides a column. After any other mistake a part of the
         // text may be left out.
         var compiled = ScriptCompiler.Compile(text, new ScriptCompileOptions(mode, isLibrary));
-        return compiled.Script is { } script
-               && compiled.Diagnostics.All(d => d.Code is ScriptDiagnosticCodes.UnknownImport or ScriptDiagnosticCodes.MissingRows)
-            ? script.Tables
-                .GroupBy(t => t.Value.TableCode, t => t.Key, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => (IReadOnlySet<string>?)ColumnsOf(script, [.. g]), StringComparer.OrdinalIgnoreCase)
-            : null;
+        try
+        {
+            return compiled.Script is { } script
+                   && compiled.Diagnostics.All(d => d.Code is ScriptDiagnosticCodes.UnknownImport or ScriptDiagnosticCodes.MissingRows)
+                ? script.Tables
+                    .GroupBy(t => t.Value.TableCode, t => t.Key, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => (IReadOnlySet<string>?)ColumnsOf(script, [.. g]), StringComparer.OrdinalIgnoreCase)
+                : null;
+        }
+        catch (InsufficientExecutionStackException)
+        {
+            // Too deep to be read: the same as a text that cannot be read, and the edit goes on.
+            return null;
+        }
     }
 
     private static HashSet<string>? ColumnsOf(CompiledScript script, string[] aliases)
@@ -66,7 +75,9 @@ public static class ScriptTableColumns
 
     /// <summary>An empty cell cannot make an error of it.</summary>
     private static bool IsPlain(AstNode node, string alias)
-        => !Names(node, alias) || node switch
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        return !Names(node, alias) || node switch
         {
             UnaryNode unary => IsPlain(unary.Operand, alias),
             BinaryNode { Operator: BinaryOperator.Divide or BinaryOperator.Modulo } divided
@@ -77,10 +88,13 @@ public static class ScriptTableColumns
             FunctionNode { Name: "in" } listed => listed.Arguments.All(a => IsPlain(a, alias)),
             _ => false,
         };
+    }
 
     /// <summary>It has no value while the cells it names are empty: then the aggregate passes the row by.</summary>
     private static bool IsEmptyWithout(AstNode node, string alias)
-        => node switch
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        return node switch
         {
             UnaryNode unary => IsEmptyWithout(unary.Operand, alias),
             BinaryNode
@@ -91,10 +105,13 @@ public static class ScriptTableColumns
             FunctionNode { Name: "$cell" or "$cellMonth" } => Names(node, alias),
             _ => false,
         };
+    }
 
     /// <summary>The expression takes a cell of the row; one with an aggregate inside may.</summary>
     private static bool Names(AstNode node, string alias)
-        => node switch
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        return node switch
         {
             LiteralNode or SymbolReferenceNode or PeriodPropertyNode => false,
             UnaryNode unary => Names(unary.Operand, alias),
@@ -106,4 +123,5 @@ public static class ScriptTableColumns
             FunctionNode function => function.Arguments.Any(a => Names(a, alias)),
             _ => true,
         };
+    }
 }
