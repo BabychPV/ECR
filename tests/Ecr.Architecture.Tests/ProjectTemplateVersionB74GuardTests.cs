@@ -108,7 +108,9 @@ public sealed partial class ProjectTemplateVersionB74GuardTests
         // F222: under which table and column the permit changes of a row lie TODAY: a move takes them along for all months, so the present version is meant.
         // The version of the month itself comes from its instance. The sixth and the seventh: the same version, where the way of the renames
         // begins (F10, B12; F200: the parts of one result, rpt.fn_PartsOfResult).
-        ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = 7,
+        // The eighth and the ninth (F309): the same for a reader by codes, a data set (rpt.fn_PermitChangeByCode), and the version whose rows say their
+        // month when the row of a report does not say its own version (rpt.fn_MonthOfRowByCode).
+        ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = 9,
     };
 
     [Fact]
