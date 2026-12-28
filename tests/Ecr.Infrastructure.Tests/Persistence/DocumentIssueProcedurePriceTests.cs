@@ -35,10 +35,11 @@ public sealed class DocumentIssueProcedurePriceTests(ITestOutputHelper output)
     private const int Rows = 5;
 
     /// <summary>
-    /// One document. By the plan made for a thousand it reads 879 pages, by a plan made for few 674 (733 and 478 when any issue is enough).
-    /// Making the plan anew on each call would cost more than the difference.
+    /// One document, by the plan made for a thousand: 2,487 pages on SQL Server 2019 and 879 on 2025 (2,338 and 733 when any issue is enough);
+    /// by a plan made for few 674 (478) on both. The older server sets some 1,500 pages aside for the many problems it expects to write.
+    /// Making the plan anew on each call would cost more than that.
     /// </summary>
-    private const int PagesOfOne = 1_100;
+    private const int PagesOfOne = 2_700;
 
     /// <summary>
     /// How many times more pages four times the documents may read. Measured 3.7 to 4.7, so a little over four is honest.
