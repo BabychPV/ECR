@@ -5986,9 +5986,67 @@ SELECT ofr.PeriodKey, ofr.PeriodStart, ofr.PeriodEnd
    AND mr.TableDefId = @TableDefId AND mr.RowKey = @RowKey AND mr.IsDeleted = 0;
 GO
 
--- F309: the two rules above for a reader that knows its table by codes, not by keys: a data set (17-rpt-datasets.sql). The codes are those of any version
--- the project stands on - the names of a table and of a column stay in a report when a move renames them: that of the row first, then that of today,
--- then the others. @TemplateVersion NULL: the row does not say it.
+-- F309: the tables a stable view of a table reads: those of its code in all versions and, as in rpt.usp_GenerateStableViews (R-2), those a move gave
+-- another code, by the renames of the project (ProjectId 0: for every project) and as far as they lead. YearLayoutKind: the layout in a year template.
+-- A table filled once per query, on purpose, as rpt.fn_PermitColumnsNow. ⚠ A version where a new table took the old code has two tables here: the one
+-- that has the code goes first (IsNamed), for the view does not say which of them a row is of.
+CREATE OR ALTER FUNCTION rpt.fn_TablesOfName (@TemplateCode nvarchar(100), @SheetCode nvarchar(100), @TableCode nvarchar(100))
+RETURNS @table TABLE (ProjectId int NOT NULL, TemplateVersionId int NOT NULL, TableDefId int NOT NULL, TemplateVersion nvarchar(20) NOT NULL,
+                      SheetCode nvarchar(64) NOT NULL, TableCode nvarchar(64) NOT NULL, YearLayoutKind tinyint NULL, IsNamed bit NOT NULL,
+                      INDEX IX_TablesOfName UNIQUE CLUSTERED (ProjectId, TemplateVersionId, TableDefId))
+AS
+BEGIN
+    DECLARE @name TABLE (ProjectId int NOT NULL, SheetCode nvarchar(64) NOT NULL, TableCode nvarchar(64) NOT NULL, PRIMARY KEY (ProjectId, SheetCode, TableCode));
+    INSERT INTO @name (ProjectId, SheetCode, TableCode) VALUES (0, @SheetCode, @TableCode);
+
+    -- The renames that gave a table of this template another code, each both ways.
+    DECLARE @pair TABLE (ProjectId int NOT NULL, OneSheet nvarchar(64) NOT NULL, OneTable nvarchar(64) NOT NULL, OtherSheet nvarchar(64) NOT NULL,
+                         OtherTable nvarchar(64) NOT NULL);
+    IF EXISTS (SELECT 1 FROM cfg.ColumnRename)
+        INSERT INTO @pair (ProjectId, OneSheet, OneTable, OtherSheet, OtherTable)
+        SELECT DISTINCT o.ProjectId, y.OneSheet, y.OneTable, y.OtherSheet, y.OtherTable
+          FROM cfg.Template AS t
+          JOIN cfg.TemplateVersion AS vf ON vf.TemplateId = t.Id AND vf.[Status] IN (1, 2)
+          JOIN cfg.SheetDef AS sf ON sf.TemplateVersionId = vf.Id AND sf.IsDeleted = 0
+          JOIN cfg.TableDef AS tf ON tf.SheetDefId = sf.Id AND tf.IsDeleted = 0
+          JOIN cfg.ColumnDef AS cf ON cf.TableDefId = tf.Id
+          JOIN cfg.ColumnRename AS r ON r.FromColumnDefId = cf.Id
+          JOIN cfg.ColumnDef AS ct ON ct.Id = r.ToColumnDefId
+          JOIN cfg.TableDef AS tt ON tt.Id = ct.TableDefId AND tt.IsDeleted = 0
+          JOIN cfg.SheetDef AS st ON st.Id = tt.SheetDefId AND st.IsDeleted = 0
+          JOIN cfg.TemplateVersion AS vt ON vt.Id = st.TemplateVersionId AND vt.TemplateId = t.Id AND vt.[Status] IN (1, 2)
+         CROSS APPLY (SELECT 0 AS ProjectId WHERE r.IsLegacyGlobal = 1
+                      UNION ALL
+                      SELECT b.ProjectId FROM cfg.ColumnRenameProject AS b
+                       WHERE r.IsLegacyGlobal = 0 AND b.FromColumnDefId = r.FromColumnDefId AND b.ToColumnDefId = r.ToColumnDefId) AS o
+         CROSS APPLY (VALUES (sf.Code, tf.Code, st.Code, tt.Code), (st.Code, tt.Code, sf.Code, tf.Code)) AS y (OneSheet, OneTable, OtherSheet, OtherTable)
+         WHERE t.Code = @TemplateCode AND (sf.Code <> st.Code OR tf.Code <> tt.Code);
+    -- A project goes on from the names for everybody, with its own renames and with those.
+    DECLARE @found int = CASE WHEN EXISTS (SELECT 1 FROM @pair) THEN 1 ELSE 0 END;
+    WHILE @found > 0
+    BEGIN
+        INSERT INTO @name (ProjectId, SheetCode, TableCode)
+        SELECT DISTINCT w.ProjectId, q.OtherSheet, q.OtherTable
+          FROM (SELECT 0 AS ProjectId UNION SELECT x.ProjectId FROM @pair AS x) AS w
+          JOIN @name AS n ON n.ProjectId IN (0, w.ProjectId)
+          JOIN @pair AS q ON q.ProjectId IN (0, w.ProjectId) AND q.OneSheet = n.SheetCode AND q.OneTable = n.TableCode
+         WHERE NOT EXISTS (SELECT 1 FROM @name AS z WHERE z.ProjectId IN (0, w.ProjectId) AND z.SheetCode = q.OtherSheet AND z.TableCode = q.OtherTable);
+        SET @found = @@ROWCOUNT;
+    END
+
+    INSERT INTO @table (ProjectId, TemplateVersionId, TableDefId, TemplateVersion, SheetCode, TableCode, YearLayoutKind, IsNamed)
+    SELECT n.ProjectId, tv.Id, td.Id, tv.[Version], sd.Code, td.Code, CASE WHEN tv.Layout = 1 THEN td.LayoutKind END,
+           CASE WHEN n.SheetCode = @SheetCode AND n.TableCode = @TableCode THEN 1 ELSE 0 END
+      FROM @name AS n
+      JOIN cfg.Template AS t ON t.Code = @TemplateCode
+      JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.[Status] IN (1, 2)
+      JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = n.SheetCode AND sd.IsDeleted = 0
+      JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = n.TableCode AND td.IsDeleted = 0;
+    RETURN;
+END;
+GO
+-- F309: the two rules above for a reader that knows its table by codes, not by keys: a data set (17-rpt-datasets.sql). @TemplateVersion - that of the
+-- row, NULL when the row does not say it (then that of today).
 -- The end of the month of a row in a year sheet with its months in rows; no line: the row has no such month.
 CREATE OR ALTER FUNCTION rpt.fn_MonthOfRowByCode (
     @ProjectId int, @TemplateCode nvarchar(100), @TemplateVersion nvarchar(20), @SheetCode nvarchar(100), @TableCode nvarchar(100),
@@ -5996,19 +6054,20 @@ CREATE OR ALTER FUNCTION rpt.fn_MonthOfRowByCode (
 RETURNS TABLE
 AS
 RETURN
-SELECT m.PeriodEnd
-  FROM (SELECT TOP (1) td.Id AS TableDefId, p.PeriodKind, CASE WHEN tv.Layout = 1 THEN td.LayoutKind END AS YearLayoutKind
-          FROM doc.Project AS p
-          JOIN cfg.Template AS t ON t.Code = @TemplateCode
-          LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = p.Id AND pt.TemplateId = t.Id
-          JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id
-          JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = @SheetCode
-          JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @TableCode
-         WHERE p.Id = @ProjectId AND (tv.[Version] = @TemplateVersion OR tv.Id = COALESCE(pt.CurrentTemplateVersionId, p.TemplateVersionId))
-         ORDER BY CASE WHEN tv.[Version] = @TemplateVersion THEN 0 ELSE 1 END) AS o
- CROSS APPLY rpt.fn_MonthOfRow(o.YearLayoutKind, o.PeriodKind, CASE WHEN @SheetCopyOrdinal > 1 THEN CAST(@SheetCopyOrdinal AS bigint) END, @ProjectId, o.TableDefId, @RowKey, @PeriodKey) AS m;
+SELECT TOP (1) m.PeriodEnd
+  FROM doc.Project AS p
+  JOIN cfg.Template AS t ON t.Code = @TemplateCode
+  LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = p.Id AND pt.TemplateId = t.Id
+  JOIN rpt.fn_TablesOfName(@TemplateCode, @SheetCode, @TableCode) AS o
+    ON o.ProjectId IN (0, @ProjectId)
+   AND (o.TemplateVersion = @TemplateVersion OR (@TemplateVersion IS NULL AND o.TemplateVersionId = COALESCE(pt.CurrentTemplateVersionId, p.TemplateVersionId)))
+ CROSS APPLY rpt.fn_MonthOfRow(o.YearLayoutKind, p.PeriodKind, CASE WHEN @SheetCopyOrdinal > 1 THEN CAST(@SheetCopyOrdinal AS bigint) END, @ProjectId, o.TableDefId, @RowKey, @PeriodKey) AS m
+ WHERE p.Id = @ProjectId
+ ORDER BY o.IsNamed DESC, o.TableDefId;
 GO
--- The permit a change of the row gave it by a day; no line: there is no change up to that day, the permit written in the row counts.
+-- The permit a change of the row gave it by a day; no line: there is no change up to that day, the permit written in the row counts. The view has the
+-- column under every code it ever had, whatever the code of the table, so the code is looked for in all these tables: as the version of the row means
+-- it first, then that of today, then the others.
 -- The changes are found first and the names asked only for them (that is what the condition on s inside the apply is for): most rows have none.
 CREATE OR ALTER FUNCTION rpt.fn_PermitChangeByCode (
     @ProjectId int, @DocumentId bigint, @TemplateCode nvarchar(100), @TemplateVersion nvarchar(20), @SheetCode nvarchar(100), @TableCode nvarchar(100),
@@ -6022,15 +6081,14 @@ SELECT TOP (1) s.RegistryEntryId
           FROM doc.Project AS p
           JOIN cfg.Template AS t ON t.Code = @TemplateCode
           LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = p.Id AND pt.TemplateId = t.Id
-          JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id
-          JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = @SheetCode
-          JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @TableCode
-          JOIN cfg.ColumnDef AS pc ON pc.TableDefId = td.Id AND pc.Code = @ColumnCode AND pc.DataType = 5 AND pc.IsDeleted = 0
          CROSS APPLY (SELECT COALESCE(pt.CurrentTemplateVersionId, p.TemplateVersionId) AS VersionId) AS n
-         CROSS APPLY rpt.fn_TableNow(n.VersionId, tv.Id, td.Id, sd.Code, td.Code) AS nt
-         CROSS APPLY rpt.fn_PermitColumnNow(p.Id, td.Id, nt.TableDefId, pc.Id, pc.Code) AS nc
+          JOIN rpt.fn_TablesOfName(@TemplateCode, @SheetCode, @TableCode) AS o ON o.ProjectId IN (0, @ProjectId)
+          JOIN cfg.ColumnDef AS pc ON pc.TableDefId = o.TableDefId AND pc.Code = @ColumnCode AND pc.DataType = 5 AND pc.IsDeleted = 0
+         CROSS APPLY rpt.fn_TableNow(n.VersionId, o.TemplateVersionId, o.TableDefId, o.SheetCode, o.TableCode) AS nt
+         CROSS APPLY rpt.fn_PermitColumnNow(p.Id, o.TableDefId, nt.TableDefId, pc.Id, pc.Code) AS nc
          WHERE p.Id = @ProjectId AND s.ColumnDefId IS NOT NULL
-         ORDER BY CASE WHEN tv.[Version] = @TemplateVersion THEN 0 WHEN tv.Id = n.VersionId THEN 1 WHEN nc.Id IS NOT NULL THEN 2 ELSE 3 END, tv.Id DESC) AS o
+         ORDER BY CASE WHEN o.TemplateVersion = @TemplateVersion THEN 0 WHEN o.TemplateVersionId = n.VersionId THEN 1 WHEN nc.Id IS NOT NULL THEN 2 ELSE 3 END,
+                  o.IsNamed DESC, o.TemplateVersionId DESC, o.TableDefId) AS o
   LEFT JOIN doc.DocumentSheet AS ds ON ds.Id = s.SheetCopyId
  WHERE s.DocumentId = @DocumentId AND s.RowKey = @RowKey AND s.TableDefId = o.TableDefId AND s.ColumnDefId = o.ColumnDefId
    AND s.ValidFrom <= @AsOf AND COALESCE(ds.CopyOrdinal, 1) = @SheetCopyOrdinal

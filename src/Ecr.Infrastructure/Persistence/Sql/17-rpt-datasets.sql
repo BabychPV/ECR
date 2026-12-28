@@ -1011,11 +1011,9 @@ BEGIN
         -- ISNULL, not COALESCE: that one looks for the permit and the day twice.
         DECLARE @place nvarchar(1000) = CONCAT(N'N''', REPLACE(@tpl, N'''', N''''''), N''', s.[_TemplateVersion], N''', REPLACE(@sheet, N'''', N''''''), N''', N''',
                                                REPLACE(@tbl, N'''', N''''''), N'''');
-        DECLARE @rowMonths bit = CASE WHEN EXISTS (SELECT 1 FROM cfg.Template AS t JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.Layout = 1
-                                                     JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = @sheet
-                                                     JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @tbl AND td.LayoutKind = 3
-                                                     JOIN cfg.RowDef AS rd ON rd.TableDefId = td.Id AND rd.MonthNumber IS NOT NULL
-                                                    WHERE t.Code = @tpl) THEN 1 ELSE 0 END;
+        DECLARE @rowMonths bit = CASE WHEN EXISTS (SELECT 1 FROM rpt.fn_TablesOfName(@tpl, @sheet, @tbl) AS o
+                                                     JOIN cfg.RowDef AS rd ON rd.TableDefId = o.TableDefId AND rd.MonthNumber IS NOT NULL
+                                                    WHERE o.YearLayoutKind = 3) THEN 1 ELSE 0 END;
         DECLARE @asOfDate nvarchar(max) = CONCAT(
             CASE WHEN @shape IN (1, 2) THEN N'CASE WHEN s.[_Month] BETWEEN 1 AND 12 THEN EOMONTH(DATEFROMPARTS(s.[_PeriodKey] / 100, s.[_Month], 1)) ELSE ' ELSE N'' END,
             CASE WHEN @rowMonths = 1 THEN N'ISNULL((SELECT rm.PeriodEnd FROM rpt.fn_MonthOfRowByCode(s.[_ProjectId], ' + @place
