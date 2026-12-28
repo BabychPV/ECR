@@ -1,0 +1,22 @@
+[
+ {
+  "name": "documents list, first page",
+  "method": "GET",
+  "path": "api/v1/documents?limit=50"
+ },
+ {
+  "name": "documents list, project and month",
+  "method": "GET",
+  "path": "api/v1/documents?limit=50&projectId=1&periodKey=202603"
+ },
+ {
+  "name": "documents list, results out of date",
+  "method": "GET",
+  "path": "api/v1/documents?limit=50&projectId=1&periodKey=202603&resultsStale=true"
+ },
+ {
+  "name": "documents summary",
+  "method": "GET",
+  "path": "api/v1/documents/summary?projectId=1&year=2026"
+ }
+]
