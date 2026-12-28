@@ -170,6 +170,23 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
     }
 
     /// <summary>
+    /// F321: the state of the rows of one project is read from the runs of that project. The view grouped the states of all projects first, so a report of
+    /// 480 rows read a million of them, in 4 to 7 seconds.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "F321")]
+    [InlineData("ProjectCode = N'ROWSTATE' AND PeriodKey = 202601")]
+    [InlineData("ProjectCode = N'ROWSTATE'")]
+    [InlineData("DocumentKey = N'OTHER4'")]
+    public async Task The_state_of_the_rows_of_one_project_does_not_cost_the_rows_of_the_others(string asked)
+    {
+        var (shown, read) = await world.RowStatesAsync(asked, others: 400_000);
+
+        Assert.Equal(20, shown);
+        Assert.True(read is > 0 and <= 1_000, $"{asked}: {read} states read for {shown} rows shown");
+    }
+
+    /// <summary>
     /// F171: the archive is asked only for a result whose permit doc.* does not give. Worked out as a set, the rows of the whole archive were read for one
     /// result of a live month: 663 pages instead of 343 with thirty thousand archived rows.
     /// </summary>
@@ -245,6 +262,69 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
 
     /// <inheritdoc />
     public Task DisposeAsync() => _database?.DisposeAsync() ?? Task.CompletedTask;
+
+    /// <summary>Twenty states of rows in a project of its own, and many in another: rows shown of what is asked, and states read for them. Nothing stays.</summary>
+    internal async Task<(int Shown, long Read)> RowStatesAsync(string asked, int others)
+    {
+        await using var connection = new SqlConnection(_database!.ConnectionString);
+        await connection.OpenAsync();
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandTimeout = 300;
+        command.CommandText = $"""
+            DECLARE @p int, @m int = (SELECT MIN(Id) FROM calc.Methodology), @big int = (SELECT Id FROM doc.Project WHERE Code = N'PERMITCOST');
+            DECLARE @doc bigint = (SELECT Id FROM doc.Document WHERE BusinessKey = N'OTHER4');
+            INSERT INTO doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, TemplateVersionId, PeriodKind, PeriodPolicyId, TimeZoneId, Status)
+            SELECT N'ROWSTATE', NameL10n, PeriodStart, PeriodEnd, TemplateVersionId, PeriodKind, PeriodPolicyId, TimeZoneId, Status FROM doc.Project WHERE Id = @big;
+            SET @p = SCOPE_IDENTITY();
+            UPDATE doc.Document SET ProjectId = @p WHERE Id = @doc;
+            DELETE calc.CalculationRun WHERE DocumentId = @doc;
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt) VALUES (@p, 202601, @doc, N'Current', '2026-01-10', '2026-01-10');
+            DECLARE @run bigint = SCOPE_IDENTITY();
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+            SELECT i.ProjectId, i.PeriodKey, i.DocumentId, N'Current', '2026-01-10', '2026-01-10'
+              FROM (SELECT DISTINCT d.ProjectId, t.PeriodKey, t.DocumentId FROM doc.TableInstance AS t JOIN doc.Document AS d ON d.Id = t.DocumentId WHERE d.ProjectId = @big) AS i
+             WHERE NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS u WHERE u.DocumentId = i.DocumentId AND u.PeriodKey = i.PeriodKey AND u.Status = N'Current');
+            SELECT u.Id AS RunId, t.Id AS InstanceId, t.DocumentId, t.PeriodKey INTO #others FROM doc.TableInstance AS t
+              JOIN calc.CalculationRun AS u ON u.DocumentId = t.DocumentId AND u.PeriodKey = t.PeriodKey AND u.Status = N'Current' AND u.ProjectId = @big;
+            INSERT INTO calc.CalculationRowStatus (CalculationRunId, TableInstanceId, RowKey, MethodologyId, DocumentId, PeriodKey, Reason)
+            SELECT TOP (20) @run, i.Id, r.RowKey, @m, @doc, 202601, 0 FROM doc.TableInstance AS i JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+             WHERE i.DocumentId = @doc AND i.PeriodKey = 202601;
+            INSERT INTO calc.CalculationRowStatus (CalculationRunId, TableInstanceId, RowKey, MethodologyId, DocumentId, PeriodKey, Reason)
+            SELECT o.RunId, o.InstanceId, CONCAT(N'X', n.No), @m, o.DocumentId, o.PeriodKey, 0
+              FROM #others AS o CROSS JOIN (SELECT TOP ({others} / (SELECT COUNT(*) FROM #others)) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS No FROM sys.all_columns) AS n;
+            UPDATE STATISTICS calc.CalculationRowStatus WITH FULLSCAN;
+            UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN;
+            SET STATISTICS XML ON;
+            SELECT * FROM rpt.v_CalculationRowStatus WHERE {asked} OPTION (RECOMPILE);
+            """;
+        var (shown, read) = (0, 0L);
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            do
+            {
+                while (await reader.ReadAsync())
+                {
+                    if (reader.FieldCount > 1)
+                    {
+                        shown++;
+                    }
+                    else if (reader.GetValue(0) is string text && text.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
+                    {
+                        read += XDocument.Parse(text).Descendants()
+                            .Where(e => e.Name.LocalName == "RelOp" && e.Elements().Any(o => o.Elements().Any(t => (string?)t.Attribute("Table") == "[CalculationRowStatus]")))
+                            .SelectMany(e => e.Elements().Where(i => i.Name.LocalName == "RunTimeInformation").Elements())
+                            .Sum(e => Math.Max((long?)e.Attribute("ActualRowsRead") ?? 0, (long?)e.Attribute("ActualRows") ?? 0));
+                    }
+                }
+            }
+            while (await reader.NextResultAsync());
+        }
+
+        await transaction.RollbackAsync();
+        return (shown, read);
+    }
 
     /// <summary>Fresh statistics, or tables that say they hold one row: old statistics lead the server to the same mistake.</summary>
     internal async Task ExpectAsync(bool fewCells)
