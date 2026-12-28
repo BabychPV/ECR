@@ -90,6 +90,52 @@ public sealed class GetValidationResultHandlerTests
     private static ValidationMessage StoredMessage(string ruleCode, string message)
         => new(ValidationSeverity.Error, ruleCode, message, TableDefId, "row-1", ColumnCode, BlocksSave: true);
 
+    /// <summary>Names of the cases.</summary>
+    public static TheoryData<string> SharedCases() => [.. SharedNumberCases.Names()];
+
+    /// <summary>The same check decides about a number shared by the year as in the list of documents: both read one file of cases.</summary>
+    /// <remarks>Mutation: decide for each number by its newest finding - "the older check has more" and "each check has another number" are red.</remarks>
+    [Theory]
+    [MemberData(nameof(SharedCases))]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Requirement", "F03")]
+    public async Task The_same_check_decides_about_a_shared_number_as_in_the_list(string name)
+    {
+        var (checks, errors, warnings) = SharedNumberCases.Of(name);
+        var sheet = SheetWithRule("RULE", Text("unused"));
+        SetId(sheet, 7);
+        SetSnapshot(sheet);
+        var router = Substitute.For<IMonthColumnRouter>();
+        router.Enabled.Returns(true);
+        router.RoutesComputedVersion(Arg.Any<int>()).Returns(true);
+        router.YearPeriodKeysAsync(AccessBuilder.ProjectId, 2026, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<int>>([202601, 202602]));
+        router.GetDocumentAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(new MonthRoutingDocument(DocumentId, AccessBuilder.ProjectId, TemplateVersionId));
+        _documents.GetTemplateVersionIdForPeriodAsync(DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(TemplateVersionId);
+        foreach (var check in checks)
+        {
+            // Of two checks of one month the store gives the last: the later call here replaces the earlier.
+            var found = check.Rows.Select(r => new ValidationMessage(r.Severity, UnitLimitIssues.RuleCode, "140 is not possible.", TableDefId, r.Row, ColumnCode, false)
+            {
+                Params = new Dictionary<string, string> { [UnitLimitIssues.SharedParameter] = "7" },
+            });
+            _results.GetLatestAsync(DocumentId, 202600 + check.Month, Arg.Any<CancellationToken>()).Returns(new ValidationSummary(
+                DocumentId, 202600 + check.Month, new DateTime(2026, 3, 1, check.At, 0, 0, DateTimeKind.Utc), 1, 0, 0, JsonSerializer.Serialize(found)));
+        }
+
+        await using var services = new ServiceCollection()
+            .AddSingleton(_results).AddSingleton(_documents).AddSingleton(_metadata).AddSingleton(_access).AddSingleton(_user).AddSingleton(_versions)
+            .AddSingleton(_catalog).AddSingleton(router)
+            .BuildServiceProvider();
+        var year = await ActivatorUtilities.CreateInstance<GetValidationResultHandler>(services)
+            .ReadYearAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
+
+        Assert.Equal(
+            (errors, warnings),
+            (year!.Messages.Count(m => m.Message.Severity == ValidationSeverity.Error), year.Messages.Count(m => m.Message.Severity == ValidationSeverity.Warning)));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
     [Trait("Requirement", "ФВ-5.19")]

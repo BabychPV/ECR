@@ -51,13 +51,13 @@ BEGIN
     END;
 
     -- The latest check of each document and month.
-    DECLARE @checks TABLE (d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, found int NOT NULL, PRIMARY KEY (d, p));
-    INSERT INTO @checks (d, p, id, found)
-    SELECT m.DocumentId, m.PeriodKey, latest.Id, latest.Found
+    DECLARE @checks TABLE (d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, at datetime2 NOT NULL, found int NOT NULL, PRIMARY KEY (d, p));
+    INSERT INTO @checks (d, p, id, at, found)
+    SELECT m.DocumentId, m.PeriodKey, latest.Id, latest.RunAt, latest.Found
     FROM (SELECT DISTINCT v.DocumentId, v.PeriodKey
           FROM @docs x
           JOIN wf.ValidationResult v ON v.DocumentId = x.d AND v.PeriodKey >= @issueFrom AND v.PeriodKey <= @issueTo) m
-    CROSS APPLY (SELECT TOP (1) v.Id, v.ErrorCount + v.WarningCount + v.InfoCount AS Found
+    CROSS APPLY (SELECT TOP (1) v.Id, v.RunAt, v.ErrorCount + v.WarningCount + v.InfoCount AS Found
                  FROM wf.ValidationResult v
                  WHERE v.DocumentId = m.DocumentId AND v.PeriodKey = m.PeriodKey
                  ORDER BY v.RunAt DESC, v.Id DESC) latest;
@@ -87,18 +87,18 @@ BEGIN
     -- Its counts are at the start of its text: only the start is read, once. It is kept up to the counts and 200 characters more (the run and the
     -- source stand in the first 200): with all 4,000 each check filled a page of its own, 14 pages to write it where 4 read it.
     -- Compared as bytes: looking for the marks by the rules of a language took 50 times the processor time.
-    DECLARE @heads TABLE (d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, head nvarchar(4000) COLLATE Latin1_General_BIN2 NOT NULL, PRIMARY KEY (d, p));
-    INSERT INTO @heads (d, p, id, head)
-    SELECT c.d, c.p, c.id, LEFT(t.head, CHARINDEX(N',' + @issueRowsMarker, t.head) + 200)
+    DECLARE @heads TABLE (d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, at datetime2 NOT NULL, head nvarchar(4000) COLLATE Latin1_General_BIN2 NOT NULL, PRIMARY KEY (d, p));
+    INSERT INTO @heads (d, p, id, at, head)
+    SELECT c.d, c.p, c.id, c.at, LEFT(t.head, CHARINDEX(N',' + @issueRowsMarker, t.head) + 200)
     FROM @checks c
     JOIN wf.ValidationResult v ON v.Id = c.id
     CROSS APPLY (SELECT CAST(v.MessagesJson AS nvarchar(4000)) COLLATE Latin1_General_BIN2 AS head) t
     WHERE c.found > 0 OR @issueSources <> N'[]';
     -- Whether its counts are taken, and where its rows start; the counts end two characters before. The text stays in @heads alone: a second copy of
     -- 4,000 characters made SQL Server 2019 set 1,500 pages aside for it, for one document too.
-    DECLARE @saved TABLE (d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, counted bit NOT NULL, rowsAt int NOT NULL, PRIMARY KEY (d, p));
-    INSERT INTO @saved (d, p, id, counted, rowsAt)
-    SELECT e.d, e.p, e.id,
+    DECLARE @saved TABLE (d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, at datetime2 NOT NULL, counted bit NOT NULL, rowsAt int NOT NULL, PRIMARY KEY (d, p));
+    INSERT INTO @saved (d, p, id, at, counted, rowsAt)
+    SELECT e.d, e.p, e.id, e.at,
            -- The first version also counted the gates about the source, which are read live now: where there is a source, the
            -- findings are counted instead, until the next check of the month.
            CASE WHEN f.at > 0
@@ -111,10 +111,10 @@ BEGIN
                              THEN CHARINDEX(N',' + @issueRowsMarker, e.head) ELSE 0 END AS at) f;
 
     DECLARE @sheets TABLE (d bigint NOT NULL, p int NOT NULL, s int NOT NULL, e int NOT NULL, w int NOT NULL, ie int NOT NULL, iw int NOT NULL,
-                           se int NOT NULL, sw int NOT NULL, id bigint NOT NULL,   -- se, sw: of them numbers shared by the year; id: the check
+                           se int NOT NULL, sw int NOT NULL, at datetime2 NOT NULL,   -- se, sw: of them numbers shared by the year; at: when it was checked
                            PRIMARY KEY (d, p, s));
-    INSERT INTO @sheets (d, p, s, e, w, ie, iw, se, sw, id)
-    SELECT q.d, q.p, m.s, m.e, m.w, m.ie, m.iw, ISNULL(m.se, 0), ISNULL(m.sw, 0), q.id
+    INSERT INTO @sheets (d, p, s, e, w, ie, iw, se, sw, at)
+    SELECT q.d, q.p, m.s, m.e, m.w, m.ie, m.iw, ISNULL(m.se, 0), ISNULL(m.sw, 0), q.at
     FROM @saved q
     JOIN @heads h ON h.d = q.d AND h.p = q.p
     CROSS APPLY OPENJSON(CASE WHEN q.counted = 1 THEN SUBSTRING(h.head, 2, q.rowsAt - 3) END, '$.IssueCounts.sheets') WITH (s int, e int, w int, ie int, iw int, se int, sw int) m
@@ -148,9 +148,9 @@ BEGIN
           AND (m.MessageKey IS NULL
                OR m.MessageKey NOT IN (SELECT g.value COLLATE DATABASE_DEFAULT FROM OPENJSON(@issueShortLivedGates) g));
 
-        INSERT INTO @sheets (d, p, s, e, w, ie, iw, se, sw, id)
+        INSERT INTO @sheets (d, p, s, e, w, ie, iw, se, sw, at)
         SELECT f.d, f.p, ISNULL(t.SheetDefId, 0), SUM(f.isError * f.n), SUM((1 - f.isError) * f.n),
-               SUM(f.isInput * f.isError), SUM(f.isInput * (1 - f.isError)), SUM(f.isShared * f.isError), SUM(f.isShared * (1 - f.isError)), MAX(q.id)
+               SUM(f.isInput * f.isError), SUM(f.isInput * (1 - f.isError)), SUM(f.isShared * f.isError), SUM(f.isShared * (1 - f.isError)), MAX(q.at)
         FROM @findings f
         JOIN @saved q ON q.d = f.d AND q.p = f.p
         LEFT JOIN cfg.TableDef t ON t.Id = f.t
@@ -459,14 +459,15 @@ BEGIN
         UNION ALL
         SELECT c.d, 0 AS errors, 0 AS warnings FROM @checks c
         UNION ALL
-        -- Numbers shared by the year: once, from the month with the most of them, of equal ones the last checked. Errors and warnings of ONE month:
+        -- Numbers shared by the year: once, from the month with the most of them, of equal ones the last checked, of those the later month: the same rule
+        -- as in GetValidationResultHandler.SharedOnceAsync. Errors and warnings of ONE month:
         -- two versions of the template may call the same number an error in one month and a warning in another.
         SELECT z.d, SUM(z.e + CASE WHEN z.nr = 1 THEN z.se ELSE 0 END), SUM(z.w + CASE WHEN z.nr = 1 THEN z.sw ELSE 0 END)
         FROM (SELECT k.d, k.se, k.sw,
                      k.e - k.se - CASE WHEN l.d IS NULL THEN 0 ELSE k.ie END AS e,
                      k.w - k.sw - CASE WHEN l.d IS NULL THEN 0 ELSE k.iw END AS w,
                      -- the months of a year may have two versions, each with its own id of the sheet
-                     ROW_NUMBER() OVER (PARTITION BY k.d, ISNULL(sh.Code, N'') ORDER BY k.se + k.sw DESC, k.id DESC) AS nr
+                     ROW_NUMBER() OVER (PARTITION BY k.d, ISNULL(sh.Code, N'') ORDER BY k.se + k.sw DESC, k.at DESC, k.p DESC) AS nr
               FROM @sheets k
               LEFT JOIN cfg.SheetDef sh ON sh.Id = k.s
               LEFT JOIN @locked l ON l.d = k.d AND l.p = k.p AND l.s = k.s AND l.copy = 0

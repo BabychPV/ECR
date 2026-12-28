@@ -254,8 +254,10 @@ public sealed class GetValidationResultHandler(
     }
 
     /// <summary>
-    /// F82: a number shared by the year is found by the check of each month, and it is one number: the newest finding of the months whose sheet is not
-    /// submitted stays, with the first of them - the page shows no findings of a submitted one. The months may stand on two versions of the template, where the
+    /// F82: a number shared by the year is found by the check of each month, and it is one number. One check decides for a sheet: of the
+    /// months whose sheet is not submitted the one with the most such numbers, of equal ones the last checked, of those the later month - the same rule as
+    /// in the list of documents (<c>18-document-issue-counts.sql</c>). Its findings stay, each with the first month that has it; the page shows no
+    /// findings of a submitted one. The months may stand on two versions of the template, where the
     /// table and its sheet have other ids: they are compared by their codes, and a column that the move renamed by what the move has kept of it.
     /// </summary>
     /// <param name="documentId">Document.</param>
@@ -267,18 +269,13 @@ public sealed class GetValidationResultHandler(
         var candidates = messages.FindAll(m => UnitLimitIssues.SharedSheetOf(m.Message) is not null);
         var (sheetCodes, tableCodes, columnIds) = await CodesOfVersionsAsync(documentId, candidates, ct).ConfigureAwait(false);
         var oneColumn = await RenamedAsync(documentId, candidates, columnIds, NameOf, ct).ConfigureAwait(false);
-        var shared = candidates
-            .GroupBy(m => (Column: ColumnOf(m), m.Message.RowKey))
-            .Where(g => g.Skip(1).Any())
-            .Select(g => g.ToList())
-            .ToList();
-        if (shared.Count == 0)
+        var months = candidates.Select(m => m.PeriodKey).Distinct().ToList();
+        if (months.Count < 2)
         {
             return messages;
         }
 
-        // One command, only when such a number is wrong in more than one month.
-        var months = shared.SelectMany(g => g).Select(m => m.PeriodKey).Distinct().ToList();
+        // One command, only when more than one month has such numbers.
         var submitted = workflow is null
             ? []
             : (await workflow.GetSheetsForPeriodsAsync(documentId, months, ct).ConfigureAwait(false))
@@ -288,18 +285,28 @@ public sealed class GetValidationResultHandler(
                 .ToHashSet();
 
         var dropped = new HashSet<PeriodValidationMessage>(ReferenceEqualityComparer.Instance);
-        var kept = new List<PeriodValidationMessage>(shared.Count);
-        foreach (var found in shared)
+        var kept = new List<PeriodValidationMessage>();
+        foreach (var sheet in candidates.GroupBy(m => SheetOf(UnitLimitIssues.SharedSheetOf(m.Message)!.Value)))
         {
-            var open = found.FindAll(m => !submitted.Contains((m.PeriodKey, SheetOf(UnitLimitIssues.SharedSheetOf(m.Message)!.Value))));
-            var shown = open.Count == 0 ? found : open;
-            var first = shown.MinBy(m => m.PeriodKey)!;
-            kept.Add(new PeriodValidationMessage(shown[0].Message with { TableDefId = first.Message.TableDefId, ColumnCode = first.Message.ColumnCode }, first.PeriodKey));
-            dropped.UnionWith(found);
+            var open = sheet.Where(m => !submitted.Contains((m.PeriodKey, sheet.Key))).ToList();
+            var shown = open.Count == 0 ? [.. sheet] : open;
+
+            // The newest check stands first, and the sort keeps that order between equal numbers.
+            var deciding = shown.GroupBy(m => m.PeriodKey).OrderByDescending(g => g.Count()).First();
+            var firsts = shown.GroupBy(KeyOf).ToDictionary(g => g.Key, g => g.MinBy(m => m.PeriodKey)!);
+            foreach (var found in deciding.DistinctBy(KeyOf))
+            {
+                var first = firsts[KeyOf(found)];
+                kept.Add(new PeriodValidationMessage(
+                    found.Message with { TableDefId = first.Message.TableDefId, ColumnCode = first.Message.ColumnCode }, first.PeriodKey));
+            }
+
+            dropped.UnionWith(sheet);
         }
 
         return [.. messages.Where(m => !dropped.Contains(m)), .. kept];
 
+        ((string Table, string? Column) Column, string? RowKey) KeyOf(PeriodValidationMessage m) => (ColumnOf(m), m.Message.RowKey);
         (string Table, string? Column) ColumnOf(PeriodValidationMessage m)
             => m.Message.ColumnCode is { } code && oneColumn.TryGetValue((m.Message.TableDefId, code), out var id) ? (IdOf(id), null) : NameOf(m);
         (string Table, string? Column) NameOf(PeriodValidationMessage m)

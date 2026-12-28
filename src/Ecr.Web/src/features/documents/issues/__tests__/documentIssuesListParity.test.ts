@@ -166,6 +166,11 @@ describe('one number for the panel and the list of documents', () => {
     },
   );
 
+  // Mutation: a kind in the file with its name only - red.
+  it('every kind has a number to compare', () => {
+    expect(kinds.filter((kind) => Situations.every((situation) => kind[situation] === undefined)).map((kind) => kind.kind)).toEqual([]);
+  });
+
   it('the file names a test of the list that knows the kind, or says why the list does not count it', () => {
     expect(kinds.length).toBeGreaterThan(20);
     for (const { kind, list } of kinds.filter((candidate) => candidate.list !== undefined)) {

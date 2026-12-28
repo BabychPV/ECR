@@ -1,0 +1,11 @@
+{
+  "about": "A number shared by the year is found by the check of every month and is one number in the year. Which check decides: the one with the most such numbers, of equal ones the last checked, of those the later month. Read by GetValidationResultHandlerTests (the Issues panel) and by DocumentListYearIssuesTests.Shared.cs (the list of documents): one file, so the two rules cannot drift apart. The checks stand in the order they are saved; 'at' is the hour of the check; 'expected' is [errors, warnings] of the year.",
+  "cases": [
+    {"name": "one time, the later month is saved first", "checks": [{"month": 2, "at": 1, "R1": "Error"}, {"month": 1, "at": 1, "R1": "Warning"}], "expected": [1, 0]},
+    {"name": "one time, the later month is saved last", "checks": [{"month": 1, "at": 1, "R1": "Error"}, {"month": 2, "at": 1, "R1": "Warning"}], "expected": [0, 1]},
+    {"name": "the last check is saved first", "checks": [{"month": 1, "at": 2, "R1": "Warning"}, {"month": 2, "at": 1, "R1": "Error"}], "expected": [0, 1]},
+    {"name": "the older check has more", "checks": [{"month": 1, "at": 1, "R1": "Error", "R2": "Error"}, {"month": 2, "at": 2, "R1": "Warning"}], "expected": [2, 0]},
+    {"name": "each check has another number", "checks": [{"month": 1, "at": 1, "R1": "Error"}, {"month": 2, "at": 2, "R2": "Warning"}], "expected": [0, 1]},
+    {"name": "two checks of one month at one time: the one saved last", "checks": [{"month": 1, "at": 1, "R1": "Error"}, {"month": 1, "at": 1, "R1": "Warning"}], "expected": [0, 1]}
+  ]
+}

@@ -30,6 +30,8 @@ public sealed partial class DocumentListYearIssuesTests
         var run = await PurgeKit.AddRunAsync(db, f, "Running", T0);
         var wrong = new List<string>();
         var asked = 0;
+        Assert.All(Kinds(), k => Assert.True(
+            k.TryGetProperty("list", out _) || Situations.Any(s => k.TryGetProperty(s, out _)), $"{k}: neither a situation nor \"list\", nothing checks it"));
         foreach (var kind in Kinds().Where(k => !k.TryGetProperty("list", out _)))
         {
             foreach (var situation in Situations.Where(s => kind.TryGetProperty(s, out _)))
