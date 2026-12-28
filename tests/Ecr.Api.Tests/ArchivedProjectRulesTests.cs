@@ -99,6 +99,57 @@ public sealed class ArchivedProjectRulesTests(SqlServerFixture sql)
         Assert.Equal("Archived", JsonDocument.Parse(cardBody).RootElement.GetProperty("projectStatus").GetString());
     }
 
+    /// <summary>F328: the creation asked before the year was archived and then waited for it: there is no new draft in the archived year.</summary>
+    /// <remarks>Mutation: without the second <c>RequireNotArchivedAsync</c> in <c>CreateDocumentHandler</c> the answer is 201.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_document_is_not_created_in_a_project_archived_while_the_creation_waits()
+    {
+        var (document, userName, _, _) = await ArrangeAsync(archived: false).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, userName).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var before = await db.Documents.CountAsync(d => d.ProjectId == document.ProjectId).ConfigureAwait(true);
+
+        using var response = await ArchivingRace.ArchivedWhileWaitingAsync(
+            sql.ConnectionString, document.ProjectId,
+            () => client.PostAsJsonAsync(
+                new Uri("/api/v1/documents", UriKind.Relative),
+                new { projectId = document.ProjectId, sheetDefIds = new[] { document.SheetDefId } })).ConfigureAwait(true);
+
+        await AssertRefusedAsync(response, "ECR-PRD-0409", "err.ECR-PRD-0409.projectArchivedNoDocuments", app).ConfigureAwait(true);
+        Assert.Equal(before, await db.Documents.CountAsync(d => d.ProjectId == document.ProjectId).ConfigureAwait(true));
+    }
+
+    /// <summary>F328: a document doesn't disappear from a year archived while its deletion waited.</summary>
+    /// <remarks>Mutation: read the project in <c>DocumentDeletionStore</c> before the periods and without the lock - nobody waits.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_document_is_not_deleted_from_a_project_archived_while_the_deletion_waits()
+    {
+        var (document, userName, _, _) = await ArrangeAsync(archived: false).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, userName).ConfigureAwait(true);
+
+        using var response = await ArchivingRace.ArchivedWhileWaitingAsync(
+            sql.ConnectionString, document.ProjectId,
+            () => client.DeleteAsync(new Uri($"/api/v1/documents/{document.DocumentId}", UriKind.Relative))).ConfigureAwait(true);
+
+        await AssertRefusedAsync(response, "ECR-DOC-0409", "err.ECR-DOC-0409.deleteProjectArchived", app).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        Assert.True(await db.Documents.AnyAsync(d => d.Id == document.DocumentId).ConfigureAwait(true));
+    }
+
+    private static async Task AssertRefusedAsync(HttpResponseMessage response, string code, string messageKey, EcrApiFactory app)
+    {
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        Assert.True(response.StatusCode == HttpStatusCode.Conflict, $"{(int)response.StatusCode}\n{body}\n{app.ErrorsText}");
+        var problem = JsonDocument.Parse(body).RootElement;
+        Assert.Equal((code, messageKey), (problem.GetProperty("errorCode").GetString(), problem.GetProperty("messageKey").GetString()));
+    }
+
     private static async Task AssertConflictAsync(
         Task<HttpResponseMessage> call, string messageKey, string detail, EcrApiFactory app)
     {
@@ -130,7 +181,7 @@ public sealed class ArchivedProjectRulesTests(SqlServerFixture sql)
     /// Документ у проєкті, що пройшов увесь шлях Draft → Active → періоди
     /// закриті → Archived; користувач із правами й грантом Manage на проєкт.
     /// </summary>
-    private async Task<(TestDocument Document, string UserName, int PeriodId, string ProjectCode)> ArrangeAsync()
+    private async Task<(TestDocument Document, string UserName, int PeriodId, string ProjectCode)> ArrangeAsync(bool archived = true)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync().ConfigureAwait(false);
@@ -150,7 +201,7 @@ public sealed class ArchivedProjectRulesTests(SqlServerFixture sql)
         db.Roles.Add(role);
         await db.SaveChangesAsync().ConfigureAwait(false);
 
-        foreach (var permission in new[] { "Project.Manage", "Period.Configure", "Document.Create", "Document.View" })
+        foreach (var permission in new[] { "Project.Manage", "Period.Configure", "Document.Create", "Document.View", "Document.Delete" })
         {
             db.RolePermissions.Add(new RolePermission(role.Id, permission));
         }
@@ -160,14 +211,18 @@ public sealed class ArchivedProjectRulesTests(SqlServerFixture sql)
 
         var project = await db.Projects.Include(p => p.Periods)
             .FirstAsync(p => p.Id == document.ProjectId).ConfigureAwait(false);
-        project.Activate(now);
-
-        foreach (var period in project.Periods)
+        if (archived)
         {
-            period.AdvanceTo(PeriodState.Closed, now);
+            project.Activate(now);
+
+            foreach (var period in project.Periods)
+            {
+                period.AdvanceTo(PeriodState.Closed, now);
+            }
+
+            project.Archive(now);
         }
 
-        project.Archive(now);
         await db.SaveChangesAsync().ConfigureAwait(false);
 
         return (document, userName, project.Periods[0].Id, project.Code);

@@ -930,6 +930,19 @@ public interface IDocumentStore
     public Task<Domain.Enums.ProjectStatus?> FindProjectStatusAsync(int projectId, CancellationToken ct);
 
     /// <summary>
+    /// F328: is the project of the document archived (or being moved to the archive), asked so that the answer holds until the end of
+    /// the transaction. The one question for every write that must not land in an archived year.
+    /// </summary>
+    /// <remarks>
+    /// The row of the project stays under a shared lock: an archiving that has written waits for nobody and is seen here, one that comes
+    /// later waits for this write. Call it after the locks of the document (structure, sheet) and after those of the periods; writes of
+    /// one project don't wait for each other. Outside a transaction it throws.
+    /// </remarks>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<bool> IsProjectArchivedUnderLockAsync(long documentId, CancellationToken ct);
+
+    /// <summary>
     /// Records a document change: <c>ModifiedAt</c> and <c>ModifiedByUserId</c>.
     /// </summary>
     /// <param name="documentId">Документ.</param>

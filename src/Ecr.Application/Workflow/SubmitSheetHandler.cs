@@ -332,6 +332,13 @@ public sealed class SubmitSheetHandler(
     {
         var decision = await access.CanSubmitOfAsync(profile, documentId, sheetDefId, key, sheetCopyId, ct)
                                    .ConfigureAwait(false);
+
+        // F328: an archived year has no sheet that waits for approval (the archiving refuses such a one), so the answer must hold until the commit.
+        if (decision.IsAllowed && await documents.IsProjectArchivedUnderLockAsync(documentId, ct).ConfigureAwait(false))
+        {
+            decision = EditDecision.Deny(EditDenyReason.ProjectArchived);
+        }
+
         if (!decision.IsAllowed)
         {
             throw new AccessDeniedException(

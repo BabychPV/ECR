@@ -75,6 +75,24 @@ public sealed class SheetCopyInstanceTests(SqlServerFixture sql)
         await AssertEmptyCopyAsync(db, chain, instances[1].TableInstanceId, past);
     }
 
+    /// <summary>F328: the first opening of a month creates no tables in a year archived while the opening waited.</summary>
+    /// <remarks>Mutation: without <c>ArchivedProjectLock</c> in <c>RowStore.EnsureTableInstancesAsync</c> nobody waits and a table is created.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task No_tables_are_created_in_a_project_archived_while_the_opening_waits()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var chain = await builder.BuildAsync(ct: CancellationToken.None);
+        await AddCopyAsync(builder, chain);
+
+        await using var db = builder.CreateContext();
+        Assert.Equal(0, await ArchivingRace.ArchivedWhileWaitingAsync(
+            sql.ConnectionString, chain.ProjectId,
+            () => Store(db).EnsureTableInstancesAsync(chain.DocumentId, chain.PeriodKey, CancellationToken.None)));
+        Assert.Equal(1, await db.TableInstances.CountAsync(t => t.DocumentId == chain.DocumentId));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

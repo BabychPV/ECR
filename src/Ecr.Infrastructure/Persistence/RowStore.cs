@@ -1188,6 +1188,13 @@ public sealed class RowStore(
                     await (structureGate ?? new SheetEditGate(db))
                         .EnterStructureAsync(documentId, exclusive: false, token)
                         .ConfigureAwait(false);
+
+                    // F328: the question above was asked without a lock; the year may have been archived since.
+                    if (await ArchivedProjectLock.IsArchivedAsync(db, documentId, token).ConfigureAwait(false))
+                    {
+                        return;
+                    }
+
                     (created, materialized) = await CreateMissingTableInstancesAsync(documentId, periodKey, token).ConfigureAwait(false);
                 },
                 ct).ConfigureAwait(false);

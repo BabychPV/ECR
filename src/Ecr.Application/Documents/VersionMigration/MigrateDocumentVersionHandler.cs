@@ -1129,6 +1129,9 @@ public sealed class MigrateDocumentVersionHandler(
                 throw SameVersion(target.Id);
             }
 
+            // F325: the project may have been archived while the move waited for this lock.
+            archived = archived || await periods.IsProjectArchivedOrArchivingAsync(projectId, innerCt).ConfigureAwait(false);
+
             // Маркер іншого переносу (на іншу ціль) не перекриваємо; на ту саму ціль — це відновлення після обриву.
             // ✎ B74 P3 (D-576): маркер — на ПРОЄКТІ (не на парі): перенос одного шаблону зупиняє писарів усіх шаблонів проєкту.
             if (await store.ReadMigrationMarkerAsync(projectId, innerCt).ConfigureAwait(false) is { } marked && marked != target.Id)
