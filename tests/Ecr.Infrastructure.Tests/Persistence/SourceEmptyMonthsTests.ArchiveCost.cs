@@ -41,7 +41,9 @@ public sealed partial class SourceEmptyMonthsTests
     /// <remarks>
     /// Pages of the note beside the month's crowd, then with 4 other months: 5,761 and 22,084 before the repair (CI run 52332619435, red by
     /// the limit of pages), 1,407 and 1,398 after it (52332628109). The growth was a worktable of the server. The parts of the results were
-    /// left out before the repair too, so the count of parts does not tell the two texts apart; it guards that they stay left out.
+    /// left out before the repair too, so the count of parts does not tell the two texts apart; it guards that they stay left out. For this one
+    /// month the lookup of the tables saves it all; what the read apart from the live results saves is in
+    /// <see cref="Many_archived_months_are_read_without_a_copy_of_the_archive"/>.
     /// </remarks>
     [Fact]
     [Trait("Requirement", "F313")]

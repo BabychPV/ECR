@@ -214,6 +214,8 @@ public sealed class SourceEmptyMonths(
     /// <remarks>
     /// The archive keeps the results in compressed columns without an index. The month, the document and the runs stand in the text or in a
     /// parameter, not in a join: so the parts of other months are left out unread. Without an archived month this is one short command.
+    /// Do not join it into the statement of the live results: for one month that costs the same, but for 40 months the server copies the archive
+    /// into a worktable: 77,077 pages against 849 (SQL 2025).
     /// </remarks>
     private async Task<List<ResultRow>> ArchivedResultsAsync(List<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
     {
@@ -254,11 +256,8 @@ public sealed class SourceEmptyMonths(
             => string.Join(',', values.Select(v => v.ToString(null, CultureInfo.InvariantCulture)));
     }
 
-    /// <summary>
-    /// Рядки документа за періоди, чий актуальний результат дала версія, що читає склад: тексти рядка (у річній розкладці —
-    /// з усіх екземплярів року: статичні колонки живуть у місяці-якорі) і введені числа власного екземпляра.
-    /// </summary>
-    private async Task<List<ConsumerRow>> ConsumerRowsAsync(List<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
+    /// <summary>The rows with a current result in the asked months, live and archived.</summary>
+    internal async Task<IReadOnlyList<ResultRow>> CurrentResultsAsync(List<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
     {
         var asked = JsonSerializer.Serialize(months.Select(m => new { d = m.DocumentId, p = m.PeriodKey }));
 
@@ -286,7 +285,16 @@ public sealed class SourceEmptyMonths(
                  WHERE x.TableInstanceId IS NOT NULL AND x.SourceRowKey IS NOT NULL
                 """)
             .ToListAsync(ct).ConfigureAwait(false);
-        found = [.. found.Union(await ArchivedResultsAsync(months, ct).ConfigureAwait(false))];
+        return [.. found.Union(await ArchivedResultsAsync(months, ct).ConfigureAwait(false))];
+    }
+
+    /// <summary>
+    /// Рядки документа за періоди, чий актуальний результат дала версія, що читає склад: тексти рядка (у річній розкладці —
+    /// з усіх екземплярів року: статичні колонки живуть у місяці-якорі) і введені числа власного екземпляра.
+    /// </summary>
+    private async Task<List<ConsumerRow>> ConsumerRowsAsync(List<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
+    {
+        var found = await CurrentResultsAsync(months, ct).ConfigureAwait(false);
         if (found.Count == 0)
         {
             return [];
@@ -690,7 +698,7 @@ public sealed class SourceEmptyMonths(
     private sealed record EmptyMonth(long DocumentId, int PeriodKey, int Year, int Month, ConsumerBinding Binding, IReadOnlyList<string> Streams);
 
     /// <summary>A row with a result of a methodology version.</summary>
-    private sealed record ResultRow(long DocumentId, int PeriodKey, long InstanceId, string RowKey, int MethodologyVersionId);
+    internal sealed record ResultRow(long DocumentId, int PeriodKey, long InstanceId, string RowKey, int MethodologyVersionId);
 
     /// <summary>The table of an instance.</summary>
     private sealed record InstanceTable(long Id, int TableDefId, long? SheetCopyId, string Code, bool YearLayout);
