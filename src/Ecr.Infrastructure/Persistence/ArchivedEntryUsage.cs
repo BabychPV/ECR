@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Persistence/ArchivedEntryUsage.cs
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Ecr.Application.Ports;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -39,9 +40,6 @@ internal static class ArchivedEntryUsage
 
     /// <summary>A permit of the history of a row in an archived month in which it is in force and the row stands.</summary>
     internal sealed record SegmentMonth(int SegmentId, int PeriodKey);
-
-    /// <summary>The column <c>HeldColumnId</c> that holds the column of the history in the version a month of the document is on.</summary>
-    internal sealed record MonthColumn(long DocumentId, int PeriodKey, int ColumnDefId, int HeldColumnId);
 
     /// <summary>
     /// Values in the archive that name each of the entries, deleted rows included: they hold the entry as a live cell does. An entry that nothing
@@ -190,12 +188,12 @@ internal static class ArchivedEntryUsage
     /// <param name="asked">Document, month and column of the history.</param>
     /// <param name="tables">The pairs of <see cref="PermitHistoryUsage.TablesOfEntriesAsync"/>.</param>
     /// <param name="ct">Cancellation.</param>
-    public static Task<List<MonthColumn>> MonthColumnsAsync(
+    public static Task<List<PermitMonthColumn>> MonthColumnsAsync(
         EcrDbContext db, IReadOnlyCollection<(long DocumentId, int PeriodKey, int ColumnDefId)> asked, string tables, CancellationToken ct)
     {
         var months = JsonSerializer.Serialize(asked.Select(a => new { a.DocumentId, a.PeriodKey, a.ColumnDefId }));
         return db.Database
-            .SqlQuery<MonthColumn>($"""
+            .SqlQuery<PermitMonthColumn>($"""
                 SELECT DISTINCT a.DocumentId, a.PeriodKey, a.ColumnDefId, h.HeldColumnId
                   FROM OPENJSON({months}) WITH (DocumentId bigint, PeriodKey int, ColumnDefId int) AS a
                   JOIN OPENJSON({tables}) WITH (ColumnDefId int, TableDefId int, HeldColumnId int) AS h ON h.ColumnDefId = a.ColumnDefId

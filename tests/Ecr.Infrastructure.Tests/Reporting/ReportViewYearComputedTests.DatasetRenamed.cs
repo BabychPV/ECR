@@ -132,8 +132,9 @@ public sealed partial class ReportViewYearComputedTests
         var before = await AddMixedVersionAsync(templateId);
         var after = await AddMixedVersionAsync(templateId, number: "2");
         await SetLayoutAsync(before.VersionId, layoutBefore);
-        await SetLayoutAsync(after.VersionId, 1);
-        // oneMore: the project goes on to version 3, where a rename for everybody gave the month column another code.
+        // oneMore: the project goes on to version 3, where a rename for everybody gave the month column another code. Version 2 has a table for each
+        // month then: a year sheet that still has the old code would tell the month of that name by itself.
+        await SetLayoutAsync(after.VersionId, oneMore ? 0 : 1);
         var last = oneMore ? await AddMixedVersionAsync(templateId, number: "3") : after;
         await SetLayoutAsync(last.VersionId, 1);
         var moved = await NewDocumentAsync(last.VersionId, PeriodKind.Monthly);

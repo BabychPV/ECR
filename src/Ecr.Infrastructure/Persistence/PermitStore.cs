@@ -367,7 +367,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         var asked = page.Where(p => p.Item.Kind == PermitUsageKinds.History && p.Column != null)
             .SelectMany(p => (p.Periods ?? []).Select(month => (p.Item.DocumentId, PeriodKey: month, ColumnDefId: p.Column!.Value)))
             .Distinct().ToList();
-        List<ArchivedEntryUsage.MonthColumn> monthColumns = asked.Count > 0 && PermitHistoryUsage.HasOtherVersions(tables)
+        List<PermitMonthColumn> monthColumns = asked.Count > 0 && PermitHistoryUsage.HasOtherVersions(tables)
             ? await ArchivedEntryUsage.MonthColumnsAsync(db, asked, tables, ct).ConfigureAwait(false)
             : [];
 
@@ -377,8 +377,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                 historyDocumentCount, historyLinkCount),
             [.. page.Select(p => p.Periods)],
             [.. page.Select(p => p.Column)],
-            monthColumns.GroupBy(m => (m.DocumentId, m.PeriodKey, m.ColumnDefId))
-                .ToDictionary(g => g.Key, g => (IReadOnlyList<int>)[.. g.Select(m => m.HeldColumnId)]));
+            [.. monthColumns.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.ColumnDefId).ThenBy(m => m.HeldColumnId)]);
     }
 
     /// <inheritdoc />

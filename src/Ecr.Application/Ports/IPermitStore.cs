@@ -97,4 +97,11 @@ public sealed record PermitRowStat(int Count, decimal? Total);
 /// </param>
 public sealed record PermitUsagePage(
     Permits.Dto.PermitUsageDto Usage, IReadOnlyList<IReadOnlyList<int>?> ItemPeriods, IReadOnlyList<int?> ItemColumns,
-    IReadOnlyDictionary<(long DocumentId, int PeriodKey, int ColumnDefId), IReadOnlyList<int>> MonthColumns);
+    IReadOnlyList<PermitMonthColumn> MonthColumns);
+
+/// <summary>The column <c>HeldColumnId</c> that holds the column of a record of the history in the version a month of the document is on.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="PeriodKey">Month.</param>
+/// <param name="ColumnDefId">The column of the record.</param>
+/// <param name="HeldColumnId">The same column in the version of the month.</param>
+public sealed record PermitMonthColumn(long DocumentId, int PeriodKey, int ColumnDefId, int HeldColumnId);
