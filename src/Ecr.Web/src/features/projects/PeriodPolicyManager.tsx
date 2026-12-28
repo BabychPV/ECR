@@ -11,6 +11,7 @@ import type {
 import { todayDateOnly } from '@/shared/format';
 import { localized } from '@/shared/i18n/localized';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { useShownSince } from '@/shared/ui/failedRead';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -268,8 +269,10 @@ export function PeriodPolicyManager({
   );
 
   /** Whether an editor (of a new or existing policy) is on screen — then "Close" sits in its button row. */
+  const shownSince = useShownSince(policies.error);
+  const listShown = policies.error === null || shownSince !== null;
   const hasEditor =
-    selection === 'new' || (opened && !policies.error && policies.data !== undefined && selectedOf(policies.data) !== undefined);
+    selection === 'new' || (opened && listShown && policies.data !== undefined && selectedOf(policies.data) !== undefined);
 
   // ✎ project-window: the effective project window offset — the ceiling of the template's own offset; an older server does not return it,
   // and then the lane only shows the rule.
@@ -346,6 +349,8 @@ export function PeriodPolicyManager({
         footer={
           <Group gap="xs" wrap="nowrap">
             <Button
+              // F322: the server keeps no version of a policy, so old offsets could be written over newer ones unseen.
+              disabled={policies.isError}
               loading={busy && updateLoading}
               onClick={() => {
                 // ⛔ B149 (KIT §6.9): the window is always mounted — a closed `Modal` stays ~200 ms in the DOM; and per

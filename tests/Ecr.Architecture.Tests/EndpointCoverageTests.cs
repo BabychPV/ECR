@@ -532,6 +532,9 @@ public sealed partial class EndpointCoverageTests
             ["health.check.db", "health.check.jobs", "health.check.sources", "health.check.worker", "health.check.tzdata", "health.check.transport", "health.check.reportviews", "health.check.airtypes"],
             "Назва картки перевірки стану (checkLabel, U-14): ім'я з AddCheck<…> у Program.cs."),
 
+        new("pages/admin/HealthPage.tsx", "statusKey('health', state)", 1,
+            "shared/ui/StatusBadge.tsx", StatusKeys("health"), "F322: a state that was not read again, in words with its time."),
+
         // ⚠ Ключі — увесь каталог sec.Permission із 09-seed.sql станом на 2026-09-23.
         // Нове право без рядка тут цей сторож НЕ побачить (на екрані лишиться сам
         // код, не `⟦…⟧`); повноту стереже permissionLabel.test.ts, що звіряє сід сам із собою.

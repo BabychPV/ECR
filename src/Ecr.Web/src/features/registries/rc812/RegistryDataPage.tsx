@@ -16,6 +16,7 @@ import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { joinedError } from '@/shared/ui/failedRead';
 import { Banner } from '@/shared/ui/Banner';
 import { listPartText, type ListPart } from '@/shared/ui/listPart';
 import { showApiError } from '@/shared/ui/notify';
@@ -492,7 +493,7 @@ export function RegistryDataPage(): JSX.Element {
 
           <AsyncBoundary
             isPending={definition.isPending || rows.isPending}
-            error={systemCodes.error ?? definition.error ?? rows.error}
+            error={joinedError(systemCodes, definition, rows)}
             data={gridRows}
             isEmpty={(data) => data.length === 0}
             emptyTitle={debouncedSearch !== '' ? t('registries.searchNoMatches') : t('registries.data.emptyTitle')}
@@ -506,9 +507,10 @@ export function RegistryDataPage(): JSX.Element {
             }
             skeleton="table"
             // ⛔ Description refusal: it is exactly the description that must be retried — otherwise "retry" is dead.
-            onRetry={() =>
-              void (systemCodes.error !== null ? systemCodes.refetch() : definition.error !== null ? definition.refetch() : rows.refetch())
-            }
+            onRetry={() => {
+              const failed = [systemCodes, definition, rows].filter((read) => read.error !== null);
+              for (const read of failed) void read.refetch();
+            }}
           >
             {() => (
               <>

@@ -8,7 +8,7 @@ import { listPartOption } from '@/shared/ui/listPart';
 import { apiFetch } from '@/api/client';
 import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 
 /** Delay between the last keystroke and the search request. */
 const ColumnSearchDebounceMs = 300;
@@ -125,9 +125,8 @@ export function ColumnDefPicker({
     return [...known, ...listPartOption(columns.data?.part)];
   }, [columns.data, selected, value, currentLabel]);
 
-  if (columns.error !== null && columns.error !== undefined) {
-    return <ErrorAlert error={columns.error} onRetry={() => void columns.refetch()} />;
-  }
+  const { lost } = keptRead(columns);
+  if (lost !== null) return lost;
 
   return (
     <Select

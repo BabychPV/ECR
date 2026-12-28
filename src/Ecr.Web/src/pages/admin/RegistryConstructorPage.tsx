@@ -50,6 +50,7 @@ import { unitChoices } from '@/features/units/unitChoice';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { DrawerNotLoaded } from '@/shared/ui/drawerNotLoaded';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { lazyPart } from '@/shared/ui/lazyPart';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { preloadPart } from '@/shared/ui/partFailures';
@@ -422,6 +423,8 @@ export function RegistryConstructorPage(): JSX.Element {
     preloadPart(loadFieldPanel);
   }, [firstScreen, mayView]);
 
+  const historyRead = keptRead(history);
+
   return (
     <>
       <PageHeader
@@ -615,15 +618,13 @@ export function RegistryConstructorPage(): JSX.Element {
                   order={2}>` in the tab itself - inserting it would break the heading
                   order (`heading-order`, `a11y` gates).
                 */}
-                {history.error !== null && (
-                  <ErrorAlert error={history.error} onRetry={() => void history.refetch()} />
-                )}
+                {historyRead.lost ?? historyRead.notice}
 
-                {history.error === null && history.isPending && (
+                {historyRead.lost === null && history.data === undefined && (
                   <Skeleton height={120} radius="sm" data-registry-history="pending" />
                 )}
 
-                {history.error === null && !history.isPending && (
+                {historyRead.lost === null && history.data !== undefined && (
                   <Suspense fallback={<TabWaits />}>
                     <RegistryHistory
                       entries={history.data.items}

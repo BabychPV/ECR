@@ -3,7 +3,7 @@ import { Alert, Group, List, Stack, Text, Title } from '@mantine/core';
 import { useVersionMoves, type VersionMove } from '@/features/workflow/api';
 import { usePeriodName } from '@/features/documents/documentPeriod';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { Timestamp } from '@/shared/ui/Timestamp';
 
 /** One move, and what has to be done about the numbers people typed. */
@@ -61,7 +61,8 @@ export function VersionMoves({
 }): JSX.Element | null {
   const moves = useVersionMoves(documentId, periodKey, year);
 
-  if (moves.error !== null) return <ErrorAlert error={moves.error} onRetry={() => void moves.refetch()} />;
+  const { lost, notice } = keptRead(moves);
+  if (lost !== null) return lost;
   if (moves.data === undefined || (moves.data.moves.length === 0 && !moves.data.olderOmitted)) return null;
 
   return (
@@ -69,6 +70,7 @@ export function VersionMoves({
       <Title order={3} size="sm">
         {t('workflow.versionMoves')}
       </Title>
+      {notice}
       <Stack gap="sm" role="list">
         {moves.data.moves.map((move) => (
           <MoveRow key={move.at} move={move} />

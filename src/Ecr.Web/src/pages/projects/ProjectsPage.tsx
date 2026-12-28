@@ -20,6 +20,7 @@ import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { siteMomentText } from '@/shared/siteMoment';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
+import { joinedError } from '@/shared/ui/failedRead';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { useProjectCalendars } from '@/shared/ui/periodStates';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
@@ -106,7 +107,6 @@ export function ProjectsPage(): JSX.Element {
   // ⛔ N4-08: одночасність запитів календарів обмежена (`useProjectCalendars`); ключ `['periods', id]` спільний
   // із вкладкою Periods, тож відкритий потім проєкт удруге не запитується.
   const calendars = useProjectCalendars(items.map((project) => project.id));
-  const calendarFailure = calendars.find((entry) => entry.error !== null)?.error ?? null;
 
   const [creating, setCreating] = useState(false);
   const [createMounted, setCreateMounted] = useState(false);
@@ -208,8 +208,11 @@ export function ProjectsPage(): JSX.Element {
         rows={projects.isPending ? undefined : rows}
         rowKey={(row) => String(row.project.id)}
         isPending={projects.isPending}
-        error={projects.error ?? calendarFailure}
-        onRetry={() => void projects.refetch()}
+        error={joinedError(projects, ...calendars)}
+        onRetry={() => {
+          void projects.refetch();
+          for (const calendar of calendars) if (calendar.error !== null) void calendar.refetch();
+        }}
         emptyTitle={t('periods.noProjects')}
         emptyHint={t('periods.noProjectsHint')}
         onRowClick={(row) => void navigate(projectTabPath(row.project.id, 'periods'))}

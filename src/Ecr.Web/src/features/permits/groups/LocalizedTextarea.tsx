@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { Skeleton, Stack, Textarea } from '@mantine/core';
 import { useLanguages } from '@/shared/i18n/useLanguages';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 
 /**
  * Multilingual text in a `Textarea` - one field per language of the `GET /api/v1/languages` registry (group description; `LocalizedInput`
@@ -27,10 +27,10 @@ export function LocalizedTextarea({
 }): JSX.Element {
   const languages = useLanguages();
 
-  if (languages.error !== null) {
-    return <ErrorAlert error={languages.error} onRetry={() => void languages.refetch()} />;
-  }
-  if (languages.isPending) return <Skeleton height={60} radius="sm" data-localized-input="pending" />;
+  // F322: the languages as they were read do for the field; what is typed stays. No notice: there is a field like this in every form, often several.
+  const { lost } = keptRead(languages);
+  if (lost !== null) return lost;
+  if (languages.data === undefined) return <Skeleton height={60} radius="sm" data-localized-input="pending" />;
 
   const list = languages.data ?? [];
   if (list.length === 0) return <></>;

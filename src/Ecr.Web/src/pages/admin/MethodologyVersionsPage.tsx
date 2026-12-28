@@ -21,13 +21,13 @@ import {
 } from '@/features/methodologies/newVersionEngine';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { StatusBadge, statusKey } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { lazyPart } from '@/shared/ui/lazyPart';
+import { keptRead } from '@/shared/ui/keptRead';
 
 /*
  * ⛔ Methodology panels are behind `import()` (route budget `D-132`): modes, bindings, publication log and the
@@ -138,6 +138,8 @@ export function MethodologyVersionsPage(): JSX.Element {
   // ⚠ `FR-14.26`: spinner on the button — only after 100 ms of the action, not from the first frame.
   const createLoading = usePendingLoading(create.isPending);
 
+  const { lost, notice } = keptRead(versions);
+
   return (
     <Stack gap="md">
       <PageHeader
@@ -153,7 +155,7 @@ export function MethodologyVersionsPage(): JSX.Element {
 
       {versionDeletion.refusal}
 
-      <ErrorAlert error={versions.error} onRetry={() => void versions.refetch()} />
+      {lost ?? notice}
 
       {/* ⛔ The current script version is the main thing on the screen: it is what calculates today, and the person goes from it to the editor.
           A formula V1 is never current, even when it is first in the server list. */}
@@ -307,15 +309,16 @@ export function MethodologyVersionsPage(): JSX.Element {
 
           {/* ⛔ A refusal of `GET …/versions` must not read as "nothing to copy from" (`D15-00`, L10).
               ⚠ The copy source is only a script version: a clone takes the source's engine, and the formula engine is retired. */}
-          {versions.error !== null ? (
-            <ErrorAlert error={versions.error} onRetry={() => void versions.refetch()} />
+          {notice}
+          {lost !== null ? (
+            lost
           ) : (
             <Select
               label={t('methodologies.copyFrom')}
               description={t('methodologies.copyFromHint')}
               placeholder={t('methodologies.emptyDraft')}
               clearable
-              disabled={versions.isPending}
+              disabled={versions.data === undefined}
               value={copyFrom}
               data={scripts.map((version) => ({
                 value: String(version.id),
@@ -326,7 +329,7 @@ export function MethodologyVersionsPage(): JSX.Element {
           )}
 
           {/* ⛔ FP-3: when script versions already exist and no source is chosen — a direct warning about an empty draft. */}
-          {copyFrom === null && versions.error === null && !versions.isPending && scripts.length > 0 && (
+          {copyFrom === null && versions.data !== undefined && scripts.length > 0 && (
             <Alert color="statusWarning" data-testid="empty-draft-warning">
               {t('methodologies.emptyDraftWarning')}
             </Alert>

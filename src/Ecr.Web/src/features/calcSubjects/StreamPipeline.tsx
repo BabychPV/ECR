@@ -7,7 +7,7 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { formatDateTime, formatPeriodKey } from '@/shared/format';
 import { formatNumber } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showApiError } from '@/shared/ui/notify';
 import { useJobTracker, useTrackedJobState, type ActiveJobState } from './jobTracker';
 import {
@@ -243,7 +243,6 @@ export function StreamPipeline({ subjectId, canSync, onOpen }: StreamPipelinePro
   const busy = sync.isPending || running;
   const reason = !canSync ? t('extcalc.noStreamWriteRight') : busy ? t('extcalc.syncRunning') : null;
 
-  if (pipeline.isPending) return <Skeleton h={320} data-testid="extcalc-chain-loading" />;
   if (isNotStream(pipeline.error) || isEmptyChain(pipeline.data)) {
     return (
       <Alert color="gray" title={t('extcalc.notStream.title')} data-testid="extcalc-not-stream">
@@ -251,7 +250,9 @@ export function StreamPipeline({ subjectId, canSync, onOpen }: StreamPipelinePro
       </Alert>
     );
   }
-  if (pipeline.error !== null) return <ErrorAlert error={pipeline.error} onRetry={() => void pipeline.refetch()} />;
+  const { lost, notice } = keptRead(pipeline);
+  if (lost !== null) return lost;
+  if (pipeline.data === undefined) return <Skeleton h={320} data-testid="extcalc-chain-loading" />;
 
   // ✎ all1217-pi-data-flow: a sync is running even when it was queued not by this screen (schedule, another tab) — state from the server.
   const syncing = active !== undefined || syncState.data?.lastStatus === 'Running' || syncState.data?.lastStatus === 'Queued';
@@ -266,6 +267,7 @@ export function StreamPipeline({ subjectId, canSync, onOpen }: StreamPipelinePro
 
   return (
     <Stack gap="md" data-testid="extcalc-chain">
+      {notice}
       <Group justify="space-between" align="center" wrap="wrap">
         <Text size="sm" c="dimmed" maw={560}>
           {t('extcalc.syncHint')}

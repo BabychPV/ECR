@@ -6,7 +6,6 @@ import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { Banner } from '@/shared/ui/Banner';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import type { Permit } from '@/features/permits/api/types';
 import { DialogParam, readLifecycleDialog } from '@/features/permits/permit/lifecycleDialogIds';
 import { localName } from '@/features/permits/permit/names';
@@ -21,6 +20,7 @@ import { PermitStateBadge } from '@/features/permits/ui/PermitStateBadge';
 import { airOwnTables, airSchemaOf } from '@/features/permits/air/airSchema';
 import { lazyPart } from '@/shared/ui/lazyPart';
 import { preloadPart } from '@/shared/ui/partFailures';
+import { keptRead } from '@/shared/ui/keptRead';
 
 // Lifecycle dialogs — a separate chunk: on first display `?dialog=` is empty (route budget, D-132).
 const LifecycleDialogs = lazyPart(() =>
@@ -157,6 +157,8 @@ function PermitScreen({ permit }: { readonly permit: Permit }): JSX.Element {
   const typeName = localName(permit.typeNameL10n) || permit.typeCode;
   const subtitle = permit.location === null || permit.location === '' ? typeName : `${typeName} · ${permit.location}`;
 
+  const { lost, notice } = keptRead(typeQuery);
+
   return (
     <>
       <PermitEditorHead
@@ -204,8 +206,9 @@ function PermitScreen({ permit }: { readonly permit: Permit }): JSX.Element {
           )}
           {tables.map((table) => (
             <Tabs.Panel key={table.code} value={table.code}>
-              {typeQuery.isError ? (
-                <ErrorAlert error={typeQuery.error} onRetry={() => void typeQuery.refetch()} />
+              {notice}
+              {lost !== null ? (
+                lost
               ) : typeQuery.data === undefined ? (
                 <Skeleton height={160} role="status" aria-label={t('common.loading')} />
               ) : (

@@ -6,7 +6,7 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { listDataSources } from '@/features/integration/dataSourceApi';
 import { dataSourceName } from '@/features/integration/dataSourceName';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { ListPartNote } from '@/shared/ui/ListPartNote';
 import { importNaeFromAf, type AfImportIssue, type AfImportReport } from './afImportApi';
@@ -89,6 +89,8 @@ export function AfImportPanel({ registryCode, onClose }: AfImportPanelProps): JS
   const previewed = current !== null && current.dryRun;
   const canApply = previewed && hasNewWork(current) && !run.isPending;
 
+  const { lost, notice } = keptRead(sources);
+
   return (
     <section aria-labelledby="nae-import-title" data-nae-import="">
       <Stack gap="sm">
@@ -99,9 +101,10 @@ export function AfImportPanel({ registryCode, onClose }: AfImportPanelProps): JS
           {t('permits.nae.import.description')}
         </Text>
 
-        {sources.error !== null && sources.error !== undefined ? (
-          <ErrorAlert error={sources.error} onRetry={() => void sources.refetch()} />
-        ) : sources.isSuccess && active.length === 0 ? (
+        {notice}
+        {lost !== null ? (
+          lost
+        ) : sources.data !== undefined && active.length === 0 ? (
           <Text size="sm" role="status" data-nae-import-nosources="">
             {t('permits.nae.import.noSources')}
           </Text>

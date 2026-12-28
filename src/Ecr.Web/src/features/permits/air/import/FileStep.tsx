@@ -4,6 +4,7 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { language, t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showDone } from '@/shared/ui/notify';
 import { getImportProfile } from '../airApi';
 import type { ImportProfileSummary } from '../airTypes';
@@ -121,7 +122,8 @@ export function FileStep({ draft, onChange, problem, mayEditProfile = false, onE
     if (draft.profileCode === '' && firstCode !== undefined) onChange({ profileCode: firstCode });
   }, [draft.profileCode, firstCode, onChange]);
 
-  if (profiles.isError) return <ErrorAlert error={profiles.error} onRetry={() => void profiles.refetch()} />;
+  const { lost, notice } = keptRead(profiles);
+  if (lost !== null) return lost;
   if (profiles.data === undefined) return <Skeleton height={160} role="status" aria-label={t('common.loading')} />;
 
   const options = profiles.data.map((profile) => ({ value: profile.code, label: `${profileName(profile)} (${profile.code})` }));
@@ -130,6 +132,7 @@ export function FileStep({ draft, onChange, problem, mayEditProfile = false, onE
 
   return (
     <div className="pi-grid">
+      {notice !== null && <div className="pi-wide">{notice}</div>}
       <FileInput
         label={t('permits.air.import.file.label')}
         description={t('permits.air.import.file.hint')}

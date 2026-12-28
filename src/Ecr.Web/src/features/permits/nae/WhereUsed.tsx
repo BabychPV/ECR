@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { formatDate } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { PermitsPaths } from '../shell/permitPaths';
 import { useEntryReferences, type EntryReference } from './referencesApi';
 
@@ -34,16 +34,18 @@ export function WhereUsed({ registryCode, entryId }: WhereUsedProps): JSX.Elemen
   const references = useEntryReferences(registryCode, entryId);
   const slow = usePendingLoading(references.isPending);
   const items = references.data?.items ?? [];
+  const { lost, notice } = keptRead(references);
 
   return (
-    <section aria-labelledby="nae-used-title" data-nae-used={references.isSuccess ? (items.length === 0 ? 'empty' : 'list') : 'loading'}>
+    <section aria-labelledby="nae-used-title" data-nae-used={references.data !== undefined && lost === null ? (items.length === 0 ? 'empty' : 'list') : 'loading'}>
       <Title order={3} size="h5" id="nae-used-title">
         {t('permits.nae.used.title')}
       </Title>
 
-      {references.error !== null && references.error !== undefined ? (
-        <ErrorAlert error={references.error} onRetry={() => void references.refetch()} />
-      ) : references.isPending ? (
+      {notice}
+      {lost !== null ? (
+        lost
+      ) : references.data === undefined ? (
         slow ? <Skeleton height={48} radius="sm" /> : <div aria-busy="true" />
       ) : items.length === 0 ? (
         <Text size="sm" c="dimmed" role="status" data-nae-used-state="empty">

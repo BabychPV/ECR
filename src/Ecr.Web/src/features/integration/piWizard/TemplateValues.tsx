@@ -8,6 +8,7 @@ import { SourceReadError } from './SourceReadError';
 import type { PickedObject } from './wizardModel';
 import { afTreeNodeKey } from './AfTree';
 import { previewQuery, templateNodeQuery, templatePreviewRequest, TemplatePreviewAttributes } from './wizardQueries';
+import { keptRead } from '@/shared/ui/keptRead';
 
 /** Attributes for the check: the chosen one first, then template attributes in catalog order; no more than `max`. */
 export function previewAttributes(templateAttributes: readonly string[], focus: string | null, max: number): string[] {
@@ -35,7 +36,10 @@ export function TemplateValues({ dataSourceId, picked }: { readonly dataSourceId
   const request = templatePreviewRequest(picked.code, attributes, picked.focus?.elementId ?? null);
   // ⚠ Only after the template attribute list: otherwise the first request would go with one chosen attribute, and the second — with the full
   // set (two PI reads instead of one).
-  const preview = useQuery({ ...previewQuery(dataSourceId, request), enabled: node.isSuccess && attributes.length > 0 });
+  const preview = useQuery({ ...previewQuery(dataSourceId, request), enabled: node.data !== undefined && attributes.length > 0 });
+
+  const nodeRead = keptRead(node);
+  const previewRead = keptRead(preview);
 
   return (
     <Stack gap="xs" data-wizard-template-values="">
@@ -45,17 +49,18 @@ export function TemplateValues({ dataSourceId, picked }: { readonly dataSourceId
       <Text size="xs" c="dimmed">
         {t('piflow2.realValuesHint')}
       </Text>
-      {node.isError ? (
+      {nodeRead.notice ?? previewRead.notice}
+      {nodeRead.lost !== null ? (
         <SourceReadError error={node.error} onRetry={() => void node.refetch()} />
-      ) : node.isPending ? (
+      ) : node.data === undefined ? (
         <Skeleton h={120} />
       ) : attributes.length === 0 ? (
         <Text size="sm" c="dimmed" data-wizard-template-no-attributes="">
           {t('piflow2.noAttributes')}
         </Text>
-      ) : preview.isError ? (
+      ) : previewRead.lost !== null ? (
         <SourceReadError error={preview.error} onRetry={() => void preview.refetch()} />
-      ) : preview.isPending ? (
+      ) : preview.data === undefined ? (
         <Skeleton h={120} data-wizard-preview-loading="" />
       ) : (
         <>

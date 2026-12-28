@@ -6,6 +6,8 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { language, t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { joinedError } from '@/shared/ui/failedRead';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showDone } from '@/shared/ui/notify';
 import { PermitsPaths } from '../../shell/permitPaths';
 import type { AirAnalysis, AirImportResult, AirPreview, ImportSpec } from '../airTypes';
@@ -143,6 +145,7 @@ export function AirImportWizard({ permitId, typeCode, permitNumber, mayImport, m
   const saveProfile = useSaveImportProfile();
   const scopeFields = useAirScopeFields(typeCode);
   const scopeCodes = useAirScopeCodes();
+  const scopeRead = keptRead(scopeFields, scopeCodes);
   // Re-import: a permit that already has rows under ONE region/area starts the scope step from it (the same card query as the tab).
   const card = useAirLimits(permitId);
   const prefilled = useRef(false);
@@ -466,7 +469,8 @@ export function AirImportWizard({ permitId, typeCode, permitNumber, mayImport, m
           permitNumber={permitNumber}
           fields={scopeFields.data}
           codes={scopeCodes.data}
-          failure={scopeFields.error ?? scopeCodes.error}
+          failure={scopeRead.lost === null ? null : joinedError(scopeFields, scopeCodes)}
+          notice={scopeRead.notice}
           onRetry={() => {
             void scopeFields.refetch();
             void scopeCodes.refetch();

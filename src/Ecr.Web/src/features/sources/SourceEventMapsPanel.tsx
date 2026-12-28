@@ -8,6 +8,7 @@ import { useFocusAfterBusy } from '@/shared/a11y/focusHooks';
 import { t } from '@/shared/i18n';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showDone } from '@/shared/ui/notify';
 import { toggleActiveRequest, type VolumeMode } from './sourceEventMapForm';
 import { deleteSourceEventMap, updateSourceEventMap, type SourceEventMap } from './sourceEventsApi';
@@ -88,6 +89,8 @@ export function SourceEventMapsPanel({
   // ⚠ "Pause"/"Resume" is `loading` (= `disabled`) for the request duration: focus returns exactly to the pressed button.
   const toggleFocus = useFocusAfterBusy(toggle.isPending);
 
+  const { lost, notice } = keptRead(maps);
+
   return (
     <Stack gap="xs" data-source-event-maps="">
       <Group justify="space-between">
@@ -99,19 +102,19 @@ export function SourceEventMapsPanel({
         )}
       </Group>
 
-      {maps.isError && <ErrorAlert error={maps.error} onRetry={() => void maps.refetch()} />}
+      {lost ?? notice}
       {toggle.error !== null && <ErrorAlert error={toggle.error} />}
       {remove.error !== null && <ErrorAlert error={remove.error} />}
 
       {maps.isPending && maps.fetchStatus !== 'idle' && <Loader size="sm" />}
 
-      {maps.isSuccess && maps.data.length === 0 && (
+      {lost === null && maps.data !== undefined && maps.data.length === 0 && (
         <Text size="sm" c="dimmed" data-source-event-maps-empty="">
           {t('sourceEvents.mapsEmpty')}
         </Text>
       )}
 
-      {maps.isSuccess && maps.data.length > 0 && (
+      {lost === null && maps.data !== undefined && maps.data.length > 0 && (
         <Table data-source-event-map-list="" aria-label={t('sourceEvents.mapsTitle')}>
           <Table.Thead>
             <Table.Tr>

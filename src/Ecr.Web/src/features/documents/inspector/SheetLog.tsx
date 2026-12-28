@@ -8,7 +8,7 @@ import { approvalReasonText } from '@/features/workflow/outOfDate';
 import { countsSourceValues, sourceRefreshText } from '@/features/workflow/sourceRefresh';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { isOpaqueRowKey } from '@/features/grid/rowKeyText';
 import { addressChip } from './inspectorModel';
@@ -64,6 +64,7 @@ export function SheetLog({ documentId, periodKey, sheet, onOpenCell, year = fals
     return <Empty title={t('inspector.sheetHistoryTitle')} hint={t('inspector.sheetHistoryEmpty')} />;
   }
 
+  const { lost, notice } = keptRead(log);
   const items = log.data?.pages.flatMap((page) => (Array.isArray(page.items) ? page.items : [])) ?? [];
 
   return (
@@ -78,19 +79,15 @@ export function SheetLog({ documentId, periodKey, sheet, onOpenCell, year = fals
         />
       </Box>
 
-      {log.error !== null && (
-        <Box p="sm">
-          <ErrorAlert error={log.error} onRetry={() => void log.refetch()} />
-        </Box>
-      )}
+      {(lost ?? notice) !== null && <Box p="sm">{lost ?? notice}</Box>}
 
-      {log.error === null && log.data === undefined && (
+      {lost === null && log.data === undefined && (
         <Text size="sm" c="dimmed" p="sm" role="status">
           {t('inspector.loading')}
         </Text>
       )}
 
-      {log.error === null && log.data !== undefined && items.length === 0 && (
+      {lost === null && log.data !== undefined && items.length === 0 && (
         <Empty title={t('inspector.sheetHistoryTitle')} hint={t('inspector.sheetHistoryEmpty')} />
       )}
 
@@ -101,7 +98,7 @@ export function SheetLog({ documentId, periodKey, sheet, onOpenCell, year = fals
         </Text>
       )}
 
-      {items.length > 0 && (
+      {lost === null && items.length > 0 && (
         <div role="list" aria-label={t('inspector.sheetHistoryTitle')}>
           {items.map((item, index) => (
             // A row has no id of its own: the list is only read and read further from the end - position is an honest key.
