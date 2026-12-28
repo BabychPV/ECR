@@ -34,7 +34,6 @@ public interface IPermitTaskStore
 /// <param name="ProjectId">Project of the document.</param>
 /// <param name="DocumentId">Document, for all that have the same limits.</param>
 /// <param name="PeriodKey">Period of the cell; <c>null</c> - a header field.</param>
-/// <param name="TableCode">Table of the cell; <c>null</c> - a header field.</param>
-/// <param name="ColumnCode">Column of the cell; <c>null</c> - a header field.</param>
+/// <param name="ColumnDefId">Column of the cell, in the version of that period; <c>null</c> - a header field.</param>
 public sealed record PermitTaskPlace(
-    long PermitId, int RegistryDefId, string Number, DateOnly EndsOn, int ProjectId, long DocumentId, int? PeriodKey, string? TableCode, string? ColumnCode);
+    long PermitId, int RegistryDefId, string Number, DateOnly EndsOn, int ProjectId, long DocumentId, int? PeriodKey, int? ColumnDefId);

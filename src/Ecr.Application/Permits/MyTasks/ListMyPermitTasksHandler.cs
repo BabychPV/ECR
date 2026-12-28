@@ -7,6 +7,7 @@ using Ecr.Application.Registries;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Permits.MyTasks;
 
@@ -77,16 +78,16 @@ public sealed class ListMyPermitTasksHandler(
                 mine.Keys, projects, today, today.AddDays(DaysAhead), eachDocument: profile.HasDocumentParticipations, ct).ConfigureAwait(false))
             .Where(p => !RegistryAccess.IsDeniedIn(profile, p.RegistryDefId, p.ProjectId))
             .ToList();
-        var cells = places.Where(p => p.TableCode is not null).Select(p => p.DocumentId).Distinct().ToList();
+        var cells = places.Where(p => p.ColumnDefId is not null).Select(p => p.DocumentId).Distinct().ToList();
         var scopes = cells.Count == 0
             ? new Dictionary<long, DocumentReadScope>()
             : await access.ReadScopesAsync(profile, cells, ct).ConfigureAwait(false);
 
-        // A permit is named by any of its places that the reader sees; the header is seen by everybody who sees the document.
+        // A permit is named by any of its places that the reader sees; the header is seen by everybody who sees the document. The column is asked by
+        // its id: a code that a later version renamed is not known any more, and the place would be hidden from everybody.
         bool Seen(PermitTaskPlace place)
-            => place is not { TableCode: { } table, ColumnCode: { } column, PeriodKey: { } period }
-               || (scopes.TryGetValue(place.DocumentId, out var scope)
-                   && GetPermitUsagesHandler.ReadablePeriods(scope, table, column, [period]).Count > 0);
+            => place is not { ColumnDefId: { } column, PeriodKey: { } period }
+               || (scopes.TryGetValue(place.DocumentId, out var scope) && scope.InPeriod(new PeriodKey(period)).CanReadColumn(column));
         var rows = places.Where(Seen).DistinctBy(p => p.PermitId).Take(take + 1).ToList();
         return new PermitTasksDto(
             [.. rows.Take(take).Select(r => new PermitTaskItemDto(
