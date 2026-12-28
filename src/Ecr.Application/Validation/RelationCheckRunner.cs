@@ -22,6 +22,19 @@ namespace Ecr.Application.Validation;
 /// </remarks>
 public static class RelationCheckRunner
 {
+    /// <summary>Runs the checks over the instances of a month.</summary>
+    /// <param name="store">Relations of the versions.</param>
+    /// <param name="cellStore">Cells.</param>
+    /// <param name="rowStore">Rows.</param>
+    /// <param name="metadata">Versions.</param>
+    /// <param name="instances">Tables of the document in the month.</param>
+    /// <param name="periodKey">Checked month.</param>
+    /// <param name="language">Language of the fallback text.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <param name="defaults">Defaults of columns; <c>null</c> - none.</param>
+    /// <param name="monthRouter">
+    /// F334: a year document leaves a comparison of numbers of another month to that month; <c>null</c> (tests, a copy of a sheet) - all are checked.
+    /// </param>
     public static async Task<IReadOnlyList<ValidationMessage>> RunAsync(
         ITemplateVersionStore store,
         ICellStore cellStore,
@@ -31,7 +44,8 @@ public static class RelationCheckRunner
         PeriodKey periodKey,
         string language,
         CancellationToken ct,
-        ColumnDefaultValues? defaults = null)
+        ColumnDefaultValues? defaults = null,
+        IMonthColumnRouter? monthRouter = null)
     {
         var messages = new List<ValidationMessage>();
 
@@ -108,11 +122,39 @@ public static class RelationCheckRunner
                 }
 
                 var failures = CheckEvaluator.Failures(match, spec, source, target);
+                if (failures.Count > 0)
+                {
+                    failures = await OfMonthAsync(monthRouter, snapshot, relation, spec, failures, instances[0].DocumentId, periodKey, ct)
+                        .ConfigureAwait(false);
+                }
+
                 messages.AddRange(CheckEvaluator.ToMessages(relation.Code, relation.TargetTableDefId, spec, failures, language, relation.SourceTableDefId));
             }
         }
 
         return messages;
+    }
+
+    /// <summary>F334: the differences the checked month answers for; one where both numbers are of another month, or one is and the other has no month, is not.</summary>
+    private static async Task<IReadOnlyList<CheckRowResult>> OfMonthAsync(
+        IMonthColumnRouter? router, TemplateVersionSnapshot snapshot, TableRelationDef relation, CheckSpec spec,
+        IReadOnlyList<CheckRowResult> failures, long documentId, PeriodKey periodKey, CancellationToken ct)
+    {
+        var tables = snapshot.Sheets.SelectMany(s => s.Tables).Where(t => !t.IsDeleted).ToList();
+        if (tables.Find(t => t.Id == relation.SourceTableDefId) is not { } source
+            || tables.Find(t => t.Id == relation.TargetTableDefId) is not { } target
+            || source.Columns.FirstOrDefault(c => !c.IsDeleted && c.Code == spec.Left) is not { } left
+            || target.Columns.FirstOrDefault(c => !c.IsDeleted && c.Code == spec.Right) is not { } right)
+        {
+            return failures;
+        }
+
+        var ofSource = await UnitLimitScope.ForAsync(router, documentId, periodKey, source, ct).ConfigureAwait(false);
+        var ofTarget = await UnitLimitScope.ForAsync(router, documentId, periodKey, target, ct).ConfigureAwait(false);
+        return ofSource.IsEverything && ofTarget.IsEverything
+            ? failures
+            : [.. failures.Where(f => !UnitLimitScope.LeaveToAnotherMonth(
+                snapshot, (ofSource, left, f.SourceRowKey), (ofTarget, right, f.TargetRowKey)))];
     }
 
     private static string? DateKey(DateTime? value)

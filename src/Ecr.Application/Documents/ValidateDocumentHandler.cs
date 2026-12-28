@@ -271,22 +271,25 @@ public sealed class ValidateDocumentHandler(
                     cellsByInstance.TryGetValue(instance.TableInstanceId, out var found) ? found : [],
                     table.Id, rowIds, periodKey);
 
+            // F334: in a year document each month answers for its own cells only, as its submission does.
+            var scope = await UnitLimitScope.ForAsync(monthRouter, documentId, periodKey, table, ct).ConfigureAwait(false);
+
             if (table.ValidationRules.Count > 0)
             {
                 messages.AddRange(await TableValidation
-                    .RunAsync(engine, registries, snapshot, table, cells, rowIds, headerValues, currentUser.Language, ct)
+                    .RunAsync(engine, registries, snapshot, table, cells, rowIds, headerValues, currentUser.Language, ct, scope)
                     .ConfigureAwait(false));
             }
 
             var late = month.LateColumnsOf(instance.TableInstanceId);
             messages.AddRange(TableValidation.MissingRequiredColumnMessages(
-                table, [.. table.Columns.Where(c => !c.IsDeleted && c.IsRequired && !late.Contains(c.Id))], cells, rowIds, currentUser.Language));
+                table, [.. table.Columns.Where(c => !c.IsDeleted && c.IsRequired && !late.Contains(c.Id))], cells, rowIds, currentUser.Language,
+                (column, rowKey) => scope.Includes(snapshot, column, rowKey)));
 
             if (unitLimits.Applies(table))
             {
                 messages.AddRange(await unitLimits.FindAsync(
-                    snapshot, table, cellsByInstance.GetValueOrDefault(instance.TableInstanceId) ?? [], rowIds,
-                    await UnitLimitScope.ForAsync(monthRouter, documentId, periodKey, table, ct).ConfigureAwait(false),
+                    snapshot, table, cellsByInstance.GetValueOrDefault(instance.TableInstanceId) ?? [], rowIds, scope,
                     currentUser.Language, ct).ConfigureAwait(false));
             }
         }
@@ -390,7 +393,7 @@ public sealed class ValidateDocumentHandler(
         // D-230: зв'язки Check (ПРИПУЩЕННЯ схеми, `RelationSpec.cs`). Читаються після таблиць із
         // правилами, бо мають власну вибірку таблиць (джерело й приймач зв'язку).
         messages.AddRange(await RelationCheckRunner
-            .RunAsync(templateVersions, cellStore, rowStore, metadata, instances, periodKey, currentUser.Language, ct, columnDefaults)
+            .RunAsync(templateVersions, cellStore, rowStore, metadata, instances, periodKey, currentUser.Language, ct, columnDefaults, monthRouter)
             .ConfigureAwait(false));
 
         // ✎ Rule (h4): rows (and the header) whose permit does not cover the months with data.
@@ -399,7 +402,8 @@ public sealed class ValidateDocumentHandler(
             var permitSnapshot = await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false);
             messages.AddRange(await PermitCoverageIssues
                 .RunAsync(permitTargets, registries, cellStore, rowStore, periods, headers, dataMonths,
-                    permitSnapshot, documentId, instances, periodKey, currentUser.Language, ct, permitHistory, columnMapper, shownResults)
+                    permitSnapshot, documentId, instances, periodKey, currentUser.Language, ct, permitHistory, columnMapper, shownResults,
+                    monthRouter)
                 .ConfigureAwait(false));
         }
 
