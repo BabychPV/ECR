@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { EcrApiError } from '@/api/client';
 import { ensureRows } from '@/features/grid/paging/pagedRows';
+import { cellKey, discardPendingEdit, pendingRejections } from '@/features/grid/pendingStore';
 import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import {
@@ -115,6 +116,12 @@ export function useSaveCellSplits(documentId: number) {
     },
     onSuccess: (history, body) => {
       queryClient.setQueryData(permitHistoryKey(documentId, body.periodKey), history);
+
+      // ⛔ The one number the server refused for this month is replaced by the parts. Left behind, it covered the new total in the cell, with
+      // «not saved» over it. An edit that was not refused is not touched: a calculated number may have a new one of its own on the way.
+      for (const item of body.items) {
+        if (pendingRejections(item.tableInstanceId, body.periodKey).has(cellKey(item))) discardPendingEdit(item.tableInstanceId, body.periodKey, item);
+      }
 
       void refreshAfterPermitChange(queryClient, documentId, body.periodKey);
     },

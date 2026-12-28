@@ -1,6 +1,7 @@
 import { useEffect, useState, type JSX } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ensureRows, findLoadedRow, loadedSliceOf } from '@/features/grid/paging/pagedRows';
+import { cellKey as pendingCellKey, pendingRejections } from '@/features/grid/pendingStore';
 import { CellSplitDialog } from './CellSplitDialog';
 import { rowDisplayName } from './rowName';
 import { cellKey, permitGridMarksOf } from './splitModel';
@@ -53,6 +54,7 @@ export function CellSplitDialogHost({ target }: { readonly target: SplitTarget }
       unit={column?.unitSymbol ?? null}
       baseVersion={row?.rowVersion ?? null}
       seen={row?.cells[target.columnCode] ?? null}
+      refused={pendingRejections(target.tableInstanceId, target.periodKey).get(pendingCellKey(target))?.edit.value ?? null}
       fromHeader={permitGridMarksOf(history.data, target.tableDefId, target.sheetCopyId).rows.get(target.rowKey)?.permitSource === 'header'}
       readError={readError}
       onClose={closeCellSplit}
