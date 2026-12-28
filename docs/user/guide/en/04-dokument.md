@@ -87,7 +87,7 @@ If, when you save, it turns out that another user has already changed the cell, 
 4. An error blocks submitting the sheet. A warning does not (you can confirm it when you submit).
 5. If there are no issues, the system reports: “The check found no errors”.
 
-The number of issues is also visible in the status line and in the list of documents (the “Errors” column).
+The number of issues is also visible in the status line and in the list of documents (the “Errors” column). It is the same number everywhere.
 
 ## 4.10. Recalculating methodology results
 
@@ -175,7 +175,7 @@ If you select the number of issues in the row under the header (“0 on this she
 
 ![Inspector: the “Issues” tab](img/user/issues-panel.webp)
 
-- “Issues” — the check result and calculation problems. The switch “This sheet” / “Whole document” changes the scope. Issues are grouped by table and block. Each has the buttons “Go to” (to the cell), “Where exactly”, “Show cells” and “Details”.
+- “Issues” — the check result and calculation problems. The switch “This sheet” / “Whole document” changes the scope. Issues are grouped by table and block. Each has the buttons “Go to” (to the cell), “Where exactly”, “Show cells” and “Details”. Below them, under “For your information, not counted”, stand lines that are in no number: for example, the source data changed after the approval, or a calculation reads a registry field that is no longer used.
 - “History” — changes of the selected cell: who, when, was → becomes.
 - “Info” — information about the selected cell, including the source of the value from PI (section 4.12). While no cell is selected, it says “No cell selected”.
 
