@@ -5,6 +5,7 @@ import { formatDate } from '@/shared/format/datetime';
 import { DecimalText } from '@/shared/ui/DecimalText';
 import { t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
+import { HiddenCaption } from '@/shared/ui/HiddenCaption';
 import type { Permit } from '../api/types';
 import { permitSheetBindingsEnabled } from '../permitFeatures';
 import { PermitsPaths } from '../shell/permitPaths';
@@ -112,7 +113,7 @@ function ReadBy({ permit }: { readonly permit: Permit }): JSX.Element {
       ) : (
         <div className="pp-tw">
           <table className="pp-t">
-            <caption className="mantine-visually-hidden">{t('permits.page.readBy.title')}</caption>
+            <HiddenCaption>{t('permits.page.readBy.title')}</HiddenCaption>
             <thead>
               <tr>
                 <th scope="col">{t('permits.page.readBy.sheet')}</th>

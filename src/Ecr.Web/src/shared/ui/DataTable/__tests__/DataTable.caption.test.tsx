@@ -25,11 +25,11 @@ describe('DataTable: підпис таблиці', () => {
   it('captionHidden — підпис є для читалки (назва таблиці), але візуально прихований', () => {
     mount(true);
     expect(screen.getByRole('table', { name: 'Projects' })).toBeTruthy();
-    expect(document.querySelector('caption')?.classList.contains('mantine-visually-hidden')).toBe(true);
+    expect(screen.queryByText('Projects', { selector: 'caption' })).toBeNull();
   });
 
   it('за замовчуванням підпис видимий, як і доти', () => {
     mount();
-    expect(document.querySelector('caption')?.classList.contains('mantine-visually-hidden')).toBe(false);
+    expect(screen.getByText('Projects', { selector: 'caption' })).toBeTruthy();
   });
 });

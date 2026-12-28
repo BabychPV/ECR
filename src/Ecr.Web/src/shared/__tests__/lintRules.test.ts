@@ -488,6 +488,14 @@ describe('vi.mock у тестах — лише за псевдонімом @/', 
   });
 });
 
+describe('a text for a screen reader: only the component, not the bare class', { timeout: 10_000 }, () => {
+  it('the class mantine-visually-hidden is forbidden', async () => {
+    const messages = await lint(wrap('    <span className="mantine-visually-hidden">x</span>'), 'src/features/probe/Probe.tsx');
+
+    expect(messages.join('\n')).toContain('has no styles');
+  });
+});
+
 describe('правила лінтера мають силу помилки, а не поради', { timeout: 10_000 }, () => {
   it('порушення зупиняє npm run lint', async () => {
     const result = await lintResult(
