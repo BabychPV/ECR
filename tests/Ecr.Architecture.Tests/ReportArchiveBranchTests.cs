@@ -132,14 +132,13 @@ public sealed class ReportArchiveBranchTests
     private static (string Hot, string Archived) WithoutPermitOfRow(string hot, string archived)
     {
         const string Searched = "-- The cell of the row itself is asked first";
-        const string ByKeys = "-- The same permit in the archive, looked for by the keys";
         if (!hot.Contains(Searched, StringComparison.Ordinal))
         {
             return (hot, archived);
         }
 
         var (live, livePassage) = Cut(hot, Searched);
-        var (stored, storedPassage) = Cut(archived, ByKeys);
+        var (stored, storedPassage) = Cut(archived, Searched);
         Assert.DoesNotContain("arc.", livePassage, StringComparison.Ordinal);
         Assert.DoesNotContain("doc.", storedPassage, StringComparison.Ordinal);
         return (live, stored);

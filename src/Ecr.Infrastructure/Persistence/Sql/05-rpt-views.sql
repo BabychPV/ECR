@@ -5019,6 +5019,68 @@ SELECT CASE WHEN k.ColumnDefId IS NOT NULL THEN k.NowTableDefId ELSE @NowTableDe
   LEFT JOIN rpt.fn_PermitColumnsNow() AS k ON k.ProjectId = @ProjectId AND k.ColumnDefId = @ColumnDefId;
 GO
 
+-- Where the months of a year lie, once for a report: LiveYear is the year if a month of it is in doc.*, KeptYear if one is in the archive, else NULL. A year
+-- that lies in one place whole is not looked for in the other, for no row of the report.
+CREATE OR ALTER FUNCTION rpt.fn_YearPlaces ()
+RETURNS @years TABLE (ProjectId int NOT NULL, YearNo int NOT NULL, LiveYear int NULL, KeptYear int NULL, INDEX IX_YearPlaces UNIQUE CLUSTERED (ProjectId, YearNo))
+AS
+BEGIN
+    INSERT @years (ProjectId, YearNo, LiveYear, KeptYear)
+    SELECT p.ProjectId, p.PeriodKey / 100, MAX(CASE WHEN am.PeriodKey IS NULL THEN p.PeriodKey / 100 END), MAX(am.PeriodKey / 100)
+      FROM doc.Period AS p
+      LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = p.ProjectId AND am.PeriodKey = p.PeriodKey
+     GROUP BY p.ProjectId, p.PeriodKey / 100;
+    RETURN;
+END;
+GO
+
+-- F171: the permit the row has in the latest other month of the year that lies in doc.*, a search by key in each month: the month and the record in
+-- one number (month * 4294967296 + record), so that it can be compared with the latest month in the archive.
+CREATE OR ALTER FUNCTION rpt.fn_PermitOfYear (
+    @ProjectId int, @DocumentId bigint, @TableDefId int, @SheetCopyId bigint, @RowKey nvarchar(100), @PeriodKey int, @ColumnDefId int,
+    @OwnerMonth int)   -- F229: the only month whose permit counts (year layout); NULL: any
+RETURNS TABLE
+AS
+RETURN
+SELECT TOP (1) y.PeriodKey * CAST(4294967296 AS bigint) + b.ValueRegistryEntryId AS MonthAndPermit
+  FROM doc.Period AS y
+ CROSS APPLY (SELECT TOP (1) q.ValueRegistryEntryId
+                FROM doc.TableInstance AS i
+               CROSS APPLY (SELECT TOP (1) k.ValueRegistryEntryId
+                              FROM doc.TableRow AS w WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
+                             CROSS APPLY (SELECT TOP (1) c.ValueRegistryEntryId
+                                            FROM doc.CellValue AS c
+                                           WHERE c.PeriodKey = w.PeriodKey AND c.TableRowId = w.Id AND c.ColumnDefId = @ColumnDefId
+                                             AND c.IsEmpty = 0 AND c.ValueRegistryEntryId IS NOT NULL) AS k
+                             WHERE w.PeriodKey = i.PeriodKey AND w.TableInstanceId = i.Id AND w.RowKey = @RowKey AND w.IsDeleted = 0) AS q
+               WHERE i.PeriodKey = y.PeriodKey AND i.DocumentId = @DocumentId AND i.TableDefId = @TableDefId
+                 AND EXISTS (SELECT i.SheetCopyId INTERSECT SELECT @SheetCopyId)) AS b
+ WHERE @ColumnDefId IS NOT NULL AND y.ProjectId = @ProjectId AND y.PeriodKey <> @PeriodKey
+   AND y.PeriodKey BETWEEN ISNULL(@OwnerMonth, @PeriodKey / 100 * 100) AND ISNULL(@OwnerMonth, @PeriodKey / 100 * 100 + 99)
+ ORDER BY y.PeriodKey DESC;
+GO
+
+-- The same in the archive, by the keys of 12-archive-tables.sql, which are named so that the steps of a row are the same on every server. A report costs what it
+-- shows, not what the archive holds: worked out for the whole archive at once (F249), it grew with every archived year, and a report of a list of documents
+-- worked it out anew for each shown row (E09).
+CREATE OR ALTER FUNCTION rpt.fn_KeptPermitOfYear (
+    @DocumentId bigint, @TableDefId int, @SheetCopyId bigint, @RowKey nvarchar(100), @PeriodKey int, @ColumnDefId int,
+    @OwnerMonth int)   -- F229: the only month whose permit counts (year layout); NULL: any
+RETURNS TABLE
+AS
+RETURN
+SELECT TOP (1) i.PeriodKey * CAST(4294967296 AS bigint) + c.ValueRegistryEntryId AS MonthAndPermit
+  FROM arc.TableInstance AS i WITH (FORCESEEK (IX_arc_TableInstance_Document (DocumentId, TableDefId)))
+  JOIN arc.TableRow AS w WITH (FORCESEEK (IX_arc_TableRow_Instance (PeriodKey, TableInstanceId, RowKey)))
+    ON w.PeriodKey = i.PeriodKey AND w.TableInstanceId = i.Id AND w.RowKey = @RowKey AND w.IsDeleted = 0
+  JOIN arc.CellValue AS c WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
+    ON c.PeriodKey = w.PeriodKey AND c.TableRowId = w.Id AND c.ColumnDefId = @ColumnDefId AND c.IsEmpty = 0 AND c.ValueRegistryEntryId IS NOT NULL
+ WHERE @ColumnDefId IS NOT NULL AND i.DocumentId = @DocumentId AND i.TableDefId = @TableDefId
+   AND EXISTS (SELECT i.SheetCopyId INTERSECT SELECT @SheetCopyId)
+   AND i.PeriodKey BETWEEN ISNULL(@OwnerMonth, @PeriodKey / 100 * 100) AND ISNULL(@OwnerMonth, @PeriodKey / 100 * 100 + 99)
+ ORDER BY i.PeriodKey DESC;
+GO
+
 -- F171: rpt.v_DocumentNumbersByPermit adds the numbers of template formulas (type 6) to the rule below; they are divided only
 -- by the parts a person entered, while those give the number (F200, PartState). A number common to the year stands once here too, under the month that
 -- owns it. ColumnKind and ColumnMonth as in rpt.v_DocumentCells: months, what is made of them and the rest are not added together. Results of methodologies are not cells: rpt.v_CalculationResult has their permit.
@@ -5077,6 +5139,7 @@ JOIN doc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.Ta
 JOIN doc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
 JOIN doc.Document           AS d  ON d.Id = ti.DocumentId
 JOIN doc.Project            AS p  ON p.Id = d.ProjectId
+LEFT JOIN rpt.fn_YearPlaces() AS ly ON ly.ProjectId = p.Id AND ly.YearNo = cv.PeriodKey / 100
 LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
 JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId AND cd.DataType IN (1, 2, 6)
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
@@ -5140,28 +5203,20 @@ OUTER APPLY (SELECT MIN(own.PeriodKey) AS MonthKey
                FROM rpt.fn_OtherMonthOwns(td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey / 100 * 100 + 99, rp.IsMonthColumn, rp.MonthNumber) AS own
               WHERE tv.Layout = 1 AND rp.ColumnDefId IS NOT NULL) AS om
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
--- The cell of the row itself is asked first, by its key; the year is searched only when the row has none: an instance, its row, the cell of the row,
--- in that order (TOP (1) keeps it). As one join the server chose the order over the whole view and could go through the rows of all documents a cell.
--- The row is asked by its key by name, and the changes of the permit with FORCESEEK: with old statistics the server read the whole month or table a cell.
+-- The cell of the row itself is asked first, by its key; the other months of the year only when the row has none, live and in the archive, each only if
+-- a month of that year lies there (rpt.fn_YearPlaces): a year moved in part keeps the permits it had, and any other year pays for one place.
 OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
                FROM doc.CellValue AS oc
               WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId
-                AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL AND ISNULL(om.MonthKey, oc.PeriodKey) = oc.PeriodKey) AS bo
+                AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL AND ISNULL(om.MonthKey, oc.PeriodKey) = oc.PeriodKey
+              ORDER BY oc.ValueRegistryEntryId DESC) AS bo
+OUTER APPLY rpt.fn_PermitOfYear(p.Id, d.Id, td.Id, ti.SheetCopyId, r.RowKey, cv.PeriodKey,
+                                CASE WHEN bo.ValueRegistryEntryId IS NULL AND ly.LiveYear IS NOT NULL THEN rp.ColumnDefId END, om.MonthKey) AS yl
+OUTER APPLY rpt.fn_KeptPermitOfYear(d.Id, td.Id, ti.SheetCopyId, r.RowKey, cv.PeriodKey,
+                                    CASE WHEN bo.ValueRegistryEntryId IS NULL AND ly.KeptYear IS NOT NULL THEN rp.ColumnDefId END, om.MonthKey) AS yk
 CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryId
-                         WHEN bo.ValueRegistryEntryId IS NOT NULL THEN bo.ValueRegistryEntryId ELSE (
-             SELECT TOP (1) b.ValueRegistryEntryId
-               FROM doc.TableInstance AS bi
-              CROSS APPLY (SELECT TOP (1) yc.ValueRegistryEntryId
-                             FROM doc.TableRow AS yr WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
-                            CROSS APPLY (SELECT TOP (1) kc.ValueRegistryEntryId
-                                           FROM doc.CellValue AS kc
-                                          WHERE kc.PeriodKey = yr.PeriodKey AND kc.TableRowId = yr.Id AND kc.ColumnDefId = rp.ColumnDefId
-                                            AND kc.IsEmpty = 0 AND kc.ValueRegistryEntryId IS NOT NULL) AS yc
-                            WHERE yr.PeriodKey = bi.PeriodKey AND yr.TableInstanceId = bi.Id AND yr.RowKey = r.RowKey AND yr.IsDeleted = 0) AS b
-              WHERE bi.DocumentId = d.Id AND bi.TableDefId = td.Id
-                AND bi.PeriodKey BETWEEN ISNULL(om.MonthKey, (cv.PeriodKey / 100) * 100) AND ISNULL(om.MonthKey, (cv.PeriodKey / 100) * 100 + 99)
-                AND (bi.SheetCopyId = ti.SheetCopyId OR (bi.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
-              ORDER BY bi.PeriodKey DESC) END AS BaseId) AS bs
+                         ELSE ISNULL(bo.ValueRegistryEntryId, CAST(CASE WHEN yk.MonthAndPermit > ISNULL(yl.MonthAndPermit, 0) THEN yk.MonthAndPermit
+                                                                        ELSE yl.MonthAndPermit END % 4294967296 AS int)) END AS BaseId) AS bs
 -- Дозвіл, чинний в останній день місяця/періоду (найпізніша зміна історії з ValidFrom <= AsOf).
 -- F221: the changes of a row and those of the header are looked for apart, each by its key: with an OR all changes of all documents were read for a cell.
 CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
@@ -5246,6 +5301,7 @@ JOIN arc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.Ta
 JOIN arc.TableInstance      AS ti ON ti.PeriodKey BETWEEN r.PeriodKey AND r.PeriodKey AND ti.Id = r.TableInstanceId
 JOIN doc.Document           AS d  ON d.Id = ti.DocumentId
 JOIN doc.Project            AS p  ON p.Id = d.ProjectId
+LEFT JOIN rpt.fn_YearPlaces() AS ly ON ly.ProjectId = p.Id AND ly.YearNo = cv.PeriodKey / 100
 LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
 JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId AND cd.DataType IN (1, 2, 6)
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
@@ -5309,26 +5365,20 @@ OUTER APPLY (SELECT MIN(own.PeriodKey) AS MonthKey
                FROM rpt.fn_OtherMonthOwns(td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey / 100 * 100 + 99, rp.IsMonthColumn, rp.MonthNumber) AS own
               WHERE tv.Layout = 1 AND rp.ColumnDefId IS NOT NULL) AS om
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
--- The same permit in the archive, looked for by the keys of 12-archive-tables.sql: the row's own month, then the months of the year from the last one back
--- until one has a permit. A report costs what it shows, not what the archive holds. Worked out for the whole archive at once (F249), it grew with every
--- archived year, and a report of a list of documents worked it out anew for each shown row (E09). The keys are named (FORCESEEK):
--- the steps of a row are the same on every server.
+-- The cell of the row itself is asked first, by its key; the other months of the year only when the row has none, live and in the archive, each only if
+-- a month of that year lies there (rpt.fn_YearPlaces): a year moved in part keeps the permits it had, and any other year pays for one place.
 OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
                FROM arc.CellValue AS oc WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
-              WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL
-                AND ISNULL(om.MonthKey, r.PeriodKey) = r.PeriodKey
+              WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId
+                AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL AND ISNULL(om.MonthKey, oc.PeriodKey) = oc.PeriodKey
               ORDER BY oc.ValueRegistryEntryId DESC) AS bo
-OUTER APPLY (SELECT TOP (1) b.ValueRegistryEntryId
-               FROM arc.TableInstance AS bi WITH (FORCESEEK (IX_arc_TableInstance_Document (DocumentId, TableDefId)))
-               JOIN arc.TableRow AS br WITH (FORCESEEK (IX_arc_TableRow_Instance (PeriodKey, TableInstanceId, RowKey)))
-                 ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.RowKey = r.RowKey AND br.IsDeleted = 0
-               JOIN arc.CellValue AS b WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
-                 ON b.PeriodKey = br.PeriodKey AND b.TableRowId = br.Id AND b.ColumnDefId = rp.ColumnDefId AND b.IsEmpty = 0
-                                      AND b.ValueRegistryEntryId IS NOT NULL
-              WHERE bo.ValueRegistryEntryId IS NULL AND bi.DocumentId = d.Id AND bi.TableDefId = td.Id AND EXISTS (SELECT bi.SheetCopyId INTERSECT SELECT ti.SheetCopyId)
-                AND bi.PeriodKey BETWEEN ISNULL(om.MonthKey, cv.PeriodKey / 100 * 100) AND ISNULL(om.MonthKey, cv.PeriodKey / 100 * 100 + 99)
-              ORDER BY bi.PeriodKey DESC) AS byr
-CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryId ELSE ISNULL(bo.ValueRegistryEntryId, byr.ValueRegistryEntryId) END AS BaseId) AS bs
+OUTER APPLY rpt.fn_PermitOfYear(p.Id, d.Id, td.Id, ti.SheetCopyId, r.RowKey, cv.PeriodKey,
+                                CASE WHEN bo.ValueRegistryEntryId IS NULL AND ly.LiveYear IS NOT NULL THEN rp.ColumnDefId END, om.MonthKey) AS yl
+OUTER APPLY rpt.fn_KeptPermitOfYear(d.Id, td.Id, ti.SheetCopyId, r.RowKey, cv.PeriodKey,
+                                    CASE WHEN bo.ValueRegistryEntryId IS NULL AND ly.KeptYear IS NOT NULL THEN rp.ColumnDefId END, om.MonthKey) AS yk
+CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryId
+                         ELSE ISNULL(bo.ValueRegistryEntryId, CAST(CASE WHEN yk.MonthAndPermit > ISNULL(yl.MonthAndPermit, 0) THEN yk.MonthAndPermit
+                                                                        ELSE yl.MonthAndPermit END % 4294967296 AS int)) END AS BaseId) AS bs
 -- Дозвіл, чинний в останній день місяця/періоду (найпізніша зміна історії з ValidFrom <= AsOf).
 -- F221: the changes of a row and those of the header are looked for apart, each by its key: with an OR all changes of all documents were read for a cell.
 CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
@@ -5413,6 +5463,7 @@ JOIN doc.TableRow           AS r  ON r.PeriodKey = ti.PeriodKey AND r.TableInsta
 JOIN doc.CellValue          AS cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.ColumnDefId = mv.ColumnDefId
 JOIN doc.Document           AS d  ON d.Id = ti.DocumentId
 JOIN doc.Project            AS p  ON p.Id = mv.ProjectId
+LEFT JOIN rpt.fn_YearPlaces() AS ly ON ly.ProjectId = p.Id AND ly.YearNo = cv.PeriodKey / 100
 JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId AND cd.DataType IN (1, 2, 6)
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
@@ -5475,28 +5526,20 @@ OUTER APPLY (SELECT MIN(own.PeriodKey) AS MonthKey
                FROM rpt.fn_OtherMonthOwns(td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey / 100 * 100 + 99, rp.IsMonthColumn, rp.MonthNumber) AS own
               WHERE tv.Layout = 1 AND rp.ColumnDefId IS NOT NULL) AS om
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
--- The cell of the row itself is asked first, by its key; the year is searched only when the row has none: an instance, its row, the cell of the row,
--- in that order (TOP (1) keeps it). As one join the server chose the order over the whole view and could go through the rows of all documents a cell.
--- The row is asked by its key by name, and the changes of the permit with FORCESEEK: with old statistics the server read the whole month or table a cell.
+-- The cell of the row itself is asked first, by its key; the other months of the year only when the row has none, live and in the archive, each only if
+-- a month of that year lies there (rpt.fn_YearPlaces): a year moved in part keeps the permits it had, and any other year pays for one place.
 OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
                FROM doc.CellValue AS oc
               WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId
-                AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL AND ISNULL(om.MonthKey, oc.PeriodKey) = oc.PeriodKey) AS bo
+                AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL AND ISNULL(om.MonthKey, oc.PeriodKey) = oc.PeriodKey
+              ORDER BY oc.ValueRegistryEntryId DESC) AS bo
+OUTER APPLY rpt.fn_PermitOfYear(p.Id, d.Id, td.Id, ti.SheetCopyId, r.RowKey, cv.PeriodKey,
+                                CASE WHEN bo.ValueRegistryEntryId IS NULL AND ly.LiveYear IS NOT NULL THEN rp.ColumnDefId END, om.MonthKey) AS yl
+OUTER APPLY rpt.fn_KeptPermitOfYear(d.Id, td.Id, ti.SheetCopyId, r.RowKey, cv.PeriodKey,
+                                    CASE WHEN bo.ValueRegistryEntryId IS NULL AND ly.KeptYear IS NOT NULL THEN rp.ColumnDefId END, om.MonthKey) AS yk
 CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryId
-                         WHEN bo.ValueRegistryEntryId IS NOT NULL THEN bo.ValueRegistryEntryId ELSE (
-             SELECT TOP (1) b.ValueRegistryEntryId
-               FROM doc.TableInstance AS bi
-              CROSS APPLY (SELECT TOP (1) yc.ValueRegistryEntryId
-                             FROM doc.TableRow AS yr WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
-                            CROSS APPLY (SELECT TOP (1) kc.ValueRegistryEntryId
-                                           FROM doc.CellValue AS kc
-                                          WHERE kc.PeriodKey = yr.PeriodKey AND kc.TableRowId = yr.Id AND kc.ColumnDefId = rp.ColumnDefId
-                                            AND kc.IsEmpty = 0 AND kc.ValueRegistryEntryId IS NOT NULL) AS yc
-                            WHERE yr.PeriodKey = bi.PeriodKey AND yr.TableInstanceId = bi.Id AND yr.RowKey = r.RowKey AND yr.IsDeleted = 0) AS b
-              WHERE bi.DocumentId = d.Id AND bi.TableDefId = td.Id
-                AND bi.PeriodKey BETWEEN ISNULL(om.MonthKey, (cv.PeriodKey / 100) * 100) AND ISNULL(om.MonthKey, (cv.PeriodKey / 100) * 100 + 99)
-                AND (bi.SheetCopyId = ti.SheetCopyId OR (bi.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
-              ORDER BY bi.PeriodKey DESC) END AS BaseId) AS bs
+                         ELSE ISNULL(bo.ValueRegistryEntryId, CAST(CASE WHEN yk.MonthAndPermit > ISNULL(yl.MonthAndPermit, 0) THEN yk.MonthAndPermit
+                                                                        ELSE yl.MonthAndPermit END % 4294967296 AS int)) END AS BaseId) AS bs
 -- Дозвіл, чинний в останній день місяця/періоду (найпізніша зміна історії з ValidFrom <= AsOf).
 -- F221: the changes of a row and those of the header are looked for apart, each by its key: with an OR all changes of all documents were read for a cell.
 CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
@@ -5577,6 +5620,7 @@ JOIN arc.TableRow           AS r  ON r.PeriodKey = ti.PeriodKey AND r.TableInsta
 JOIN arc.CellValue          AS cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.ColumnDefId = mv.ColumnDefId
 JOIN doc.Document           AS d  ON d.Id = ti.DocumentId
 JOIN doc.Project            AS p  ON p.Id = mv.ProjectId
+LEFT JOIN rpt.fn_YearPlaces() AS ly ON ly.ProjectId = p.Id AND ly.YearNo = cv.PeriodKey / 100
 JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId AND cd.DataType IN (1, 2, 6)
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
@@ -5639,26 +5683,20 @@ OUTER APPLY (SELECT MIN(own.PeriodKey) AS MonthKey
                FROM rpt.fn_OtherMonthOwns(td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey / 100 * 100 + 99, rp.IsMonthColumn, rp.MonthNumber) AS own
               WHERE tv.Layout = 1 AND rp.ColumnDefId IS NOT NULL) AS om
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
--- The same permit in the archive, looked for by the keys of 12-archive-tables.sql: the row's own month, then the months of the year from the last one back
--- until one has a permit. A report costs what it shows, not what the archive holds. Worked out for the whole archive at once (F249), it grew with every
--- archived year, and a report of a list of documents worked it out anew for each shown row (E09). The keys are named (FORCESEEK):
--- the steps of a row are the same on every server.
+-- The cell of the row itself is asked first, by its key; the other months of the year only when the row has none, live and in the archive, each only if
+-- a month of that year lies there (rpt.fn_YearPlaces): a year moved in part keeps the permits it had, and any other year pays for one place.
 OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
                FROM arc.CellValue AS oc WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
-              WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL
-                AND ISNULL(om.MonthKey, r.PeriodKey) = r.PeriodKey
+              WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId
+                AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL AND ISNULL(om.MonthKey, oc.PeriodKey) = oc.PeriodKey
               ORDER BY oc.ValueRegistryEntryId DESC) AS bo
-OUTER APPLY (SELECT TOP (1) b.ValueRegistryEntryId
-               FROM arc.TableInstance AS bi WITH (FORCESEEK (IX_arc_TableInstance_Document (DocumentId, TableDefId)))
-               JOIN arc.TableRow AS br WITH (FORCESEEK (IX_arc_TableRow_Instance (PeriodKey, TableInstanceId, RowKey)))
-                 ON br.PeriodKey = bi.PeriodKey AND br.TableInstanceId = bi.Id AND br.RowKey = r.RowKey AND br.IsDeleted = 0
-               JOIN arc.CellValue AS b WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
-                 ON b.PeriodKey = br.PeriodKey AND b.TableRowId = br.Id AND b.ColumnDefId = rp.ColumnDefId AND b.IsEmpty = 0
-                                      AND b.ValueRegistryEntryId IS NOT NULL
-              WHERE bo.ValueRegistryEntryId IS NULL AND bi.DocumentId = d.Id AND bi.TableDefId = td.Id AND EXISTS (SELECT bi.SheetCopyId INTERSECT SELECT ti.SheetCopyId)
-                AND bi.PeriodKey BETWEEN ISNULL(om.MonthKey, cv.PeriodKey / 100 * 100) AND ISNULL(om.MonthKey, cv.PeriodKey / 100 * 100 + 99)
-              ORDER BY bi.PeriodKey DESC) AS byr
-CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryId ELSE ISNULL(bo.ValueRegistryEntryId, byr.ValueRegistryEntryId) END AS BaseId) AS bs
+OUTER APPLY rpt.fn_PermitOfYear(p.Id, d.Id, td.Id, ti.SheetCopyId, r.RowKey, cv.PeriodKey,
+                                CASE WHEN bo.ValueRegistryEntryId IS NULL AND ly.LiveYear IS NOT NULL THEN rp.ColumnDefId END, om.MonthKey) AS yl
+OUTER APPLY rpt.fn_KeptPermitOfYear(d.Id, td.Id, ti.SheetCopyId, r.RowKey, cv.PeriodKey,
+                                    CASE WHEN bo.ValueRegistryEntryId IS NULL AND ly.KeptYear IS NOT NULL THEN rp.ColumnDefId END, om.MonthKey) AS yk
+CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NULL THEN hp.ValueRegistryEntryId
+                         ELSE ISNULL(bo.ValueRegistryEntryId, CAST(CASE WHEN yk.MonthAndPermit > ISNULL(yl.MonthAndPermit, 0) THEN yk.MonthAndPermit
+                                                                        ELSE yl.MonthAndPermit END % 4294967296 AS int)) END AS BaseId) AS bs
 -- Дозвіл, чинний в останній день місяця/періоду (найпізніша зміна історії з ValidFrom <= AsOf).
 -- F221: the changes of a row and those of the header are looked for apart, each by its key: with an OR all changes of all documents were read for a cell.
 CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
@@ -6052,31 +6090,6 @@ GO
 -- Of an older version: rpt.fn_PermitColumns has no reader any more.
 DROP FUNCTION IF EXISTS rpt.fn_PermitColumns;
 GO
--- F171: the permit the row has in the latest other month of the year that lies in doc.*, a search by key in each month: the month and the record in
--- one number (month * 4294967296 + record), so that it can be compared with the latest month in the archive.
-CREATE OR ALTER FUNCTION rpt.fn_PermitOfYear (
-    @ProjectId int, @DocumentId bigint, @TableDefId int, @SheetCopyId bigint, @RowKey nvarchar(100), @PeriodKey int, @ColumnDefId int,
-    @OwnerMonth int)   -- F229: the only month whose permit counts (year layout); NULL: any
-RETURNS TABLE
-AS
-RETURN
-SELECT TOP (1) y.PeriodKey * CAST(4294967296 AS bigint) + b.ValueRegistryEntryId AS MonthAndPermit
-  FROM doc.Period AS y
- CROSS APPLY (SELECT TOP (1) q.ValueRegistryEntryId
-                FROM doc.TableInstance AS i
-               CROSS APPLY (SELECT TOP (1) k.ValueRegistryEntryId
-                              FROM doc.TableRow AS w WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
-                             CROSS APPLY (SELECT TOP (1) c.ValueRegistryEntryId
-                                            FROM doc.CellValue AS c
-                                           WHERE c.PeriodKey = w.PeriodKey AND c.TableRowId = w.Id AND c.ColumnDefId = @ColumnDefId
-                                             AND c.IsEmpty = 0 AND c.ValueRegistryEntryId IS NOT NULL) AS k
-                             WHERE w.PeriodKey = i.PeriodKey AND w.TableInstanceId = i.Id AND w.RowKey = @RowKey AND w.IsDeleted = 0) AS q
-               WHERE i.PeriodKey = y.PeriodKey AND i.DocumentId = @DocumentId AND i.TableDefId = @TableDefId
-                 AND EXISTS (SELECT i.SheetCopyId INTERSECT SELECT @SheetCopyId)) AS b
- WHERE @ColumnDefId IS NOT NULL AND y.ProjectId = @ProjectId AND y.PeriodKey <> @PeriodKey
-   AND y.PeriodKey BETWEEN ISNULL(@OwnerMonth, @PeriodKey / 100 * 100) AND ISNULL(@OwnerMonth, @PeriodKey / 100 * 100 + 99)
- ORDER BY y.PeriodKey DESC;
-GO
 -- F169: where a result stands (columns at the end). The instance of the table the run read gives the table, the sheet, its copy and the approval of
 -- exactly that sheet: SheetCopyOrdinal and Status as in rpt.v_DocumentCells, the names in every language. A result written before the
 -- instance was stored (D-401) has none of it, Status included: NULL means "not known", never "a draft".
@@ -6141,17 +6154,8 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
                WHERE pw.PermitId IS NULL AND w.PeriodKey = cr.PeriodKey AND w.TableInstanceId = cr.TableInstanceId AND w.RowKey = cr.SourceRowKey AND w.IsDeleted = 0
                  AND ISNULL(pw.OwnerMonth, cr.PeriodKey) = cr.PeriodKey
                ORDER BY c.ValueRegistryEntryId DESC) AS bo
- OUTER APPLY (SELECT TOP (1) i.PeriodKey * CAST(4294967296 AS bigint) + c.ValueRegistryEntryId AS MonthAndPermit
-                FROM arc.TableInstance AS i WITH (FORCESEEK (IX_arc_TableInstance_Document (DocumentId, TableDefId)))
-                JOIN arc.TableRow AS w WITH (FORCESEEK (IX_arc_TableRow_Instance (PeriodKey, TableInstanceId, RowKey)))
-                  ON w.PeriodKey = i.PeriodKey AND w.TableInstanceId = i.Id AND w.RowKey = cr.SourceRowKey AND w.IsDeleted = 0
-                JOIN arc.CellValue AS c WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
-                  ON c.PeriodKey = w.PeriodKey AND c.TableRowId = w.Id AND c.ColumnDefId = pw.ColumnDefId AND c.IsEmpty = 0
-                                       AND c.ValueRegistryEntryId IS NOT NULL
-               WHERE pw.PermitId IS NULL AND bo.ValueRegistryEntryId IS NULL AND i.DocumentId = cr.DocumentId AND i.TableDefId = td.Id
-                 AND EXISTS (SELECT i.SheetCopyId INTERSECT SELECT COALESCE(ti.SheetCopyId, ta.SheetCopyId))
-                 AND i.PeriodKey BETWEEN ISNULL(pw.OwnerMonth, cr.PeriodKey / 100 * 100) AND ISNULL(pw.OwnerMonth, cr.PeriodKey / 100 * 100 + 99)
-               ORDER BY i.PeriodKey DESC) AS byr
+ OUTER APPLY rpt.fn_KeptPermitOfYear(cr.DocumentId, td.Id, COALESCE(ti.SheetCopyId, ta.SheetCopyId), cr.SourceRowKey, cr.PeriodKey,
+                                     CASE WHEN pw.PermitId IS NULL AND bo.ValueRegistryEntryId IS NULL THEN pw.ColumnDefId END, pw.OwnerMonth) AS byr
  OUTER APPLY rpt.fn_PermitOfYear(run.ProjectId, cr.DocumentId, td.Id, COALESCE(ti.SheetCopyId, ta.SheetCopyId), cr.SourceRowKey, cr.PeriodKey,
                                  CASE WHEN pw.PermitId IS NULL AND bo.ValueRegistryEntryId IS NULL THEN pw.ColumnDefId END, pw.OwnerMonth) AS yl
  CROSS APPLY (SELECT CASE WHEN pw.PermitId IS NOT NULL THEN pw.PermitId WHEN bo.ValueRegistryEntryId IS NOT NULL THEN bo.ValueRegistryEntryId

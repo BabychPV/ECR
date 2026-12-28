@@ -93,7 +93,7 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
     {
         await world.ExpectAsync(fewRows: false);
 
-        var (shown, taken) = await world.RowsTakenAsync(document, hint, "[br]", list);
+        var (shown, taken) = await world.RowsTakenAsync(document, hint, "[w]", list);
 
         output.WriteLine($"{taken} rows of the archive for {shown} shown");
         Assert.Equal(rows, shown);
@@ -123,19 +123,41 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
     }
 
     /// <summary>
-    /// F229: the archive changes no number and no permit. Tables of a layout by month and of a year layout, months in columns or one per period, the permit
-    /// column with a month of its own or without; forty rows each, the permits differ from month to month, some are missing, some rows are deleted.
+    /// A year is moved into the archive month by month. Halfway, every report view shows the rows it showed before, the views made from a template too.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "E09")]
+    public async Task Every_view_of_documents_shows_the_same_rows_with_half_of_the_year_in_the_archive()
+    {
+        var (views, all) = await world.HalfMovedAsync();
+        // Known and written in the administrator's guide (archive by whole years): the views of a year sheet that show the month columns from the
+        // instance of their month look for it on one side only. Any other view that differs is a new fault.
+        var changed = all.FindAll(line => !line.StartsWith(RptArchivedPermitCellWorld.YearSheetViews, StringComparison.Ordinal));
+
+        output.WriteLine($"{views} views with rows compared; of a year sheet: {string.Join("; ", all.Except(changed))}");
+        Assert.True(views >= 20, $"{views} views with rows compared: the test would show little.");
+        Assert.True(changed.Count == 0, string.Join("; ", changed));
+    }
+
+    /// <summary>
+    /// F229: the archive changes no number, no name and no permit, whether the whole year is moved or its first half: a month left in doc.* takes the permit
+    /// of a month in the archive, and the other way round. Tables of a layout by month and of a year layout, and of a project of quarters; months in columns
+    /// or one per period; the permit column with a month of its own or without; a copy of the sheet, a renamed sheet, substances, permits that change from
+    /// month to month or on a day within one, permits and rows that are missing, deleted rows.
     /// </summary>
     /// <param name="view">View: every column is compared but the one that says where the month lies.</param>
+    /// <param name="half">Only the first half of the year is moved.</param>
     [Theory]
     [Trait("Requirement", "F229")]
-    [InlineData("rpt.v_DocumentCellsByPermit")]
-    [InlineData("rpt.v_DocumentNumbersByPermit")]
-    [InlineData("rpt.v_CalculationResult")]
-    [InlineData("rpt.v_CalculationResultByPermit")]
-    public async Task An_archived_year_shows_the_numbers_and_permits_it_showed_before(string view)
+    [InlineData("rpt.v_DocumentCellsByPermit", false)]
+    [InlineData("rpt.v_DocumentCellsByPermit", true)]
+    [InlineData("rpt.v_DocumentNumbersByPermit", true)]
+    [InlineData("rpt.v_CalculationResult", true)]
+    [InlineData("rpt.v_CalculationResultByPermit", false)]
+    [InlineData("rpt.v_CalculationResultByPermit", true)]
+    public async Task An_archived_year_shows_the_numbers_and_permits_it_showed_before(string view, bool half)
     {
-        var (live, permits, lost, added) = await world.ArchivedAsync(view);
+        var (live, permits, lost, added) = await world.ArchivedAsync(view, half);
 
         output.WriteLine($"{live} lines, {permits} with a permit");
         Assert.True(permits > 1000 && permits < live, $"{permits} of {live} lines have a permit: the comparison would show little.");
@@ -150,6 +172,9 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
 public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
 {
     internal const int Months = 12;
+
+    /// <summary>The generated views of the template with the year layout.</summary>
+    internal const string YearSheetViews = "v_ARCSAME1_";
 
     private SqlServerFixture? _database;
 
@@ -206,89 +231,18 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
     }
 
     /// <summary>A view of tables of many kinds, live and then archived: lines, lines with a permit, lines only live, lines only archived. Nothing of it stays.</summary>
-    internal async Task<(int Live, int Permits, int Lost, int Added)> ArchivedAsync(string view)
+    internal async Task<(int Live, int Permits, int Lost, int Added)> ArchivedAsync(string view, bool half)
     {
         await using var connection = await OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandTimeout = 300;
         command.CommandText = $$"""
-            SET NOCOUNT ON; SET XACT_ABORT ON;
-            BEGIN TRANSACTION;
-            DECLARE @t datetime2 = '2026-01-10', @reg int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'ARCPERMIT'), @layout tinyint = 0, @p int, @v int, @s int, @mv int;
-            SELECT No INTO #n FROM (SELECT TOP (100) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS No FROM sys.all_columns) AS x;
-            CREATE TABLE #tab (TableDefId int NOT NULL, DocumentId bigint NOT NULL, Q int NOT NULL, Permit int NOT NULL, Kind int NOT NULL);
-            INSERT INTO calc.Methodology (Code, NameL10n) VALUES (N'ARCSAME', N'{}');
-            INSERT INTO calc.MethodologyVersion (MethodologyId, Version, Level, Status, CreatedAt, CreatedByUserId) VALUES (SCOPE_IDENTITY(), N'1', 0, 0, @t, 1);
-            SET @mv = SCOPE_IDENTITY();
-            WHILE @layout <= 1
-            BEGIN
-                DECLARE @name nvarchar(20) = CONCAT(N'ARCSAME', @layout), @doc bigint, @kind int = 0;
-                INSERT INTO cfg.Template (Code, NameL10n, CreatedAt, CreatedByUserId) VALUES (@name, N'{}', @t, 1);
-                INSERT INTO cfg.TemplateVersion (TemplateId, Version, Status, CreatedAt, CreatedByUserId, Layout) VALUES (SCOPE_IDENTITY(), N'1', 0, @t, 1, @layout);
-                SET @v = SCOPE_IDENTITY();
-                INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal) VALUES (@v, N'S', N'{}', 1);
-                SET @s = SCOPE_IDENTITY();
-                INSERT INTO doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, TemplateVersionId, PeriodKind, PeriodPolicyId, TimeZoneId, Status)
-                VALUES (@name, N'{}', '20260101', '20261231', @v, 0, (SELECT MIN(Id) FROM doc.PeriodPolicy), N'Asia/Atyrau', 1);
-                SET @p = SCOPE_IDENTITY();
-                INSERT INTO doc.Period (ProjectId, PeriodKey, Sequence, PeriodStart, PeriodEnd, State, ComputedOpenAt, ComputedGraceAt, ComputedCloseAt, StateChangedAt)
-                SELECT @p, 202600 + No, No, DATEFROMPARTS(2026, No, 1), EOMONTH(DATEFROMPARTS(2026, No, 1)), 0, @t, @t, @t, @t FROM #n WHERE No <= {{Months}};
-                INSERT INTO doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId) VALUES (@p, @name, @t, 1, @t, 1);
-                SET @doc = SCOPE_IDENTITY();
-                WHILE @kind < 6  -- the layouts 0, 1 and 3; the permit column with March as its month, or without a month
-                BEGIN
-                    DECLARE @td int, @q int, @c int;
-                    INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode)
-                    VALUES (@s, CONCAT(N'T', @kind), N'{}', @kind + 1, CHOOSE(@kind / 2 + 1, 0, 1, 3), 0);
-                    SET @td = SCOPE_IDENTITY();
-                    INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType) VALUES (@td, N'Q', N'{}', 1, {{(int)CellDataType.Decimal}});
-                    SET @q = SCOPE_IDENTITY();
-                    INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType, IsMonthColumn, MonthNumber)
-                    SELECT @td, CONCAT(N'M', No), N'{}', 1 + No, {{(int)CellDataType.Decimal}}, 1, No FROM #n WHERE No <= {{Months}} AND @kind / 2 <> 1;
-                    INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType, LookupRegistryDefId, IsMonthColumn, MonthNumber)
-                    VALUES (@td, N'PERMIT', N'{}', 20, {{(int)CellDataType.Lookup}}, @reg, @kind % 2, CASE @kind % 2 WHEN 1 THEN 3 END);
-                    SET @c = SCOPE_IDENTITY();
-                    INSERT INTO #tab (TableDefId, DocumentId, Q, Permit, Kind) VALUES (@td, @doc, @q, @c, @kind);
-                    SET @kind += 1;
-                END;
-                UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = @t, PublishedByUserId = 1 WHERE Id = @v;
-                SET @layout += 1;
-            END;
-
-            SELECT NEXT VALUE FOR doc.TableInstanceSeq AS Id, 202600 + m.No AS PeriodKey, m.No AS Mo, t.* INTO #i FROM #tab AS t JOIN #n AS m ON m.No <= {{Months}};
-            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt) SELECT PeriodKey, Id, DocumentId, TableDefId, @t, @t FROM #i;
-            SELECT NEXT VALUE FOR doc.TableRowSeq AS Id, i.Id AS InstanceId, i.PeriodKey, i.Mo, i.DocumentId, i.TableDefId, i.Q, i.Permit, n.No,
-                   (n.No * 7 + i.Mo * 5 + i.Kind + n.No / i.Mo) % 9 AS Pick INTO #r
-              FROM #i AS i JOIN #n AS n ON n.No <= 40 AND (n.No + i.Mo) % 11 <> 0;  -- a row is missing in some months
-            INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, ModifiedAt)
-            SELECT PeriodKey, Id, InstanceId, CONCAT(N'R', No), No, CASE WHEN (No + Mo) % 13 = 0 THEN 1 ELSE 0 END, @t FROM #r;
-            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric)
-            SELECT PeriodKey, Id, Q, TableDefId, No * 100 + Mo FROM #r
-            UNION ALL
-            SELECT r.PeriodKey, r.Id, c.Id, r.TableDefId, r.No * 100 + r.Mo + 0.5 FROM #r AS r JOIN cfg.ColumnDef AS c ON c.TableDefId = r.TableDefId AND c.MonthNumber = r.Mo AND c.Id <> r.Permit;
-            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId)
-            SELECT r.PeriodKey, r.Id, r.Permit, r.TableDefId, e.Id FROM #r AS r  -- A to D, or none; every fifth row has none in the whole year
-              JOIN dic.RegistryEntry AS e ON e.RegistryDefId = @reg AND e.Code = CHOOSE(r.Pick + 1, N'A', N'B', N'C', N'D') WHERE r.No % 5 <> 0;
-            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
-            SELECT d.ProjectId, 202600 + n.No, d.Id, N'Current', @t, @t FROM doc.Document AS d JOIN #n AS n ON n.No <= {{Months}} WHERE d.BusinessKey LIKE N'ARCSAME_';
-            INSERT INTO calc.CalculationResult (Id, PeriodKey, CalculationRunId, MethodologyVersionId, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId)
-            SELECT NEXT VALUE FOR calc.CalculationResultSeq, r.PeriodKey, u.Id, @mv, r.DocumentId, r.InstanceId, CONCAT(N'R', r.No), N'OUT', r.No, (SELECT MIN(Id) FROM uom.Unit)
-              FROM #r AS r JOIN calc.CalculationRun AS u ON u.DocumentId = r.DocumentId AND u.PeriodKey = r.PeriodKey;
-
-            UPDATE STATISTICS doc.TableInstance; UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.CellValue; UPDATE STATISTICS calc.CalculationResult;
+            {{ManyKinds}}
             SELECT * INTO #live FROM {{view}} WHERE DocumentId IN (SELECT DocumentId FROM #tab);
-            INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
-            SELECT PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt FROM doc.TableInstance WHERE Id IN (SELECT Id FROM #i);
-            INSERT INTO arc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, ModifiedAt)
-            SELECT PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, ModifiedAt FROM doc.TableRow WHERE Id IN (SELECT Id FROM #r);
-            INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, ValueRegistryEntryId, IsCalculated, IsEmpty)
-            SELECT PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, ValueRegistryEntryId, IsCalculated, IsEmpty FROM doc.CellValue WHERE TableRowId IN (SELECT Id FROM #r);
-            DELETE doc.CellValue WHERE TableRowId IN (SELECT Id FROM #r);
-            DELETE doc.TableRow WHERE Id IN (SELECT Id FROM #r);
-            DELETE doc.TableInstance WHERE Id IN (SELECT Id FROM #i);
-            UPDATE STATISTICS arc.TableInstance; UPDATE STATISTICS arc.TableRow; UPDATE STATISTICS arc.CellValue;
+            {{Move(half)}}
             SELECT * INTO #archived FROM {{view}} WHERE DocumentId IN (SELECT DocumentId FROM #tab);
-            IF EXISTS (SELECT 1 FROM #archived WHERE IsArchived = 0) OR EXISTS (SELECT 1 FROM #live WHERE IsArchived = 1) THROW 50000, N'A line was read from the wrong place.', 1;
+            IF NOT EXISTS (SELECT 1 FROM #archived WHERE IsArchived = 1) OR EXISTS (SELECT 1 FROM #live WHERE IsArchived = 1)
+               OR {{(half ? 1 : 0)}} <> CASE WHEN EXISTS (SELECT 1 FROM #archived WHERE IsArchived = 0) THEN 1 ELSE 0 END THROW 50000, N'A line was read from the wrong place.', 1;
             ALTER TABLE #live DROP COLUMN IsArchived;
             ALTER TABLE #archived DROP COLUMN IsArchived;
             SELECT (SELECT COUNT(*) FROM #live), (SELECT COUNT(*) FROM #live WHERE PermitId IS NOT NULL),
@@ -306,6 +260,179 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
 
         return answer;
     }
+
+    /// <summary>
+    /// Every report view that shows rows of documents, those made from the templates too (one table of each layout, all its views without a version): before, and with the first half of the year in the archive. The
+    /// views whose rows are not the same, with their counts, and how many views were compared. Nothing of it stays.
+    /// </summary>
+    internal async Task<(int Views, List<string> Changed)> HalfMovedAsync()
+    {
+        await using var connection = await OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 900;
+        command.CommandText = $$"""
+            {{ManyKinds}}
+            INSERT INTO calc.CalculationRowStatus (CalculationRunId, TableInstanceId, RowKey, MethodologyId, DocumentId, PeriodKey, Reason)
+            SELECT u.Id, r.InstanceId, CONCAT(N'R', r.No), (SELECT MethodologyId FROM calc.MethodologyVersion WHERE Id = @mv), r.DocumentId, r.PeriodKey, r.No % 3
+              FROM #r AS r JOIN calc.CalculationRun AS u ON u.DocumentId = r.DocumentId AND u.PeriodKey = r.PeriodKey;
+            DECLARE @version int, @versions CURSOR;
+            SET @versions = CURSOR LOCAL STATIC FOR SELECT v.Id FROM cfg.TemplateVersion AS v JOIN cfg.Template AS t ON t.Id = v.TemplateId WHERE t.Code LIKE N'ARCSAME_';
+            OPEN @versions;
+            FETCH NEXT FROM @versions INTO @version;
+            WHILE @@FETCH_STATUS = 0
+            BEGIN
+                EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = @version;
+                EXEC rpt.usp_GenerateStableViews @TemplateVersionId = @version;
+                FETCH NEXT FROM @versions INTO @version;
+            END;
+
+            SELECT ROW_NUMBER() OVER (ORDER BY v.name) AS No, v.name AS ViewName, MAX(CASE WHEN c.name IN (N'DocumentId', N'_DocumentId') THEN c.name END) AS DocumentColumn,
+                   MAX(CASE WHEN c.name IN (N'IsArchived', N'_IsArchived') THEN c.name END) AS PlaceColumn, CAST(NULL AS int) AS Before, CAST(NULL AS int) AS Lost, CAST(NULL AS int) AS Added
+              INTO #views FROM sys.views AS v JOIN sys.columns AS c ON c.object_id = v.object_id
+             WHERE v.schema_id = SCHEMA_ID(N'rpt') AND (v.name NOT LIKE N'v[_]%[_]S[_]T[0-9]%' OR v.name LIKE N'v[_]ARCSAME[0-9][_]S[_]T[024]' OR v.name LIKE N'v[_]ARCSAME[0-9][_]S[_]T[024][_]m%')
+             GROUP BY v.name HAVING MAX(CASE WHEN c.name IN (N'IsArchived', N'_IsArchived') THEN 1 END) = 1 AND MAX(CASE WHEN c.name IN (N'DocumentId', N'_DocumentId') THEN 1 END) = 1;
+            DECLARE @no int = 1, @last int = (SELECT MAX(No) FROM #views), @sql nvarchar(max);
+            WHILE @no <= @last
+            BEGIN
+                SELECT @sql = CONCAT(N'SELECT * INTO dbo.HalfBefore', No, N' FROM rpt.', QUOTENAME(ViewName), N' WHERE ', DocumentColumn, N' IN (SELECT DocumentId FROM #tab);
+                                       ALTER TABLE dbo.HalfBefore', No, N' DROP COLUMN ', PlaceColumn) FROM #views WHERE No = @no;
+                EXEC sp_executesql @sql;
+                SET @no += 1;
+            END;
+            {{Move(true)}}
+            SET @no = 1;
+            WHILE @no <= @last
+            BEGIN
+                SELECT @sql = CONCAT(N'SELECT * INTO #now FROM rpt.', QUOTENAME(ViewName), N' WHERE ', DocumentColumn, N' IN (SELECT DocumentId FROM #tab);
+                                       ALTER TABLE #now DROP COLUMN ', PlaceColumn, N';
+                                       UPDATE #views SET Before = (SELECT COUNT(*) FROM dbo.HalfBefore', No, N'),
+                                              Lost = (SELECT COUNT(*) FROM (SELECT * FROM dbo.HalfBefore', No, N' EXCEPT SELECT * FROM #now) AS x),
+                                              Added = (SELECT COUNT(*) FROM (SELECT * FROM #now EXCEPT SELECT * FROM dbo.HalfBefore', No, N') AS x)
+                                                    + ABS((SELECT COUNT(*) FROM #now) - (SELECT COUNT(*) FROM dbo.HalfBefore', No, N')) WHERE No = ', No) FROM #views WHERE No = @no;
+                EXEC sp_executesql @sql;
+                SET @no += 1;
+            END;
+            SELECT N'compared', ViewName, Before, Lost, Added FROM #views ORDER BY ViewName;
+            ROLLBACK;
+            """;
+        var (views, changed) = (0, new List<string>());
+        await using var reader = await command.ExecuteReaderAsync();
+        do
+        {
+            while (await reader.ReadAsync())
+            {
+                if (reader.FieldCount != 5 || reader.GetValue(0) is not "compared")
+                {
+                    continue; // what a generator says of its work
+                }
+
+                var line = $"{reader.GetString(1)}: {reader.GetInt32(2)} rows, {reader.GetInt32(3)} lost, {reader.GetInt32(4)} added";
+                views += reader.GetInt32(2) > 0 ? 1 : 0;
+                if (reader.GetInt32(3) + reader.GetInt32(4) > 0)
+                {
+                    changed.Add(line);
+                }
+            }
+        }
+        while (await reader.NextResultAsync());
+
+        return (views, changed);
+    }
+
+    private static string Move(bool half) => $$"""
+            DELETE r FROM #r AS r JOIN #i AS i ON i.Id = r.InstanceId WHERE {{(half ? 1 : 0)}} = 1 AND i.Mo > i.Periods / 2;  -- these stay in doc.*
+            DELETE #i WHERE {{(half ? 1 : 0)}} = 1 AND Mo > Periods / 2;
+            INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
+            SELECT PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId FROM doc.TableInstance WHERE Id IN (SELECT Id FROM #i);
+            INSERT INTO arc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, ModifiedAt)
+            SELECT PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, ModifiedAt FROM doc.TableRow WHERE Id IN (SELECT Id FROM #r);
+            INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, ValueRegistryEntryId, IsCalculated, IsEmpty)
+            SELECT PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, ValueRegistryEntryId, IsCalculated, IsEmpty FROM doc.CellValue WHERE TableRowId IN (SELECT Id FROM #r);
+            DELETE doc.CellValue WHERE TableRowId IN (SELECT Id FROM #r);
+            DELETE doc.TableRow WHERE Id IN (SELECT Id FROM #r);
+            DELETE doc.TableInstance WHERE Id IN (SELECT Id FROM #i);
+            UPDATE STATISTICS arc.TableInstance; UPDATE STATISTICS arc.TableRow; UPDATE STATISTICS arc.CellValue;
+            """;
+
+    private static string ManyKinds => $$"""
+            SET NOCOUNT ON; SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            DECLARE @t datetime2 = '2026-01-10', @reg int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'ARCPERMIT'), @layout tinyint = 0, @p int, @v int, @s int, @mv int;
+            SELECT No INTO #n FROM (SELECT TOP (100) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS No FROM sys.all_columns) AS x;
+            CREATE TABLE #tab (TableDefId int NOT NULL, DocumentId bigint NOT NULL, Q int NOT NULL, Permit int NOT NULL, Kind int NOT NULL, CopyId bigint NULL, Periods int NOT NULL);
+            DECLARE @user int = (SELECT MIN(Id) FROM sec.[User]);
+            INSERT INTO calc.Methodology (Code, NameL10n) VALUES (N'ARCSAME', N'{}');
+            INSERT INTO calc.MethodologyVersion (MethodologyId, Version, Level, Status, CreatedAt, CreatedByUserId) VALUES (SCOPE_IDENTITY(), N'1', 0, 0, @t, 1);
+            SET @mv = SCOPE_IDENTITY();
+            DECLARE @turn int = 0;
+            WHILE @turn <= 2  -- a layout by month, a year layout, a project of quarters
+            BEGIN
+                SET @layout = CASE @turn WHEN 1 THEN 1 ELSE 0 END;
+                DECLARE @name nvarchar(20) = CONCAT(N'ARCSAME', @turn), @doc bigint, @kind int = 0, @copy bigint, @periods int = CASE @turn WHEN 2 THEN 4 ELSE {{Months}} END;
+                INSERT INTO cfg.Template (Code, NameL10n, CreatedAt, CreatedByUserId) VALUES (@name, N'{}', @t, 1);
+                INSERT INTO cfg.TemplateVersion (TemplateId, Version, Status, CreatedAt, CreatedByUserId, Layout) VALUES (SCOPE_IDENTITY(), N'1', 0, @t, 1, @layout);
+                SET @v = SCOPE_IDENTITY();
+                INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal) VALUES (@v, N'S', N'{"en":"Sheet","ru":"Sheet ru"}', 1);
+                SET @s = SCOPE_IDENTITY();
+                INSERT INTO doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, TemplateVersionId, PeriodKind, PeriodPolicyId, TimeZoneId, Status)
+                VALUES (@name, N'{}', '20260101', '20261231', @v, CASE @turn WHEN 2 THEN {{(int)PeriodKind.Quarterly}} ELSE 0 END, (SELECT MIN(Id) FROM doc.PeriodPolicy), N'Asia/Atyrau', 1);
+                SET @p = SCOPE_IDENTITY();
+                INSERT INTO doc.Period (ProjectId, PeriodKey, Sequence, PeriodStart, PeriodEnd, State, ComputedOpenAt, ComputedGraceAt, ComputedCloseAt, StateChangedAt)
+                SELECT @p, 202600 + No, No, DATEFROMPARTS(2026, (No - 1) * 12 / @periods + 1, 1), EOMONTH(DATEFROMPARTS(2026, No * 12 / @periods, 1)), 0, @t, @t, @t, @t
+                  FROM #n WHERE No <= @periods;
+                INSERT INTO doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId) VALUES (@p, @name, @t, 1, @t, 1);
+                SET @doc = SCOPE_IDENTITY();
+                INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId, NameOverrideL10n) VALUES (@doc, @s, N'{"en":"Renamed"}');
+                INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId, CopyOfId, CopyOrdinal) VALUES (@doc, @s, SCOPE_IDENTITY(), 2);
+                SET @copy = SCOPE_IDENTITY();
+                WHILE @kind < 6  -- the layouts 0, 1 and 3; the permit column with March as its month, or without a month
+                BEGIN
+                    DECLARE @td int, @q int, @c int;
+                    INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode)
+                    VALUES (@s, CONCAT(N'T', @kind), N'{}', @kind + 1, CHOOSE(@kind / 2 + 1, 0, 1, 3), 0);
+                    SET @td = SCOPE_IDENTITY();
+                    INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType) VALUES (@td, N'Q', N'{}', 1, {{(int)CellDataType.Decimal}});
+                    SET @q = SCOPE_IDENTITY();
+                    INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType, IsMonthColumn, MonthNumber)
+                    SELECT @td, CONCAT(N'M', No), N'{}', 1 + No, {{(int)CellDataType.Decimal}}, 1, No FROM #n WHERE No <= {{Months}} AND @kind / 2 <> 1;
+                    INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType, LookupRegistryDefId, IsMonthColumn, MonthNumber)
+                    VALUES (@td, N'PERMIT', N'{}', 20, {{(int)CellDataType.Lookup}}, @reg, @kind % 2, CASE @kind % 2 WHEN 1 THEN 3 END);
+                    SET @c = SCOPE_IDENTITY();
+                    INSERT INTO cfg.RowDef (TableDefId, RowKey, LabelL10n, Ordinal, RowKind) VALUES (@td, N'R1', N'{"en":"First row"}', 1, 1);
+                    INSERT INTO #tab (TableDefId, DocumentId, Q, Permit, Kind, CopyId, Periods)
+                    SELECT @td, @doc, @q, @c, @kind, x.CopyId, @periods FROM (VALUES (CAST(NULL AS bigint)), (@copy)) AS x (CopyId) WHERE x.CopyId IS NULL OR @kind IN (0, 4);
+                    SET @kind += 1;
+                END;
+                UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = @t, PublishedByUserId = 1 WHERE Id = @v;
+                SET @turn += 1;
+            END;
+
+            SELECT NEXT VALUE FOR doc.TableInstanceSeq AS Id, 202600 + m.No AS PeriodKey, m.No AS Mo, t.* INTO #i FROM #tab AS t JOIN #n AS m ON m.No <= t.Periods;
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId) SELECT PeriodKey, Id, DocumentId, TableDefId, @t, @t, CopyId FROM #i;
+            SELECT NEXT VALUE FOR doc.TableRowSeq AS Id, i.Id AS InstanceId, i.PeriodKey, i.Mo, i.DocumentId, i.TableDefId, i.Q, i.Permit, i.CopyId, n.No,
+                   (n.No * 7 + i.Mo * 5 + i.Kind + n.No / i.Mo + CASE WHEN i.CopyId IS NULL THEN 0 ELSE 2 END) % 9 AS Pick INTO #r
+              FROM #i AS i JOIN #n AS n ON n.No <= 40 AND (n.No + i.Mo) % 11 <> 0;  -- a row is missing in some months
+            INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, ModifiedAt)
+            SELECT PeriodKey, Id, InstanceId, CONCAT(N'R', No), No, CASE WHEN (No + Mo) % 13 = 0 THEN 1 ELSE 0 END, @t FROM #r;
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric)
+            SELECT PeriodKey, Id, Q, TableDefId, No * 100 + Mo FROM #r
+            UNION ALL
+            SELECT r.PeriodKey, r.Id, c.Id, r.TableDefId, r.No * 100 + r.Mo + 0.5 FROM #r AS r JOIN cfg.ColumnDef AS c ON c.TableDefId = r.TableDefId AND c.MonthNumber = r.Mo AND c.Id <> r.Permit;
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId)
+            SELECT r.PeriodKey, r.Id, r.Permit, r.TableDefId, e.Id FROM #r AS r  -- A to D, or none; every fifth row has none in the whole year
+              JOIN dic.RegistryEntry AS e ON e.RegistryDefId = @reg AND e.Code = CHOOSE(r.Pick + 1, N'A', N'B', N'C', N'D') WHERE r.No % 5 <> 0;
+            INSERT INTO doc.PermitSegment (DocumentId, TableDefId, SheetCopyId, ColumnDefId, RowKey, ValidFrom, RegistryEntryId, CreatedAt, CreatedByUserId)
+            SELECT t.DocumentId, t.TableDefId, t.CopyId, t.Permit, CONCAT(N'R', n.No), '20260810', e.Id, @t, @user  -- another permit from a day in August on
+              FROM #tab AS t JOIN #n AS n ON n.No IN (2, 5, 9) JOIN dic.RegistryEntry AS e ON e.RegistryDefId = @reg AND e.Code = N'D';
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+            SELECT d.ProjectId, 202600 + n.No, d.Id, N'Current', @t, @t FROM doc.Document AS d JOIN #n AS n ON n.No <= {{Months}} WHERE d.BusinessKey LIKE N'ARCSAME_' AND EXISTS (SELECT 1 FROM doc.Period AS y WHERE y.ProjectId = d.ProjectId AND y.PeriodKey = 202600 + n.No);
+            INSERT INTO calc.CalculationResult (Id, PeriodKey, CalculationRunId, MethodologyVersionId, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId, SubstanceEntryId)
+            SELECT NEXT VALUE FOR calc.CalculationResultSeq, r.PeriodKey, u.Id, @mv, r.DocumentId, r.InstanceId, CONCAT(N'R', r.No), N'OUT', r.No, (SELECT MIN(Id) FROM uom.Unit),
+                   CASE WHEN r.No % 3 = 0 THEN (SELECT MIN(e.Id) FROM dic.RegistryEntry AS e WHERE e.RegistryDefId = @reg) END
+              FROM #r AS r JOIN calc.CalculationRun AS u ON u.DocumentId = r.DocumentId AND u.PeriodKey = r.PeriodKey;
+
+            UPDATE STATISTICS doc.TableInstance; UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.CellValue; UPDATE STATISTICS calc.CalculationResult;
+            """;
 
     /// <summary>All rows of the three tables.</summary>
     internal async Task<long> RowsKeptAsync()
@@ -406,6 +533,23 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
 
         long Of(string name) => (long?)memory!.Attribute(name) ?? 0;
         return (shown, Of("SerialDesiredMemory"), Of("GrantedMemory"), Of("MaxUsedMemory"));
+    }
+
+    /// <summary>The compatibility levels the server can plan a query for, from 130 (SQL Server 2016) on.</summary>
+    internal async Task<List<int>> LevelsAsync()
+    {
+        const string Prefix = "QUERY_OPTIMIZER_COMPATIBILITY_LEVEL_";
+        await using var connection = await OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT CAST(SUBSTRING(name, {Prefix.Length + 1}, 3) AS int) FROM sys.dm_exec_valid_use_hints WHERE name LIKE N'{Prefix}%'";
+        var levels = new List<int>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            levels.Add(reader.GetInt32(0));
+        }
+
+        return [.. levels.Where(level => level >= 130).Order()];
     }
 
     /// <summary>Edition and version of the server.</summary>
