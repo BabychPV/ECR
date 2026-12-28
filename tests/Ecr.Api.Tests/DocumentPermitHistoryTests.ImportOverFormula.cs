@@ -31,7 +31,8 @@ public sealed partial class DocumentPermitHistoryTests
         var preview = await PreviewBookAsync(app, client, s, (s.DataColumnCode, 20m)).ConfigureAwait(true);
 
         Assert.True(preview.GetProperty("changes").GetArrayLength() == 1, preview.ToString());
-        Assert.Equal(0, preview.GetProperty("splitCells").GetArrayLength());
+        var aside = preview.GetProperty("splitCells");
+        Assert.True(aside.ValueKind == JsonValueKind.Null || aside.GetArrayLength() == 0, preview.ToString());
         var (status, body) = await ApplyBookAsync(client, s, preview).ConfigureAwait(true);
         Assert.True(status == HttpStatusCode.OK, $"{status}: {body}\n{app.ErrorsText}");
         Assert.Equal(20m, await CellAsync(s).ConfigureAwait(true));

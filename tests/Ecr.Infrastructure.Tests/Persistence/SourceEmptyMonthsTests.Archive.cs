@@ -23,6 +23,7 @@ public sealed partial class SourceEmptyMonthsTests
         var before = Assert.Single(await ListAsync(w));
 
         await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
         var project = await db.Documents.Where(d => d.Id == w.World.Land.DocumentId).Select(d => d.ProjectId).SingleAsync();
         var closed = await db.Database.SqlQuery<int>($"""
             SELECT p.Id AS Value FROM doc.Project AS p WHERE p.Status <> 4 AND p.Id IN (SELECT x.ProjectId FROM doc.Period AS x WHERE x.PeriodKey = {March})

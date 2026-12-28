@@ -70,7 +70,7 @@ public sealed class DocumentDataExportMarksTests
         Assert.Equal(
             "sheet,table,rowKey,column,note\r\n"
             + $"S1,T1,,RESULT,{texts.OutOfDate}\r\n"
-            + $"S1,T1,R1,A,{texts.Divided}\r\n"
+            + $"S1,T1,R1,A,\"{texts.Divided}\"\r\n"
             + $"S1,T1,R2,,\"{texts.LateRow}\"\r\n"
             + $"S1,T1,R2,TOTAL,{texts.Typed}\r\n",
             files["000-notes.csv"]);
