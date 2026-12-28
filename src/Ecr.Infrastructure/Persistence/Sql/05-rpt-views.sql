@@ -6045,6 +6045,44 @@ BEGIN
     RETURN;
 END;
 GO
+-- F326: the columns of these tables, each under every name a stable view gives it (its aliases there): its own code (IsOwn) and those a move gave it, by
+-- the same renames. Without renames the own codes only. For what is made of a view (17-rpt-datasets.sql), not for a report to ask.
+CREATE OR ALTER FUNCTION rpt.fn_ColumnsOfName (@TemplateCode nvarchar(100), @SheetCode nvarchar(100), @TableCode nvarchar(100))
+RETURNS @column TABLE (ProjectId int NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL, Name nvarchar(64) NOT NULL, IsOwn bit NOT NULL,
+                       PRIMARY KEY (ColumnDefId, Name, ProjectId))
+AS
+BEGIN
+    INSERT INTO @column (ProjectId, TableDefId, ColumnDefId, Name, IsOwn)
+    SELECT o.ProjectId, o.TableDefId, cd.Id, cd.Code, 1
+      FROM rpt.fn_TablesOfName(@TemplateCode, @SheetCode, @TableCode) AS o
+      JOIN cfg.ColumnDef AS cd ON cd.TableDefId = o.TableDefId AND cd.IsDeleted = 0;
+
+    DECLARE @pair TABLE (ProjectId int NOT NULL, OneCode nvarchar(64) NOT NULL, OtherCode nvarchar(64) NOT NULL);
+    INSERT INTO @pair (ProjectId, OneCode, OtherCode)
+    SELECT DISTINCT o.ProjectId, y.OneCode, y.OtherCode
+      FROM cfg.ColumnRename AS r
+     CROSS APPLY (SELECT 0 AS ProjectId WHERE r.IsLegacyGlobal = 1
+                  UNION ALL
+                  SELECT b.ProjectId FROM cfg.ColumnRenameProject AS b
+                   WHERE r.IsLegacyGlobal = 0 AND b.FromColumnDefId = r.FromColumnDefId AND b.ToColumnDefId = r.ToColumnDefId) AS o
+      JOIN @column AS f ON f.ColumnDefId = r.FromColumnDefId AND f.ProjectId IN (0, o.ProjectId)
+      JOIN @column AS t ON t.ColumnDefId = r.ToColumnDefId AND t.ProjectId IN (0, o.ProjectId)
+     CROSS APPLY (VALUES (f.Name, t.Name), (t.Name, f.Name)) AS y (OneCode, OtherCode)
+     WHERE f.Name <> t.Name;
+    DECLARE @found int = @@ROWCOUNT;
+    WHILE @found > 0
+    BEGIN
+        INSERT INTO @column (ProjectId, TableDefId, ColumnDefId, Name, IsOwn)
+        SELECT DISTINCT w.ProjectId, c.TableDefId, c.ColumnDefId, q.OtherCode, 0
+          FROM (SELECT DISTINCT x.ProjectId FROM @pair AS x) AS w
+          JOIN @column AS c ON c.ProjectId IN (0, w.ProjectId)
+          JOIN @pair AS q ON q.ProjectId IN (0, w.ProjectId) AND q.OneCode = c.Name
+         WHERE NOT EXISTS (SELECT 1 FROM @column AS z WHERE z.ColumnDefId = c.ColumnDefId AND z.Name = q.OtherCode AND z.ProjectId IN (0, w.ProjectId));
+        SET @found = @@ROWCOUNT;
+    END
+    RETURN;
+END;
+GO
 -- F309: the two rules above for a reader that knows its table by codes, not by keys: a data set (17-rpt-datasets.sql). @TemplateVersion - that of the
 -- row, NULL when the row does not say it (then that of today).
 -- The end of the month of a row in a year sheet with its months in rows; no line: the row has no such month.
