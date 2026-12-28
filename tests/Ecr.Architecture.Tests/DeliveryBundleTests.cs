@@ -40,7 +40,28 @@ public sealed class DeliveryBundleTests
     /// <summary>The one place that names the last migration of the previous release.</summary>
     private static string PreviousRelease() => File.ReadAllText(Path.Combine(Tools, "previous-release-migration.txt")).Trim();
 
-    private static string BackMigration(IEnumerable<string> ids) => string.Concat(ids.Select(id => $"DELETE FROM [dbo].[__EFMigrationsHistory]\nWHERE [MigrationId] = N'{id}';\nGO\n"));
+    private static string BackMigration(IEnumerable<string> ids) => BackStart.Value + string.Concat(ids.Select(id => $"DELETE FROM [dbo].[__EFMigrationsHistory]\nWHERE [MigrationId] = N'{id}';\nGO\n"));
+
+    /// <summary>The header and the check of the state, as the tool writes them.</summary>
+    private static readonly Lazy<string> BackStart = new(() =>
+    {
+        var migrations = Path.Combine(SourceTree.Root, "src", "Ecr.Infrastructure", "Persistence", "Migrations");
+        var start = new ProcessStartInfo(DeployScriptHarness.FindPowerShell()) { RedirectStandardOutput = true, UseShellExecute = false };
+        foreach (var a in new[]
+                 {
+                     "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+                     $". '{Path.Combine(Tools, "MigrationBack.Lib.ps1")}'; [Console]::Out.Write((Get-MigrationBackStart '{migrations}'))",
+                 })
+        {
+            start.ArgumentList.Add(a);
+        }
+
+        using var p = Process.Start(start) ?? throw new InvalidOperationException("PowerShell did not start");
+        var text = p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        Assert.StartsWith("-- ECR way back: from ", text, StringComparison.Ordinal);
+        return text;
+    });
 
     private static string[] AfterPreviousRelease() => [.. MigrationIds().Where(id => string.CompareOrdinal(id, PreviousRelease()) > 0)];
 
@@ -230,7 +251,7 @@ public sealed class DeliveryBundleTests
         Assert.Contains("contract_data=none", info.ReadToEnd(), StringComparison.Ordinal);
     }
 
-    public static TheoryData<string> Відмови => ["E01", "E02", "E03", "E05", "E06", "E10", "E11"];
+    public static TheoryData<string> Відмови => ["E01", "E02", "E03", "E05", "E06", "E10", "E11", "E11 no check"];
 
     [Theory]
     [MemberData(nameof(Відмови))]
@@ -261,6 +282,9 @@ public sealed class DeliveryBundleTests
             case "E06": // ідемпотентний, але з попереднього коміту
                 File.WriteAllText(c.Migration, IdempotentMigration("20200101000000_Older"));
                 break;
+            case "E11 no check": // would run on a database in any state
+                File.WriteAllText(c.Back, File.ReadAllText(c.Back).Replace("SET NOEXEC ON;", string.Empty, StringComparison.Ordinal));
+                break;
             case "E11": // goes one migration further than the previous release
                 File.WriteAllText(c.Back, BackMigration([.. AfterPreviousRelease(), PreviousRelease()]));
                 break;
@@ -268,7 +292,7 @@ public sealed class DeliveryBundleTests
 
         var (exit, output) = c.Run();
         Assert.True(exit != 0, $"очікувалась відмова {code}, а скрипт завершився з 0\n{output}");
-        Assert.Contains($"[BUNDLE-{code}]", output, StringComparison.Ordinal);
+        Assert.Contains($"[BUNDLE-{code[..3]}]", output, StringComparison.Ordinal);
         Assert.False(File.Exists(c.Zip), "після відмови zip не має лишатися");
     }
 }
