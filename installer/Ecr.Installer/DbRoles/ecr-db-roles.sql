@@ -43,6 +43,7 @@ INSERT @want (kind, cls, name, perm, state) VALUES
     (N''PROCEDURE'', N''OBJECT'', N''rpt.usp_DescribeDatasetJoin'', N''EXECUTE'', ''G''),
     (N''PROCEDURE'', N''OBJECT'', N''rpt.usp_CheckDatasetJoin'', N''EXECUTE'', ''G''),
     (N''PROCEDURE'', N''OBJECT'', N''rpt.usp_ArchiveDataset'', N''EXECUTE'', ''G''),
+    (N''PROCEDURE'', N''OBJECT'', N''doc.usp_DocumentIssueCounts'', N''EXECUTE'', ''G''),
     (N''PROCEDURE'', N''OBJECT'', N''rpt.usp_GenerateCalcSubjectViews'', N''EXECUTE'', ''G''),
     (N''FUNCTION'', N''OBJECT'', N''doc.fn_VersionOf'', N''EXECUTE'', ''G''),
     (N''FUNCTION'', N''OBJECT'', N''doc.fn_TemplateVersionOf'', N''EXECUTE'', ''G''),

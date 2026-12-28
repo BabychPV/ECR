@@ -36,6 +36,7 @@ public static partial class ServiceAccountGrants
         "rpt.usp_GenerateDatasetViews", "rpt.usp_DescribeDatasetSource", "rpt.usp_PreviewDataset", "rpt.usp_DatasetViewState",
         "rpt.usp_DatasetOutOfRangeRows", "rpt.usp_GenerateRegistryViews", "rpt.usp_GenerateHeaderViews",
         "rpt.usp_DescribeDatasetJoin", "rpt.usp_CheckDatasetJoin", "rpt.usp_ArchiveDataset",
+        "doc.usp_DocumentIssueCounts", // the number of issues in the list of documents; the program does not start without it
         "rpt.usp_GenerateCalcSubjectViews", // ✎ calc-pi-2b: вʼюхи потоків rpt.cs_<Code>
     ];
 

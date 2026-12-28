@@ -459,10 +459,11 @@ Invoke-WebRequest 'https://<ім''я з сертифіката HTTPS>/health/liv
 10. `04-partition-maintenance.sql`
 11. `05-rpt-views.sql`
 12. `17-rpt-datasets.sql`
-13. `15-cell-tvp.sql`
-14. `10-triggers.sql`
-15. `06-rcsi.sql`
-16. `14-agent-jobs.sql` — лише з `-FirstDeployment` (одноразово, завдання SQL Agent у `msdb`)
+13. `18-document-issue-counts.sql`
+14. `15-cell-tvp.sql`
+15. `10-triggers.sql`
+16. `06-rcsi.sql`
+17. `14-agent-jobs.sql` — лише з `-FirstDeployment` (одноразово, завдання SQL Agent у `msdb`)
 
 Сід (`Sql/seed/**`) у цей перелік не входить: його виконує сам застосунок при першому старті.
 <!-- /generated:sql-order -->
@@ -556,6 +557,7 @@ GRANT EXECUTE ON OBJECT::rpt.usp_GenerateHeaderViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_DescribeDatasetJoin TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_CheckDatasetJoin TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_ArchiveDataset TO [<SERVICE_ACCOUNT>];
+GRANT EXECUTE ON OBJECT::doc.usp_DocumentIssueCounts TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateCalcSubjectViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::doc.fn_VersionOf TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::doc.fn_TemplateVersionOf TO [<SERVICE_ACCOUNT>];

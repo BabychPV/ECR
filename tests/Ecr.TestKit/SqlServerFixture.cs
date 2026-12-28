@@ -676,6 +676,9 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
         // Звітні набори (вʼюхи rpt.ds_*): читають стабільні вʼюхи з `05`, тому одразу після нього — як у розгортанні.
         await RunScriptAsync("17-rpt-datasets.sql").ConfigureAwait(false);
 
+        // The number of issues in the list of documents: a procedure, without which the program does not start.
+        await RunScriptAsync("18-document-issue-counts.sql").ConfigureAwait(false);
+
         // ⛔ `WR-02`. Табличні типи `doc.CellValueTvp` і `aud.CellChangeTvp`,
         // якими шлють батч `NormalizedCellStore` і `AuditWriter`. Без них
         // гарячий шлях запису не працює ВЗАГАЛІ — «Cannot find data type

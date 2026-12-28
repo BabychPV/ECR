@@ -18,8 +18,9 @@ using Xunit.Abstractions;
 namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
-/// perf-issue-tile: what the counter «With issues» above the list costs for 1,000 documents of one year: about 165 pages for a document with
-/// twelve checked months, 85 for a clean one and 175 for one with formula errors, whatever the number of documents (SQL Server 2025). With the first 4,000
+/// perf-issue-tile: what the counter «With issues» above the list costs for 1,000 documents of one year: about 140 pages for a document with
+/// twelve checked months, 62 for a clean one and 152 for one with formula errors, whatever the number of documents (SQL Server 2025). A call for no document reads 86; as a command
+/// it was 5,600 (the table variables were made and dropped each time). With the first 4,000
 /// characters of each check kept in a table variable it was 315 and 325: each of them filled a page of its own.
 /// </summary>
 /// <remarks>It is the same command as the number in the row of the list, so that the counter and the rows cannot say different things.</remarks>
@@ -31,6 +32,15 @@ public sealed class DocumentIssueTileCostTests(ITestOutputHelper output)
     private const int Documents = 1_000;
     private const int First = 203001;
     private const int PagesOfOne = 200;
+
+    /// <summary>One document by the plan made for a thousand: 630 pages more than none.</summary>
+    private const int PagesOfOneByTheSharedPlan = 1_000;
+
+    /// <summary>
+    /// A document of a thousand by the plan made for none or for one: 247 pages instead of 118. Such a plan looks every row up by itself, so it reads
+    /// twice as much, but it still follows the documents.
+    /// </summary>
+    private const int PagesOfOneByAPlanForFew = 300;
     private static readonly DateTime T0 = new(2026, 12, 2, 8, 0, 0, DateTimeKind.Utc);
 
     [Fact]
@@ -112,13 +122,29 @@ public sealed class DocumentIssueTileCostTests(ITestOutputHelper output)
 
             var all = await MeasureAsync(own, ids, "all");
             Assert.Equal(750, all.Found);
+
+            // One document by the plan made for a thousand. Nothing is read for the others.
+            var one = await MeasureAsync(own, [ids[^2]], "one with formula errors");
+            var none = await MeasureAsync(own, [long.MaxValue], "none");
             var clean = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 0)], "clean");
             var found = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 1)], "findings");
             var errors = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 2)], "formula errors");
             var late = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 3)], "late rows");
             Group[] groups = [all, clean, found, errors, late];
-            output.WriteLine(string.Join('\n', groups.Select(g => g.ToString())));
+            output.WriteLine(string.Join('\n', groups.Append(none).Append(one).Select(g => g.ToString())));
             Assert.True(Array.TrueForAll(groups, g => g.Pages <= g.Documents * PagesOfOne), string.Join('\n', groups.Select(g => g.ToString())));
+
+            Assert.True(one.Found == 1 && one.Pages - none.Pages <= PagesOfOneByTheSharedPlan, $"{one}\n{none}");
+
+            // The plan is kept with the procedure, whoever asked first: made for no document or for one, it serves a thousand, and back.
+            foreach (var first in new[] { ("none", new List<long> { long.MaxValue }), ("one", [ids[^2]]) })
+            {
+                await db.Database.ExecuteSqlRawAsync($"EXEC sys.sp_recompile N'{DocumentIssueCounts.Procedure}'");
+                _ = await MeasureAsync(own, first.Item2, first.Item1);
+                var many = await MeasureAsync(own, ids, $"all by the plan made for {first.Item1}");
+                output.WriteLine(many.ToString());
+                Assert.True(many.Found == 750 && many.Pages <= many.Documents * PagesOfOneByAPlanForFew, many.ToString());
+            }
 
             // A thousand together cost no more than their four kinds apart: nothing is read for each pair of documents.
             var apart = clean.Pages + found.Pages + errors.Pages + late.Pages;
