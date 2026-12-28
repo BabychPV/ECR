@@ -162,6 +162,12 @@
  * with separate rules; since UAT 08.11 there is none anywhere, so there are no exception rules either. D-128 keeps the lock.
  */
 
+/* A total whose whole part does not fit its column (`totalIsTight`): smaller, and up to the left edge. */
+:root revo-grid[theme] revogr-data .rgCell.ecr-total-tight {
+  padding-left: 4px;
+  font-size: calc(12px * var(--ecr-fs, 1));
+}
+
 /* ── calculated: computed by the system ─────────────────────────────────────────── */
 .ecr-cell--calculated {
   background: var(--ecr-cell-calculated-bg);

@@ -52,14 +52,14 @@ import { captureRange, isRangeEdit, type RangeEditDetail } from './rangeEdit';
 import { editsOverTheirs, type OpenConflict } from './conflictModel';
 import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetLockClass, type LocalCellFlags } from './cellState';
 import { isMissingColumns, isSliceEmpty } from './emptiness';
-import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, wholeNumberMinWidth, widthsFromEvent } from './columnWidths';
+import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, TightTotalClass, totalIsTight, wholeNumberMinWidth, widthsFromEvent } from './columnWidths';
 import { CopiedEntriesType, copiedEntries, copiedTextOf, unnamedColumnOf, type ListNames } from './listClipboard';
 import { createLookupCellEditor, lookupCellDisplay, NameOnItsWay } from './LookupCellEditor';
 import { lateColumnMark } from './lateColumn';
 import { entriesOfLevel, sharedLookupLevel } from './lookupLevel';
 import { unlistedIdsOf, unlistedLabelsOf, useUnlistedLookupDetails } from './unlistedLookupEntries';
 import { boolCellDisplay, createBoolCellEditor } from './BoolCellEditor';
-import { createUnitCellEditor, unitCellDisplay } from './UnitCellEditor';
+import { createUnitCellEditor, unitCellDisplay, unitSymbolDisplay } from './UnitCellEditor';
 import { createDateCellEditor } from './DateCellEditor';
 import type { RoundedCell } from './rounding';
 import { attachLater } from './attachLater';
@@ -1768,7 +1768,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   });
   // The unit of a whole column needs no list: its name came with the table.
   const unitName = useCallback(
-    (unitId: number) => baseView?.columns.find((column) => column.unitId === unitId)?.unitSymbol ?? unitCellDisplay(unitId, units.data),
+    (unitId: number) => baseView?.columns.find((column) => column.unitId === unitId)?.unitSymbol ?? unitSymbolDisplay(unitId, units.data),
     [baseView, units.data],
   );
 
@@ -4674,6 +4674,7 @@ export function gridColumns(
     const isNumeric = isNumericColumn(column);
     // `P2`: value format — with per-column memoization (twice per cell + every scroll).
     const display = cellDisplayMemo(column);
+    const size = columnWidth(widths[column.code], column.widthPx, column.header, wholeNumberMinWidth(column, slice.rows.length));
     const numericClass = isNumeric ? 'ecr-cell-numeric' : null;
 
     const headerStyled = headerStyleProps(slice.headerStyle);
@@ -4807,7 +4808,7 @@ export function gridColumns(
           }),
 
       // Saved width of this column for this user (FR-14.29, D-201).
-      size: columnWidth(widths[column.code], column.widthPx, column.header, wholeNumberMinWidth(column, slice.rows.length)),
+      size,
 
       // ⚠ The asterisk in the header is a SIGN, not an explanation: a screen reader and
       // mouse hover must hear/see the FULL text of the requirement, not just the
@@ -4863,7 +4864,7 @@ export function gridColumns(
               // E06: a column whose rows have different units has a total for each, so the total itself says its unit.
               const unit = isTotalsRow(props.model) ? unitOfTotal(totalOfModel(totals.get(column.code), props.model)) : null;
 
-              return unit === null ? display(props.value) : `${display(props.value)} ${unitCellDisplay(unit, units)}`;
+              return unit === null ? display(props.value) : `${display(props.value)} ${unitSymbolDisplay(unit, units)}`;
             },
           }),
 
@@ -4923,7 +4924,8 @@ export function gridColumns(
           // ⚠ `U-05`: the total is aligned by the same rule as the
           // column. A sum under a column aligned differently from itself
           // reads as a foreign row.
-          const totalsClass = numericClass === null ? cellStateClass('readOnly') : `${cellStateClass('readOnly')} ${numericClass}`;
+          const tight = totalIsTight(total === undefined ? '' : String(display(total.sum)), size) ? ` ${TightTotalClass}` : '';
+          const totalsClass = `${cellStateClass('readOnly')}${numericClass === null ? '' : ` ${numericClass}`}${tight}`;
           // grid-total-mixed-units: no unit is known, neither of the column nor of these rows: the sum may add tonnes to cubic metres.
           const unitHint = column.unitSymbol === null && unitOfTotal(total) === null ? `${t('grid.totalsNoUnitHint')} ` : '';
           const switchedOff = isTotalableColumn(column) && !showsTotal(column);
