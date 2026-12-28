@@ -223,8 +223,8 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql, ITestOu
 
         // With a handful of runs in the database a scan of them costs the server the same page as a search, and it takes the scan for each result.
         await OtherRunsAsync();
-        var runs = long.Parse((await TextsAsync("SELECT CAST(COUNT(*) AS nvarchar(20)) FROM calc.CalculationRun"))[0], CultureInfo.InvariantCulture);
-        Assert.True(runs >= OtherRuns, $"{runs} runs");
+        var runsBefore = await RunsAsync();
+        Assert.True(runsBefore >= OtherRuns, $"{runsBefore} runs");
 
         Dictionary<string, long>? smaller = null;
         var size = 0;
@@ -246,8 +246,12 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql, ITestOu
             Assert.True(read > rows, $"{rows} results: {read} rows read");
 
             // The runs are never read over again for each result: the two steps that may scan them pass them once at most.
+            // Counted here: each document of this test has added a run of its own.
             var scanned = RunScans(steps);
-            Assert.True(scanned <= 2 * runs, $"{rows} results: {scanned} rows read by scans of {runs} runs. {Most(steps)}");
+            var runs = await RunsAsync();
+            Assert.True(
+                scanned <= 2 * runs,
+                $"{rows} results: {scanned} rows read by scans of {runs} runs ({runsBefore} before the documents of this test). {Most(steps)}");
             if (smaller is not null)
             {
                 // A row key wrapped in a function inside the join is not caught here: the server answers it with a hash or merge join.
@@ -559,6 +563,9 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql, ITestOu
             """);
 
     private const int OtherRuns = 5_000;
+
+    private async Task<long> RunsAsync()
+        => long.Parse((await TextsAsync("SELECT CAST(COUNT(*) AS nvarchar(20)) FROM calc.CalculationRun"))[0], CultureInfo.InvariantCulture);
 
     private static long RunScans(Dictionary<string, long> steps)
         => steps.Where(s => s.Key.Contains("Scan [CalculationRun] ", StringComparison.Ordinal)).Sum(s => s.Value);
