@@ -35,10 +35,17 @@ public sealed class DocumentIssueProcedurePriceTests(ITestOutputHelper output)
     private const int Rows = 5;
 
     /// <summary>
-    /// One document. By the plan made for a thousand it reads 2,420 pages in 13 ms on SQL Server 2019, by a plan made for few 616 in 2 ms: the write of
-    /// the problems sets 1,500 pages aside for the many it expects. Making the plan anew on each call would cost more than that.
+    /// One document. By the plan made for a thousand it reads 879 pages, by a plan made for few 674 (733 and 478 when any issue is enough).
+    /// Making the plan anew on each call would cost more than the difference.
     /// </summary>
-    private const int PagesOfOne = 2_700;
+    private const int PagesOfOne = 1_100;
+
+    /// <summary>
+    /// How many times more pages four times the documents may read. Measured 3.7 to 4.7, so a little over four is honest.
+    /// A table read again for every row would give near sixteen.
+    /// </summary>
+    private const int TimesForFourTimesTheDocuments = 5;
+
     private static readonly DateTime T0 = new(2026, 12, 2, 8, 0, 0, DateTimeKind.Utc);
 
     [Fact]
@@ -75,7 +82,7 @@ public sealed class DocumentIssueProcedurePriceTests(ITestOutputHelper output)
                     answer ??= all;
                     if (all.Errors != answer.Errors || all.Warnings != answer.Warnings || some.Errors * 4 != all.Errors || some.Warnings * 4 != all.Warnings
                         || one.Errors * Documents != all.Errors || one.Warnings * Documents != all.Warnings || all.Errors == 0
-                        || all.Pages > some.Pages * 4 * 1.2 || one.Pages > PagesOfOne)
+                        || all.Pages > some.Pages * TimesForFourTimesTheDocuments || one.Pages > PagesOfOne)
                     {
                         bad.Add(line);
                     }
