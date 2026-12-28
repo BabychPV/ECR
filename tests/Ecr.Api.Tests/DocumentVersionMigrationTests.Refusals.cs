@@ -136,6 +136,44 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(before, await SnapshotAsync(s).ConfigureAwait(true));
     }
 
+    /// <summary>F325: the project is archived while the move waits for its row; the move sees it after the wait and changes nothing.</summary>
+    /// <remarks>Mutation: drop the question <c>IsProjectArchivedOrArchivingAsync</c> after <c>LockProjectVersionAsync</c> in <c>MigrateDocumentVersionHandler</c> - 200.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_project_archived_while_the_move_waits_is_not_moved()
+    {
+        var s = await ArrangeAsync(Target.OnlyLabels).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        await using var archive = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await using var transaction = await archive.Database.BeginTransactionAsync().ConfigureAwait(true);
+        await archive.Database.ExecuteSqlAsync(
+            $"UPDATE doc.Project SET Status = {(int)ProjectStatus.Archived} WHERE Id = {s.Doc.ProjectId}").ConfigureAwait(true);
+        var session = await archive.Database.SqlQuery<int>($"SELECT CAST(@@SPID AS int) AS Value").SingleAsync().ConfigureAwait(true);
+
+        var moving = PostAsync(client, s, "Safe", dryRun: false);
+        var until = DateTime.UtcNow.AddSeconds(30);
+        await using (var watch = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            while (await watch.Database
+                       .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM sys.dm_exec_requests WHERE blocking_session_id = {session}")
+                       .SingleAsync().ConfigureAwait(true) == 0)
+            {
+                Assert.False(moving.IsCompleted, "The move did not wait for the row of the project.");
+                Assert.True(DateTime.UtcNow < until, "Nobody waits for the row of the project.");
+                await Task.Delay(50).ConfigureAwait(true);
+            }
+        }
+
+        await transaction.CommitAsync().ConfigureAwait(true);
+        var before = await SnapshotAsync(s).ConfigureAwait(true);
+        using var response = await moving.ConfigureAwait(true);
+        await AssertProblemAsync(response, HttpStatusCode.Conflict, "ECR-DOC-0409", "err.ECR-DOC-0409.migrateProjectArchived").ConfigureAwait(true);
+        Assert.Equal(before, await SnapshotAsync(s).ConfigureAwait(true));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

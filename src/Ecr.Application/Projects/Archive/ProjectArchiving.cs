@@ -34,7 +34,8 @@ public sealed record ProjectArchivingPorts(
 /// <summary>Чим закінчилась спроба позначки.</summary>
 /// <param name="Archived">Проєкт позначено заархівованим.</param>
 /// <param name="Readiness">Оцінка готовності (під замком); <c>null</c> — сховища фактів немає.</param>
-public sealed record ProjectArchivingResult(bool Archived, ArchiveReadiness? Readiness);
+/// <param name="VersionMove">Left alone: a move of the project to another version of a template has not ended.</param>
+public sealed record ProjectArchivingResult(bool Archived, ArchiveReadiness? Readiness, bool VersionMove = false);
 
 /// <summary>
 /// ✎ project-window (етап 7, §10.1): позначка «заархівовано» — ОДНЕ ядро для кнопки (<see cref="ArchiveProjectHandler"/>) і
@@ -199,6 +200,28 @@ public static class ProjectArchiving
                         ["count"] = changed.Count.ToString(CultureInfo.InvariantCulture),
                         ["periods"] = PeriodsText(changed),
                         ["periodKind"] = project.PeriodKind.ToString(),
+                    });
+            }
+
+            // F325: a move to another version locks the row of the project; until it ends, neither its sheets nor its states are to be judged. After the
+            // months, as the update of this row below and the job of the months do it, and only now: what is refused above doesn't take this lock.
+            await ports.Periods.LockProjectCalendarAsync(projectId, innerCt).ConfigureAwait(false);
+            if (await ports.Periods.IsVersionMoveUnfinishedAsync(projectId, innerCt).ConfigureAwait(false))
+            {
+                if (mode == ArchiveMode.Automatic)
+                {
+                    result = new ProjectArchivingResult(false, null, VersionMove: true);
+                    return;
+                }
+
+                throw new ConcurrencyConflictException(
+                    "ECR-PRD-0409",
+                    $"Project {projectId} is being moved to another version of its template: it can't be archived now.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-PRD-0409.archiveVersionMove",
+                        ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
+                        ["projectCode"] = project.Code,
                     });
             }
 

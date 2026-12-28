@@ -278,6 +278,11 @@ public interface IPeriodStore
     /// </remarks>
     public Task<bool> IsProjectArchivedOrArchivingAsync(int projectId, CancellationToken ct);
 
+    /// <summary>A move of the project to another version of a template has begun and has not ended (the mark in <c>doc.Project</c>).</summary>
+    /// <param name="projectId">The project.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<bool> IsVersionMoveUnfinishedAsync(int projectId, CancellationToken ct);
+
     /// <summary>B69: те саме, що <see cref="IsProjectArchivedOrArchivingAsync"/>, для проєкту документа.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="ct">Токен скасування.</param>

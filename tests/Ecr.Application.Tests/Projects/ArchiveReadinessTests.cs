@@ -379,6 +379,29 @@ public sealed class ArchiveReadinessTests
         await _notifier.Received(1).ArchivedAsync(project.Id, project.Code, Arg.Any<CancellationToken>());
     }
 
+    /// <summary>F325: a project whose move to another version has not ended is left alone and named, and the run goes on with the next one.</summary>
+    /// <remarks>Mutation: throw instead of <c>VersionMove: true</c> in <c>ProjectArchiving</c> - the project is among the errors.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public async Task A_project_with_an_unfinished_move_is_left_alone_and_the_run_goes_on()
+    {
+        var project = ArrangeClosed();
+        const int moving = 777;
+        _periods.FindProjectAsync(moving, Arg.Any<CancellationToken>()).Returns(project);
+        _periods.IsVersionMoveUnfinishedAsync(project.Id, Arg.Any<CancellationToken>()).Returns(true, false);
+        _clock.UtcNow.Returns(June2027);
+        _settings.ReadSettingAsync(ProjectAutoArchiveRunner.EnabledKey, Arg.Any<CancellationToken>()).Returns("1");
+        _store.ListAutoArchiveCandidatesAsync(Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns([moving, project.Id]);
+        _store.ReadAsync(project.Id, Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(Data([]));
+
+        var summary = await Runner().RunAsync(CancellationToken.None);
+
+        Assert.Equal(project.Code, Assert.Single(summary.Moving).Code);
+        Assert.Single(summary.Archived);
+        Assert.Empty(summary.Errors);
+        Assert.Empty(summary.NotReady);
+    }
+
     /// <summary>
     /// ✎ порція 2 (P2, ризик №6): листи — ВСЕРЕДИНІ транзакції позначки, перед її <c>SaveChanges</c>; «не готовий» —
     /// після відкидання зсунутих станів періодів і з власним <c>SaveChanges</c> (інакше лист губився б у <c>DiscardChanges</c>).

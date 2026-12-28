@@ -618,6 +618,9 @@ public sealed class ReopenPeriodTransactionTests(SqlServerFixture sql)
         public Task<bool> IsProjectArchivedOrArchivingAsync(int projectId, CancellationToken ct)
             => inner.IsProjectArchivedOrArchivingAsync(projectId, ct);
 
+        public Task<bool> IsVersionMoveUnfinishedAsync(int projectId, CancellationToken ct)
+            => inner.IsVersionMoveUnfinishedAsync(projectId, ct);
+
         public Task<bool> IsDocumentProjectArchivedOrArchivingAsync(long documentId, CancellationToken ct)
             => inner.IsDocumentProjectArchivedOrArchivingAsync(documentId, ct);
 

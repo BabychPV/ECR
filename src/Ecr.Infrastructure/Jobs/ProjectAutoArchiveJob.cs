@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Application.Projects.Archive;
 using Ecr.Domain.Abstractions;
@@ -36,6 +38,9 @@ public sealed partial class ProjectAutoArchiveJob(
     };
 
     private readonly ILogger log = logger ?? NullLogger<ProjectAutoArchiveJob>.Instance;
+
+    /// <summary>What the page of the jobs says when a project was left alone because of an unfinished move to another version.</summary>
+    internal const string MovingKey = "jobs.autoArchiveVersionMove";
 
     /// <summary>Код завдання в журналі обслуговування.</summary>
     public static string Code => "project-auto-archive";
@@ -74,7 +79,24 @@ public sealed partial class ProjectAutoArchiveJob(
             LogProjectFailed(log, error.ProjectId, error.Error);
         }
 
-        await progress.ReportAsync(100, null, ct).ConfigureAwait(false);
+        if (summary.Moving.Count > 0)
+        {
+            var more = summary.Moving.Count - MessageNames.MaxListed;
+            await progress.ReportKeyAsync(
+                100,
+                MovingKey,
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["count"] = summary.Moving.Count.ToString(CultureInfo.InvariantCulture),
+                    ["projects"] = string.Join(", ", summary.Moving.Take(MessageNames.MaxListed).Select(m => m.Code))
+                        + (more > 0 ? string.Create(CultureInfo.InvariantCulture, $" … (+{more})") : string.Empty),
+                },
+                ct).ConfigureAwait(false);
+        }
+        else
+        {
+            await progress.ReportAsync(100, null, ct).ConfigureAwait(false);
+        }
 
         // ⛔ Збій не ковтається: задача в /jobs має бути Failed (як ProjectRolloverJob).
         if (summary.Errors.Count > 0)

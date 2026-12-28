@@ -24,7 +24,11 @@ public sealed record ProjectAutoArchiveSummary(
     bool Enabled,
     IReadOnlyList<ProjectAutoArchiveItem> Archived,
     IReadOnlyList<ProjectAutoArchiveItem> NotReady,
-    IReadOnlyList<ProjectAutoArchiveError> Errors);
+    IReadOnlyList<ProjectAutoArchiveError> Errors)
+{
+    /// <summary>Projects left alone because a move to another version of a template has not ended; they are asked again by the next run.</summary>
+    public IReadOnlyList<ProjectAutoArchiveItem> Moving { get; init; } = [];
+}
 
 /// <summary>
 /// ✎ project-window (план 12.12, етап 7, §10.1): автоматична позначка «заархівовано» — проєкт, вікно якого закрите й рік
@@ -88,6 +92,7 @@ public sealed class ProjectAutoArchiveRunner(
         var archived = new List<ProjectAutoArchiveItem>();
         var notReady = new List<ProjectAutoArchiveItem>();
         var errors = new List<ProjectAutoArchiveError>();
+        var moving = new List<ProjectAutoArchiveItem>();
         var now = clock.UtcNow;
         var ports = new ProjectArchivingPorts(periods, uow, documentReopens, readiness, audit, windowDefaults, windowResolver, notifier);
 
@@ -120,6 +125,10 @@ public sealed class ProjectAutoArchiveRunner(
                 {
                     archived.Add(new ProjectAutoArchiveItem(project.Id, project.Code, []));
                 }
+                else if (result.VersionMove)
+                {
+                    moving.Add(new ProjectAutoArchiveItem(project.Id, project.Code, []));
+                }
                 else
                 {
                     var blockers = result.Readiness?.Blockers(ArchiveMode.Automatic) ?? [ArchiveBlocker.OpenPeriods];
@@ -137,6 +146,6 @@ public sealed class ProjectAutoArchiveRunner(
             }
         }
 
-        return new ProjectAutoArchiveSummary(true, archived, notReady, errors);
+        return new ProjectAutoArchiveSummary(true, archived, notReady, errors) { Moving = moving };
     }
 }

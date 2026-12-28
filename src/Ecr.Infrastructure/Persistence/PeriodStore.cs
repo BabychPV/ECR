@@ -790,6 +790,10 @@ public sealed class PeriodStore(
                 ct);
 
     /// <inheritdoc />
+    public async Task<bool> IsVersionMoveUnfinishedAsync(int projectId, CancellationToken ct)
+        => await new DocumentVersionMigrationStore(db).ReadMigrationMarkerAsync(projectId, ct).ConfigureAwait(false) is not null;
+
+    /// <inheritdoc />
     public Task<bool> IsDocumentProjectArchivedOrArchivingAsync(long documentId, CancellationToken ct)
         => (from document in db.Documents.AsNoTracking()
             where document.Id == documentId
