@@ -24,6 +24,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <c>doc.Document</c> without <c>@pssProjects</c>: the small project pays for the 1,000 documents, on SQL Server 2025 (88 pages for a cell).
 /// The same for one month: two or three pages for each of the 1,000, on SQL Server 2019 too.
 /// Take <c>FORCESEEK</c> off <c>doc.DocumentSheet</c> in the strip, or its index: the same project beside them costs 78 pages for a cell instead of 19, there too.
+/// Take <c>FORCESEEK</c> off <c>doc.Document</c> in <c>PeriodSheetScope.YearSheetTables</c>: beside 3,000 documents the sheets of all of them are read, about
+/// four pages for each, and beside 1,000 not yet, on SQL Server 2025.
 /// Take <c>NameOverrideL10n</c> out of the index: the archive looks each cell's sheet up in the table, 10 pages for a cell instead of 8, on SQL Server 2025.
 /// </remarks>
 [Collection("SqlServer")]
@@ -65,6 +67,13 @@ public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// What the strip of a year may cost more for a cell beside others, however many they are. With more documents in the statistics the server expects
+    /// the months of a sheet to be asked for again and keeps them in a table spool: two pages for each row it writes, and a cell is a row.
+    /// It is not the depth of an index: a cell looks nothing up in a table that has grown.
+    /// </summary>
+    private const double SpoolOfCell = 2;
+
     [Fact]
     public async Task A_small_project_does_not_pay_for_a_thousand_documents_of_others()
     {
@@ -78,11 +87,19 @@ public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
             await ArrangeAsync(own, documents: 1000, sheets: 20, otherVersions: 0);
             var beside = await MeasureProjectAsync(own, project, documents: 3, sheets: 20);
             beside.Add(await MonthAsync(own, project));
-            var numbers = string.Join('\n', alone.Concat(beside));
+            await ArrangeAsync(own, documents: 2000, sheets: 20, otherVersions: 0);
+            var besideMore = await MeasureProjectAsync(own, project, documents: 3, sheets: 20);
+            besideMore.Add(await MonthAsync(own, project));
+            var numbers = string.Join('\n', alone.Concat(beside).Concat(besideMore));
             for (var i = 0; i < alone.Count; i++)
             {
                 Assert.True(beside[i].Commands == alone[i].Commands, numbers);
-                Assert.True(beside[i].PerCell <= alone[i].PerCell * 1.25, numbers);
+                var spool = alone[i].Name == "strip" ? SpoolOfCell : 0;
+                Assert.True(beside[i].PerCell <= (alone[i].PerCell * 1.25) + spool, numbers);
+
+                // The sharp one: three times as many others change nothing.
+                Assert.True(besideMore[i].Commands == alone[i].Commands, numbers);
+                Assert.True(besideMore[i].PerCell <= beside[i].PerCell * 1.1, numbers);
             }
         }
         finally
