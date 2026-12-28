@@ -2,6 +2,7 @@
 using System.Data;
 using System.Text.Json;
 using Ecr.Application.Documents.VersionMigration;
+using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
@@ -39,6 +40,7 @@ public sealed class ManualMarkLookupPlansTests(SqlServerFixture sql, ITestOutput
     [InlineData("numbers without a formula, counted")]
     [InlineData("numbers without a formula, taken")]
     [InlineData("the first month of a year move")]
+    [InlineData("calculated numbers written")]
     public async Task A_mark_is_asked_by_the_key_of_its_cell(string question)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -140,6 +142,18 @@ public sealed class ManualMarkLookupPlansTests(SqlServerFixture sql, ITestOutput
                 var taken = await new DocumentVersionMigrationStore(db).TakeNumbersWithoutFormulaAsync(
                     doc.ProjectId, First, lost, [], batch: 10_000, CancellationToken.None);
                 Assert.Equal(Rows, taken.Count);
+                break;
+            case "calculated numbers written":
+                var rows = await db.TableRows.AsNoTracking()
+                    .Where(r => r.PeriodKeyValue == Month && db.TableInstances.Any(i => i.Id == r.TableInstanceId && i.DocumentId == doc.DocumentId))
+                    .Select(r => r.Id).ToListAsync();
+                Assert.Equal(Rows, rows.Count);
+                var seven = new CellValueData { ValueNumeric = 7, IsCalculated = true };
+                CellRecord[] cells = [.. rows.Select(r => new CellRecord(new CellAddress(new PeriodKey(Month), r, calculated), doc.TableDefId, seven))];
+                recorder.Commands.Add((NormalizedCellStore.UpsertSql,
+                [
+                    new("@cells", SqlDbType.Structured) { TypeName = "doc.CellValueTvp", Value = NormalizedCellStore.ToCellRecords(cells) },
+                ]));
                 break;
             default:
                 recorder.Commands.Add((
