@@ -6,6 +6,7 @@ import { updatePagesWithRows } from './paging/pagedRows';
 import { noteOwnEdits } from './paging/ownEdits';
 import { applyPatchToSlice } from './sliceApply';
 import { hasConfirmed } from './confirmedEdits';
+import { tellRowsLeftOut } from './gridPieces';
 import { overrideReasonOf } from './overrideReasons';
 import { calculationResultsKey } from '@/features/methodologies/calculationResultsKey';
 import { whenRefreshIssues } from '@/features/calculationIssues/refreshIssuesPiece';
@@ -260,9 +261,8 @@ export function applyPatchLocally(
     );
   }
 
-  // F13: rows added after a month was approved are not in it; the person is told. The text is behind `import()` for the same reason.
-  const { leftOut } = response;
-  if (leftOut != null) void import('./rowsLeftOut').then((told) => told.tellRowsLeftOut(leftOut, request.tableInstanceId));
+  // F13: rows added after a month was approved are not in it; the person is told. The text is loaded apart for the same reason.
+  void tellRowsLeftOut(response.leftOut, request.tableInstanceId);
 }
 
 /**

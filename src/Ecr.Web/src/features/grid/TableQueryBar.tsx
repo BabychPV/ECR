@@ -218,11 +218,17 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
 
   /**
    * ⛔ The editor opens together with its content: opened empty, it would keep the focus for itself and the first field would not get it (#295).
-   * The part is loaded with the grid; not here yet - the editor opens as soon as it is.
+   * The part is loaded with the grid; not here yet - the editor opens as soon as it is, unless the person has gone on: what is typed into a cell
+   * must not land in the filter.
    */
   const open = (next: Draft): void => {
     if (filterEditorPiece.now() !== null) setDraft(next);
-    else void filterEditorPiece.get().then((piece) => { if (piece !== null && addRef.current !== null) setDraft(next); });
+    else {
+      const from = document.activeElement;
+      void filterEditorPiece.get().then((piece) => {
+        if (piece !== null && addRef.current !== null && document.activeElement === from) setDraft(next);
+      });
+    }
   };
 
   const startDraft = (column: ColumnDto, existing?: { filter: QueryFilter; index: number }): void => {

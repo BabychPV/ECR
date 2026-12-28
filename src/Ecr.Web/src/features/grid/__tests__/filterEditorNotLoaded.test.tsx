@@ -1,8 +1,9 @@
 import { MantineProvider } from '@mantine/core';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { showWarning } from '@/shared/ui/notify';
+import { filterEditorPiece } from '../gridPieces';
 import { TableQueryBar } from '../TableQueryBar';
 
 // The network of the parts loaded apart from the grid; `reset` - a page where none is loaded yet.
@@ -52,6 +53,23 @@ it('pressed before its part has come: the editor opens with it, the focus is in 
   await waitFor(() => expect(editor()).not.toBeNull());
   await waitFor(() => expect(editor()?.contains(document.activeElement)).toBe(true));
   expect(document.activeElement?.tagName).toBe('INPUT');
+});
+
+it('the person has gone on to a cell before it came: the editor does not open and takes no focus', async () => {
+  let arrive = (): void => undefined;
+  network.load = () => new Promise<void>((resolve) => { arrive = resolve; });
+  pressAdd();
+  const cell = document.body.appendChild(document.createElement('input'));
+  cell.focus();
+  await act(async () => {
+    arrive();
+    await filterEditorPiece.get();
+  });
+  expect(editor()).toBeNull();
+  expect(document.activeElement).toBe(cell);
+  cell.remove();
+  pressAdd();
+  await waitFor(() => expect(editor()).not.toBeNull());
 });
 
 it('not loaded: said why, and the next press opens it', async () => {

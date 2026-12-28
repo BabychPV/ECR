@@ -17,3 +17,8 @@ export const revealGridCell = async (...cell: Parameters<typeof import('./cellRe
 
 export const showGridColumn = async (...column: Parameters<typeof import('./cellReveal').showGridColumn>): Promise<void> =>
   (await (revealPiece.now() ?? revealPiece.get()))?.showGridColumn(...column);
+
+/** Rows an approved month does not take: loaded when there are some. Not loaded - the person still hears that there are. */
+const rowsLeftOutPiece = lazyPiece<typeof import('./rowsLeftOut')>(() => import('./rowsLeftOut'), 'grid.rowsLeftOutNotLoaded', 'rows-left-out-not-loaded');
+export const tellRowsLeftOut = async (...rows: Parameters<typeof import('./rowsLeftOut').tellRowsLeftOut>): Promise<void> =>
+  rows[0] == null ? undefined : (await rowsLeftOutPiece.get())?.tellRowsLeftOut(...rows);

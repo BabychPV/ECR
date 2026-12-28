@@ -11,8 +11,11 @@ export interface LazyPiece<T> {
   readonly get: () => Promise<T | null>;
 }
 
-/** @param failedKey what was not done, why and what to do (UiString). */
-export function lazyPiece<T>(load: () => Promise<T>, failedKey: string): LazyPiece<T> {
+/**
+ * @param failedKey what was not done, why and what to do (UiString).
+ * @param stays the message stays until it is closed, one of this name (`showWarning`).
+ */
+export function lazyPiece<T>(load: () => Promise<T>, failedKey: string, stays?: string): LazyPiece<T> {
   let loaded: T | null = null;
   const read = async (): Promise<T> => (loaded ??= await load());
 
@@ -21,7 +24,8 @@ export function lazyPiece<T>(load: () => Promise<T>, failedKey: string): LazyPie
     now: () => loaded,
     get: () =>
       read().catch(() => {
-        showWarning(t(failedKey));
+        if (stays === undefined) showWarning(t(failedKey));
+        else showWarning(t(failedKey), stays);
         return null;
       }),
   };

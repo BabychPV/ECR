@@ -432,7 +432,7 @@ public sealed partial class EndpointCoverageTests
             "A refusal of retiring a registry field."),
 
         new("features/grid/lazyPiece.ts", "failedKey", 1, "features/grid/gridPieces.ts",
-            ["grid.pasteNotLoaded", "grid.goToCellNotLoaded", "grid.listNotLoaded", "grid.filterNotLoaded"],
+            ["grid.pasteNotLoaded", "grid.goToCellNotLoaded", "grid.listNotLoaded", "grid.filterNotLoaded", "grid.rowsLeftOutNotLoaded"],
             "A part of the grid loaded for an action could not be loaded (lazyPiece)."),
 
         new("features/grid/permissions.ts", "Hints[reason]", 1, "features/grid/permissions.ts",
