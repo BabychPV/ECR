@@ -121,7 +121,10 @@ public sealed class SubmitSheetHandler(
     IUnitCatalog? units = null,
 
     // F82: the cells a source fills in, for the text of a finding; `null` - tests.
-    ICellSourceCatalog? cellSources = null)
+    ICellSourceCatalog? cellSources = null,
+
+    // F335: the numbers of methodologies, only for rules and comparisons that read them; `null` - tests.
+    Calculations.ShownResults? shownResults = null)
 {
     /// <summary>
     /// ✎ Огляд H4: стеля повідомлень у тілі відмови подання (як перелік при відкритті, <c>GetRequiredInputsHandler.MaxCells</c>):
@@ -631,6 +634,13 @@ public sealed class SubmitSheetHandler(
             ? await columnDefaults.ForVersionAsync(templateVersionId, ct).ConfigureAwait(false)
             : Recalculation.ColumnDefaultSet.Empty;
 
+        // F335: the same numbers as in «Validate»; no rule over a result - nothing is read.
+        var resultsInRules = await Validation.ResultsInRules
+            .ReadAsync(
+                shownResults, validation, documentId, key, toValidate.Select(v => (v.Instance, v.Table, snapshot)), rowIdsByInstance,
+                cellsByInstance, ct)
+            .ConfigureAwait(false);
+
         var ofYear = sheetCopyId is null ? monthRouter : null;
         foreach (var (instance, table, requiredColumns) in toValidate)
         {
@@ -648,8 +658,11 @@ public sealed class SubmitSheetHandler(
 
             if (table.ValidationRules.Count > 0)
             {
+                var ruleCells = resultsInRules.TryGetValue(instance.TableInstanceId, out var shown)
+                    ? defaults.Complete(shown, table.Id, rowIds, key)
+                    : cells;
                 var tableMessages = await Validation.TableValidation
-                    .RunAsync(validation, registries, snapshot, table, cells, rowIds, headerValues, currentUser.Language, ct, scope)
+                    .RunAsync(validation, registries, snapshot, table, ruleCells, rowIds, headerValues, currentUser.Language, ct, scope)
                     .ConfigureAwait(false);
                 blocking.AddRange(tableMessages.Where(m => m.Severity == ValidationSeverity.Error));
                 warnings.AddRange(tableMessages.Where(m => m.Severity == ValidationSeverity.Warning));
@@ -674,7 +687,8 @@ public sealed class SubmitSheetHandler(
         {
             var sheetInstances = instances.Where(i => tables.ContainsKey(i.TableDefId)).ToList();
             var relationMessages = await Validation.RelationCheckRunner
-                .RunAsync(versions, cellStore, rowStore, metadata, sheetInstances, key, currentUser.Language, ct, columnDefaults, ofYear)
+                .RunAsync(versions, cellStore, rowStore, metadata, sheetInstances, key, currentUser.Language, ct, columnDefaults, ofYear,
+                    shownResults)
                 .ConfigureAwait(false);
             blocking.AddRange(relationMessages.Where(m => m.Severity == ValidationSeverity.Error));
             warnings.AddRange(relationMessages.Where(m => m.Severity == ValidationSeverity.Warning));

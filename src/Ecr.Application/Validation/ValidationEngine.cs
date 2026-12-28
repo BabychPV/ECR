@@ -205,6 +205,15 @@ public sealed class ValidationEngine(IFormulaEngine formulaEngine)
         return cells;
     }
 
+    /// <summary>F335: whether an active rule reads what a methodology fills; a broken rule reads nothing.</summary>
+    /// <param name="rule">Rule of the table.</param>
+    /// <param name="table">Table of the rule.</param>
+    /// <param name="results">Results of the template version.</param>
+    internal bool ReadsResult(ValidationRule rule, TableDef table, Templates.MethodologyResultReads results)
+        => rule.IsActive
+           && ParseRule(rule.Expression).Expression is { } parsed
+           && results.Find(parsed.Root, new Templates.ExpressionSite(table.Id, null, rule.ColumnDefId)).Count > 0;
+
     /// <summary>
     /// Які поля довідника читають правила таблиці через <c>REGFIELD</c>:
     /// пари (Lookup-колонка, код поля).

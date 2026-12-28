@@ -1,3 +1,5 @@
+using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
 using Ecr.Application.Templates;
 using Ecr.Application.Templates.Package;
 using Ecr.Application.Templates.Package.Import;
@@ -5,6 +7,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Application.Tests.Templates;
@@ -77,6 +80,38 @@ public sealed class MethodologyResultReadsTests
         Assert.Empty(RuleExpressionChecks.Check(version, Engine));
     }
 
+    /// <summary>F335: results are asked for only where a rule names one, and then once for all tables; otherwise nothing is asked.</summary>
+    [Theory]
+    [InlineData("[RES] > 0", true, true)]
+    [InlineData("SUM([R1:R3].[RES]) >= [Jan]", true, true)]
+    [InlineData("[F_Total].[Jan] > 0", true, true)]
+    [InlineData("[NOTE] > 0", true, false)]
+    [InlineData("[RES] >", true, false)]
+    [InlineData("[RES] > 0", false, false)]
+    public async Task Results_are_read_for_the_rules_that_name_one(string expression, bool active, bool read)
+    {
+        var (version, main) = Version(calculatedRow: true);
+        var rule = new ValidationRule(
+            main.Id, EcrCode.Create("R"), ValidationSeverity.Warning, scope: 1, expression,
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "R" }));
+        main.AddValidationRule(rule);
+        rule.Update(rule.Severity, rule.Scope, rule.Expression, rule.MessageL10n, rule.ColumnDefId, active);
+        var snapshot = new TemplateVersionSnapshot(
+            version.Id, 0, [.. version.Sheets], version.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Columns).ToDictionary(c => c.Id),
+            new Dictionary<(int, string), RowDef>());
+        var methodologies = Substitute.For<IMethodologyStore>();
+        methodologies.GetColumnResultBindingsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns([]);
+        var shown = new ShownResults(methodologies, Substitute.For<ICalculationResultStore>(), router: null);
+        var instances = new[] { 1L, 2L }.Select(id => (new TableInstanceRef(id, 7, main.Id, version.Id, 202601), main, snapshot)).ToList();
+
+        var cells = await Ecr.Application.Validation.ResultsInRules.ReadAsync(
+            shown, new Ecr.Application.Validation.ValidationEngine(Engine), documentId: 7, new PeriodKey(202601), instances,
+            new Dictionary<long, IReadOnlyDictionary<string, long>>(), new Dictionary<long, IReadOnlyList<CellRecord>>(), CancellationToken.None);
+
+        Assert.Equal(read ? [1L, 2L] : [], cells.Keys.Order());
+        Assert.Equal(read, methodologies.ReceivedCalls().Any());
+    }
+
     [Theory]
     [InlineData(TableRelationKind.Rollup, "RES", "NOTE", "RES")]
     [InlineData(TableRelationKind.Rollup, "Jan", "RES", "RES")]
@@ -126,7 +161,7 @@ public sealed class MethodologyResultReadsTests
         Assert.Equal((MethodologyResultReads.ColumnKey, "RESX"), (blocker.MessageKey, blocker.Params!["column"]));
     }
 
-    private static IReadOnlyList<Ecr.Expressions.ExpressionDiagnostic> Run(string expression, string? ownRow = null, bool calculatedRow = false)
+    private static IReadOnlyList<Ecr.Expressions.Parsing.ExpressionDiagnostic> Run(string expression, string? ownRow = null, bool calculatedRow = false)
     {
         var (version, main) = Version(calculatedRow);
         var formula = new FormulaDef(main.Id, ownRow is null ? FormulaScope.Column : FormulaScope.Cell, expression, ExpressionDialect.Template);

@@ -258,6 +258,10 @@ public sealed class ValidateDocumentHandler(
         // лишаються текстом автора запуску.
         var messages = new List<ValidationMessage>();
 
+        // F335: a rule over a methodology's result gets the number the grid shows. Read only if there is such a rule.
+        var resultsInRules = await ResultsInRules
+            .ReadAsync(shownResults, engine, documentId, periodKey, toValidate, rowIdsByInstance, cellsByInstance, ct).ConfigureAwait(false);
+
         foreach (var (instance, table, snapshot) in toValidate)
         {
             var rowIds = rowIdsByInstance.TryGetValue(instance.TableInstanceId, out var foundRows)
@@ -266,7 +270,8 @@ public sealed class ValidateDocumentHandler(
 
             // ✎ C-5 (рішення PO 11.11, 02b §6.3): правила рядка/таблиці й «обов'язкове заповнено» бачать дефолт
             // незаповненої комірки — той самий, що формули. Явна порожнеча лишається порожньою.
-            var cells = (await columnDefaults.ForVersionAsync(instance.TemplateVersionId, ct).ConfigureAwait(false))
+            var defaults = await columnDefaults.ForVersionAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
+            var cells = defaults
                 .Complete(
                     cellsByInstance.TryGetValue(instance.TableInstanceId, out var found) ? found : [],
                     table.Id, rowIds, periodKey);
@@ -276,8 +281,11 @@ public sealed class ValidateDocumentHandler(
 
             if (table.ValidationRules.Count > 0)
             {
+                var ruleCells = resultsInRules.TryGetValue(instance.TableInstanceId, out var shown)
+                    ? defaults.Complete(shown, table.Id, rowIds, periodKey)
+                    : cells;
                 messages.AddRange(await TableValidation
-                    .RunAsync(engine, registries, snapshot, table, cells, rowIds, headerValues, currentUser.Language, ct, scope)
+                    .RunAsync(engine, registries, snapshot, table, ruleCells, rowIds, headerValues, currentUser.Language, ct, scope)
                     .ConfigureAwait(false));
             }
 
@@ -393,7 +401,8 @@ public sealed class ValidateDocumentHandler(
         // D-230: зв'язки Check (ПРИПУЩЕННЯ схеми, `RelationSpec.cs`). Читаються після таблиць із
         // правилами, бо мають власну вибірку таблиць (джерело й приймач зв'язку).
         messages.AddRange(await RelationCheckRunner
-            .RunAsync(templateVersions, cellStore, rowStore, metadata, instances, periodKey, currentUser.Language, ct, columnDefaults, monthRouter)
+            .RunAsync(templateVersions, cellStore, rowStore, metadata, instances, periodKey, currentUser.Language, ct, columnDefaults, monthRouter,
+                shownResults)
             .ConfigureAwait(false));
 
         // ✎ Rule (h4): rows (and the header) whose permit does not cover the months with data.

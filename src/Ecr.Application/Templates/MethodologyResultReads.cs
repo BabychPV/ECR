@@ -3,9 +3,9 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
-using Ecr.Expressions;
 using Ecr.Expressions.Ast;
 using Ecr.Expressions.Binding;
+using Ecr.Expressions.Parsing;
 
 namespace Ecr.Application.Templates;
 
@@ -110,9 +110,7 @@ public sealed class MethodologyResultReads(TemplateVersionSnapshot structure)
         foreach (var (table, name) in reads)
         {
             var column = table?.Columns.FirstOrDefault(c => !c.IsDeleted && string.Equals(c.Code, name, StringComparison.Ordinal));
-            if (column is null
-                || (column.DataType != CellDataType.Calculated
-                    && !(IsMonth(column) && MonthColumnCalculatedRows.KeysOf(table!).Count > 0)))
+            if (column is null || !IsResult(table!, column))
             {
                 continue;
             }
@@ -211,6 +209,13 @@ public sealed class MethodologyResultReads(TemplateVersionSnapshot structure)
 
         return rows;
     }
+
+    /// <summary>Whether a methodology fills the column, or some of its month cells.</summary>
+    /// <param name="table">Table of the column.</param>
+    /// <param name="column">Column.</param>
+    internal static bool IsResult(TableDef table, ColumnDef column)
+        => !column.IsDeleted
+           && (column.DataType == CellDataType.Calculated || (IsMonth(column) && MonthColumnCalculatedRows.KeysOf(table).Count > 0));
 
     /// <summary>The same columns the results are laid over (<see cref="MonthRowResultOverlay.MonthColumns"/>).</summary>
     private static bool IsMonth(ColumnDef column) => column is { IsMonthColumn: true, MonthNumber: >= 1 and <= 12 };

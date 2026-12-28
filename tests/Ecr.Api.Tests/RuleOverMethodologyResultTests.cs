@@ -1,0 +1,124 @@
+using System.Net;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.TestKit;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// F335: a rule of validation, or a comparison of two tables, over a column that a methodology fills. The result is not stored in the cell, so the rule
+/// said "did not return a logical answer" in every row, whatever the number was. It is computed by the number the grid shows.
+/// </summary>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage7)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait("Finding", "F335")]
+public sealed class RuleOverMethodologyResultTests(SqlServerFixture sql)
+{
+    /// <summary>40 breaks the limit: the check names it, the submission is refused. 20 does not: neither has anything to say.</summary>
+    [Fact]
+    public async Task A_rule_judges_the_number_the_grid_shows()
+    {
+        var seen = await new MethodologyScriptEndToEndTests(sql).RuleOverResultAsync(comparison: false);
+
+        Assert.Equal(["over: check names RULE_F335", "over: submission 422 names RULE_F335", "under: check silent", "under: submission 204"], seen);
+    }
+
+    /// <summary>The same for a comparison of two columns, one of which is a result.</summary>
+    [Fact]
+    public async Task A_comparison_takes_the_number_the_grid_shows()
+    {
+        var seen = await new MethodologyScriptEndToEndTests(sql).RuleOverResultAsync(comparison: true);
+
+        Assert.Equal(["over: check names RULE_F335", "over: submission 422 names RULE_F335", "under: check silent", "under: submission 204"], seen);
+    }
+
+    /// <summary>The month was calculated and the row has no number: a warning that the person confirms, not a refusal for good.</summary>
+    [Fact]
+    public async Task A_result_that_is_missing_is_a_warning_to_confirm()
+    {
+        var (asked, confirmed) = await new MethodologyScriptEndToEndTests(sql).RuleOverMissingResultAsync();
+
+        Assert.True(asked.Status == HttpStatusCode.UnprocessableEntity, $"{(int)asked.Status} {asked.Body}");
+        Assert.Contains("RULE_F335", asked.Body, StringComparison.Ordinal);
+        Assert.True(confirmed.Status == HttpStatusCode.NoContent, confirmed.Body);
+    }
+}
+
+/// <summary>F335: the stand of <see cref="RuleOverMethodologyResultTests"/>.</summary>
+public sealed partial class MethodologyScriptEndToEndTests
+{
+    private const string ResultRule = "RULE_F335";
+
+    /// <summary>Result = value * 4. The limit is 30: 10 gives 40, 5 gives 20.</summary>
+    internal async Task<List<string>> RuleOverResultAsync(bool comparison)
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, b, u) = await UnseenStandAsync(app, calculate: true).ConfigureAwait(true);
+        if (comparison)
+        {
+            // 40 - 4 and 20 - 4 against the one row of the second sheet.
+            await AddResultComparisonAsync(s, b, tolerance: 20).ConfigureAwait(true);
+        }
+        else
+        {
+            await AddResultRuleAsync(s, ValidationSeverity.Error).ConfigureAwait(true);
+        }
+
+        using var restarted = AppWithoutAutomaticRecalculation();
+        using var author = await SignInAsync(restarted, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+        var seen = new List<string>();
+        await LookAsync("over").ConfigureAwait(true);
+        await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 5m).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        await LookAsync("under").ConfigureAwait(true);
+        return seen;
+
+        async Task LookAsync(string moment)
+        {
+            var check = await WorkflowAsync(author, s, "validate", new { periodKey = s.PeriodKey }).ConfigureAwait(true);
+            Assert.True(check.Status == HttpStatusCode.OK, check.Body);
+            seen.Add($"{moment}: check {(check.Body.Contains(ResultRule, StringComparison.Ordinal) ? $"names {ResultRule}" : "silent")}");
+            var submitted = await SubmitAsync(author, s).ConfigureAwait(true);
+            var named = submitted.Body.Contains(ResultRule, StringComparison.Ordinal) ? $" names {ResultRule}" : string.Empty;
+            seen.Add($"{moment}: submission {(int)submitted.Status}{named}");
+        }
+    }
+
+    /// <summary>The methodology takes no row of the sheet; the rule is over its column.</summary>
+    internal async Task<((HttpStatusCode Status, string Body) Asked, (HttpStatusCode Status, string Body) Confirmed)> RuleOverMissingResultAsync()
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, _, u) = await UnseenStandAsync(app, calculate: false, noNumbers: true).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        Assert.Empty(await ResultsAsync(u.Worker, s).ConfigureAwait(true));
+        await AddResultRuleAsync(s, ValidationSeverity.Error).ConfigureAwait(true);
+
+        using var restarted = AppWithoutAutomaticRecalculation();
+        using var author = await SignInAsync(restarted, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+        var asked = await WorkflowAsync(
+            author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = false }).ConfigureAwait(true);
+        return (asked, await SubmitAsync(author, s).ConfigureAwait(true));
+    }
+
+    private static async Task AddResultRuleAsync(Stand s, ValidationSeverity severity)
+    {
+        await using var db = s.Builder.CreateContext();
+        db.ValidationRules.Add(new ValidationRule(
+            s.Document.TableDefId, EcrCode.Create(ResultRule), severity, scope: 1, $"[{s.Calculated[0].Code}] <= 30", Name($"{ResultRule}: over 30")));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
+    private static async Task AddResultComparisonAsync(Stand s, Stand other, int tolerance)
+    {
+        var map = $$"""{"left":"{{s.Calculated[0].Code}}","right":"{{other.ValueColumn}}","tolerance":"{{tolerance}}","severity":"Block"}""";
+        var relation = new TableRelationDef(
+            EcrCode.Create(ResultRule), s.Document.TableDefId, other.Document.TableDefId, TableRelationKind.Check, "{}");
+        relation.Update(s.Document.TableDefId, other.Document.TableDefId, TableRelationKind.Check, "{}", map, 0, true);
+        await using var db = s.Builder.CreateContext();
+        db.TableRelations.Add(relation);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+}
