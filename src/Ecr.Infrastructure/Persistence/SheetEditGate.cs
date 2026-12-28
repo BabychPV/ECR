@@ -149,6 +149,7 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
         // ✎ B75: тим самим оператором — чи є в документа за період незняті блокування рядків (EXISTS, 0 нових звернень):
         // записувач перечитує їх під цим замком лише тоді, коли вони є (`RowLocksSeen`).
         var period = periodKey.Value;
+        var none = db.VersionsWithoutApproval();
         var found = await db.Documents
             .AsNoTracking()
             .Where(d => d.Id == documentId)
@@ -171,11 +172,9 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
                 // ✎ B75 (F13 D1): версія документа за період — без погодження. Перенос версії переносить
                 // wf.ApprovalState, тож старий Submitted/Approved не мусить замикати аркуш (Q4): стан для записувачів,
                 // перерахунку й оновлення з дозволу — Draft. Той самий оператор, 0 нових звернень.
-                WorkflowNone = db.TemplateVersions.Any(v =>
-                    v.WorkflowMode == WorkflowMode.None
-                    && v.Id == (d.TemplateId == null
-                        ? EcrDbContext.VersionOf(d.ProjectId, period)
-                        : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, period))),
+                WorkflowNone = none.Any(v => v.Id == (d.TemplateId == null
+                    ? EcrDbContext.VersionOf(d.ProjectId, period)
+                    : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, period))),
             })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
@@ -364,6 +363,7 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
         }
 
         // Стани аркушів (і ознаки блокувань рядків, версії без погодження) — ПІСЛЯ всіх блокувань, на період.
+        var none = db.VersionsWithoutApproval();
         foreach (var byPeriod in entered.GroupBy(i => targets[i].PeriodKey))
         {
             var period = byPeriod.Key;
@@ -377,11 +377,9 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
                     RowLocks = db.RowLocks.Any(x => x.DocumentId == d.Id
                                                     && x.PeriodKeyValue == period
                                                     && x.ReleasedAt == null),
-                    WorkflowNone = db.TemplateVersions.Any(v =>
-                        v.WorkflowMode == WorkflowMode.None
-                        && v.Id == (d.TemplateId == null
-                            ? EcrDbContext.VersionOf(d.ProjectId, period)
-                            : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, period))),
+                    WorkflowNone = none.Any(v => v.Id == (d.TemplateId == null
+                        ? EcrDbContext.VersionOf(d.ProjectId, period)
+                        : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, period))),
                 })
                 .ToDictionaryAsync(d => d.Id, ct)
                 .ConfigureAwait(false);
