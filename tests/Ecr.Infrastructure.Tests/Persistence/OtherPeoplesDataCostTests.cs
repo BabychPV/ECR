@@ -21,8 +21,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>What one person asks for does not cost more because others have written, submitted, signed in or calculated more.</summary>
 /// <remarks>
-/// Each test asks the same question beside a little and beside a lot of other people's data, in pages. Everything it adds is rolled back:
-/// journal entries can't be deleted. The second call is the price, the first one makes the plan.
+/// Each test asks the same question beside a little and beside a lot of other people's data, in pages. What it adds is rolled back: journal
+/// entries can't be deleted (the longest journal is emptied as a whole, see its test). The second call is the price, the first one makes the plan.
 /// </remarks>
 [Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Stage, TestCategories.Stage7)]
@@ -36,6 +36,10 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
     private static readonly DateTime At = new(2026, 9, 10, 12, 0, 0, DateTimeKind.Utc);
 
     /// <summary>The mark "the numbers are those of the run before", asked in the transaction that switches the runs.</summary>
+    /// <remarks>
+    /// The longest journal of the class, 100,000 entries. In one transaction the log kept all of it and grew to 216 MB, so this test writes in portions and
+    /// keeps them; the database is that of the class alone, and the journal is emptied after it.
+    /// </remarks>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -43,6 +47,8 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
     public async Task A_calculation_that_changes_nothing_does_not_cost_the_journal(bool freshStatistics)
     {
         await using var w = await WorldAsync();
+        await w.Transaction.CommitAsync();
+        await w.ReadableAsync();
         var period = w.Doc.PeriodKey.Value;
         await w.Db.Database.ExecuteSqlAsync($"""
             INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, ChangedByUserId, Origin)
@@ -55,15 +61,32 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
             """);
         var run = await w.Db.CalculationRuns.Where(r => r.ProjectId == w.Doc.ProjectId).MaxAsync(r => r.Id);
 
-        await CompareAsync(
-            w, "aud.CellChange", 100, 49_900, freshStatistics,
-            async n =>
+        try
+        {
+            await CompareAsync(
+                w, "aud.CellChange", 100, 49_900, freshStatistics,
+                async n =>
+                {
+                    await InPortionsAsync(w.Doc.DocumentId, n, At.AddDays(-30));
+                    await InPortionsAsync(w.Doc.DocumentId + 1, n, At.AddMinutes(1));
+                },
+                async () => Assert.Equal(
+                    1, await RecalculationJob.MarkNumbersUnchangedAsync(w.Db, run, w.Doc.DocumentId, period, CancellationToken.None)));
+        }
+        finally
+        {
+            await w.Db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE aud.CellChange;");
+        }
+
+        async Task InPortionsAsync(long document, int count, DateTime from)
+        {
+            const int Portion = 10_000;
+            for (var written = 0; written < count; written += Portion)
             {
-                await JournalAsync(w.Db, w.Doc.DocumentId, period, n, At.AddDays(-30), 30);
-                await JournalAsync(w.Db, w.Doc.DocumentId + 1, period, n, At.AddMinutes(1), 30);
-            },
-            async () => Assert.Equal(
-                1, await RecalculationJob.MarkNumbersUnchangedAsync(w.Db, run, w.Doc.DocumentId, period, CancellationToken.None)));
+                await JournalAsync(w.Db, document, period, Math.Min(Portion, count - written), from.AddSeconds(written * 30), 30, written);
+                await w.Db.Database.ExecuteSqlRawAsync("CHECKPOINT;");
+            }
+        }
     }
 
     /// <summary>Whether a month changed after its run: the rows are asked by the document as well as the cells.</summary>
@@ -388,10 +411,10 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
             UPDATE STATISTICS doc.Document;
             """);
 
-    private static Task<int> JournalAsync(EcrDbContext db, long document, int period, int count, DateTime from, int stepSeconds)
+    private static Task<int> JournalAsync(EcrDbContext db, long document, int period, int count, DateTime from, int stepSeconds, int firstRow = 0)
         => db.Database.ExecuteSqlAsync($"""
             INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
-            SELECT DATEADD(second, n.N * {stepSeconds}, {from}), {period}, {document}, n.N, N'R1', 1, N'1', N'2', 1, N'UserEdit'
+            SELECT DATEADD(second, n.N * {stepSeconds}, {from}), {period}, {document}, {firstRow} + n.N, N'R1', 1, N'1', N'2', 1, N'UserEdit'
               FROM (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
             """);
 

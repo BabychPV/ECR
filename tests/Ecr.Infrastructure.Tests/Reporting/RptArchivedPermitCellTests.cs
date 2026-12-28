@@ -85,6 +85,8 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
     [InlineData("THOUSAND", false, null, 1000)]
     [InlineData("HUNDRED", true, null, 100)]
     [InlineData("THOUSAND", true, null, 1000)]
+    [InlineData("HUNDRED", true, "USE HINT ('QUERY_OPTIMIZER_COMPATIBILITY_LEVEL_150')", 100)] // SQL Server 2019 decides the order for itself.
+    [InlineData("THOUSAND", true, "USE HINT ('QUERY_OPTIMIZER_COMPATIBILITY_LEVEL_150')", 1000)]
     [InlineData(null, false, null, 2000)]
     [InlineData(null, false, "LOOP JOIN", 2000)]
     public async Task A_shown_row_of_an_archived_year_reads_its_own_months_and_no_others(string? document, bool list, string? hint, int rows)
