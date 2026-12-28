@@ -70,6 +70,8 @@ public sealed partial class YearLayoutYearModesApiTests
     /// On a copy of the schema with 32,000 uses of registries by other templates, a month after an edit: 810 pages, 3 of 4 of them for the six sheets, and a
     /// year 8,100. A statement of the year alone read 24,400, also for the one month: each use of each formula was looked up by its key in each month. With
     /// twice the numbers a month has room, and one such lookup of 684 uses (2,000 pages) has none.
+    /// Beside the document lie the tables of another template: the search for changes before a move began from all tables of the database and sought the journal
+    /// for each of them, so the pages grew with what other tests had left (a year 66,500 to 163,000).
     /// </remarks>
     /// <param name="state">What happened after the run.</param>
     /// <param name="wrongEstimate">The server is told that the tables are empty.</param>
@@ -94,8 +96,10 @@ public sealed partial class YearLayoutYearModesApiTests
             // of its changed records adds none. An approved sheet of January adds the question about that sheet, not one about the other ten months (L1).
             var allowedOfMonth = asked == 0 ? 1_800 : 2_600;
             const long AllowedOfYear = 12_000;
+            var other = $"OTHER{Guid.NewGuid():N}"[..20];
             try
             {
+                await AddOtherTablesAsync(other).ConfigureAwait(false);
                 await EstimatesAsync(wrongEstimate ? "UPDATE STATISTICS {0} WITH ROWCOUNT = 1, PAGECOUNT = 1;" : null).ConfigureAwait(false);
                 var (ofMonth, ofYear) = (await PagesAsync(month).ConfigureAwait(false), await PagesAsync(year).ConfigureAwait(false));
                 var numbers = $"month {ofMonth.Pages}: {ofMonth.Text}\nyear {ofYear.Pages}: {ofYear.Text}";
@@ -108,8 +112,37 @@ public sealed partial class YearLayoutYearModesApiTests
                 {
                     await EstimatesAsync("DBCC UPDATEUSAGE (0, '{0}') WITH COUNT_ROWS, NO_INFOMSGS;").ConfigureAwait(false);
                 }
+
+                await using var db = sql.CreateContext();
+                await db.Database.ExecuteSqlAsync(
+                    $"""
+                    DELETE t FROM cfg.TableDef AS t JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                                                    JOIN cfg.Template AS o ON o.Id = v.TemplateId WHERE o.Code = {other};
+                    DELETE s FROM cfg.SheetDef AS s JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId JOIN cfg.Template AS o ON o.Id = v.TemplateId
+                     WHERE o.Code = {other};
+                    DELETE v FROM cfg.TemplateVersion AS v JOIN cfg.Template AS o ON o.Id = v.TemplateId WHERE o.Code = {other};
+                    DELETE FROM cfg.Template WHERE Code = {other};
+                    """).ConfigureAwait(false);
             }
         }, asked);
+
+    /// <summary>A template of 600 tables that the document does not use.</summary>
+    private async Task AddOtherTablesAsync(string code)
+    {
+        const string Name = """{"en":"Other"}""";
+        await using var db = sql.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            DECLARE @id int;
+            INSERT INTO cfg.Template (Code, NameL10n, CreatedAt, CreatedByUserId) VALUES ({code}, {Name}, '2026-01-01', 1); SET @id = SCOPE_IDENTITY();
+            INSERT INTO cfg.TemplateVersion (TemplateId, Version, Status, CreatedAt, CreatedByUserId, Layout) VALUES (@id, N'1.0.0', 0, '2026-01-01', 1, 0);
+            SET @id = SCOPE_IDENTITY();
+            INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal) VALUES (@id, N'S', {Name}, 1); SET @id = SCOPE_IDENTITY();
+            INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode)
+            SELECT @id, CONCAT(N'T', n.N), {Name}, n.N, 0, 0 FROM (SELECT TOP (600) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns) AS n;
+            UPDATE STATISTICS cfg.TableDef;
+            """).ConfigureAwait(false);
+    }
 
     private async Task<(long Pages, string Text)> PagesAsync(List<SqlCommand> commands)
     {
