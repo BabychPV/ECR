@@ -191,6 +191,12 @@ internal static partial class PeriodSheetScope
     /// <param name="sheetAlias">Псевдонім <c>doc.DocumentSheet</c>.</param>
     /// <param name="documentAlias">Псевдонім <c>doc.Document</c> того самого документа.</param>
     /// <param name="periodColumn">Колонка періоду, напр. <c>p.PeriodKey</c>.</param>
+    /// <remarks>
+    /// The sheet is looked up in <c>@pssMapY</c> and <c>@pssOwnY</c>, filled together with <c>@pssVerY</c>. With the rule worked out per row,
+    /// each cell (sheet × month) went through all sheets of its document again: 48 thousand pages for 3 documents with 22 sheets.
+    /// A sheet that <c>@pssMapY</c> does not know came into the composition after the map was made (the document moved to another version in between).
+    /// It counts by itself, so that the cell is not lost: a lost cell would make a year look ready for the archive.
+    /// </remarks>
     public static string SqlStateSheetDefIdYearTable(string sheetAlias, string documentAlias, string periodColumn)
     {
         RequireIdentifier(documentAlias, nameof(documentAlias));
@@ -199,7 +205,11 @@ internal static partial class PeriodSheetScope
             throw new ArgumentException($"Period expression '{periodColumn}' is not a column.", nameof(periodColumn));
         }
 
-        return SqlStateSheetDefIdForVersion(sheetAlias, SqlYearVersion(documentAlias, periodColumn));
+        RequireIdentifier(sheetAlias, nameof(sheetAlias));
+        var version = $"ISNULL({SqlYearVersion(documentAlias, periodColumn)}, -1)";
+        return $"(SELECT CASE WHEN pss_m.v IS NULL THEN {sheetAlias}.SheetDefId WHEN pss_m.st IS NOT NULL THEN pss_m.st "
+               + $"WHEN EXISTS (SELECT 1 FROM @pssOwnY pss_o WHERE pss_o.d = {sheetAlias}.DocumentId AND pss_o.v = pss_k.v) THEN {sheetAlias}.SheetDefId END "
+               + $"FROM (SELECT {version} AS v) pss_k LEFT JOIN @pssMapY pss_m ON pss_m.v = pss_k.v AND pss_m.own = {sheetAlias}.SheetDefId)";
     }
 
     /// <summary>
@@ -349,9 +359,10 @@ internal static partial class PeriodSheetScope
     /// </summary>
     /// <param name="fromVariable">Нижня межа ключа (не включно), змінна пакета.</param>
     /// <param name="toVariable">Верхня межа ключа (не включно), змінна пакета.</param>
-    public static string SqlYearVersionTable(string fromVariable, string toVariable)
+    /// <param name="projectTable">Table variable with a column <c>v</c>: the projects asked for, others are not looked at.</param>
+    public static string SqlYearVersionTable(string fromVariable, string toVariable, string projectTable)
     {
-        foreach (var v in new[] { fromVariable, toVariable })
+        foreach (var v in new[] { fromVariable, toVariable, projectTable })
         {
             if (string.IsNullOrEmpty(v) || !v.StartsWith('@') || !PeriodExpressionPattern().IsMatch(v))
             {
@@ -359,7 +370,7 @@ internal static partial class PeriodSheetScope
             }
         }
 
-        return YearVersionTable("", $" AND pp.PeriodKey > {fromVariable} AND pp.PeriodKey < {toVariable}");
+        return YearVersionTable($" WHERE ProjectId IN (SELECT v FROM {projectTable})", $" AND pp.PeriodKey > {fromVariable} AND pp.PeriodKey < {toVariable}");
     }
 
     /// <summary>
@@ -384,7 +395,34 @@ internal static partial class PeriodSheetScope
            + "       CASE WHEN k.TemplateId IS NULL THEN doc.fn_VersionOf(k.ProjectId, pp.PeriodKey) "
            + "ELSE doc.fn_TemplateVersionOf(k.ProjectId, k.TemplateId, pp.PeriodKey) END\n"
            + $"FROM (SELECT DISTINCT ProjectId, TemplateId FROM doc.Document{documentFilter}) k\n"
-           + $"JOIN doc.Period pp ON pp.ProjectId = k.ProjectId{periodFilter};\n";
+           + $"JOIN doc.Period pp ON pp.ProjectId = k.ProjectId{periodFilter};\n"
+           + YearSheetTables;
+
+    /// <summary>
+    /// The rule for the versions in <c>@pssVerY</c> (<c>-1</c>: no version). <c>@pssMapY</c>: for a version and a sheet of a composition, the sheet of
+    /// that version with the same code (<c>st</c>; <c>NULL</c>: there is none). <c>@pssOwnY</c>: documents of which no sheet at all is found in the
+    /// version; they keep their own sheets.
+    /// </summary>
+    private const string YearSheetTables = """
+        DECLARE @pssMapY TABLE (v int NOT NULL, own int NOT NULL, st int NULL, PRIMARY KEY (v, own));
+        INSERT INTO @pssMapY (v, own, st)
+        SELECT pss_k.v, pss_k.SheetDefId, pss_sp.Id
+        FROM (SELECT DISTINCT pss_y.v, pss_s.SheetDefId
+              FROM (SELECT DISTINCT p, t, ISNULL(v, -1) AS v FROM @pssVerY) pss_y
+              JOIN doc.Document pss_d ON pss_d.ProjectId = pss_y.p AND ISNULL(pss_d.TemplateId, -1) = pss_y.t
+              JOIN doc.DocumentSheet pss_s ON pss_s.DocumentId = pss_d.Id) pss_k
+        JOIN cfg.SheetDef pss_own ON pss_own.Id = pss_k.SheetDefId
+        LEFT JOIN cfg.SheetDef pss_sp ON pss_sp.TemplateVersionId = pss_k.v AND pss_sp.Code = pss_own.Code AND pss_sp.IsDeleted = 0;
+        DECLARE @pssOwnY TABLE (d bigint NOT NULL, v int NOT NULL, PRIMARY KEY (d, v));
+        INSERT INTO @pssOwnY (d, v)
+        SELECT pss_d.Id, pss_y.v
+        FROM (SELECT DISTINCT p, t, ISNULL(v, -1) AS v FROM @pssVerY) pss_y
+        JOIN doc.Document pss_d ON pss_d.ProjectId = pss_y.p AND ISNULL(pss_d.TemplateId, -1) = pss_y.t
+        WHERE NOT EXISTS (SELECT 1 FROM doc.DocumentSheet pss_xs
+                          JOIN @pssMapY pss_xm ON pss_xm.v = pss_y.v AND pss_xm.own = pss_xs.SheetDefId
+                          WHERE pss_xs.DocumentId = pss_d.Id AND pss_xm.st IS NOT NULL);
+
+        """;
 
     private static string SqlStateSheetDefIdForVersion(string sheetAlias, string version)
     {

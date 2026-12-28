@@ -1,0 +1,214 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/DocumentListYearPriceTests.cs
+using System.Data.Common;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// The strip above the document list for a year, the readiness of a year for the archive and the campaign by months read about the same for every cell
+/// (sheet × month), however many sheets a document has and however many documents there are, in its project or in others.
+/// </summary>
+/// <remarks>
+/// Pages decide, counted by the server for the session; processor time is written out only, it follows the load of the machine. Mutation: work the rule out per row again
+/// (<c>SqlStateSheetDefIdForVersion</c> in <c>PeriodSheetScope.SqlStateSheetDefIdYearTable</c>): a cell costs 30 to 38 pages at every size,
+/// so its limit turns red, not the comparison of sizes. Read the documents of the strip from
+/// <c>doc.Document</c> without <c>@pssProjects</c>: the small project pays for the 1,000 documents, on SQL Server 2025 (88 pages for a cell).
+/// </remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage8)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
+{
+    private const int Months = 12;
+
+    /// <summary>9 to 22 for every size and reader here, on SQL Server 2019 and 2025; with the rule per row 30 to 38.</summary>
+    private const int PagesOfCell = 25;
+
+    [Fact]
+    public async Task A_cell_of_the_year_costs_the_same_with_more_sheets_and_more_documents()
+    {
+        var own = SqlServerFixture.WithOwnDatabase("_yearprice");
+        await own.InitializeAsync();
+        try
+        {
+            // The stand has few documents and many versions of its templates: there the rule per row reads all sheets of all versions for each cell.
+            var small = await MeasureAsync(own, documents: 3, sheets: 20, otherVersions: 0);
+            var versions = await MeasureAsync(own, documents: 3, sheets: 20, otherVersions: 10);
+            var sheets = await MeasureAsync(own, documents: 3, sheets: 60, otherVersions: 0);
+            var documents = await MeasureAsync(own, documents: 40, sheets: 20, otherVersions: 0);
+            var numbers = string.Join('\n', small.Concat(versions).Concat(sheets).Concat(documents));
+
+            for (var i = 0; i < small.Count; i++)
+            {
+                foreach (var more in new[] { versions[i], sheets[i], documents[i] })
+                {
+                    Assert.True(more.Commands == small[i].Commands, numbers);
+                    Assert.True(more.PerCell <= small[i].PerCell * 1.25, numbers);
+                }
+            }
+        }
+        finally
+        {
+            await own.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task A_small_project_does_not_pay_for_a_thousand_documents_of_others()
+    {
+        var own = SqlServerFixture.WithOwnDatabase("_yearothers");
+        await own.InitializeAsync();
+        try
+        {
+            var project = await ArrangeAsync(own, documents: 3, sheets: 20, otherVersions: 0);
+            var alone = await MeasureProjectAsync(own, project, documents: 3, sheets: 20);
+            await ArrangeAsync(own, documents: 1000, sheets: 20, otherVersions: 0);
+            var beside = await MeasureProjectAsync(own, project, documents: 3, sheets: 20);
+            var numbers = string.Join('\n', alone.Concat(beside));
+            for (var i = 0; i < alone.Count; i++)
+            {
+                Assert.True(beside[i].Commands == alone[i].Commands, numbers);
+                Assert.True(beside[i].PerCell <= alone[i].PerCell * 1.25, numbers);
+            }
+        }
+        finally
+        {
+            await own.DisposeAsync();
+        }
+    }
+
+    private async Task<List<Cost>> MeasureAsync(SqlServerFixture own, int documents, int sheets, int otherVersions)
+        => await MeasureProjectAsync(own, await ArrangeAsync(own, documents, sheets, otherVersions), documents, sheets);
+
+    private async Task<List<Cost>> MeasureProjectAsync(SqlServerFixture own, int project, int documents, int sheets)
+    {
+        var cells = documents * sheets * Months;
+        return
+        [
+            await CostAsync(own, "strip", documents, sheets, async db =>
+            {
+                var strip = await new DocumentListSummaryStore(db).SummarizeYearAsync(project, 2026, null, null, null, CancellationToken.None);
+                Assert.Equal((documents, cells), (strip.Draft, strip.SheetsTotal));
+            }),
+            await CostAsync(own, "archive", documents, sheets, async db =>
+                Assert.Equal(cells, (await new ArchiveReadinessStore(db).ReadAsync(project, DocumentListLoadWorld.Now, CancellationToken.None)).Sheets.Count)),
+            await CostAsync(own, "campaign", documents, sheets, async db =>
+                Assert.Equal(cells, (await new CampaignSummaryStore(db).NotSubmittedSheetsByPeriodAsync(project, CancellationToken.None)).Values.Sum())),
+        ];
+    }
+
+    private async Task<Cost> CostAsync(SqlServerFixture own, string name, int documents, int sheets, Func<EcrDbContext, Task> read)
+    {
+        var counter = new CommandCounter();
+        await using var db = own.CreateContext(counter);
+        db.Database.SetCommandTimeout(180);
+        await db.Database.OpenConnectionAsync();
+        var (pages, cpu) = (long.MaxValue, long.MaxValue);
+        var commands = 0;
+        for (var run = 0; run < 3; run++)
+        {
+            // The first run also pays for the plans.
+            db.ChangeTracker.Clear();
+            var before = await SpentAsync(db);
+            counter.Count = 0;
+            await read(db);
+            commands = counter.Count;
+            var after = await SpentAsync(db);
+            (pages, cpu) = (Math.Min(pages, after.Pages - before.Pages), Math.Min(cpu, after.Cpu - before.Cpu));
+        }
+
+        // Asked here, not at the end: the rule per row takes minutes for the larger sizes.
+        var cost = new Cost(name, documents, sheets, commands, pages, cpu);
+        output.WriteLine(cost.ToString());
+        Assert.True(cost.PerCell <= PagesOfCell, cost.ToString());
+        return cost;
+    }
+
+    private static async Task<(long Pages, long Cpu)> SpentAsync(EcrDbContext db)
+    {
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText = "SELECT logical_reads, CAST(cpu_time AS bigint) FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
+        await using var reader = await command.ExecuteReaderAsync();
+        await reader.ReadAsync();
+        return (reader.GetInt64(0), reader.GetInt64(1));
+    }
+
+    /// <summary>A project whose documents move to a second version of the template in July: every sheet is matched by its code in both halves.</summary>
+    private static async Task<int> ArrangeAsync(SqlServerFixture own, int documents, int sheets, int otherVersions)
+    {
+        await using var db = own.CreateContext();
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var (template, v1) = await DocumentListLoadWorld.TemplateAsync(db, "YP" + tag);
+        var v2 = new TemplateVersion(template.Id, "2", 1, DocumentListLoadWorld.Now, v1.Id);
+        db.TemplateVersions.Add(v2);
+        await db.SaveChangesAsync();
+        var composition = Enumerable.Range(1, sheets).Select(i =>
+        {
+            DocumentListLoadWorld.Sheet(db, v1, $"S{i:D2}{tag}", i);
+            return DocumentListLoadWorld.Sheet(db, v2, $"S{i:D2}{tag}", i);
+        }).ToList();
+        for (var v = 0; v < otherVersions; v++)
+        {
+            var version = new TemplateVersion(template.Id, $"{v + 3}", 1, DocumentListLoadWorld.Now, v2.Id);
+            db.TemplateVersions.Add(version);
+            await db.SaveChangesAsync();
+            for (var i = 1; i <= sheets; i++)
+            {
+                DocumentListLoadWorld.Sheet(db, version, $"S{i:D2}{tag}", i);
+            }
+        }
+
+        var project = DocumentListLoadWorld.Project(db, "YP" + tag, v2.Id, await db.PeriodPolicies.Select(p => p.Id).FirstAsync());
+        await db.SaveChangesAsync();
+
+        db.ProjectTemplates.Add(new ProjectTemplate(project.Id, template.Id, v2.Id));
+        db.ProjectTemplateVersions.AddRange(
+            new ProjectTemplateVersion(project.Id, template.Id, 202601, v1.Id),
+            new ProjectTemplateVersion(project.Id, template.Id, 202607, v2.Id));
+        for (var month = 1; month <= Months; month++)
+        {
+            db.Periods.Add(new Period(project.Id, new PeriodKey(202600 + month), (byte)month,
+                new DateOnly(2026, month, 1), new DateOnly(2026, month, DateTime.DaysInMonth(2026, month))));
+        }
+
+        for (var i = 0; i < documents; i++)
+        {
+            var document = new Document(project.Id, $"Y{i:D2}{tag}", 1, DocumentListLoadWorld.Now, template.Id);
+            composition.ForEach(s => document.IncludeSheet(s.Id));
+            db.Documents.Add(document);
+        }
+
+        await db.SaveChangesAsync();
+        await db.Periods.Where(p => p.ProjectId == project.Id).ExecuteUpdateAsync(u => u.SetProperty(p => p.State, PeriodState.Open));
+        await db.Database.ExecuteSqlRawAsync("EXEC sys.sp_updatestats;");
+        return project.Id;
+    }
+
+    private sealed record Cost(string Name, int Documents, int Sheets, int Commands, long Pages, long Cpu)
+    {
+        public double PerCell => (double)Pages / (Documents * Sheets * Months);
+
+        public override string ToString() => $"{Name}: {Documents} documents x {Sheets} sheets, {Commands} commands, {Pages} pages, {PerCell:F1} for a cell, {Cpu} ms";
+    }
+
+    private sealed class CommandCounter : DbCommandInterceptor
+    {
+        public int Count { get; set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Count++;
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+}
