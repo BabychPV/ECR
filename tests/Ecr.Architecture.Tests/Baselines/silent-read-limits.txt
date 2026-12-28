@@ -161,6 +161,7 @@ told|src/Ecr.Infrastructure/Jobs/MaterializationTargets.cs|Take(5)|1|the count s
 told|src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.CellBindings.cs|Take(DocumentsNotWrittenException.Named)|1|only the names in the text of the failure; the count is of all
 told|src/Ecr.Infrastructure/Jobs/NotificationJob.cs|Take(MaxDigestItems)|6|every kind of failure has its places, the rest is counted in the digest
 told|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxDetailItems)|2|items kept in the details; the number is separate
+told|src/Ecr.Infrastructure/Jobs/ProjectAutoArchiveJob.cs|Take(MessageNames.MaxListed)|1|the message carries the number of all projects and "+N" for those not named
 told|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(NoMatchingRuleRowsShown)|4|row numbers named in a message that carries the full count
 told|src/Ecr.Infrastructure/Jobs/SupersededResultsSweepJob.cs|KeptOfDeletedTablesAsync(SupersededSweepOutcome.KeptInLimit)|1|the number of all kept results stands beside the examples
 told|src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs|TOP(CalculationResultStore.LimitOf)|1|refused, not cut (ECR-CALC-0422, resultsTooLarge, with document, period and ceiling): one row above the ceilings of n tables always means one table above its own (AnyTableOver)
