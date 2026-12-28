@@ -51,8 +51,8 @@ const RowPermitSection = lazyPart(async () => ({
   default: (await import('@/features/permits/history/RowPermitSection')).RowPermitSection,
 }), PanelNotLoaded);
 
-function SplitNotLoaded({ onRetry }: NotLoadedProps<unknown>): JSX.Element {
-  return <FloatingNotLoaded onRetry={onRetry} onClose={closeCellSplit} />;
+function SplitNotLoaded({ onRetry, again = false }: NotLoadedProps<unknown>): JSX.Element {
+  return <FloatingNotLoaded onRetry={onRetry} reload={again} onClose={closeCellSplit} />;
 }
 
 /** Feature (j): the split dialog — loaded only when someone asks to split a month. */
