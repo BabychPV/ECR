@@ -34,7 +34,7 @@ public sealed class ReportViewRebuildStateTests(ITestOutputHelper output) : IAsy
         var doc = await new TestDocumentBuilder(_sql.ConnectionString).BuildAsync(202601, columnCount: 1, rowCount: 1);
         await using var db = _sql.CreateContext();
         _tableDefId = doc.TableDefId;
-        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Status = 1 WHERE Id = {doc.TemplateVersionId}");
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1 WHERE Id = {doc.TemplateVersionId}");
         _templateId = await db.TemplateVersions.Where(v => v.Id == doc.TemplateVersionId).Select(v => v.TemplateId).SingleAsync();
         _template = await db.Templates.Where(t => t.Id == _templateId).Select(t => t.Code).SingleAsync();
 

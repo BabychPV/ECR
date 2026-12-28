@@ -31,6 +31,18 @@ function item(id: number, code: string, state: Partial<ReportDatasetListItem> = 
   };
 }
 
+const Me = {
+  denies: [],
+  grants: {},
+  isSimulation: false,
+  language: 'en',
+  mustChangePassword: false,
+  permissions: ['ReportDataset.View'],
+  simulatedForUserId: null,
+  userId: 1,
+  userName: 'tester',
+};
+
 async function show(items: ReportDatasetListItem[]): Promise<string[]> {
   const asked: string[] = [];
   vi.stubGlobal(
@@ -39,6 +51,7 @@ async function show(items: ReportDatasetListItem[]): Promise<string[]> {
       const url = String(input);
       asked.push(url);
       if (url.includes('/ui-strings/')) return Promise.resolve(json({ languageCode: 'en', revision: 1, strings: Catalog }));
+      if (url.endsWith('/api/v1/me')) return Promise.resolve(json(Me));
       return Promise.resolve(json(url.includes('/api/v1/report-datasets') ? items : {}));
     }),
   );
