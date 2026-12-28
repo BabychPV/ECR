@@ -151,6 +151,21 @@ public static class LateRows
             : new PageRows(late.Count == 0 ? live : Without(live, late), live.Count, late, cells);
     }
 
+    /// <summary>The late rows of several tables of a year page, which the page and its files show and the sums of the month leave out. One command.</summary>
+    /// <param name="rows">Rows.</param>
+    /// <param name="tableInstanceIds">Tables; none - no command.</param>
+    /// <param name="period">Month of the page.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<IReadOnlySet<long>> NotCountedAsync(
+        IRowStore rows, IReadOnlyList<long> tableInstanceIds, PeriodKey period, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(tableInstanceIds);
+        return tableInstanceIds.Count == 0
+            ? new HashSet<long>()
+            : await rows.GetLateRowIdsAsync(tableInstanceIds, period, LateRowsOf.Month, ct).ConfigureAwait(false) ?? new HashSet<long>();
+    }
+
     /// <summary>
     /// F13: whether a sum of the column leaves the late rows out on the page of a year: it is a column of the page's own month, which is approved, or
     /// of no month. In the columns of the other months the row counts.
