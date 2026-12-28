@@ -310,7 +310,8 @@ describe('invalidateSlices with a table of source events', () => {
         queryKey: queryKeys.slices.one(id, 209903),
         queryFn: () => { reads.push(id); return Promise.resolve(id); },
       }).subscribe(() => undefined));
-    await vi.waitFor(() => expect(reads).toHaveLength(2));
+    // Until the first answers are in the cache an invalidation joins the reads under way and asks for nothing.
+    await vi.waitFor(() => expect([reads.length, client.isFetching()]).toEqual([2, 0]));
     reads.length = 0;
 
     await invalidateSlices(client, { documentId: DocumentId, periodKey: January });
