@@ -19,7 +19,10 @@ public sealed class LeaveNoYearArchivedAttribute : BeforeAfterTestAttribute
 {
     private static readonly ConcurrentDictionary<(string Database, long Run), byte> Told = new();
 
-    /// <summary>The completed runs into the archive whose months no later run has brought back.</summary>
+    /// <summary>
+    /// The completed runs into the archive with a month that no later run has brought back - month by month, the last run decides, as the
+    /// product asks it (<c>ArchiveReadinessStore.ArchivedPeriodKeysAsync</c>).
+    /// </summary>
     /// <param name="connectionString">Connection to a test database.</param>
     /// <returns>The id of the run and its months.</returns>
     public static IReadOnlyList<(long Run, int From, int To)> FindLeft(string connectionString)
@@ -28,21 +31,22 @@ public sealed class LeaveNoYearArchivedAttribute : BeforeAfterTestAttribute
         connection.Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT CAST(r.Id AS bigint), r.FromPeriodKey, r.ToPeriodKey
-            FROM itg.ArchiveRun AS r
-            WHERE r.Status = 'Completed' AND r.Direction = 'ToArchive'
-              AND NOT EXISTS (SELECT 1 FROM itg.ArchiveRun AS back
-                              WHERE back.Status = 'Completed' AND back.Direction <> 'ToArchive' AND back.Id > r.Id
-                                AND back.FromPeriodKey <= r.FromPeriodKey AND back.ToPeriodKey >= r.ToPeriodKey);
+            SELECT CAST(Id AS bigint), FromPeriodKey, ToPeriodKey, Direction FROM itg.ArchiveRun
+            WHERE Status = 'Completed' ORDER BY StartedAt, Id;
             """;
         using var reader = command.ExecuteReader();
-        var left = new List<(long Run, int From, int To)>();
+        var last = new Dictionary<int, (long Run, int From, int To)?>();
         while (reader.Read())
         {
-            left.Add((reader.GetInt64(0), reader.GetInt32(1), reader.GetInt32(2)));
+            var run = (Run: reader.GetInt64(0), From: reader.GetInt32(1), To: reader.GetInt32(2));
+            var archived = reader.GetString(3) == "ToArchive";
+            for (var month = run.From; month <= run.To; month = month % 100 >= 12 ? (((month / 100) + 1) * 100) + 1 : month + 1)
+            {
+                last[month] = archived ? run : null;
+            }
         }
 
-        return left;
+        return [.. last.Values.OfType<(long Run, int From, int To)>().Distinct()];
     }
 
     /// <inheritdoc />

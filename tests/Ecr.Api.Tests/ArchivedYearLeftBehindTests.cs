@@ -38,17 +38,20 @@ public sealed class ArchivedYearLeftBehindTests(SqlServerFixture sql)
             Assert.Contains("206301-206312", fault.Message, StringComparison.Ordinal);
             guard.After(method);
 
-            await AddAsync(ArchiveRun.FromArchive, "Completed").ConfigureAwait(true);
+            // Half a year back is not the year back; the other half may come by a run of its own.
+            await AddAsync(ArchiveRun.FromArchive, "Completed", to: January + 5).ConfigureAwait(true);
+            Assert.Contains((archived, January, December), LeaveNoYearArchivedAttribute.FindLeft(sql.ConnectionString));
+            await AddAsync(ArchiveRun.FromArchive, "Completed", from: January + 6).ConfigureAwait(true);
             Assert.DoesNotContain(LeaveNoYearArchivedAttribute.FindLeft(sql.ConnectionString), r => r.From == January);
         }
         finally
         {
-            await db.ArchiveRuns.Where(r => r.FromPeriodKey == January).ExecuteDeleteAsync().ConfigureAwait(true);
+            await db.ArchiveRuns.Where(r => r.FromPeriodKey >= January && r.ToPeriodKey <= December).ExecuteDeleteAsync().ConfigureAwait(true);
         }
 
-        async Task<long> AddAsync(string direction, string status)
+        async Task<long> AddAsync(string direction, string status, int from = January, int to = December)
         {
-            var run = new ArchiveRun(doc.ProjectId, direction, January, December, null, DateTime.UtcNow);
+            var run = new ArchiveRun(doc.ProjectId, direction, from, to, null, DateTime.UtcNow);
             run.Complete(status, DateTime.UtcNow, null);
             db.ArchiveRuns.Add(run);
             await db.SaveChangesAsync().ConfigureAwait(true);
