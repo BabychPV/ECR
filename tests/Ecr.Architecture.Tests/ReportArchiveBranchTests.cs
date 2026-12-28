@@ -60,12 +60,27 @@ public sealed class ReportArchiveBranchTests
 
         Assert.EndsWith(";", branches[^1], StringComparison.Ordinal);
         branches[^1] = branches[^1][..^1];
-        AssertRepeats(branches[0], branches[1], archivedTables);
+        AssertRepeats(branches[0], view == "rpt.v_DocumentNumbersByPermit" ? WithMonthAsKey(branches[1]) : branches[1], archivedTables);
         if (lateParts.Length == 2)
         {
             AssertRepeats(branches[2], branches[3], ["doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", "doc.CellPermitPart "],
                 "JOIN doc.Project            AS p  ON p.Id = mv.ProjectId\n", "\n  AND mv.IsArchived = 0", "\n  AND mv.IsArchived = 1");
         }
+    }
+
+    /// <summary>
+    /// The one join that is written otherwise: the archive has no unique key of month and Id, so the month of the table is given as a range of itself, with a
+    /// comment. The rows are the same; the price of a list of documents is held by RptArchivedPermitCellTests. Read here as the live part writes it.
+    /// </summary>
+    private static string WithMonthAsKey(string archived)
+    {
+        const string Range = "ON ti.PeriodKey BETWEEN r.PeriodKey AND r.PeriodKey AND ti.Id";
+        const string Comment = "-- The month as a range, the same rows.";
+        var from = archived.IndexOf(Comment, StringComparison.Ordinal);
+        var join = archived.IndexOf("JOIN arc.TableInstance ", StringComparison.Ordinal);
+        Assert.True(from >= 0 && join > from && archived.IndexOf(Range, join, StringComparison.Ordinal) > join, $"Once, with its comment: {Range}");
+        Assert.All(archived[from..join].Split('\n', StringSplitOptions.RemoveEmptyEntries), line => Assert.StartsWith("--", line, StringComparison.Ordinal));
+        return (archived[..from] + archived[join..]).Replace(Range, "ON ti.PeriodKey = r.PeriodKey AND ti.Id", StringComparison.Ordinal);
     }
 
     private static void AssertRepeats(string hot, string archived, string[] archivedTables)

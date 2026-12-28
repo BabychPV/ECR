@@ -5241,7 +5241,9 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        CASE sp.PartState WHEN 1 THEN N'Valid' WHEN 2 THEN N'OutOfDate' ELSE N'None' END AS PartState
 FROM arc.CellValue          AS cv
 JOIN arc.TableRow           AS r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
-JOIN arc.TableInstance      AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
+-- The month as a range, the same rows. The archive has no unique key of month and Id: with "=" the server took the month off its estimate once more at this
+-- join, expected one row of the archive, and so gave a permit to every row of the month before it looked which documents a list asks for.
+JOIN arc.TableInstance      AS ti ON ti.PeriodKey BETWEEN r.PeriodKey AND r.PeriodKey AND ti.Id = r.TableInstanceId
 JOIN doc.Document           AS d  ON d.Id = ti.DocumentId
 JOIN doc.Project            AS p  ON p.Id = d.ProjectId
 LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
@@ -5309,8 +5311,8 @@ OUTER APPLY (SELECT MIN(own.PeriodKey) AS MonthKey
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
 -- The same permit in the archive, looked for by the keys of 12-archive-tables.sql: the row's own month, then the months of the year from the last one back
 -- until one has a permit. A report costs what it shows, not what the archive holds. Worked out for the whole archive at once (F249), it grew with every
--- archived year, and a report of a list of documents worked it out anew for each shown row (E09). The keys are named (FORCESEEK): left to choose, the server
--- read 21,700 rows of the archive for a hundred shown and for a thousand alike when a list of documents was asked for.
+-- archived year, and a report of a list of documents worked it out anew for each shown row (E09). The keys are named (FORCESEEK):
+-- the steps of a row are the same on every server.
 OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
                FROM arc.CellValue AS oc WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
               WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL
@@ -5639,8 +5641,8 @@ OUTER APPLY (SELECT MIN(own.PeriodKey) AS MonthKey
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
 -- The same permit in the archive, looked for by the keys of 12-archive-tables.sql: the row's own month, then the months of the year from the last one back
 -- until one has a permit. A report costs what it shows, not what the archive holds. Worked out for the whole archive at once (F249), it grew with every
--- archived year, and a report of a list of documents worked it out anew for each shown row (E09). The keys are named (FORCESEEK): left to choose, the server
--- read 21,700 rows of the archive for a hundred shown and for a thousand alike when a list of documents was asked for.
+-- archived year, and a report of a list of documents worked it out anew for each shown row (E09). The keys are named (FORCESEEK):
+-- the steps of a row are the same on every server.
 OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
                FROM arc.CellValue AS oc WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
               WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL
