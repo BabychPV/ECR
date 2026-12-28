@@ -155,7 +155,8 @@ export function ImportPanel({
       // would decide the changes are already in the document. The result is in «My tasks».
       if (isQueued(result)) {
         setPreview(null);
-        await queryClient.invalidateQueries({ queryKey: ['jobs'] });
+        // F318: neither the message nor the following of the job waits for the list of jobs.
+        void queryClient.invalidateQueries({ queryKey: ['jobs'] });
         showDone(t('import.queued'));
 
         // ⛔ `G1-07`: when the job finishes, the document slices are re-read —

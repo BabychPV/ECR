@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState, type JSX, type ReactNode } from 'react';
+import { Suspense, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { Alert, Badge, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -19,13 +19,14 @@ import {
   ReturnPollMs,
   unarchiveStateKey,
 } from '@/features/projects/archive/unarchiveApi';
-import { projectsQuery } from '@/features/projects/allProjects';
+import { noteProject, projectsQuery } from '@/features/projects/allProjects';
 import { MountedLazyConfirmModal } from '@/features/projects/lazyPeriodsDialogs';
 import { projectTabPath } from '@/features/projects/projectPaths';
 import { useDeleteProject } from '@/features/projects/deleteProject';
 import { PurgeProjectModal } from '@/features/projects/PurgeProjectModal';
 import { DocumentAccessModeRow } from '@/features/projects/DocumentAccessModeRow';
 import { NextYearPanel } from '@/features/projects/NextYearPanel';
+import { NotReadAgain } from '@/features/projects/NotReadAgain';
 import { archiveBlock, calendarYears, deleteAllowed, monthList, type ArchiveBlock } from '@/features/projects/projectYear';
 import { t } from '@/shared/i18n';
 import { can, MeQueryKey, useSession } from '@/shared/session/useSession';
@@ -175,6 +176,31 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
   // H14: stopping a return that runs as a job is asked first.
   const [askingStop, setAskingStop] = useState(false);
 
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+
+  // F318: the button that opened the dialog is off after the answer and cannot take the focus back: then the progress takes it, or the actions.
+  const actions = useRef<HTMLDivElement>(null);
+  const dialogOpen = archiving || unarchiving || cloning;
+  const hadDialog = useRef(false);
+  useEffect(() => {
+    const closed = hadDialog.current && !dialogOpen;
+    hadDialog.current = dialogOpen;
+    if (!closed) return undefined;
+    // After Mantine has tried to give it back (10 ms).
+    const timer = window.setTimeout(() => {
+      const at = document.activeElement;
+      if (at !== null && at !== document.body && at.closest('[role="dialog"]') === null && !at.matches(':disabled')) return;
+      (document.querySelector<HTMLElement>('[data-unarchive-return]') ?? actions.current)?.focus({ preventScroll: true });
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [dialogOpen]);
+
   const refresh = async (): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey });
     await queryClient.invalidateQueries({ queryKey: ['periods', projectId] });
@@ -200,9 +226,11 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
   const archive = useMutation({
     mutationFn: () => apiFetch(`/api/v1/projects/${String(projectId)}/archive`, { method: 'POST' }),
     onSuccess: async () => {
-      await refresh();
+      // F318: closed on the answer; the page says "archived" from it, so nobody archives a second time while it is read again.
+      noteProject(queryClient, projectId, { status: 'Archived' });
       setArchiving(false);
       showDone(t('periods.archived'));
+      await refresh();
     },
     onError: showApiError,
   });
@@ -217,11 +245,13 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
     onSuccess: async (result) => {
       // ⚠ fx-activate-after-clone: грант Manage на НОВИЙ проєкт приходить лише з /me; staleTime профілю 30 с (#1157) без цього лишав
       // вкладку Lifecycle клону з вимкненою Activate («немає права»).
-      await queryClient.invalidateQueries({ queryKey: MeQueryKey });
-      await refresh();
+      // F318: the dialog is closed at once, the button of the page is busy until the clone can be opened.
       setCloning(false);
       setCloneCode('');
       showDone(t('periods.cloned'));
+      await Promise.all([queryClient.invalidateQueries({ queryKey: MeQueryKey }), refresh()]);
+      // Whoever has left the page meanwhile is not taken away from where he is.
+      if (!shown.current) return;
       void navigate(projectTabPath(result.projectId, 'templates'));
     },
     onError: showApiError,
@@ -307,8 +337,12 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
             count: documents,
           }));
 
+  // F318: a reading after an action that failed. The layout says it about the list of projects.
+  const stale = [calendar, unarchiveState].find((query) => query.isRefetchError);
+
   return (
     <>
+      {stale !== undefined && <NotReadAgain error={stale.error} onRetry={() => void refresh()} />}
       {/* ✎ b29 AC-5: видалення проєкту обірвалось — видно всім, хто відкрив проєкт; продовжити може лише носій права. */}
       {project.purgeIncomplete != null && (
         <Alert color="statusError" mb="sm" data-purge-incomplete-banner="">
@@ -343,7 +377,14 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
           if (opened && pending === null) showDone(t('projects.unarchive.done', { code: project.code }));
         }}
       />
-      <div className="ecr-lifecycle" data-project-lifecycle="">
+      <div
+        ref={actions}
+        tabIndex={-1}
+        role="group"
+        aria-label={t('projects.tab.lifecycle')}
+        className="ecr-lifecycle"
+        data-project-lifecycle=""
+      >
         <ActionRow
           id="activate"
           description={t('projects.lifecycle.activate.desc')}
@@ -364,7 +405,13 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
           description={t('projects.lifecycle.clone.desc')}
           reason={noRight}
           button={(describedBy) => (
-            <Button variant="default" disabled={noRight !== null} onClick={() => setCloning(true)} aria-describedby={describedBy}>
+            <Button
+              variant="default"
+              disabled={noRight !== null || clone.isPending}
+              loading={cloningBusy && !cloning}
+              onClick={() => setCloning(true)}
+              aria-describedby={describedBy}
+            >
               {t('projects.lifecycle.clone')}
             </Button>
           )}

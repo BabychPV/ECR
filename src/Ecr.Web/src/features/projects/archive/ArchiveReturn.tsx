@@ -44,7 +44,7 @@ export function ArchiveReturn({
   }
 
   return (
-    <Alert color="statusInfo" variant="light" mb="sm" title={t('projects.unarchiveReturn.running')} data-unarchive-return={current.state}>
+    <Alert color="statusInfo" variant="light" mb="sm" title={t('projects.unarchiveReturn.running')} tabIndex={-1} data-unarchive-return={current.state}>
       <Progress color="var(--ecr-accent)" value={current.percent} mb="xs" aria-label={t('projects.unarchiveReturn.running')} />
       {current.message != null && <Text size="sm">{current.message}</Text>}
       <Text size="sm" c="dimmed">
