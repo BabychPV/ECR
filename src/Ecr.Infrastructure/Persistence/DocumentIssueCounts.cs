@@ -126,12 +126,14 @@ internal static class DocumentIssueCounts
           AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState a
                           WHERE a.DocumentId = k.d AND a.PeriodKey = k.p AND a.SheetCopyId IS NULL AND a.Status <> @issueApproved);
 
-        -- Its counts are at the start of its text: only the start is read, once.
+        -- Its counts are at the start of its text: only the start is read, once. It is kept up to the counts and 200 characters more (the run and the
+        -- source stand in the first 200): with all 4,000 each check filled a page of its own, 14 pages to write it where 4 read it.
         DECLARE @heads TABLE (d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, head nvarchar(4000) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (d, p));
         INSERT INTO @heads (d, p, id, head)
-        SELECT c.d, c.p, c.id, CAST(v.MessagesJson AS nvarchar(4000))
+        SELECT c.d, c.p, c.id, LEFT(t.head, CHARINDEX(N',' + @issueRowsMarker, t.head) + 200)
         FROM @checks c
         JOIN wf.ValidationResult v ON v.Id = c.id
+        CROSS APPLY (SELECT CAST(v.MessagesJson AS nvarchar(4000)) COLLATE DATABASE_DEFAULT AS head) t
         WHERE c.found > 0 OR @issueSources <> N'[]';
         DECLARE @saved TABLE (
             d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, counts nvarchar(4000) COLLATE DATABASE_DEFAULT NULL,
