@@ -78,10 +78,11 @@ public sealed partial class YearLayoutYearModesApiTests
     /// <param name="state">What happened after the run.</param>
     /// <param name="wrongEstimate">The server is told that the tables are empty.</param>
     /// <param name="asked">The month that is asked, 0 - January.</param>
-    /// <param name="longJournal">The server is told that the journal holds a million entries: it expects many edits of the document.</param>
+    /// <param name="journal">What the server knows of the journal: 0 - what it knew before the edits, 1 - all edits, counted; 2 - that, and a million entries.</param>
     [Theory]
     [InlineData(Edited, false, 0)]
-    [InlineData(Edited, false, 0, true)]
+    [InlineData(Edited, false, 0, 1)]
+    [InlineData(Edited, false, 0, 2)]
     [InlineData(Edited, true, 0)]
     [InlineData(RegistriesChanged, false, 0)]
     [InlineData(RegistriesChanged, true, 0)]
@@ -92,7 +93,7 @@ public sealed partial class YearLayoutYearModesApiTests
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "perf-validation-of-a-year")]
-    public Task Questions_about_freshness_read_few_pages_whatever_the_server_estimates(string state, bool wrongEstimate, int asked, bool longJournal = false)
+    public Task Questions_about_freshness_read_few_pages_whatever_the_server_estimates(string state, bool wrongEstimate, int asked, int journal = 0)
         => WithCommandsAsync(state, async (month, year) =>
         {
             // Registries changed: January, which keeps the numbers of the year, asks about itself alone; February asks for the state of the two, once. It was
@@ -105,7 +106,12 @@ public sealed partial class YearLayoutYearModesApiTests
             {
                 await AddOtherTablesAsync(other).ConfigureAwait(false);
                 await EstimatesAsync(wrongEstimate ? "UPDATE STATISTICS {0} WITH ROWCOUNT = 1, PAGECOUNT = 1;" : null).ConfigureAwait(false);
-                if (longJournal)
+                if (journal > 0)
+                {
+                    await EstimatesAsync("UPDATE STATISTICS {0} WITH FULLSCAN;", "aud.CellChange").ConfigureAwait(false);
+                }
+
+                if (journal > 1)
                 {
                     await EstimatesAsync("UPDATE STATISTICS {0} WITH ROWCOUNT = 1000000, PAGECOUNT = 20000;", "aud.CellChange").ConfigureAwait(false);
                 }
@@ -125,7 +131,7 @@ public sealed partial class YearLayoutYearModesApiTests
                     await EstimatesAsync("DBCC UPDATEUSAGE (0, '{0}') WITH COUNT_ROWS, NO_INFOMSGS;").ConfigureAwait(false);
                 }
 
-                if (longJournal)
+                if (journal > 1)
                 {
                     await EstimatesAsync("DBCC UPDATEUSAGE (0, '{0}') WITH COUNT_ROWS, NO_INFOMSGS;", "aud.CellChange").ConfigureAwait(false);
                 }
