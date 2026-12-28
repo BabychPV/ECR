@@ -21,14 +21,16 @@
 | Роль | Що має за замовчуванням |
 |---|---|
 | `SystemAdministrator` | усі безпечні права (`%`) **і одинадцять небезпечних прав керування** (рішення людини 2026-10-11, 2026-10-12 і 2026-11-30, секція сіду `FP:sysadmin-rights`): `Security.ManageUsers`, `Security.ManageRoles`, `Security.Simulate`, `Integration.Manage`, `System.ManageNotifications`, `System.RunJob`, `Report.ViewCampaign`, `Calculation.Publish`, `Period.Reopen`, `Document.ChangeKey`, `Document.AdministerAll`. **Не** має лише `ReportDataset.PreviewData` (перегляд значень звітного набору) |
-| `TemplateAdministrator` | `Template.*`, `Registry.View`, `Calculation.View`, `Document.View`, `System.ViewHealth` |
-| `PeriodAdministrator` | `Period.*` (крім небезпечного `Period.Reopen`), `Project.Manage`, `Document.View`, `System.ViewHealth` |
-| `DataEntry` | `Document.View/Create/Import/Export/Submit`, `Template.View`, `Registry.View`, `Calculation.View` |
-| `Approver` | `Document.View/Export/Reopen`, `Registry.View`, `Calculation.View`, `Report.ViewRegulatory` |
-| `Viewer` | `Document.View`, `Registry.View`, `Calculation.View`, `Report.ViewRegulatory` |
-| `Auditor` | `Document.View`, `Registry.View`, `Calculation.View`, `Template.View`, `Integration.View`, `Report.ViewRegulatory`, `Security.ViewAudit`, `System.ViewHealth` |
+| `TemplateAdministrator` | `Template.*`, `Permit.EditType/PublishType`, `Registry.View`, `Calculation.View`, `GasComposition.View`, `Document.View/Discuss`, `System.ViewHealth` |
+| `PeriodAdministrator` | `Period.*` (крім небезпечного `Period.Reopen`), `Project.Manage`, `Document.View/Discuss`, `System.ViewHealth` |
+| `DataEntry` | `Document.View/Create/Import/Export/Submit/Discuss`, `Template.View`, `Registry.View`, `Calculation.View`, `GasComposition.View` |
+| `Approver` | `Document.View/Export/Reopen/Discuss`, `Registry.View`, `Calculation.View`, `GasComposition.View`, `Report.ViewRegulatory` |
+| `Viewer` | `Document.View/Discuss`, `Registry.View`, `Calculation.View`, `GasComposition.View`, `Report.ViewRegulatory` |
+| `Auditor` | `Document.View/ViewAll/Discuss`, `Registry.View`, `Calculation.View`, `GasComposition.View`, `Template.View`, `Integration.View`, `Report.ViewRegulatory`, `Security.ViewAudit`, `System.ViewHealth` |
 | `ReportViewer` | `Report.ViewRegulatory` (секція `SEC:RPT` сіду). Без ресурсного гранта Read на проєкт не бачить нічого. Стартова сторінка — пояснення, що звіти відкриваються в SSRS (без `Document.View` перелік документів недоступний); перелік проєктів для вибору (`GET /api/v1/projects`) віддається і за `Report.ViewRegulatory` (FP-1) |
 | `RegistryDeleter` | ✎ 29.11 (P-1129-REGDEL-ROLE): «Видалення довідників» — `Registry.Delete`, `Registry.View` (секція `REG:delete-role` у `00-prelude.sql`). Архівує, повертає з архіву й остаточно видаляє невикористаний довідник (Configure → Registries → довідник → «Archive and delete»). `Registry.EditDefinition` не має: опис довідника не змінює. Адміністратор видає роль будь-якому користувачу на `/admin/users` |
+| `DocumentSupervisor` | `Document.View/ViewAll/ApproveAny/Export/Reopen/Discuss`, `Registry.View` |
+| `DocumentDeputy` | `Document.View/ViewAll/ActAsDeputy/ApproveAny/Import/Export/Reopen/Discuss`, `Registry.View` |
 | `BootstrapAdministrator` | лише `Security.ManageUsers`, `Security.ManageRoles` |
 
 ⛔ Шаблонні роздачі сіду фільтруються `WHERE p.IsDangerous = 0` у самому `MERGE`.
@@ -86,20 +88,29 @@ Known limitations (не цього циклу): (а) заборона, дода�
 | `Template.View` | | перегляд шаблонів і версій | TemplateAdm, DataEntry, Auditor, SysAdm |
 | `Template.Edit` | | редагування шаблонів, екран `/admin/templates` | TemplateAdm, SysAdm |
 | `Template.Publish` | | публікація версії шаблону | TemplateAdm, SysAdm |
-| `Registry.View` | | довідники, `/admin/registries`; потрібне для вибору запису довідника (Lookup) у шапці/комірці - PeriodAdm і BootstrapAdm його не мають за задумом (`D-454`), кому треба - видається View/DataEntry | TemplateAdm, DataEntry, Approver, Viewer, Auditor, SysAdm |
+| `Registry.View` | | довідники, `/admin/registries`; потрібне для вибору запису довідника (Lookup) у шапці/комірці - PeriodAdm і BootstrapAdm його не мають за задумом (`D-454`), кому треба - видається View/DataEntry | TemplateAdm, DataEntry, Approver, Viewer, Auditor, RegistryDeleter, DocumentSupervisor, DocumentDeputy, SysAdm |
 | `Registry.EditData` | | записи довідників | SysAdm |
 | `Registry.EditDefinition` | | структура довідника (конструктор) | SysAdm |
 | `Registry.Publish` | | публікація довідника | SysAdm |
 | `Registry.Delete` | | ✎ 29.11: архів (зворотний) і остаточне видалення невикористаного архівованого довідника — набраний код і причина, події `RegistryArchived`/`RegistryRestored`/`RegistryDeleted` у журналі безпеки; глобальне | RegistryDeleter, SysAdm |
-| `Document.View` | | перегляд документів | TemplateAdm, PeriodAdm, DataEntry, Approver, Viewer, Auditor, SysAdm |
+| `Document.View` | | перегляд документів | TemplateAdm, PeriodAdm, DataEntry, Approver, Viewer, Auditor, DocumentSupervisor, DocumentDeputy, SysAdm |
 | `Document.Create` | | створення документа | DataEntry, SysAdm |
 | `Document.Delete` | | видалення документа | SysAdm |
-| `Document.Import` / `Document.Export` | | імпорт / експорт Excel; експорт (xlsx/CSV/JSON) включає **поля шапки** документа з підписами (A2-12). Окремого рівня доступу до поля шапки немає — шапка вивантажується за тим самим правилом, що й сам документ (видимість документа, перевірка до постановки задачі); приховування на рівні поля, як для колонок, неможливе | DataEntry (обидва), Approver (Export), SysAdm |
-| `Document.Reopen` | | повторне відкриття поданого | Approver, SysAdm |
+| `Document.Import` / `Document.Export` | | імпорт / експорт Excel; експорт (xlsx/CSV/JSON) включає **поля шапки** документа з підписами (A2-12). Окремого рівня доступу до поля шапки немає — шапка вивантажується за тим самим правилом, що й сам документ (видимість документа, перевірка до постановки задачі); приховування на рівні поля, як для колонок, неможливе | DataEntry (обидва), Approver і DocumentSupervisor (Export), DocumentDeputy (обидва), SysAdm |
+| `Document.Reopen` | | повторне відкриття поданого | Approver, DocumentSupervisor, DocumentDeputy, SysAdm |
 | `Document.Submit` | | подання (і відкликання автором) аркуша на погодження для рівня гранта `Write` (`D-285`, варіант B′): подати можна з рівнем `Submit` і вище АБО з рівнем `Write` разом із цим правом; сам `Write` подання не дає, а право без рівня `Write` нічого не підіймає. Проєктне; **не** звужується областю аркуша/періоду. Заборона (`IsDeny`) на проєкт/аркуш/таблицю/колонку перемагає | DataEntry, SysAdm |
 | `Document.ChangeKey` | так | зміна бізнес-ключа (номера справи) документа | SysAdm |
 | `Document.AdministerAll` | так | адміністратор усіх документів у режимі власника (`P-1130-ADMIN-ALL`) | SysAdm |
+| `Document.ViewAll` | | усі документи проєкту в режимі власника | Auditor, DocumentSupervisor, DocumentDeputy, SysAdm |
+| `Document.ApproveAny` | | затвердження даних будь-якого документа в режимі власника | DocumentSupervisor, DocumentDeputy, SysAdm |
+| `Document.ActAsDeputy` | | заповнення й подання будь-якого документа замість власника | DocumentDeputy, SysAdm |
+| `Document.Discuss` / `Document.DiscussModerate` | | писати в чаті таблиці, яку людина бачить / видаляти чужі повідомлення | Discuss - кожна роль із `Document.View`; DiscussModerate - SysAdm |
+| `Document.OverrideFormula` | | заміна розрахованого числа (формула, PI) введеним | SysAdm |
+| `Document.RowLock` | | блокування й розблокування рядків документа | SysAdm |
 | `Project.Manage` | | проєкти | PeriodAdm, SysAdm |
+| `Project.Unarchive` / `Project.DeleteWithData` | | повернення проєкту з архіву / видалення проєкту з усіма даними | SysAdm |
+| `Permit.EditType` / `Permit.PublishType` | | зміна й публікація типів дозволів | TemplateAdm, SysAdm |
+| `GasComposition.View` / `GasComposition.Edit` | | перегляд / зміна складу газів | View - TemplateAdm, DataEntry, Approver, Viewer, Auditor, SysAdm; Edit - SysAdm |
 | `Period.Configure` | | календар періодів, `/admin/periods` | PeriodAdm, SysAdm |
 | `Period.Reopen` | так | повторне відкриття закритого періоду | SysAdm |
 | `Calculation.View` | | методики, одиниці (`/admin/methodologies`, `/admin/units`) | TemplateAdm, DataEntry, Approver, Viewer, Auditor, SysAdm |
@@ -107,6 +118,9 @@ Known limitations (не цього циклу): (а) заборона, дода�
 | `Calculation.ManageRequiredInputs` | | обов'язкові входи | SysAdm |
 | `Calculation.Recalculate` | | проєктний/масовий перерахунок (перерахунок СВОГО документа кнопкою «Recalculate» — за читанням, `Document.View` + видимість документа). Виконавець без `Calculation.Recalculate` ставить перерахунок документа без витіснення: повторні запити зливаються з наявною задачею; витіснення доступне лише власникам `Calculation.Recalculate`. Частота — дві межі разом (однаково для власників `Calculation.Recalculate`): 6 запитів на хвилину на пару «користувач + документ» (`Security:RateLimit:RecalculatePermitPerMinute`) і 30 на хвилину на користувача для всіх документів разом (`Security:RateLimit:RecalculateUserPermitPerMinute`, мінімум 1); понад будь-яку з них — `429`. Запит, відхилений `4xx` (`403`/`404`/`422`), обидві межі не витрачає; `5xx` і скасований клієнтом запит — витрачають (робота могла вже статися). Відмова межі пари повертає дозвіл користувацької межі. | SysAdm |
 | `Calculation.Publish` | так | публікація версії методики | SysAdm |
+| `Calculation.ManageSourceBinding` | | прив'язки документа до документів-джерел | SysAdm |
+| `Calculation.RecalculateApprovedDependents` | | перерахунок і затверджених залежних документів | SysAdm |
+| `Calculation.ReopenSubjectPeriod` | | повернення затвердженого місяця потоку розрахунку в роботу | SysAdm |
 | `Report.ViewRegulatory` | | перелік проєктів без `Document.View`; екран зрізів прибрано 2026-11-24 (`D-609`), звіти будує SSRS | Approver, Viewer, ReportViewer, Auditor, SysAdm |
 | `Report.ViewCampaign` | так | огляд кампанії `/admin/campaign`: усі проєкти періоду без меж грантів | SysAdm |
 | `ReportDataset.PreviewData` | так | перегляд значень звітного набору | — |

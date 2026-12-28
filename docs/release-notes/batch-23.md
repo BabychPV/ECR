@@ -24,7 +24,7 @@
      JOIN calc.CalculationRun AS n ON n.DocumentId = a.DocumentId AND n.PeriodKey = a.PeriodKey AND n.[Status] = 'Current'
      JOIN calc.CalculationResult AS r ON r.CalculationRunId = n.Id AND r.PeriodKey = n.PeriodKey AND r.DocumentId = n.DocumentId AND r.OutputCode = b.OutputCode
      JOIN calc.MethodologyVersion AS v ON v.Id = r.MethodologyVersionId AND v.MethodologyId = b.MethodologyId
-     JOIN doc.TableInstance AS i ON i.Id = r.TableInstanceId AND i.TableDefId = t.Id
+     JOIN doc.TableInstance AS i ON i.Id = r.TableInstanceId AND i.TableDefId = t.Id AND EXISTS (SELECT i.SheetCopyId INTERSECT SELECT a.SheetCopyId)
      JOIN uom.Unit AS ru ON ru.Id = r.UnitId
      JOIN uom.Unit AS cu ON cu.Id = c.UnitId AND cu.Id <> ru.Id AND cu.DimensionId = ru.DimensionId
     WHERE a.[Status] = 2
