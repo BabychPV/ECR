@@ -42,6 +42,8 @@ public sealed partial class CrossSheetFormulaRecalculationTests
 
         if (step == "submit")
         {
+            // The job of the edit may still be open, and while it is the submission is refused.
+            await DocumentRecalculationWait.UntilSettledAsync(app, s.Document.DocumentId, s.PeriodKey).ConfigureAwait(true);
             var (status, body) = await SubmitAsync(client, s, c.SheetDefId).ConfigureAwait(true);
             Assert.True(status == HttpStatusCode.NoContent, $"The submission: {(int)status} {body}\n{app.ErrorsText}");
         }

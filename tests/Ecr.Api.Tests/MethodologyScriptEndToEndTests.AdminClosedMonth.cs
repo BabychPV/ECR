@@ -193,6 +193,7 @@ public sealed partial class MethodologyScriptEndToEndTests
     /// its end (calc-status activeJobs: it also lists the debounced per-period cascade jobs of the Quartz queue, whose rows
     /// carry the target in the job id, not in TargetKey) and by the job rows of the document. A publish leaves its parts to the dispatcher
     /// of <c>itg.RecalcOutbox</c>: they are read before the jobs, so a part that becomes a job meanwhile is seen as one of the two.
+    /// Only a publication of a methodology that writes to a table of this template: one of a test before may wait for minutes, and it is not of this document.
     /// </summary>
     private static async Task DrainDocumentJobsAsync(EcrApiFactory app, HttpClient reader, Stand s)
     {
@@ -202,12 +203,21 @@ public sealed partial class MethodologyScriptEndToEndTests
         while (true)
         {
             await using var db = s.Builder.CreateContext();
-            var parts = await db.RecalcOutbox.AsNoTracking()
-                .Where(i => i.DispatchedAt == null
-                            && (i.Kind == RecalcIntents.MethodologyPublished // Not divided into documents yet: it may hold this one.
-                                || (i.Kind == RecalcIntents.MethodologyDocument && i.DedupKey.StartsWith(partPrefix))))
-                .Select(i => "intent " + i.DedupKey)
+            var publications = await db.MethodologyVersions.AsNoTracking()
+                .Where(v => db.CalculationBindings.Any(b => b.MethodologyId == v.MethodologyId
+                    && db.TableDefs.Any(t => t.Id == b.TableDefId
+                        && db.SheetDefs.Any(d => d.Id == t.SheetDefId && d.TemplateVersionId == s.Document.TemplateVersionId))))
+                .Select(v => "version" + v.Id.ToString())
                 .ToListAsync().ConfigureAwait(false);
+            var waiting = await db.RecalcOutbox.AsNoTracking()
+                .Where(i => i.DispatchedAt == null
+                            && ((i.Kind == RecalcIntents.MethodologyPublished && publications.Contains(i.DedupKey)) // Not divided into documents yet.
+                                || (i.Kind == RecalcIntents.MethodologyDocument && i.DedupKey.StartsWith(partPrefix))))
+                .Select(i => new { i.DedupKey, i.Attempts, i.AvailableAt, i.ClaimedUntil, i.LastError })
+                .ToListAsync().ConfigureAwait(false);
+            var parts = waiting.ConvertAll(i => string.Create(
+                CultureInfo.InvariantCulture,
+                $"intent {i.DedupKey} (attempts {i.Attempts}, due {i.AvailableAt:O}, claimed until {i.ClaimedUntil:O}, error {i.LastError})"));
             var status = await JsonAsync(
                 await reader.GetAsync(new Uri(
                     $"/api/v1/documents/{s.Document.DocumentId}/calc-status?periodKey={s.PeriodKey}", UriKind.Relative)).ConfigureAwait(false),

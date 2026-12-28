@@ -7,6 +7,7 @@ using Ecr.Application.Projects.Archive;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
@@ -51,7 +52,14 @@ public sealed class ProjectArchiveSettingsApiTests(SqlServerFixture sql)
         var plain = await ArrangeUserAsync("Security.ManageUsers", "Document.View");
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         using var baseApp = new EcrApiFactory(sql);
-        using var app = baseApp.WithWebHostBuilder(b => b.ConfigureTestServices(services => services.AddSingleton(jobs)));
+        using var app = baseApp.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+        {
+            services.AddSingleton(jobs);
+
+            // The dispatcher takes whatever intents the tests before have left in the database: its calls are not those of this request.
+            services.Remove(services.Single(d =>
+                d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService) && d.ImplementationType == typeof(RecalcOutboxService)));
+        }));
         var client = await SignInAsync(app, baseApp, manager.UserName);
         var other = await SignInAsync(app, baseApp, plain.UserName);
 
