@@ -87,7 +87,7 @@ If, when you save, it turns out that another user has already changed the cell, 
 4. An error blocks submitting the sheet. A warning does not (you can confirm it when you submit).
 5. If there are no issues, the system reports: “The check found no errors”.
 
-The number of issues is also visible in the status line and in the list of documents (the “Errors” column). It is the same number everywhere.
+The number of issues is also visible in the status line and in the list of documents (the “Errors” column). It is the same number everywhere. When there are only notes that are not counted, the button in the head of the document says “Issues: notes only”.
 
 ## 4.10. Recalculating methodology results
 
