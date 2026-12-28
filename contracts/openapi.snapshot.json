@@ -2139,6 +2139,11 @@
             },
             "type": "array"
           },
+          "returnedNotNamed": {
+            "description": "How many of the returned ones the reader does not see: counted here and in the total, named nowhere.",
+            "format": "int32",
+            "type": "integer"
+          },
           "returnedTotal": {
             "description": "Повернутих на доопрацювання аркушів×періодів усього (подавали, нині чернетка чи відхилено).",
             "format": "int32",
@@ -2158,6 +2163,11 @@
           },
           "submittedNotApprovedTotal": {
             "description": "Поданих, але не погоджених усього.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "submittedNotNamed": {
+            "description": "The same among the submitted, not approved ones.",
             "format": "int32",
             "type": "integer"
           },
@@ -2203,7 +2213,9 @@
           "recalculationsActive",
           "streamSyncsActive",
           "waivers",
-          "canWaive"
+          "canWaive",
+          "returnedNotNamed",
+          "submittedNotNamed"
         ],
         "type": "object"
       },

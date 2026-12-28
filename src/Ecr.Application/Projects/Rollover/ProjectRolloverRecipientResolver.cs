@@ -1,7 +1,6 @@
 // src/Ecr.Application/Projects/Rollover/ProjectRolloverRecipientResolver.cs
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
-using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Projects.Rollover;
 
@@ -158,17 +157,7 @@ public sealed class ProjectRolloverRecipientResolver(IProjectRolloverRecipientSt
         }
 
         var profile = await ProfileAsync(access, userId, ct).ConfigureAwait(false);
-        var documents = sheets.Select(s => s.DocumentId).Distinct().ToList();
-        var decisions = await access.CanReadDocumentsAsync(profile, documents, ct).ConfigureAwait(false);
-        var seen = documents.Where(d => decisions.TryGetValue(d, out var decision) && decision.IsAllowed).ToList();
-        if (seen.Count == 0)
-        {
-            return [];
-        }
-
-        var scopes = await access.ReadScopesAsync(profile, seen, ct).ConfigureAwait(false);
-        return [.. sheets.Where(s => scopes.TryGetValue(s.DocumentId, out var scope)
-                                     && scope.InPeriod(new PeriodKey(s.PeriodKey)).CanReadSheetCode(s.SheetCode))];
+        return (await Archive.ArchiveSheetsSeen.ReadAsync(access, profile, sheets.Select(s => s.DocumentId), ct).ConfigureAwait(false)).Of(sheets);
     }
 
     private async Task<AccessProfile> ProfileAsync(IAccessDecisionService service, int userId, CancellationToken ct)

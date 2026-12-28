@@ -147,12 +147,18 @@ public sealed class ArchiveReadinessStore(EcrDbContext db) : IArchiveReadinessSt
             return null;
         }
 
-        var included = documentSheetId is not { } sheetId
-                       || await db.Set<DocumentSheet>().AsNoTracking()
-                           .AnyAsync(s => s.Id == sheetId && s.DocumentId == documentId && s.IsIncluded, ct)
-                           .ConfigureAwait(false);
+        if (documentSheetId is not { } sheetId)
+        {
+            return new SheetWaiverTarget(doc.Id, doc.ProjectId, doc.BusinessKey, SheetIncluded: true);
+        }
 
-        return new SheetWaiverTarget(doc.Id, doc.ProjectId, doc.BusinessKey, included);
+        var sheet = await (from s in db.Set<DocumentSheet>().AsNoTracking()
+                           where s.Id == sheetId && s.DocumentId == documentId
+                           join sd in db.Set<Domain.Entities.Configuration.SheetDef>().AsNoTracking() on s.SheetDefId equals sd.Id
+                           select new { s.IsIncluded, sd.Code })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        return new SheetWaiverTarget(doc.Id, doc.ProjectId, doc.BusinessKey, sheet?.IsIncluded == true, sheet?.Code);
     }
 
     /// <inheritdoc />

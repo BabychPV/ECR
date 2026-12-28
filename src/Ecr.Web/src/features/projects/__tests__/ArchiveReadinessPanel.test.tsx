@@ -30,6 +30,9 @@ const pending: ArchivePendingSheet = {
 /** ✎ fx-pending-sheet-dangling-dot: подані-непогоджені рядки, якщо тест їх задає (інакше перелік порожній). */
 let submittedPending: ArchivePendingSheet[] = [];
 
+/** Sheets that hold the year and that the reader doesn't see: returned, submitted. */
+let notNamed: [number, number] = [0, 0];
+
 /** ✎ fx-waivers-sheet-name: перелік зняттів, якщо тест його задає (інакше одне зняття всього документа). */
 let waiverRows: unknown[] | null = null;
 
@@ -53,7 +56,9 @@ function view(): unknown {
       { documentId: 70, documentName: 'DOC-1', count: 3, rejectedCount: 1 },
       { documentId: 90, documentName: 'DOC-9', count: 1, rejectedCount: 0 },
     ],
-    submittedNotApprovedTotal: submittedPending.length,
+    submittedNotApprovedTotal: submittedPending.length + notNamed[1],
+    returnedNotNamed: notNamed[0],
+    submittedNotNamed: notNamed[1],
     submittedNotApproved: submittedPending,
     waivedSheets: 1,
     recalculationsActive: 0,
@@ -127,8 +132,38 @@ function show(): void {
 
 afterEach(() => {
   submittedPending = [];
+  notNamed = [0, 0];
   waiverRows = null;
   vi.unstubAllGlobals();
+});
+
+describe('sheets the reader does not see', () => {
+  it(
+    'are counted in one neutral line, and not once more under the list',
+    async () => {
+      submittedPending = [{ ...pending, documentSheetId: 730, status: 'Submitted' }];
+      notNamed = [1, 2];
+      respond();
+      show();
+
+      expect(await screen.findByText('⟦projects.archiveReadiness.notNamed (count=3)⟧')).toBeTruthy();
+      expect(document.querySelector('[data-archive-ready]')).toBeNull();
+      expect(document.body.textContent).not.toContain('projects.archiveReadiness.more');
+    },
+    Slow,
+  );
+
+  it(
+    'no such sheets - no line',
+    async () => {
+      respond();
+      show();
+
+      await screen.findByText('DOC-1');
+      expect(document.querySelector('[data-archive-not-named]')).toBeNull();
+    },
+    Slow,
+  );
 });
 
 describe('waiverRequest', () => {

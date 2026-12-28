@@ -8851,7 +8851,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   - `POST /projects/{id}/sheet-waivers` — тіло `{ documentId, documentSheetId|null, periodKey|null, reason }` → 201
     `SheetPeriodWaiverView`. Відмови: поданий/погоджений у межах позначки — 409 `err.ECR-PRD-0409.waiverSubmittedOrApproved`;
     діюча позначка вже є — 409 `waiverExists`; заархівований проєкт — 409 `projectArchivedWaiver`; нічого не очікується —
-    422 `err.ECR-REQ-0422.waiverNothingToWaive`; аркуша немає в складі — 422 `waiverSheetNotInDocument`; період поза
+    422 `err.ECR-REQ-0422.waiverNothingToWaive`; аркуша немає в складі — 404 `err.ECR-DOC-0404.sheetNotInDocument`; період поза
     проєктом — 422 `err.ECR-PRD-0422.waiverPeriodNotInProject`; причина порожня/довша за 400 — 422. Журнал
     `aud.StructureChange` (`SheetPeriodWaiver` / `Waive`).
   - `DELETE /projects/{id}/sheet-waivers/{waiverId}` → 204 (повтор — без змін; `Revoke` у журналі); чужа/невідома — 404.
@@ -8865,7 +8865,8 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
     `IArchivedYearCheck`; реалізація — `ArchiveReadinessStore`. ✎ 15.12 (порція 2, P2): `IArchiveReadinessNotifier` —
     `ArchiveReadinessMailNotifier`, листи `project.archive.notReady` (`notifications.projectArchiveNotReady.*`: причини,
     до 20 аркушів «не подано / подано, не погоджено» з посиланнями) і `project.archive.archived` (`notifications.projectArchived.*`);
-    адресати — власник, без нього ролі з `Project.Manage` (перелік переходу року не читається); виклик — у транзакції
+    адресати — власник, без нього ролі з `Project.Manage` (перелік переходу року не читається); у переліку — аркуші, які адресат бачить, решта числом
+    (`…notShown`); виклик — у транзакції
     позначки. Повтор «не готовий» — лише при зміні відбитка причин або через 7 днів: порт `IArchiveNoticeStore`,
     таблиця `sys_ecr.ArchiveNotice` (`ProjectId`, `Kind`, `BlockersHash binary(32)`, `SentAt`; PK `(ProjectId, Kind)`, FK на
     `doc.Project` з каскадом; поза EF, `08-system-tables.sql`; нового `GRANT` немає). HTTP-контракт не змінюється.

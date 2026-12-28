@@ -135,6 +135,9 @@ export function ArchiveReadinessPanel({ projectId, periodKind }: {
 
   const view = readiness.data;
   const canWaive = view.canWaive;
+  // Sheets that hold the year and that this person doesn't see: counted, never named.
+  const notNamed = view.returnedNotNamed + view.submittedNotNamed;
+  const moreSubmitted = view.submittedNotApprovedTotal - view.submittedNotNamed - view.submittedNotApproved.length;
 
   // Submitted but not approved — a flat list (no actions here: only a returned one can be waived).
   const pendingColumns: readonly DataTableColumn<ArchivePendingSheet>[] = [
@@ -232,6 +235,11 @@ export function ArchiveReadinessPanel({ projectId, periodKind }: {
           ))}
         </Stack>
       )}
+      {notNamed > 0 && (
+        <Text size="sm" data-archive-not-named={String(notNamed)}>
+          {t('projects.archiveReadiness.notNamed', { count: notNamed })}
+        </Text>
+      )}
       <Text size="xs" c="dimmed" data-archive-automark={view.autoMarkEnabled ? 'on' : 'off'}>
         {view.autoMarkEnabled ? t('projects.archiveReadiness.autoMarkOn') : t('projects.archiveReadiness.autoMarkOff')}
       </Text>
@@ -244,11 +252,9 @@ export function ArchiveReadinessPanel({ projectId, periodKind }: {
             rows={view.submittedNotApproved}
             rowKey={pendingKey}
           />
-          {view.submittedNotApprovedTotal > view.submittedNotApproved.length && (
+          {moreSubmitted > 0 && (
             <Text size="xs" c="dimmed">
-              {t('projects.archiveReadiness.more', {
-                count: view.submittedNotApprovedTotal - view.submittedNotApproved.length,
-              })}
+              {t('projects.archiveReadiness.more', { count: moreSubmitted })}
             </Text>
           )}
         </Stack>
