@@ -106,8 +106,8 @@ public sealed class B25ReaderBoundsQueryShapeTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// G01-C5: for a reader with limits the command names no index, and yet the server looks only at the document asked about. Green from the
-    /// start: a guard, so that the late edits of others never come into the price of a card.
+    /// G01-C5: for a reader with limits the server looks only at the document asked about: the late edits of others never come into the price
+    /// of a card. A page of several documents: <see cref="DocumentCardJournalIndexTests"/>.
     /// </summary>
     [Fact]
     [Trait("Finding", "G01-C5")]
