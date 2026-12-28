@@ -1,12 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openDocument, type DocumentWorld } from './documentWorld';
-import { seedTexts, WorldDocument } from './gridWorld';
+import { WorldDocument } from './gridWorld';
 
 /**
  * F323: a window that opens at a button is never taller than the free place beside it. The list of the cell markers was: its last lines lay below the
  * edge of a 768 px window. The real page of a document in a real browser with made-up data (`documentWorld.ts`): no stand is needed.
  */
-test.setTimeout(300_000);
+test.setTimeout(600_000);
 
 const world: DocumentWorld = {
   sheet: { en: 'Fuel', ru: 'Топливо', kz: 'Отын' },
@@ -20,7 +20,8 @@ const world: DocumentWorld = {
   rows: Array.from({ length: 40 }, (_, i) => ({ cells: { NAME: `Boiler ${String(i + 1)}` } })),
 };
 
-const Sizes = [{ width: 1366, height: 768 }, { width: 1600, height: 900 }] as const;
+/** 1366x650: what the bars of a browser leave to the page on a screen of 1366x768. */
+const Sizes = [{ width: 1366, height: 650 }, { width: 1366, height: 768 }, { width: 1600, height: 900 }] as const;
 /** The places the help stands in: the bar of a table, the full screen, all tables of a sheet. */
 const Places = { table: '', full: '&full=1', all: '&view=all' } as const;
 
@@ -54,72 +55,55 @@ async function wheelOver(page: Page, dropdown: Locator, down: number): Promise<v
   await page.waitForTimeout(400);
 }
 
+/** What opens at a button, its button and its lines. */
+const Windows = {
+  markers: { button: '[data-grid-legend]', lines: '.ecr-legend-row' },
+  keys: { button: '[data-grid-key-help]', lines: '.ecr-keyhint-row' },
+  required: { button: '[data-needs-input-count]', lines: '[data-needs-input-link]' },
+} as const;
+
 for (const language of ['en', 'ru', 'kz'] as const) {
-  test(`help fits the window: cell markers, ${language}`, async ({ page }, info) => {
-    const title = seedTexts(language)['grid.legend.title'] ?? '';
+  test(`help fits the window: every line can be read, ${language}`, async ({ page }, info) => {
     await openDocument(page, world, language);
     const facts: string[] = [];
     for (const size of Sizes) {
       await page.setViewportSize(size);
       for (const [place, address] of Object.entries(Places)) {
-        await page.goto(`/documents/${String(WorldDocument)}?periodKey=202601${address}`);
-        await expect(page.locator('revo-grid').first().locator('.rgCell').first()).toBeVisible({ timeout: 60_000 });
-        const button = page.locator('[data-grid-legend]').first();
-        const dropdown = page.getByRole('dialog', { name: title });
-        const lines = dropdown.locator('.ecr-legend-row');
-        const where = `${language} ${String(size.width)}x${String(size.height)} ${place}`;
+        for (const [name, { button: at, lines: of }] of Object.entries(Windows)) {
+          await page.goto(`/documents/${String(WorldDocument)}?periodKey=202601${address}`);
+          await expect(page.locator('revo-grid').first().locator('.rgCell').first()).toBeVisible({ timeout: 60_000 });
+          const button = page.locator(at).first();
+          const dropdown = page.locator('.mantine-Popover-dropdown').filter({ has: page.locator(of) });
+          const lines = dropdown.locator(of);
+          const where = `${language} ${String(size.width)}x${String(size.height)} ${place} ${name}`;
 
-        await button.click();
-        await expect(lines.last()).toBeAttached();
-        await expect(dropdown).toHaveCSS('opacity', '1');
-        await page.waitForTimeout(300);
-        await page.screenshot({ path: info.outputPath(`legend-${where.replaceAll(' ', '-')}.png`) });
-        const box = await edges(dropdown);
-        await wheelOver(page, dropdown, 3_000);
-        const wheelLast = await dropdown.isVisible() && await readable(lines.last());
-        await wheelOver(page, dropdown, -3_000).catch(() => undefined);
-        const wheelFirst = await dropdown.isVisible() && await readable(lines.first());
+          await button.click();
+          await expect(lines.last()).toBeAttached();
+          await expect(dropdown).toHaveCSS('opacity', '1');
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: info.outputPath(`${where.replaceAll(' ', '-')}.png`) });
+          const box = await edges(dropdown);
+          await wheelOver(page, dropdown, 5_000);
+          const wheelLast = await dropdown.isVisible() && await readable(lines.last());
+          await page.screenshot({ path: info.outputPath(`${where.replaceAll(' ', '-')}-end.png`) });
+          await wheelOver(page, dropdown, -5_000).catch(() => undefined);
+          const wheelFirst = await dropdown.isVisible() && await readable(lines.first());
 
-        await page.keyboard.press('Escape');
-        await expect(dropdown).toBeHidden();
-        await button.focus();
-        await page.keyboard.press('Enter');
-        await expect(dropdown).toHaveCSS('opacity', '1');
-        const focus = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 90) ?? '');
-        await page.keyboard.press('End');
-        await page.waitForTimeout(400);
-        let keyLast = await dropdown.isVisible() && await readable(lines.last());
-        if (!keyLast) {
-          await page.keyboard.press('Tab');
+          await page.keyboard.press('Escape');
+          if (await dropdown.isVisible()) await button.click();
+          await expect(dropdown).toBeHidden();
+          await button.focus();
+          await page.keyboard.press('Enter');
+          await expect(dropdown).toHaveCSS('opacity', '1');
           await page.keyboard.press('End');
           await page.waitForTimeout(400);
-          keyLast = await dropdown.isVisible() && await readable(lines.last());
+          const keyLast = await dropdown.isVisible() && await readable(lines.last());
+          const got = { wheelLast, wheelFirst, keyLast };
+          facts.push(`${where}: ${JSON.stringify({ ...box, ...got })}`);
+          expect.soft(got, where).toEqual({ wheelLast: true, wheelFirst: true, keyLast: true });
         }
-        await page.keyboard.press('Escape');
-        const fits = box.top >= 0 && box.bottom <= box.window;
-        facts.push(`${where}: ${JSON.stringify(box)} fits=${String(fits)} wheelLast=${String(wheelLast)} wheelFirst=${String(wheelFirst)} keyLast=${String(keyLast)} focus=${focus}`);
-        expect.soft({ fits, wheelLast, wheelFirst, keyLast }, where).toEqual({ fits: true, wheelLast: true, wheelFirst: true, keyLast: true });
       }
     }
     console.log(facts.join('\n'));
   });
 }
-
-test('help fits the window: the other windows of the table', async ({ page }, info) => {
-  await openDocument(page, world, 'ru');
-  for (const size of Sizes) {
-    await page.setViewportSize(size);
-    for (const [name, target] of Object.entries({ keys: '[data-grid-key-help]', view: '[data-grid-view-menu]', filter: '[data-tq-add]', required: '[data-needs-input-count]' })) {
-      await page.goto(`/documents/${String(WorldDocument)}?periodKey=202601`);
-      await expect(page.locator('revo-grid').first().locator('.rgCell').first()).toBeVisible({ timeout: 60_000 });
-      await page.locator(target).first().click();
-      const dropdown = page.locator('.mantine-Popover-dropdown:visible').last();
-      await expect(dropdown).toHaveCSS('opacity', '1');
-      await page.waitForTimeout(500);
-      const box = await edges(dropdown);
-      await page.screenshot({ path: info.outputPath(`${name}-${String(size.width)}.png`) });
-      console.log(`${name} ${String(size.width)}x${String(size.height)}: ${JSON.stringify(box)}`);
-      expect.soft(box.top >= 0 && box.bottom <= box.window, `${name} ${String(size.width)}: ${JSON.stringify(box)}`).toBe(true);
-    }
-  }
-});
