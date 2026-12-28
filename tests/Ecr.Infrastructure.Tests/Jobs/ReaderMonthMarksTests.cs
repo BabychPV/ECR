@@ -351,11 +351,16 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
 
         var stepsOfYear = await StepsOfNextEditAsync(year, again.Commands);
         var stepsOfTwo = await StepsOfNextEditAsync(two, againOfTwo.Commands);
-        var (pagesOfYear, pagesOfTwo) = (stepsOfYear.Sum(p => p.Pages), stepsOfTwo.Sum(p => p.Pages));
-        var told = $"Pages by the plans, the same again: 12 months {pagesOfYear}, 2 months {pagesOfTwo}.";
+        // By the month, not by the total: what is read once, whatever the months, would hide the rest or be taken for it.
+        const int MoreMonths = 10;
+        var lookups = (stepsOfYear.Sum(p => p.Lookups) - stepsOfTwo.Sum(p => p.Lookups)) / (double)MoreMonths;
+        var pages = (stepsOfYear.Sum(p => p.Pages) - stepsOfTwo.Sum(p => p.Pages)) / (double)MoreMonths;
+        var told = $"The same again, by the plans: a further month costs {lookups} lookups, {pages} pages.";
         output.WriteLine(told);
         Assert.Contains(stepsOfYear, p => p.Table == "RowChange");
-        Assert.True(pagesOfYear <= pagesOfTwo * 1.5, told + "\n12 months:\n" + string.Join('\n', stepsOfYear) + "\n2 months:\n" + string.Join('\n', stepsOfTwo));
+
+        // One lookup for each of a few tables. The former statement looked up every table of the month and its versions.
+        Assert.True(lookups <= 20 && pages <= 50, told + "\n12 months:\n" + string.Join('\n', stepsOfYear) + "\n2 months:\n" + string.Join('\n', stepsOfTwo));
 
         // The waiting jobs are looked for once, not per month and sheet: by their table alone, the total has room for a small one read twelve times.
         await QueueAsync(many, "Succeeded"); // An empty table has no pages, however often it is read.
