@@ -47,9 +47,35 @@ test('filter row geometry: the counters of Documents stand on one baseline', asy
   if (chip !== undefined && Math.abs(chip.y - strip) < 15) expect(Math.abs(chip.y - strip), chip.text).toBeLessThanOrEqual(0.5);
 });
 
+/** A fresh stand has none of these, and a list without rows hides its row of fields: then the browser gets one row. */
+const OneRow: Readonly<Record<string, object>> = {
+  '/api/v1/permits': {
+    id: 1, number: 'E2E-1', typeCode: 'E2E', typeNameL10n: { en: 'E2E' }, status: 'Draft', location: null, issueDate: null, validFrom: null,
+    validTo: null, actualEnd: null, endsInDays: null, tableCount: 0, rowCount: 0, boundSheetCount: 0, usedInDocumentCount: 0, updatedAt: null,
+    updatedByDisplayName: null,
+  },
+  '/api/v1/sources': {
+    id: 1, code: 'E2E_ENTITY', displayName: 'E2E', entityPath: null, dataSourceId: 1, dataSourceCode: 'E2E', transport: 'PiWebApi', isActive: true,
+    lastRun: null, oldestGap: null, onMissingInSource: 'Ignore', validFromAttribute: null, validToAttribute: null, validToInclusive: false,
+  },
+  '/api/v1/report-datasets': {
+    id: 1, code: 'E2E_SET', name: { en: 'E2E' }, consumer: null, hasDraft: true, isActive: true, publishedAt: null, publishedRevision: null, templates: [],
+  },
+};
+
 test('filter row geometry: the other lists', async ({ page }) => {
   test.setTimeout(240_000);
   await signIn(page);
+  for (const [path, row] of Object.entries(OneRow)) {
+    await page.route((url) => url.pathname === path, async (route) => {
+      const response = await route.fetch();
+      const answer = (await response.json()) as unknown[] | { items: unknown[]; total?: number };
+      const filled = Array.isArray(answer)
+        ? (answer.length === 0 ? [row] : answer)
+        : (answer.items.length === 0 ? { ...answer, items: [row], total: 1 } : answer);
+      await route.fulfill({ response, json: filled });
+    });
+  }
   for (const path of [
     '/admin/audit', '/admin/consistency', '/admin/jobs', '/admin/permits', '/admin/pi-data', '/admin/registries', '/admin/sources',
     '/admin/templates', '/admin/ui-strings', '/admin/units', '/admin/methodologies', '/admin/gas-composition',
@@ -58,7 +84,8 @@ test('filter row geometry: the other lists', async ({ page }) => {
     await page.goto(path);
     await expect(page.getByRole('heading').first(), path).toBeVisible({ timeout: 30_000 });
     // Without a row of fields there is nothing to measure, and the check would pass by saying nothing.
-    await expect(page.locator('[data-filter-row] .mantine-Input-input').first(), `${path}: no row of fields`).toBeVisible({ timeout: 30_000 });
+    const field = page.locator('[data-filter-row] .mantine-Input-input').first();
+    await expect.soft(field, `${path}: no row of fields`).toBeVisible({ timeout: 15_000 });
     for (const width of Widths) {
       await page.setViewportSize({ width, height: 900 });
       await expect.poll(() => unevenFields(page), { message: `${path} ${String(width)}`, timeout: 5_000 }).toEqual([]);
