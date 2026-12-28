@@ -221,11 +221,15 @@ SET @changed += @@ROWCOUNT;
 -- F308: this runs at every start, so it asks for little: once through the parts for the tables that divided numbers lie in. Usually none is of a document with
 -- another version, and nothing more is read. A project once moved "from a month" keeps two versions for good: its parts are gone through once more, and the
 -- period that keeps the number is asked once for a column and month of the project, however many documents it has (it does not depend on them).
+-- Both tables are made always: a statement that names a missing one fails even behind a condition that is not met, and then the application does not start.
 DROP TABLE IF EXISTS #partTable;
 DROP TABLE IF EXISTS #partHome;
+CREATE TABLE #partTable (DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowVersionId int NOT NULL, ProjectId int NOT NULL, TemplateId int NULL);
+CREATE TABLE #partHome (ProjectId int NOT NULL, TemplateId int NULL, PeriodKey int NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL, IsCopy int NOT NULL,
+                        HomeKey int NOT NULL, RowVersionId int NOT NULL, VersionId int NOT NULL);
 
-SELECT x.DocumentId, x.TableDefId, s.TemplateVersionId AS RowVersionId, d.ProjectId, d.TemplateId
-INTO   #partTable
+INSERT INTO #partTable (DocumentId, TableDefId, RowVersionId, ProjectId, TemplateId)
+SELECT x.DocumentId, x.TableDefId, s.TemplateVersionId, d.ProjectId, d.TemplateId
 FROM   (SELECT DISTINCT DocumentId, TableDefId FROM doc.CellPermitPart) AS x
 JOIN   doc.Document AS d   ON d.Id = x.DocumentId
 JOIN   doc.Project AS pr   ON pr.Id = d.ProjectId
@@ -240,9 +244,9 @@ IF EXISTS (SELECT 1 FROM #partTable)
 BEGIN
 
 -- The columns whose parts are not on the version of the period that keeps the number.
+INSERT INTO #partHome (ProjectId, TemplateId, PeriodKey, TableDefId, ColumnDefId, IsCopy, HomeKey, RowVersionId, VersionId)
 SELECT k.ProjectId, k.TemplateId, k.PeriodKey, k.TableDefId, k.ColumnDefId, k.IsCopy, h.PeriodKey AS HomeKey, k.RowVersionId,
        COALESCE(ev.TemplateVersionId, pt.CurrentTemplateVersionId, pr.TemplateVersionId) AS VersionId
-INTO   #partHome
 FROM   (SELECT c.ProjectId, c.TemplateId, p.PeriodKey, p.TableDefId, p.ColumnDefId, IIF(p.SheetCopyId IS NULL, 0, 1) AS IsCopy, c.RowVersionId,
                MIN(p.DocumentId) AS DocumentId, MIN(p.SheetCopyId) AS SheetCopyId
         FROM   doc.CellPermitPart AS p
@@ -261,7 +265,7 @@ WHERE  k.RowVersionId <> COALESCE(ev.TemplateVersionId, pt.CurrentTemplateVersio
 
 END;
 
-IF OBJECT_ID(N'tempdb..#partHome') IS NOT NULL AND EXISTS (SELECT 1 FROM #partHome)
+IF EXISTS (SELECT 1 FROM #partHome)
 BEGIN
 
 WITH c AS (
@@ -340,7 +344,7 @@ JOIN   cfg.HeaderFieldDef AS h  ON h.Id = g.HeaderFieldDefId
 WHERE  h.TemplateVersionId <> COALESCE(pt.CurrentTemplateVersionId, pr.TemplateVersionId);
 
 -- The columns are asked by their former address, so the parts step 3 has moved are not among them.
-IF OBJECT_ID(N'tempdb..#partHome') IS NOT NULL AND EXISTS (SELECT 1 FROM #partHome)
+IF EXISTS (SELECT 1 FROM #partHome)
 INSERT @stale (EntityType, EntityId, PeriodKey, DocumentId, DetailsJson)
 SELECT N'doc.CellPermitPart', p.Id, p.PeriodKey, p.DocumentId,
        CONCAT(N'{"documentId":', p.DocumentId, N',"periodKey":', p.PeriodKey, N',"tableDefId":', p.TableDefId,

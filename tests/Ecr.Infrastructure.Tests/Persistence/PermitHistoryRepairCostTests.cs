@@ -33,6 +33,33 @@ public sealed class PermitHistoryRepairCostTests(ITestOutputHelper output) : IAs
     /// <inheritdoc />
     public Task DisposeAsync() => _database.DisposeAsync();
 
+    /// <summary>
+    /// The application starts whatever there is to repair: on a base without a divided number, with parts on the only version, and with two versions. The section
+    /// takes another way in each, and a failure in any of them is an application that does not start.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task The_repair_runs_on_a_base_without_parts_and_with_them(int versions)
+    {
+        await using var connection = new SqlConnection(_database.ConnectionString);
+        await connection.OpenAsync();
+        var said = new List<string>();
+        connection.InfoMessage += (_, e) => said.Add(e.Message);
+        Assert.Equal(0, await NumberAsync(connection, "SELECT COUNT_BIG(*) FROM doc.CellPermitPart;"));
+        await RunAsync(connection, Repair());
+
+        var document = await new TestDocumentBuilder(_database.ConnectionString).BuildAsync(202601);
+        await RunAsync(connection, World(document, documents: 2, versions, rows: 1));
+        Assert.Equal(2 * 12 * 3 * 2, await NumberAsync(connection, "SELECT COUNT_BIG(*) FROM doc.CellPermitPart;"));
+        await RunAsync(connection, Repair());
+
+        Assert.Equal(2, said.Count(m => m == "permit-history-repair: 0 rows; left unmatched: 0"));
+    }
+
+    private static string Repair()
+        => Assert.Single(SqlBatches.Split(SeedScript.ReadEmbedded()), b => b.Contains("PRINT CONCAT(N'permit-history-repair: '", StringComparison.Ordinal));
+
     /// <summary>One version: once through the parts.</summary>
     /// <remarks>The pages are those over a start without any part, so a second pass is seen with any number of parts.</remarks>
     [Fact]
@@ -64,7 +91,7 @@ public sealed class PermitHistoryRepairCostTests(ITestOutputHelper output) : IAs
         await connection.OpenAsync();
         var said = new List<string>();
         connection.InfoMessage += (_, e) => said.Add(e.Message);
-        var repair = Assert.Single(SqlBatches.Split(SeedScript.ReadEmbedded()), b => b.Contains("PRINT CONCAT(N'permit-history-repair: '", StringComparison.Ordinal));
+        var repair = Repair();
         await SecondRunAsync();
         var (without, _) = await SecondRunAsync();
 
