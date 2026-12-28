@@ -240,7 +240,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     private static readonly int[] MiddleQuarters = [202602, 202603];
 
     /// <summary>The draft quarters 2 and 3 that have the note "calculated from older source data".</summary>
-    private static async Task<List<int>> NotedAsync(TestDocumentBuilder builder, TestDocument document)
+    private async Task<List<int>> NotedAsync(TestDocumentBuilder builder, TestDocument document)
     {
         await using var db = builder.CreateContext();
         var noted = await new Ecr.Infrastructure.Persistence.DocumentSourceIssues(db, SourceDependencyWorld.Graph(db, _graphMemory))
@@ -249,7 +249,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>A project of quarters whose runs recorded the quarters of the source as 01, 04, 07 and 10, as before F231.</summary>
-    private static async Task RecordQuartersAsBeforeAsync(TestDocumentBuilder builder, TestDocument document)
+    private async Task RecordQuartersAsBeforeAsync(TestDocumentBuilder builder, TestDocument document)
     {
         await using (var db = builder.CreateContext())
         {
