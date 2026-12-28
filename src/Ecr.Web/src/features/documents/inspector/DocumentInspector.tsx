@@ -469,6 +469,7 @@ export function DocumentInspector({
         loading={tables.length === 0}
         checked={issues.checked}
         single={single}
+        noted={(issues.noted ?? []).length > 0}
         tab={tab}
         issuesButton={issuesButton}
         onIssues={() => toggle('issues')}
@@ -609,6 +610,7 @@ function InspectorTriggers({
   totals: allTotals,
   checked: allChecked,
   single,
+  noted: allNoted,
   tab,
   issuesButton,
   onIssues,
@@ -619,6 +621,8 @@ function InspectorTriggers({
   totals: IssueTotals;
   checked: boolean;
   single: boolean;
+  /** The panel has lines that no number counts (D-616). */
+  noted: boolean;
   tab: InspectorTab | null;
   issuesButton: RefObject<HTMLButtonElement | null>;
   onIssues: () => void;
@@ -630,7 +634,9 @@ function InspectorTriggers({
   const totals: IssueTotals = loading ? { sheet: 0, document: 0, sheetErrors: 0, documentErrors: 0 } : allTotals;
   const checked = loading ? false : allChecked;
   const tone = totals.document === 0 ? 'gray' : totals.documentErrors > 0 ? 'statusError' : 'statusWarning';
-  const label = triggerLabel(totals, checked, single);
+  // D-616: with such lines only the button says so, never "No issues" over a panel that has something to read.
+  const notesOnly = !loading && allNoted && totals.document === 0;
+  const label = notesOnly ? t('inspector.issues.notesOnly') : triggerLabel(totals, checked, single);
   // ✎ fx-doc-discussion-history-placement: Issues — in the status row, right after the texts; "Discussion · History" — on the
   // "Document header" row, or next to Issues when the document has no such row. Never a row of their own.
   const slot = useHeadSlot('inspector');
@@ -650,13 +656,17 @@ function InspectorTriggers({
       aria-pressed={tab === 'issues'}
       title={
         totals.document === 0 && !checked
-          ? t('inspector.notValidatedTitle')
-          : t('inspector.issues.triggerTitle', { sheet: totals.sheet, document: totals.document })
+          ? [t('inspector.notValidatedTitle'), ...(notesOnly ? [t('inspector.issues.notesOnlyTitle')] : [])].join('. ')
+          : notesOnly
+            ? t('inspector.issues.notesOnlyTitle')
+            : t('inspector.issues.triggerTitle', { sheet: totals.sheet, document: totals.document })
       }
       leftSection={
         <Glyph
           d={
-            totals.document === 0 && checked
+            notesOnly
+              ? 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.5v.5'
+              : totals.document === 0 && checked
               ? 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l3 3 5-6'
               : 'M12 4l9 16H3zM12 10v4M12 17v.5'
           }
@@ -665,6 +675,7 @@ function InspectorTriggers({
       onClick={onIssues}
       data-inspector-issues={totals.document === 0 && !checked ? 'none' : String(totals.document)}
       data-inspector-issues-sheet={totals.sheet}
+      data-inspector-notes={notesOnly || undefined}
     >
       {label}
     </Button>
