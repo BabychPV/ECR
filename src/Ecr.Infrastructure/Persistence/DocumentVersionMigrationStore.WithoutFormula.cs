@@ -40,8 +40,8 @@ public sealed partial class DocumentVersionMigrationStore
     /// document (@documentId).
     /// </summary>
     /// <remarks>
-    /// ⛔ The index of the marks (<c>doc.CellFormulaOverride</c>) is named: left to choose, the server went through all marks of the month for each cell while they
-    /// were few. A seek is not forced: one pass over the month for all cells together stays possible.
+    /// ⛔ The marks (<c>doc.CellFormulaOverride</c>) are sought by the whole key of the cell: left to choose, the server went through all marks of the month for
+    /// each cell while they were few. The name of the index alone is not enough: it then seeks the partition only.
     /// </remarks>
     private const string WithoutFormulaNumbersSql = """
           FROM doc.Document AS d
@@ -61,7 +61,7 @@ public sealed partial class DocumentVersionMigrationStore
          WHERE (@documentId IS NULL OR d.Id = @documentId) AND (@projectId IS NULL OR d.ProjectId = @projectId) AND v.IsCalculated = 1
            AND (@templateId IS NULL OR d.TemplateId = @templateId OR (d.TemplateId IS NULL AND @isPrimary = 1))
            AND k.AllRows = CASE WHEN EXISTS (SELECT 1 FROM @row AS f WHERE f.N = k.N AND f.RowKey = r.RowKey) THEN 0 ELSE 1 END
-           AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o WITH (INDEX (PK_CellFormulaOverride))
+           AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o WITH (FORCESEEK (PK_CellFormulaOverride (PeriodKey, TableRowId, ColumnDefId)))
                             WHERE o.PeriodKey = v.PeriodKey AND o.TableRowId = v.TableRowId AND o.ColumnDefId = v.ColumnDefId)
         """;
 
