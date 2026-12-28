@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Ecr.Application.Permits;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,6 +12,14 @@ namespace Ecr.Infrastructure.Persistence;
 /// The permits are narrowed first (the end, a renewal), so documents are asked only about the few that remain. A cell is found by the index
 /// "period, permit" in the periods of the projects that are still worked on: closed years are not touched. A header value has no index by the
 /// permit: the documents of these projects are looked through once, by the key, and only for the header fields that hold a permit.
+/// <para>
+/// A template of the year layout keeps the permit of a row once, in the first month of the year (<see cref="AnnualPeriodRule.IsKeptOnce"/>): that
+/// cell is the permit of every month, and a cell of the same row in a later month is a leftover nobody reads. A copy of a sheet keeps its months
+/// apart, and a row of it has its own permit: it follows only cells and history of the same copy.
+/// </para>
+/// <para>
+/// A row added after a month was approved counts like the others: it is no part of that month, but the months after it need its permit.
+/// </para>
 /// </remarks>
 public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
 {
@@ -23,6 +32,8 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
 
         var registries = JsonSerializer.Serialize(registryDefIds);
         var projects = JsonSerializer.Serialize(projectIds);
+        var year = (byte)TemplateLayout.YearWithMonthColumns;
+        var (perPeriod, inColumns) = ((byte)TableLayoutKind.PerPeriodInstance, (byte)TableLayoutKind.MonthsInColumns);
         return await db.Database.SqlQuery<PermitTaskRow>(
             $"""
             DECLARE @today date = {today}, @lastEnd date = {lastEnd};
@@ -93,13 +104,17 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                         OR EXISTS (SELECT 1
                                      FROM cfg.TableDef AS t
                                      JOIN @month AS m ON 1 = 1
-                                     JOIN doc.Period AS per ON per.ProjectId = d.ProjectId AND per.PeriodKey = m.PeriodKey AND per.PeriodEnd >= u.LastDay
+                                     JOIN doc.Period AS per ON per.ProjectId = d.ProjectId AND per.PeriodKey = m.PeriodKey
                                      JOIN doc.TableInstance AS ti ON ti.PeriodKey = m.PeriodKey AND ti.DocumentId = s.DocumentId
                                       AND ISNULL(ti.SheetCopyId, 0) = ISNULL(s.SheetCopyId, 0)
                                      JOIN cfg.TableDef AS t2 ON t2.Id = ti.TableDefId AND t2.Code = t.Code
                                      JOIN doc.TableRow AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.RowKey = s.RowKey
                                       AND r.IsDeleted = 0
-                                    WHERE t.Id = s.TableDefId));
+                                     JOIN cfg.SheetDef AS sh ON sh.Id = t2.SheetDefId
+                                     JOIN cfg.TemplateVersion AS v ON v.Id = sh.TemplateVersionId
+                                    WHERE t.Id = s.TableDefId
+                                      AND (per.PeriodEnd >= u.LastDay
+                                           OR (v.Layout = {year} AND ti.SheetCopyId IS NULL AND t2.LayoutKind IN ({perPeriod}, {inColumns})))));
             END;
 
             SELECT TOP ({take}) CAST(u.Id AS bigint) AS Id, u.RegistryDefId, u.Number, u.EndsOn
@@ -118,7 +133,14 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                      JOIN doc.Period AS per ON per.ProjectId = d.ProjectId AND per.PeriodKey = cv.PeriodKey
                      JOIN cfg.ColumnDef AS c ON c.Id = cv.ColumnDefId
                      JOIN cfg.TableDef AS t ON t.Id = ti.TableDefId
-                    WHERE (u.EndsOn > @today OR per.PeriodEnd >= u.LastDay)
+                     JOIN cfg.SheetDef AS sh ON sh.Id = t.SheetDefId
+                     JOIN cfg.TemplateVersion AS v ON v.Id = sh.TemplateVersionId
+                    CROSS APPLY (SELECT CASE WHEN v.Layout = {year} AND ti.SheetCopyId IS NULL AND t.LayoutKind IN ({perPeriod}, {inColumns})
+                                             THEN 1 ELSE 0 END AS Once) AS k
+                    WHERE ((k.Once = 0 AND (u.EndsOn > @today OR per.PeriodEnd >= u.LastDay))
+                           OR (k.Once = 1 AND NOT EXISTS (SELECT 1 FROM doc.Period AS f
+                                                           WHERE f.ProjectId = d.ProjectId AND f.PeriodKey < cv.PeriodKey
+                                                             AND f.PeriodKey / 100 = cv.PeriodKey / 100)))
                       AND NOT EXISTS (SELECT 1 FROM doc.PermitSegment AS g
                                         JOIN cfg.TableDef AS gt ON gt.Id = g.TableDefId AND gt.Code = t.Code
                                         JOIN cfg.ColumnDef AS gc ON gc.Id = g.ColumnDefId AND gc.Code = c.Code
@@ -133,7 +155,7 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                                         JOIN doc.TableRow AS r2 ON r2.PeriodKey = ti2.PeriodKey AND r2.TableInstanceId = ti2.Id AND r2.RowKey = r.RowKey
                                          AND r2.IsDeleted = 0
                                         JOIN doc.CellValue AS v2 ON v2.PeriodKey = r2.PeriodKey AND v2.TableRowId = r2.Id AND v2.ColumnDefId = c2.Id
-                                       WHERE m2.PeriodKey > cv.PeriodKey AND v2.ValueRegistryEntryId IS NOT NULL AND v2.ValueRegistryEntryId <> u.Id))
+                                       WHERE k.Once = 0 AND m2.PeriodKey > cv.PeriodKey AND v2.ValueRegistryEntryId IS NOT NULL AND v2.ValueRegistryEntryId <> u.Id))
              ORDER BY u.EndsOn, u.Number, u.Id;
             """).ToListAsync(ct).ConfigureAwait(false);
     }

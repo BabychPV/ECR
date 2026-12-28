@@ -9352,3 +9352,6 @@ reopened, or a person leaves the approved one.
 - Used: the last permit of a header field or of a live row in a document whose project is not archived and still has an open period that the end concerns.
 - Replacement: an active permit of the same type and number that lasts longer, or another permit that follows this one in the same place of the document.
   A draft is not a replacement. Nothing is stored: two commands, no database object of its own.
+- A template of the year layout keeps the permit of a row in the first month: it is the permit of the whole year. A copy of a sheet counts by itself;
+  a row added after an approval counts like the others.
+- `IPermitTaskStore`: the port of this question. It only reads, one command for any number of permits.
