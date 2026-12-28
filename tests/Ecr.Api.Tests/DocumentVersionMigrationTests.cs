@@ -28,6 +28,7 @@ namespace Ecr.Api.Tests;
 /// крім того, що змінює сценарій.
 /// </remarks>
 [Collection("SqlServer")]
+[TrackDatabaseGrowth]   // empties the log between the tests and names the test that fills it
 public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
 {
     private const string Password = "Api-Doc-Migrate-2026!";

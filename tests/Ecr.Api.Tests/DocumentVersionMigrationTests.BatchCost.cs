@@ -23,6 +23,9 @@ public sealed partial class DocumentVersionMigrationTests
     private const int CostBaseRows = 5_000;      // 15 тис. комірок
     private const int CostRangeRows = 250;       // 20 діапазонів проти 80: квадратичний доданок помітний на тлі сталих витрат діапазону
 
+    /// <summary>Committed ranges between two checkpoints: about 15,000 moved values.</summary>
+    private const int RangesPerCheckpoint = 20;
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -73,13 +76,39 @@ public sealed partial class DocumentVersionMigrationTests
 
         var stats = new List<MigrationRangeStat>();
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
-        await using var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(true);
-        var store = new DocumentVersionMigrationStore(db) { RangeRows = CostRangeRows, RangeObserver = stats.Add };
-        await store.ApplyAsync(s.Doc.ProjectId, s.TargetVersionId, OnlyLabelsPlan(s, targetRows, (volumeRows * 3L) + 2), null, null, CancellationToken.None)
-            .ConfigureAwait(true);
-        await tx.CommitAsync().ConfigureAwait(true);
+        var store = new DocumentVersionMigrationStore(db) { RangeRows = CostRangeRows, RangeObserver = Observe };
+        var plan = OnlyLabelsPlan(s, targetRows, (volumeRows * 3L) + 2);
+
+        // The three steps of the application, not ApplyAsync: that one keeps its transaction open over all ranges, and an open transaction
+        // that has written keeps the log of everything after it.
+        await using (var begin = await db.Database.BeginTransactionAsync().ConfigureAwait(true))
+        {
+            await store.BeginMigrationAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, CancellationToken.None).ConfigureAwait(true);
+            await begin.CommitAsync().ConfigureAwait(true);
+        }
+
+        await store.MoveDataAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, CancellationToken.None).ConfigureAwait(true);
+        await using (var finish = await db.Database.BeginTransactionAsync().ConfigureAwait(true))
+        {
+            await store.CompleteAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, null, CancellationToken.None).ConfigureAwait(true);
+            await finish.CommitAsync().ConfigureAwait(true);
+        }
 
         return [.. stats.Where(x => x.Kind == "cells")];
+
+        // The reads of the range are counted before this call and by its own session, so the checkpoint is in none of them.
+        void Observe(MigrationRangeStat stat)
+        {
+            stats.Add(stat);
+            if (stats.Count % RangesPerCheckpoint == 0)
+            {
+                using var connection = new Microsoft.Data.SqlClient.SqlConnection(sql.ConnectionString);
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = "CHECKPOINT;";
+                command.ExecuteNonQuery();
+            }
+        }
     }
 
     /// <summary>План «ті самі колонки й рядки, нові Id цільової версії» для сценарію <see cref="Target.OnlyLabels"/>.</summary>
