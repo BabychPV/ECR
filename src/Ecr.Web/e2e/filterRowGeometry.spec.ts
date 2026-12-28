@@ -51,16 +51,46 @@ test('filter row geometry: the other lists', async ({ page }) => {
   test.setTimeout(240_000);
   await signIn(page);
   for (const path of [
-    '/projects', '/admin/audit', '/admin/campaign', '/admin/consistency', '/admin/jobs', '/admin/permits', '/admin/permits/types',
-    '/admin/pi-data', '/admin/registries', '/admin/sources', '/admin/templates', '/admin/ui-strings', '/admin/units',
+    '/admin/audit', '/admin/consistency', '/admin/jobs', '/admin/permits', '/admin/pi-data', '/admin/registries', '/admin/sources',
+    '/admin/templates', '/admin/ui-strings', '/admin/units', '/admin/methodologies', '/admin/gas-composition',
+    '/admin/external-calculations', '/admin/report-datasets', '/admin/security?tab=grants',
   ]) {
     await page.goto(path);
     await expect(page.getByRole('heading').first(), path).toBeVisible({ timeout: 30_000 });
-    // Not every list has a row of fields; those that have one get a moment to draw it.
-    await page.locator('[data-filter-row] .mantine-Input-input').first().waitFor({ timeout: 5_000 }).catch(() => undefined);
+    // Without a row of fields there is nothing to measure, and the check would pass by saying nothing.
+    await expect(page.locator('[data-filter-row] .mantine-Input-input').first(), `${path}: no row of fields`).toBeVisible({ timeout: 30_000 });
     for (const width of Widths) {
       await page.setViewportSize({ width, height: 900 });
       await expect.poll(() => unevenFields(page), { message: `${path} ${String(width)}`, timeout: 5_000 }).toEqual([]);
     }
+  }
+});
+
+test('filter row geometry: a toast on the header ends before the search, also beside a long user name', async ({ page }) => {
+  const name = 'EXAMPLE-DOMAIN\\Aleksandra-Konstantinovna.Example-Environmental-Reporting';
+  await signIn(page);
+  await page.route('**/api/v1/me', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...((await response.json()) as object), userName: name } });
+  });
+  for (const width of [1366, 1600]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    const shown = page.locator('.ecr-app-header').getByTitle(name, { exact: true });
+    await expect(shown, 'the whole name is in the title').toBeVisible({ timeout: 30_000 });
+    expect(await shown.evaluate((element) => element.scrollWidth > element.clientWidth), 'the name is shortened').toBe(true);
+
+    // The place of the toasts has its size also while it is empty.
+    const toasts = page.locator(".mantine-Notifications-root[data-position='top-center']");
+    await expect(toasts).toBeAttached();
+    const place = await toasts.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return { left: box.left, right: box.right, top: box.top };
+    });
+    const search = await page.locator(".ecr-app-header [aria-keyshortcuts^='Control+K']").boundingBox();
+    expect(search).not.toBeNull();
+    expect(place.top).toBe(0);
+    expect(place.right - place.left).toBeGreaterThan(300);
+    expect(place.right, `${String(width)}: the toast lies on the search`).toBeLessThanOrEqual(search?.x ?? 0);
   }
 });
