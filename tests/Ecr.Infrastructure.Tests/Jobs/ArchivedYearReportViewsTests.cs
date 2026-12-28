@@ -143,7 +143,7 @@ public sealed partial class ArchivedYearReportViewsTests(SqlServerFixture sql)
         {
             // The month is the shared database's: while it is archived, no project of its year can be created.
             await ExecuteAsync(
-                $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period}");
+                $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period}");
         }
     }
 
