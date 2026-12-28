@@ -150,6 +150,7 @@ public sealed partial class SourceDocumentReaderTests(SqlServerFixture sql, Xuni
         var table = Assert.Single(shape.Tables);
         Assert.Equal(Stream, table.Code);
         Assert.True(table.HasRow(RowKeyValue));
+        Assert.Empty(table.ResultColumns!);
     }
 
     /// <summary>

@@ -67123,6 +67123,11 @@ export interface components {
             dialect: components["schemas"]["ExpressionDialect"];
             /** @description Текст виразу. */
             expression: string;
+            /**
+             * @description A rule of validation: it may read a methodology's results, a formula may not.
+             * @default false
+             */
+            isRule: boolean;
             /** @description Рядок формули; `null` для формул рівня колонки. */
             rowKey: null | string;
             /**

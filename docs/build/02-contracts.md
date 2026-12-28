@@ -5685,6 +5685,10 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-TMPL-0422.ordinalInvalid` | 422 | порядковий номер колонки (перестановка в конструкторі) поза допустимим діапазоном |
 | `err.ECR-TMPL-0422.formulaAttributeUnknown` | 422 | F164: a formula of the version reads an attribute that its registry does not have, directly or through a reference; `place` (sheet / table / row / column), `registry`, `field`; to a publisher who may not see the registry `formulaAttributeUnknownHidden`, without `registry`; every such formula is one item of `diagnostics`. F218: active validation rules too (`place` ends with the code of the rule), and `formulaAttributeNoReference` / `…Hidden` for a path that goes on behind an attribute that is no reference. Published versions and drafts are not touched |
 | `err.ECR-TMPL-0422.columnTypeFamilyChanged` | 422 | ✎ R-3 (D-478): публікація версії, у якій код колонки (той самий аркуш і таблиця за кодом) має іншу родину типу зберігання, ніж в опублікованих/застарілих версіях шаблону (родини: String; Bool; Date; Lookup; Unit; число = Int/Decimal/Formula/Calculated); `columnPath`, `publishedTypes`, `newType`; іде в `diagnostics` загальної відмови `publishRejected` |
+| `expr.ref.methodologyResultColumn` | 422 | F332: a template formula reads a column that a methodology fills (`column`, `table`); code `ECR-TMPL-0422`. The same answer at saving, in the editor, at import and publication |
+| `expr.ref.methodologyResultRow` | 422 | F332: the same for a month cell of a calculated row (`row`, `column`, `table`) |
+| `err.ECR-TMPL-0422.relationReadsMethodologyResult` | 422 | F332: a relation of the kind `Rollup` sums or matches by such a column (`relationCode`, `column`, `table`) |
+| `expr.sourceTableResultColumns` | 422 | F332: `DOCVALUE` over a source table whose month columns a methodology fills (`function`, `template`, `table`, `columns`); code `ECR-TMPL-4222` |
 | `err.ECR-INT-0404.eventMap` | 404 | мапінг подій PI (`source-event-maps`) не знайдено |
 | `err.ECR-INT-0404.rowWindowMap` | 404 | прив'язку вікна рядка (`row-window-maps`) не знайдено |
 | `err.ECR-INT-0404.cellBinding` | 404 | прив'язку комірки до PI (`cell-bindings`) не знайдено або знято (D-603) |
@@ -6230,7 +6234,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/calculation-row-status` | `Calculation.View` | 7 |
 | `POST` | `/api/v1/methodologies/{id}/versions/{vid}/publish` | `Calculation.Publish` | 4 |
 | `POST` | `/api/v1/methodologies/{id}/simulate` | `Calculation.View` | 4 |
-| `POST` | `/api/v1/expressions/validate` | `Calculation.View` | 4 |
+| `POST` | `/api/v1/expressions/validate` (✎ F332: optional `isRule` - a rule of validation may read a methodology's results, a formula may not) | `Calculation.View` | 4 |
 | `GET` | `/api/v1/expressions/metadata` | `Calculation.View` | 4 |
 | `GET` | `/api/v1/roles` | `Security.ManageRoles` | 3 |
 | `GET` | `/api/v1/roles/approvers` | `Security.ManageRoles`, `Template.Edit` або `Project.Manage` | 3 |

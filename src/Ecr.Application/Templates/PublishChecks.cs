@@ -96,6 +96,7 @@ public static class PublishChecks
         }
 
         var producers = new Dictionary<int, Recalculation.RecalculationPlanBuilder.ProducerIndex>();
+        var scope = new ExpressionScope(formulaEngine, snapshot, typeContext, unitContext);
 
         foreach (var table in tables.Values)
         {
@@ -111,7 +112,7 @@ public static class PublishChecks
                     formula.Expression,
                     formula.Dialect,
                     new ExpressionSite(table.Id, RowKeyOf(rowKeys, formula), formula.ColumnDefId),
-                    new ExpressionScope(formulaEngine, snapshot, typeContext, unitContext),
+                    scope,
                     diagnostics);
 
                 if (checkResult is null)
@@ -417,6 +418,12 @@ public static class PublishChecks
 
             dependencies = extraction.Dependencies;
             diagnostics.AddRange(extraction.Diagnostics);
+
+            // F332: a formula takes stored cells, and a methodology's result is not stored in one.
+            if (!scope.IsRule)
+            {
+                diagnostics.AddRange(scope.ResultReads(structure).Find(root, site));
+            }
         }
 
         // 3. Типи сумісні в кожній операції.
@@ -2049,7 +2056,18 @@ public sealed record ExpressionScope(
     IFormulaEngine FormulaEngine,
     TemplateVersionSnapshot? Structure,
     ITypeContext? TypeContext,
-    IUnitContext? UnitContext);
+    IUnitContext? UnitContext)
+{
+    private MethodologyResultReads? _resultReads;
+
+    /// <summary>The expression is a rule of validation: it may read a methodology's results, a formula may not.</summary>
+    public bool IsRule { get; init; }
+
+    /// <summary>The check of reads of results; one for all expressions of the scope.</summary>
+    /// <param name="structure">Structure of the version (<see cref="Structure"/>).</param>
+    internal MethodologyResultReads ResultReads(TemplateVersionSnapshot structure)
+        => _resultReads ??= new MethodologyResultReads(structure);
+}
 
 /// <summary>Результат перевірки одного виразу.</summary>
 /// <param name="Expression">Розібраний вираз із типом результату.</param>

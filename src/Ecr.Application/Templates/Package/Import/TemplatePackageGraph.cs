@@ -109,8 +109,10 @@ public sealed class TemplatePackageGraph
                         // ✎ L-огляд #1208: та сама перевірка, що в збереженні рядка — блокер сухого прогону, а не 500 у записі.
                         RowExportRules.Validate(rowDto.RowKey, rowDto.ExportName, rowDto.ExportAliases, rowDto.CalculationTarget);
                         RowExportRules.ValidateMonth(table, rowDto.RowKey, rowDto.MonthNumber);
-                        return new RowDef(
+                        var r = new RowDef(
                             table.Id, RowKey.Create(rowDto.RowKey), rowDto.Ordinal, rowDto.LabelL10n ?? new LocalizedText(), rowDto.RowKind);
+                        r.SetCalculationRole(rowDto.CalculationRole ?? RowCalculationRole.None);
+                        return r;
                     });
                     if (row is null)
                     {

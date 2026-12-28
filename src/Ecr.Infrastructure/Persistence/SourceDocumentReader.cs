@@ -292,6 +292,15 @@ public sealed class SourceDocumentReader(
                     .Select(r => SourceExportNames.Row(r.RowKeyValue, r.ExportName, r.ExportAliasesJson))
                     .ToList());
 
+        // F332: a month column of the type Calculated is a methodology's result, and DOCVALUE takes stored cells.
+        var resultColumns = (await db.ColumnDefs.AsNoTracking()
+                .Where(c => tableIds.Contains(c.TableDefId) && !c.IsDeleted && c.IsMonthColumn && c.MonthNumber != null
+                            && c.DataType == CellDataType.Calculated)
+                .OrderBy(c => c.Ordinal)
+                .Select(c => new { c.TableDefId, c.Code })
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(c => c.TableDefId, c => c.Code);
+
         var shapes = new List<SourceTemplateShape>();
         foreach (var template in templates.OrderBy(t => t.Code, StringComparer.Ordinal))
         {
@@ -303,7 +312,8 @@ public sealed class SourceDocumentReader(
             var own = new List<SourceTableShape>();
             foreach (var table in tables.Where(t => t.TemplateVersionId == versionId).OrderBy(t => t.Code, StringComparer.Ordinal))
             {
-                own.Add(new SourceTableShape(table.Code, Indicators(rowKeys.GetValueOrDefault(table.Id) ?? [])));
+                own.Add(new SourceTableShape(
+                    table.Code, Indicators(rowKeys.GetValueOrDefault(table.Id) ?? []), [.. resultColumns[table.Id]]));
             }
 
             // ✎ hse400-direct-ref P2 (AC-20): кандидати — усі шаблони «один документ на проєкт», але DOCVALUE читає лише
