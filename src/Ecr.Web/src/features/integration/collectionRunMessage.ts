@@ -1,4 +1,5 @@
 import { t } from '@/shared/i18n';
+import { periodNameOfKinds } from '@/features/documents/documentPeriod';
 import { humanRowKeyParams } from '@/features/grid/rowKeyText';
 
 /**
@@ -20,12 +21,31 @@ import { humanRowKeyParams } from '@/features/grid/rowKeyText';
  * `EndpointCoverageTests` guard sees each one and checks it against `09-seed.sql`.
  * `{message}` is the reserved name of the nested reason, as in the server
  * `JobProgressMessageResolver`.
+ *
+ * @param periodKinds `PeriodKind` of the projects an event of the coverage journal is about: a period key in its text is then
+ * said by its name, as in the column of the period.
  */
-export function collectionRunErrorText(raw: string): string {
+export function collectionRunErrorText(raw: string, periodKinds?: readonly string[]): string {
   const envelope = decode(raw);
   if (envelope === null) return keyedDetailsText(raw) ?? raw;
 
-  return resolve(envelope) ?? raw;
+  return resolve(envelope, periodKinds) ?? raw;
+}
+
+/** The parameters that name periods, as on the server (`KindedPeriodParameters`), and the ends of a span of them. */
+const PeriodParams: readonly string[] = ['period', 'periodKey', 'periods', 'month', 'months', 'from', 'to'];
+
+/** A period key (`202603`) in a list; not the number of the others (`(+202603)`) and not a part of a date. */
+const PeriodKeyInText = /(?<![\d+.:-])\d{6}(?![\d.:-])/g;
+
+function withPeriodNames(params: Record<string, string>, kinds: readonly string[]): Record<string, string> {
+  const named = { ...params };
+  for (const name of PeriodParams) {
+    const value = named[name];
+    if (value !== undefined) named[name] = value.replace(PeriodKeyInText, (key) => periodNameOfKinds(Number(key), kinds));
+  }
+
+  return named;
 }
 
 /**
@@ -93,11 +113,11 @@ function isEnvelope(value: unknown): value is Envelope {
   return candidate.i === undefined || isEnvelope(candidate.i);
 }
 
-function resolve(envelope: Envelope): string | null {
-  const params: Record<string, string> = { ...envelope.p };
+function resolve(envelope: Envelope, periodKinds?: readonly string[]): string | null {
+  const params = periodKinds === undefined ? { ...envelope.p } : withPeriodNames({ ...envelope.p }, periodKinds);
 
   if (envelope.i !== undefined) {
-    const inner = resolve(envelope.i);
+    const inner = resolve(envelope.i, periodKinds);
     if (inner === null) return null;
     params.message = inner;
   }

@@ -7,6 +7,7 @@ import { formatMonthName } from '@/shared/format';
 import { formatDateTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
 import { siteUntilText } from '@/shared/siteMoment';
+import { periodNameOf } from './documentPeriod';
 import { StripLegend, stripCell, type StripCell } from './yearStripModel';
 import { monthQuery } from '@/shared/documentMonth';
 
@@ -22,8 +23,27 @@ function reopenedUntilText(value: string, zone: string | null | undefined): stri
   return siteUntilText(value, zone) ?? formatDateTime(value);
 }
 
-/** Months in the year strip — always 12 (human 07.11: "12-month strip"). */
+/** Columns of the strip: the months of the year (human 07.11: "12-month strip"). */
 const Months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
+
+/** How many periods the year of a project has; a calendar of the project's own (`Custom`) has as many as it lists. */
+const PeriodsInYear: Readonly<Record<string, number>> = { Quarterly: 4, Yearly: 1 };
+
+/**
+ * The cells of the year: the periods the project has, each over the months it takes, so the letters above stay true for a quarter and a year.
+ * Periods of the project's own take a column each.
+ */
+function stripPeriods(year: number, kind: string | null | undefined, known: readonly number[]): readonly { periodKey: number; span: number }[] {
+  if (kind === 'Custom') {
+    return [...new Set(known)]
+      .filter((key) => Math.trunc(key / 100) === year)
+      .sort((a, b) => a - b)
+      .map((periodKey) => ({ periodKey, span: 1 }));
+  }
+  const count = PeriodsInYear[kind ?? ''] ?? Months.length;
+
+  return Months.slice(0, count).map((sequence) => ({ periodKey: year * 100 + sequence, span: Months.length / count }));
+}
 
 /**
  * Cell state caption — as LITERALS of keys (the catalog guard `EndpointCoverageTests` reads literals).
@@ -91,8 +111,8 @@ function CellBox({ cell, current = false }: { readonly cell: StripCell; readonly
 }
 
 /**
- * ✎ Period clarity (human 07.11, item e) + ✎ g3 (mockup 08.11): a 12-month strip of the year in the document row. A cell is
- * a link that opens the document on this month (`/documents/{id}?periodKey=…`), with `aria-label`
+ * ✎ Period clarity (human 07.11, item e) + ✎ g3 (mockup 08.11): a strip of the year in the document row, a cell for each
+ * period of the project. A cell is a link that opens the document on this period (`/documents/{id}?periodKey=…`), with `aria-label`
  * "March 2026: Locked" — the state not only by colour. The state is `stripCell` (document approval + project period state).
  */
 export function DocumentYearStrip({
@@ -102,6 +122,7 @@ export function DocumentYearStrip({
   periodStates,
   calendar,
   reopenedPeriods,
+  periodKind = calendar?.periodKind,
 }: {
   readonly documentId: number;
   readonly businessKey: string;
@@ -111,6 +132,8 @@ export function DocumentYearStrip({
   readonly calendar: PeriodCalendarDto | undefined;
   /** ✎ 10.11: active exceptions "month opened for THIS document" (`reopenedPeriods` of the list row). */
   readonly reopenedPeriods?: readonly DocumentReopenedPeriod[] | null | undefined;
+  /** `PeriodKind` of the project; the row knows it before the calendar comes. */
+  readonly periodKind?: string | null | undefined;
 }): JSX.Element {
   const byKey = new Map((periodStates ?? []).map((entry) => [entry.periodKey, entry.state]));
   const periodByKey = new Map((calendar?.periods ?? []).map((period) => [period.periodKey, period]));
@@ -118,8 +141,7 @@ export function DocumentYearStrip({
 
   return (
     <ul className="ecr-year-strip" aria-label={t('documents.yearStripLabel', { key: businessKey, year })}>
-      {Months.map((month) => {
-        const periodKey = year * 100 + month;
+      {stripPeriods(year, periodKind, [...periodByKey.keys(), ...byKey.keys()]).map(({ periodKey, span }) => {
         const period = periodByKey.get(periodKey);
         const reopenedUntil = reopenedByKey.get(periodKey);
         const cell = stripCell(byKey.get(periodKey) ?? null, period?.state ?? null, reopenedUntil !== undefined);
@@ -127,10 +149,10 @@ export function DocumentYearStrip({
           cell === 'reopened' && reopenedUntil !== undefined
             ? t('documents.strip.reopenedUntil', { until: reopenedUntilText(reopenedUntil, calendar?.timeZoneId) })
             : stripCellLabel(cell);
-        const label = t('documents.monthState', { month: `${formatMonthName(month)} ${String(year)}`, state });
+        const label = t('documents.monthState', { month: periodNameOf(periodKey, periodKind), state });
 
         return (
-          <li key={month}>
+          <li key={periodKey} {...(span === 1 ? {} : { style: { gridColumn: `span ${String(span)}` } })}>
             <Link
               to={`/documents/${String(documentId)}?${monthQuery(periodKey)}`}
               className="ecr-year-strip-cell"

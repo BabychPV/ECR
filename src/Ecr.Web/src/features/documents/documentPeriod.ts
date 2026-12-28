@@ -25,6 +25,16 @@ export function periodNameOf(periodKey: number, kind?: string | null): string {
   return formatPeriodKey(periodKey, kind ?? undefined) || String(periodKey);
 }
 
+/**
+ * Name of a period the server speaks of for several projects: each name is said once, as 202602 is "February 2026" in one of them and
+ * "Q2 2026" in another. A project of quarters has no fifth period: the key then belongs to the others.
+ */
+export function periodNameOfKinds(periodKey: number, kinds: readonly string[] | undefined): string {
+  const names = [...new Set((kinds ?? []).map((kind) => formatPeriodKey(periodKey, kind)).filter((name) => name !== ''))];
+
+  return names.length === 0 ? periodNameOf(periodKey) : names.join(' / ');
+}
+
 /** Names of the periods of the document on the page: 202602 is "Q2 2026" in a project of quarters, else "February 2026". */
 export function usePeriodName(): PeriodName {
   const kind = useContext(DocumentPeriodContext)?.kind;

@@ -80,7 +80,7 @@ import { useUrlNumber, useUrlParamsSetter, useUrlState } from '@/shared/ui/useUr
 import { t } from '@/shared/i18n';
 import { registerHeldEditRevealer, useSettledAction } from '@/features/grid/settleEdits';
 import { NoticeLine } from '@/features/documents/notices/NoticeLine';
-import { DocumentPeriodContext } from '@/features/documents/documentPeriod';
+import { DocumentPeriodContext, periodNameOf } from '@/features/documents/documentPeriod';
 import { holdScrollPosition } from '@/features/documents/holdScrollPosition';
 import { currentPeriodKey } from '@/shared/format/currentPeriodKey';
 import { monthQuery } from '@/shared/documentMonth';
@@ -1327,12 +1327,12 @@ function DocumentPageBody(): JSX.Element {
               </Suspense>
               {monthMissing && chosenMonth !== null && (
                 <Text size="xs" c="statusWarning" data-month-missing="">
-                  {t('document.yearLink.unavailable', { month: formatPeriodKey(chosenMonth) })}
+                  {t('document.yearLink.unavailable', { month: periodNameOf(chosenMonth, longPeriodKind) })}
                 </Text>
               )}
               {!monthMissing && yearLinkMonth !== null && (
                 <Text size="xs" c="dimmed" data-year-link-notice="">
-                  {t('document.yearLink.notice', { month: formatPeriodKey(yearLinkMonth), year: Math.floor(yearLinkMonth / 100) })}
+                  {t('document.yearLink.notice', { month: periodNameOf(yearLinkMonth, longPeriodKind), year: Math.floor(yearLinkMonth / 100) })}
                 </Text>
               )}
               {/* ✎ b14 doc-notices-compact: відкриті для документа місяці року — чип із діапазонами (замість банера-списку). */}

@@ -28,7 +28,7 @@ From top to bottom:
 ## 4.2. The table
 
 - To the left of the table there is a narrow column with the numbers of the tables on the sheet. The “>” arrow expands the list of tables. The button to the left of the table name hides and shows it.
-- Above the table — the table name and a hint: “Arrow keys — move · Enter or F2 — edit · Ctrl+V — paste from Excel”. Next to it are the links “Cell markers”, “Keyboard shortcuts” and “All months”, and the buttons “Refresh” and “expand to full screen”.
+- Above the table — the table name and a hint: “Arrow keys — move · Enter or F2 — edit · Ctrl+V — paste from Excel”. Next to it are the links “Cell markers”, “Keyboard shortcuts” and “All periods”, and the buttons “Refresh” and “expand to full screen”.
 - The toolbar: “Undo”, “Redo”, the mode selector (“Selection”), “Fill”, “Text color”, the “View” menu and the buttons “Add row” and “Delete row”.
 - Above the grid — the line of the selected cell. While nothing is selected, it says: “Select a cell to see what is in it”.
 - You change the column width with the mouse — drag the edge of the heading. The width is remembered for you for this table. The reset-widths button brings back the template widths.
@@ -221,9 +221,9 @@ Picture follows: The calculation state.
 
 ![The “View” menu](img/user/view-menu.webp)
 
-- “All months” — opens a table with all months of the year side by side.
+- “All periods” — opens a table with all periods of the year (12 months, 4 quarters or the year itself) side by side.
 
-![All months](img/user/all-months-view.webp)
+![All periods](img/user/all-months-view.webp)
 
 - The “Full screen” button expands the table to the full screen. “Refresh” re-reads the table from the server.
 - The “Fill” and “Text color” buttons color the selected cells only for your own convenience; this is not document data.

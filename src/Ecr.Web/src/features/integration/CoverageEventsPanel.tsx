@@ -9,6 +9,7 @@ import {
   type CoverageEventView,
 } from './collectionRunsApi';
 import { collectionRunErrorText } from './collectionRunMessage';
+import { periodNameOfKinds } from '@/features/documents/documentPeriod';
 import { DataTable } from '@/shared/ui/DataTable';
 import { FilterBar, type FilterOption } from '@/shared/ui/FilterBar';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
@@ -30,9 +31,8 @@ import { t } from '@/shared/i18n';
  * same page `state` already belongs to the run log (`CollectionRunsPanel`),
  * and a shared name would narrow both sections with one choice.
  *
- * ⚠ The period is shown as a key (`YYYYMM`), as the address carries it (`?periodKey=`):
- * there is no shared period key formatter in `shared/`, and a label "ver. 2026"
- * would depend on the period granularity, which the event does not carry.
+ * ⚠ The period is shown by its name in the projects the entity gives values to: an event has only the key, and the same key is
+ * a month in one project and a quarter in another (`periodKinds`).
  */
 const StatusParam = 'coverageStatus';
 
@@ -85,7 +85,7 @@ export function CoverageEventsPanel(): JSX.Element {
           {
             key: 'periodKey',
             label: t('coverageEvents.period'),
-            render: (row) => <Text ff="monospace">{row.periodKey ?? '—'}</Text>,
+            render: (row) => <Text size="sm">{row.periodKey == null ? '—' : periodNameOfKinds(row.periodKey, row.periodKinds)}</Text>,
           },
           {
             key: 'status',
@@ -103,7 +103,7 @@ export function CoverageEventsPanel(): JSX.Element {
             // is, without stacks (FR-6.11).
             render: (row) => (
               <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
-                {row.details == null ? '—' : collectionRunErrorText(row.details)}
+                {row.details == null ? '—' : collectionRunErrorText(row.details, row.periodKinds)}
               </Text>
             ),
           },
