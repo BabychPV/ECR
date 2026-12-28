@@ -88,6 +88,56 @@ public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql)
         await ExpectWordForWordAsync(db, template);
     }
 
+    /// <summary>
+    /// The versions are read once for a table, not once for each of its columns: twelve versions with 45 columns cost little more than with five. The
+    /// same rows show what a search for each column costs: the rule word for word, run as such searches, grows by more than the limit.
+    /// </summary>
+    [Fact]
+    public async Task The_price_does_not_grow_with_a_search_for_each_column()
+    {
+        const int versions = 12;
+        const int few = 5;
+        const int many = 45;
+
+        // Each column added is sought in each other version, for the table of each version; the limit is half a page for each such search.
+        const int limit = versions * (versions - 1) * (many - few) / 2;
+
+        await using var db = sql.CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var narrow = await TemplateAsync(db, "N");
+        var wide = await TemplateAsync(db, "W");
+        for (var v = 1; v <= versions; v++)
+        {
+            // Every version has all columns, so that a search has to go through all of them.
+            await VersionAsync(db, narrow, $"{v}.0.0.0", published: true, sheet: "S", [.. Enumerable.Range(1, few).Select(i => $"C{i}")]);
+            await VersionAsync(db, wide, $"{v}.0.0.0", published: true, sheet: "S", [.. Enumerable.Range(1, many).Select(i => $"C{i}")]);
+        }
+
+        var function = await PagesAsync(db, OfTheFunction, wide) - await PagesAsync(db, OfTheFunction, narrow);
+        var searches = await PagesAsync(db, WordForWord + " OPTION (LOOP JOIN)", wide) - await PagesAsync(db, WordForWord + " OPTION (LOOP JOIN)", narrow);
+
+        Assert.True(searches > limit, $"The rows do not show a search for each column: it costs {searches} pages more, the limit is {limit}");
+        Assert.True(function <= limit, $"{many - few} columns more cost {function} pages, a search for each of them {searches}; the limit is {limit}");
+    }
+
+    /// <summary>Pages the session reads for a query that finds nothing; the first run is left out, it makes the plan and the statistics.</summary>
+    private static async Task<long> PagesAsync(EcrDbContext db, string query, int templateId)
+    {
+        var least = long.MaxValue;
+        for (var run = 0; run < 3; run++)
+        {
+            var before = await SessionPagesAsync(db);
+            Assert.Empty(await db.Database.SqlQueryRaw<Found>(query, templateId).ToListAsync());
+            var pages = await SessionPagesAsync(db) - before;
+            least = run == 0 ? least : Math.Min(least, pages);
+        }
+
+        return least;
+    }
+
+    private static async Task<long> SessionPagesAsync(EcrDbContext db)
+        => (await db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").ToListAsync()).Single();
+
     /// <summary>The found columns by name; <c>CASED</c> is left to the comparison word for word: whether capitals differ is the database's to say.</summary>
     private static async Task<string> FoundAsync(EcrDbContext db, int tableId)
     {
