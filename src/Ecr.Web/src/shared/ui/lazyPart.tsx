@@ -17,7 +17,10 @@ export function PartNotLoadedAlert({ title, text, onRetry, children }: {
   readonly children?: ReactNode;
 }): JSX.Element {
   const box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => box.current?.scrollIntoView({ block: 'nearest' }), []);
+  useLayoutEffect(() => {
+    // ⛔ In braces: a new Chromium returns a promise here, and React would call it as the clean-up of the effect.
+    box.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
 
   return (
     <Alert ref={box} color="statusWarning" title={title} data-part-not-loaded="">

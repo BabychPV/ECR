@@ -31,6 +31,8 @@ const show = (Part: ReturnType<typeof lazyPart<typeof Field>>): void => {
 const typed = (): string => (screen.getByLabelText('name') as HTMLInputElement).value;
 
 it('not loaded: said in its place, the form keeps what was typed; «Try again» loads it', async () => {
+  // As in a new Chromium: it returns a promise.
+  vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation((() => Promise.resolve()) as () => void);
   const load = vi.fn<() => Promise<{ default: typeof Field }>>(offline);
   show(lazyPart(load));
   const again = await screen.findByRole('button', { name: /common\.partTryAgain/ });
