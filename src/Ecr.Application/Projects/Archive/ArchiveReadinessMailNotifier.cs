@@ -197,7 +197,7 @@ public sealed class ArchiveReadinessMailNotifier(
     /// person sees, and their number is the number of these; who sees none of them gets no mail. The owner named in the project is told of all of them, as of the project itself.
     /// </summary>
     private async Task<IReadOnlyList<(List<int> Users, IReadOnlyList<SheetPeriodStatus> Sheets)>> BySheetsSeenAsync(
-        ProjectRolloverRecipients recipients, IReadOnlyList<SheetPeriodStatus> sheets, CancellationToken ct)
+        ProjectRolloverRecipients recipients, List<SheetPeriodStatus> sheets, CancellationToken ct)
     {
         var users = recipients.Users.Where(u => u.Email).Select(u => u.UserId).ToList();
         if (recipients.Source == ProjectRolloverRecipientSource.Owner)
