@@ -228,17 +228,17 @@ SELECT g.DocumentId, g.SheetDefId, MAX(m.Names) AS Names
  GROUP BY g.DocumentId, g.SheetDefId;
 GO
 
--- The same for one sheet of one document, by the key, for a view that asks beside each of its rows: left to choose, the server read the sheets of all
--- documents for each row. No row: the document has not renamed the sheet.
-CREATE OR ALTER FUNCTION rpt.fn_OwnSheetName (@DocumentId bigint, @SheetDefId int)
-RETURNS TABLE
+-- The same as a table that is filled once per query, on purpose, as rpt.fn_HiddenRows, for a view that asks beside each of its rows: asked there, the
+-- names in JSON were read and put together again for every result. The cost follows the number of renamed sheets, and only a report that asks for the names has it.
+CREATE OR ALTER FUNCTION rpt.fn_RenamedSheets ()
+RETURNS @renamed TABLE (DocumentId bigint NOT NULL, SheetDefId int NOT NULL, Names nvarchar(max) NULL,
+                        INDEX IX_RenamedSheets UNIQUE CLUSTERED (DocumentId, SheetDefId))
 AS
-RETURN
-SELECT m.Names
-  FROM doc.DocumentSheet AS g WITH (FORCESEEK (UQ_DocumentSheet (DocumentId, SheetDefId)))
-  JOIN cfg.SheetDef AS s WITH (FORCESEEK) ON s.Id = g.SheetDefId
- CROSS APPLY rpt.fn_NamesOver(g.NameOverrideL10n, s.NameL10n) AS m
- WHERE g.DocumentId = @DocumentId AND g.SheetDefId = @SheetDefId AND g.CopyOfId IS NULL AND g.NameOverrideL10n IS NOT NULL;
+BEGIN
+    INSERT @renamed (DocumentId, SheetDefId, Names)
+    SELECT o.DocumentId, o.SheetDefId, o.Names FROM rpt.fn_OwnSheetNames() AS o;
+    RETURN;
+END;
 GO
 
 -- F170: the kind of a column (Month, YearOfMonths, Common). YearOfMonths: its formula reads a month column of its own table, or a column that does, however
@@ -6087,16 +6087,16 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
        CASE cr.Kind WHEN 0 THEN N'Output' WHEN 1 THEN N'Intermediate' END AS KindName,
        cr.CalculationRunId, hr.FinishedAt AS RunFinishedAt,
        cr.TableInstanceId,
-       sd.Code AS SheetCode, nm.SheetNames AS SheetNameL10n,
+       td.SheetCode, nm.SheetNames AS SheetNameL10n,
        td.Code AS TableCode, nm.TableNames AS TableNameL10n,
        CASE WHEN td.Id IS NOT NULL THEN CAST(ISNULL((SELECT x.CopyOrdinal FROM doc.DocumentSheet AS x WITH (FORCESEEK)
                                                       WHERE x.Id = COALESCE(ti.SheetCopyId, ta.SheetCopyId) AND cr.Id <> 0), 1) AS smallint) END AS SheetCopyOrdinal,
        CASE WHEN td.Id IS NOT NULL THEN CAST(COALESCE(a.Status, 0) AS tinyint) END AS Status,
        nm.RowNames AS RowNameL10n,
-       nm.SubstanceCode, nm.SubstanceNames AS SubstanceNameL10n,
+       sub.Code AS SubstanceCode, sub.DisplayL10n AS SubstanceNameL10n,
        CAST(ISNULL((SELECT TOP (1) 1 FROM rpt.fn_ArchivedMonths() AS am WHERE am.ProjectId = run.ProjectId AND am.PeriodKey = cr.PeriodKey AND cr.Id <> 0), 0)
             AS bit) AS IsArchived,
-       tv.WorkflowMode AS _WorkflowMode,   -- 1: a template without approval, its Status stays 0 (as in rpt.v_DocumentCells)
+       td.WorkflowMode AS _WorkflowMode,   -- 1: a template without approval, its Status stays 0 (as in rpt.v_DocumentCells)
        pm.PermitId, nm.PermitCode AS PermitEntryCode,
        ISNULL((SELECT TOP (1) pno.PermitNumber FROM rpt.fn_PermitNumbers(pm.PermitId) AS pno WHERE cr.Id <> 0 ORDER BY pno.PermitNumber DESC), nm.PermitCode) AS PermitNumber, pm.PermitSource,
        td.Id AS _TableDefId, COALESCE(ti.SheetCopyId, ta.SheetCopyId) AS _SheetCopyId   -- the place of the result, for rpt.v_CalculationResultByPermit
@@ -6115,19 +6115,20 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
   -- The same instance in the archive; a month under way between the two stands in both, with the same table and copy.
   LEFT JOIN (SELECT x.PeriodKey, x.Id, MAX(x.TableDefId) AS TableDefId, MAX(x.SheetCopyId) AS SheetCopyId
                FROM arc.TableInstance AS x GROUP BY x.PeriodKey, x.Id) AS ta ON ta.PeriodKey = cr.PeriodKey AND ta.Id = cr.TableInstanceId
- OUTER APPLY (SELECT TOP (1) x.Id, x.Code, x.SheetDefId, x.LayoutKind FROM cfg.TableDef AS x WITH (FORCESEEK)
+ OUTER APPLY (SELECT TOP (1) x.Id, x.Code, x.SheetDefId, x.LayoutKind, s.Code AS SheetCode, v.Id AS VersionId, v.WorkflowMode, v.Layout
+                FROM cfg.TableDef AS x WITH (FORCESEEK)
+                JOIN cfg.SheetDef AS s WITH (FORCESEEK) ON s.Id = x.SheetDefId
+                JOIN cfg.TemplateVersion AS v WITH (FORCESEEK) ON v.Id = s.TemplateVersionId
                WHERE x.Id = COALESCE(ti.TableDefId, ta.TableDefId) AND cr.Id <> 0) AS td
- OUTER APPLY (SELECT TOP (1) x.Code, x.TemplateVersionId FROM cfg.SheetDef AS x WITH (FORCESEEK) WHERE x.Id = td.SheetDefId AND cr.Id <> 0) AS sd
- OUTER APPLY (SELECT TOP (1) x.Id, x.WorkflowMode, x.Layout FROM cfg.TemplateVersion AS x WITH (FORCESEEK) WHERE x.Id = sd.TemplateVersionId AND cr.Id <> 0) AS tv
   LEFT JOIN (SELECT s.DocumentId, s.SheetDefId, s.PeriodKey, ISNULL(s.SheetCopyId, 0) AS SheetCopyKey, MAX(s.Status) AS Status
                FROM wf.ApprovalState AS s GROUP BY s.DocumentId, s.SheetDefId, s.PeriodKey, ISNULL(s.SheetCopyId, 0)) AS a
          ON a.DocumentId = cr.DocumentId AND a.SheetDefId = td.SheetDefId AND a.PeriodKey = cr.PeriodKey
         AND a.SheetCopyKey = COALESCE(ti.SheetCopyId, ta.SheetCopyId, 0)
   -- F171: a calculated number is not divided, it belongs whole to the permit of the last day.
   LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = pr.Id AND pt.TemplateId = d.TemplateId
- OUTER APPLY rpt.fn_TableNowOfResult(COALESCE(pt.CurrentTemplateVersionId, pr.TemplateVersionId), tv.Id, td.Id, sd.Code, td.Code, cr.Id) AS nt
+ OUTER APPLY rpt.fn_TableNowOfResult(COALESCE(pt.CurrentTemplateVersionId, pr.TemplateVersionId), td.VersionId, td.Id, td.SheetCode, td.Code, cr.Id) AS nt
  OUTER APPLY rpt.fn_PermitOfRow(run.ProjectId, cr.DocumentId, td.Id, COALESCE(ti.SheetCopyId, ta.SheetCopyId), cr.TableInstanceId, cr.SourceRowKey, cr.PeriodKey, nt.TableDefId,
-                                CASE WHEN tv.Layout = 1 THEN td.LayoutKind END, pr.PeriodKind) AS pw
+                                CASE WHEN td.Layout = 1 THEN td.LayoutKind END, pr.PeriodKind) AS pw
   -- The rows in the archive, looked for by the keys of 12-archive-tables.sql as in rpt.v_DocumentNumbersByPermit: the month itself, then the months of the
   -- year from the last one back until one has a permit. Worked out for the whole archive, a report reserved memory for all of it.
  OUTER APPLY (SELECT TOP (1) c.ValueRegistryEntryId
@@ -6160,14 +6161,13 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
   -- asked for 150 MB, however few rows it held; a lookup that also asks for the result (cr.Id <> 0, always true) is of no two rows, and no sort is made.
   -- So each of these lookups asks for it, and so do those of the sheet copy and of the table of today: without it the server kept what they found in a
   -- spool and sorted the results for it in batch mode, 130 and 160 MB for a thousand rows of 600 bytes.
- OUTER APPLY (SELECT TOP (1) ISNULL((SELECT own.Names FROM rpt.fn_OwnSheetName(cr.DocumentId, td.SheetDefId) AS own WHERE cr.Id <> 0),
+ OUTER APPLY (SELECT TOP (1) ISNULL((SELECT TOP (1) own.Names FROM rpt.fn_RenamedSheets() AS own WHERE own.DocumentId = cr.DocumentId AND own.SheetDefId = td.SheetDefId AND cr.Id <> 0),
                                     (SELECT x.NameL10n FROM cfg.SheetDef AS x WITH (FORCESEEK) WHERE x.Id = td.SheetDefId AND cr.Id <> 0)) AS SheetNames,   -- not COALESCE: it looks twice
                      (SELECT x.NameL10n FROM cfg.TableDef AS x WITH (FORCESEEK) WHERE x.Id = td.Id AND cr.Id <> 0) AS TableNames,
                      (SELECT x.LabelL10n FROM cfg.RowDef AS x WITH (FORCESEEK (UQ_RowDef (TableDefId, RowKey)))
                        WHERE x.TableDefId = td.Id AND x.RowKey = cr.SourceRowKey AND cr.Id <> 0) AS RowNames,
-                     (SELECT x.DisplayL10n FROM dic.RegistryEntry AS x WITH (FORCESEEK) WHERE x.Id = cr.SubstanceEntryId AND cr.Id <> 0) AS SubstanceNames,
-                     (SELECT x.Code FROM dic.RegistryEntry AS x WITH (FORCESEEK) WHERE x.Id = cr.SubstanceEntryId AND cr.Id <> 0) AS SubstanceCode,
                      (SELECT x.Code FROM dic.RegistryEntry AS x WITH (FORCESEEK) WHERE x.Id = pm.PermitId AND cr.Id <> 0) AS PermitCode) AS nm
+ OUTER APPLY (SELECT TOP (1) x.Code, x.DisplayL10n FROM dic.RegistryEntry AS x WITH (FORCESEEK) WHERE x.Id = cr.SubstanceEntryId AND cr.Id <> 0) AS sub
  -- R4: a row hidden in an approved month is no part of it, and neither are its numbers; shown again, it has them back.
  WHERE NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
                     WHERE h.PeriodKey = cr.PeriodKey AND h.TableInstanceId = cr.TableInstanceId AND h.RowKey = cr.SourceRowKey);
