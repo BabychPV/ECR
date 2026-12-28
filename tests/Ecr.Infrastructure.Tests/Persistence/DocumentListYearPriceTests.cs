@@ -18,8 +18,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// (sheet × month), however many sheets a document has and however many documents there are.
 /// </summary>
 /// <remarks>
-/// Counted by the server for the session, pages and processor time both: with the rule per row SQL Server 2025 reads the pages again for every cell, while 2019
-/// keeps the pages low and compares the rows in memory. Mutation: work the rule out per row again
+/// Pages decide, counted by the server for the session; processor time is written out only, it follows the load of the machine. Mutation: work the rule out per row again
 /// (<c>SqlStateSheetDefIdForVersion</c> in <c>PeriodSheetScope.SqlStateSheetDefIdYearTable</c>): the price of a cell grows with the sheets of its document.
 /// </remarks>
 [Collection("SqlServer")]
@@ -28,10 +27,9 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
 {
     private const int Months = 12;
-    private const int PagesOfCell = 40;
 
-    /// <summary>For any size here. Processor time, not elapsed time: it does not count the waits of a busy machine.</summary>
-    private const int ProcessorMs = 1_500;
+    /// <summary>9 to 22 for every size and reader here, on SQL Server 2019 and 2025; with the rule per row 30 to 38.</summary>
+    private const int PagesOfCell = 25;
 
     [Fact]
     public async Task A_cell_of_the_year_costs_the_same_with_more_sheets_and_more_documents()
@@ -100,10 +98,10 @@ public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
             (pages, cpu) = (Math.Min(pages, after.Pages - before.Pages), Math.Min(cpu, after.Cpu - before.Cpu));
         }
 
-        // Asked here, not at the end: the rule per row does not get through the larger sizes in time.
+        // Asked here, not at the end: the rule per row takes minutes for the larger sizes.
         var cost = new Cost(name, documents, sheets, commands, pages, cpu);
         output.WriteLine(cost.ToString());
-        Assert.True(cost.PerCell <= PagesOfCell && cost.Cpu <= ProcessorMs, cost.ToString());
+        Assert.True(cost.PerCell <= PagesOfCell, cost.ToString());
         return cost;
     }
 
