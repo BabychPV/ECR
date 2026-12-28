@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs
+using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
@@ -11,6 +12,7 @@ using Ecr.Expressions.Binding;
 using Ecr.Expressions.Evaluation;
 using Ecr.Expressions.Parsing;
 using Ecr.Infrastructure.DocumentDependencies;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -205,6 +207,52 @@ public sealed class SourceEmptyMonths(
     }
 
     /// <summary>
+    /// F313: the same results of the archived months, which lie in the archive; the month and what is said about it stay the same.
+    /// </summary>
+    /// <remarks>
+    /// The archive keeps the results in compressed columns without an index. The month, the document and the runs stand in the text or in a
+    /// parameter, not in a join: so the parts of other months are left out unread. Without an archived month this is one short command.
+    /// </remarks>
+    private async Task<List<ResultRow>> ArchivedResultsAsync(List<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
+    {
+        var asked = JsonSerializer.Serialize(months.Select(m => m.PeriodKey).Distinct());
+        var archived = (await db.Database.SqlQuery<int>($"""
+                SELECT m.PeriodKey AS Value
+                  FROM OPENJSON({asked}) AS a
+                 INNER LOOP JOIN arc.CalcSnapshotPeriod AS m WITH (FORCESEEK (PK_arc_CalcSnapshotPeriod (PeriodKey))) ON m.PeriodKey = CAST(a.[value] AS int)
+                """)
+            .ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
+        var found = new List<ResultRow>();
+        foreach (var document in months.Where(m => archived.Contains(m.PeriodKey)).GroupBy(m => m.DocumentId, m => m.PeriodKey))
+        {
+            var periods = document.Distinct().Order().ToList();
+            var runs = await ArchivedCalculationSnapshotStore.SnapshotRunsAsync(db, document.Key, periods, ct).ConfigureAwait(false);
+            var effective = periods
+                .SelectMany(p => CurrentRunSelection.Effective([.. runs.Where(r => r.PeriodKey == p)], document.Key, p))
+                .Select(r => r.Id).Distinct().ToList();
+            if (effective.Count == 0)
+            {
+                continue;
+            }
+
+            var sql = $"""
+                SELECT DISTINCT x.DocumentId, x.PeriodKey, x.TableInstanceId AS InstanceId, x.SourceRowKey AS RowKey, x.MethodologyVersionId
+                  FROM arc.CalculationResult AS x
+                 WHERE x.PeriodKey IN ({List(periods)}) AND x.DocumentId = @document AND x.CalculationRunId IN ({List(effective)})
+                   AND x.TableInstanceId IS NOT NULL AND x.SourceRowKey IS NOT NULL
+                """;
+            found.AddRange(await db.Database.SqlQueryRaw<ResultRow>(sql, new SqlParameter("@document", document.Key))
+                .ToListAsync(ct).ConfigureAwait(false));
+        }
+
+        return found;
+
+        static string List<T>(IEnumerable<T> values)
+            where T : IFormattable
+            => string.Join(',', values.Select(v => v.ToString(null, CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>
     /// Рядки документа за періоди, чий актуальний результат дала версія, що читає склад: тексти рядка (у річній розкладці —
     /// з усіх екземплярів року: статичні колонки живуть у місяці-якорі) і введені числа власного екземпляра.
     /// </summary>
@@ -214,7 +262,6 @@ public sealed class SourceEmptyMonths(
 
         // The effective runs of a month (CurrentRunSelection.Effective): its own current run, else the one of the whole project. The numbers
         // of a run are in its own month, so only runs of the asked month are looked for, each by the whole key of its index.
-        // F313: the results, the tables and the cells of an archived month are in the archive; the month and what is said about it stay the same.
         var found = await db.Database.SqlQuery<ResultRow>($"""
                 SELECT DISTINCT a.D AS DocumentId, a.P AS PeriodKey, x.TableInstanceId AS InstanceId, x.SourceRowKey AS RowKey, x.MethodologyVersionId
                   FROM OPENJSON({asked}) WITH (D bigint '$.d', P int '$.p') AS a
@@ -235,36 +282,26 @@ public sealed class SourceEmptyMonths(
                        WITH (FORCESEEK (IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)))
                        ON x.PeriodKey = a.P AND x.DocumentId = a.D AND x.CalculationRunId = run.Id
                  WHERE x.TableInstanceId IS NOT NULL AND x.SourceRowKey IS NOT NULL
-                UNION
-                SELECT a.D, a.P, x.TableInstanceId, x.SourceRowKey, x.MethodologyVersionId
-                  FROM OPENJSON({asked}) WITH (D bigint '$.d', P int '$.p') AS a
-                 INNER JOIN arc.CalcSnapshotPeriod AS m ON m.PeriodKey = a.P
-                 INNER JOIN doc.Document AS d ON d.Id = a.D
-                 INNER JOIN arc.CalcSnapshotRun AS run ON run.PeriodKey = a.P AND run.ProjectId = d.ProjectId
-                       AND (run.DocumentId = a.D
-                            OR (run.DocumentId IS NULL
-                                AND NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotRun AS own WHERE own.PeriodKey = a.P AND own.DocumentId = a.D)))
-                 INNER JOIN arc.CalculationResult AS x ON x.PeriodKey = a.P AND x.DocumentId = a.D AND x.CalculationRunId = run.Id
-                 WHERE x.TableInstanceId IS NOT NULL AND x.SourceRowKey IS NOT NULL
                 """)
             .ToListAsync(ct).ConfigureAwait(false);
+        found = [.. found.Union(await ArchivedResultsAsync(months, ct).ConfigureAwait(false))];
         if (found.Count == 0)
         {
             return [];
         }
 
-        var instances = JsonSerializer.Serialize(found.Select(r => (r.PeriodKey, r.InstanceId)).Distinct().Select(i => new { p = i.PeriodKey, i = i.InstanceId }));
+        var instances = JsonSerializer.Serialize(found.Select(r => (r.PeriodKey, r.InstanceId, r.DocumentId)).Distinct().Select(i => new { p = i.PeriodKey, i = i.InstanceId, d = i.DocumentId }));
         var tables = await db.Database.SqlQuery<InstanceTable>($"""
                 SELECT i.Id, i.TableDefId, i.SheetCopyId, t.Code,
                        CAST(CASE WHEN v.Layout = {(int)TemplateLayout.YearWithMonthColumns} AND p.PeriodKind = {(int)PeriodKind.Monthly} THEN 1 ELSE 0 END AS bit) AS YearLayout
-                  FROM OPENJSON({instances}) WITH (P int '$.p', I bigint '$.i') AS a
+                  FROM OPENJSON({instances}) WITH (P int '$.p', I bigint '$.i', D bigint '$.d') AS a
                  CROSS APPLY (SELECT live.Id, live.TableDefId, live.SheetCopyId, live.DocumentId
                                 FROM doc.TableInstance AS live WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id)))
                                WHERE live.PeriodKey = a.P AND live.Id = a.I
                               UNION ALL
                               SELECT old.Id, old.TableDefId, old.SheetCopyId, old.DocumentId
-                                FROM arc.TableInstance AS old
-                               WHERE old.PeriodKey = a.P AND old.Id = a.I
+                                FROM arc.TableInstance AS old WITH (FORCESEEK (IX_arc_TableInstance_Document (DocumentId)))
+                               WHERE old.DocumentId = a.D AND old.PeriodKey = a.P AND old.Id = a.I
                                  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS live WHERE live.PeriodKey = a.P AND live.Id = a.I)) AS i
                  INNER JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
                  INNER JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
