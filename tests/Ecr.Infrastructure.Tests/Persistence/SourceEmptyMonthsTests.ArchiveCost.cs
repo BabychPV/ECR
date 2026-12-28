@@ -35,6 +35,14 @@ public sealed partial class SourceEmptyMonthsTests
     /// <summary>What the crowd of other months may add to one call: their parts are left out by the least and the greatest month alone.</summary>
     private const int PagesForOtherMonths = 60;
 
+    /// <summary>The same for the results of one file: 3 or 4 pages were measured, a part that is read has about 150.</summary>
+    private const int PagesForOtherMonthsOfFile = 10;
+
+    /// <remarks>
+    /// Pages of the note beside the month's crowd, then with 4 other months: 5,761 and 22,084 before the repair (CI run 52332619435, red by
+    /// the limit of pages), 1,407 and 1,398 after it (52332628109). The growth was a worktable of the server. The parts of the results were
+    /// left out before the repair too, so the count of parts does not tell the two texts apart; it guards that they stay left out.
+    /// </remarks>
     [Fact]
     [Trait("Requirement", "F313")]
     public async Task An_archived_month_is_read_without_the_other_months_of_the_archive()
@@ -63,11 +71,13 @@ public sealed partial class SourceEmptyMonthsTests
                     and other months: {manyOfAll}
                     """;
                 Assert.True(alone.Pages > 0 && one.Pages > 0, "nothing was counted\n" + measured);
+                Assert.True(new[] { month, archive, one, oneOfAll, many, manyOfAll }.All(c => c.Segments + c.SkippedSegments > 0), "no part was named\n" + measured);
                 Assert.True(archive.Pages <= month.Pages + PagesForOtherMonths, measured);
                 Assert.True(archive.Segments <= month.Segments, measured);
                 Assert.True(archive.Commands == month.Commands && month.Commands <= alone.Commands, measured);
                 Assert.True(oneOfAll.Segments <= one.Segments && manyOfAll.Segments <= many.Segments, measured);
-                Assert.True(oneOfAll.Pages <= one.Pages + PagesForOtherMonths && manyOfAll.Pages <= many.Pages + (20 * PagesForOtherMonths), measured);
+                Assert.True(oneOfAll.Pages <= one.Pages + PagesForOtherMonthsOfFile, measured);
+                Assert.True(manyOfAll.Pages <= many.Pages + (20 * PagesForOtherMonthsOfFile), measured);
             }
             finally
             {
@@ -198,10 +208,11 @@ public sealed partial class SourceEmptyMonthsTests
         var reads = messages.SelectMany(m => PagesRead().Matches(m))
             .Select(m => (Table: m.Groups[1].Value, Pages: NumberOf(m, 2) + NumberOf(m, 3))).Where(r => r.Pages > 0)
             .GroupBy(r => r.Table).Select(g => (Table: g.Key, Pages: g.Sum(r => r.Pages))).ToList();
-        var segments = messages.SelectMany(m => SegmentsRead().Matches(m)).Where(m => m.Groups[1].Value == "CalculationResult").Sum(m => NumberOf(m, 2));
+        var segments = messages.SelectMany(m => SegmentsRead().Matches(m)).Where(m => m.Groups[1].Value == "CalculationResult").ToList();
         var times = messages.SelectMany(m => Times().Matches(m)).ToList();
         return new ArchiveCost(
-            recorder.Commands.Count, reads.Sum(r => r.Pages), segments, times.Sum(m => NumberOf(m, 1)), times.Sum(m => NumberOf(m, 2)),
+            recorder.Commands.Count, reads.Sum(r => r.Pages), segments.Sum(m => NumberOf(m, 2)), segments.Sum(m => NumberOf(m, 3)),
+            times.Sum(m => NumberOf(m, 1)), times.Sum(m => NumberOf(m, 2)),
             string.Join(", ", reads.OrderByDescending(r => r.Pages).Take(8).Select(r => $"{r.Table} {r.Pages}")));
     }
 
@@ -210,16 +221,16 @@ public sealed partial class SourceEmptyMonthsTests
     [GeneratedRegex(@"Table '([^']+)'\. Scan count \d+, logical reads (\d+).*?lob logical reads (\d+)")]
     private static partial Regex PagesRead();
 
-    [GeneratedRegex(@"Table '([^']+)'\. Segment reads (\d+)")]
+    [GeneratedRegex(@"Table '([^']+)'\. Segment reads (\d+), segment skipped (\d+)")]
     private static partial Regex SegmentsRead();
 
     [GeneratedRegex(@"Execution Times:\s+CPU time = (\d+) ms,\s+elapsed time = (\d+) ms")]
     private static partial Regex Times();
 
-    // Segments: parts of the archived results that were read; the server names the ones it left out separately.
-    private sealed record ArchiveCost(int Commands, long Pages, long Segments, long CpuMs, long ElapsedMs, string Detail)
+    // Segments: parts of the archived results that were read; SkippedSegments: those the server left out.
+    private sealed record ArchiveCost(int Commands, long Pages, long Segments, long SkippedSegments, long CpuMs, long ElapsedMs, string Detail)
     {
-        public override string ToString() => $"{Commands} commands, {Pages} pages, {Segments} segments, CPU {CpuMs} ms, {ElapsedMs} ms ({Detail})";
+        public override string ToString() => $"{Commands} commands, {Pages} pages, {Segments} segments and {SkippedSegments} left out, CPU {CpuMs} ms, {ElapsedMs} ms ({Detail})";
     }
 
     private sealed class CommandRecorder : DbCommandInterceptor
