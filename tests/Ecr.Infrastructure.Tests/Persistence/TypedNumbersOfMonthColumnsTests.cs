@@ -92,7 +92,21 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
         var months = await PriceAsync([.. Enumerable.Range(202601, 12).Select(m => (m, m))]);
 
         Assert.Equal((12 * rows, 12 * rows), (year.Marks, months.Marks));
-        Assert.True(months.Pages < 2 * year.Pages, $"the year at once: {year.Pages} pages, month by month: {months.Pages}");
+        if (months.Pages >= 2 * year.Pages)
+        {
+            Assert.Fail($"the year at once: {year.Pages} pages, month by month: {months.Pages}\n" + await DearestAsync());
+        }
+
+        async Task<string> DearestAsync()
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var march = await StepsAsync(db, recorder, transaction, doc.ProjectId, 202603, 202603);
+            var whole = await StepsAsync(db, recorder, transaction, doc.ProjectId, 202601, 202612);
+            await transaction.RollbackAsync();
+            return "March:\n" + Top(march) + "\nThe year:\n" + Top(whole);
+        }
+
+        static string Top(List<PlanStep> of) => string.Join('\n', of.OrderByDescending(s => s.Pages).Take(10));
 
         async Task<(int Marks, long Pages)> PriceAsync((int From, int To)[] ranges)
         {
@@ -231,13 +245,17 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
     }
 
     /// <summary>The seeks and scans of the marks of March, from the actual plans of its commands. The transaction is left as it was.</summary>
-    private static async Task<List<PlanStep>> StepsOfMarchAsync(EcrDbContext db, PlanRecorder recorder, IDbContextTransaction transaction, int projectId)
+    private static Task<List<PlanStep>> StepsOfMarchAsync(EcrDbContext db, PlanRecorder recorder, IDbContextTransaction transaction, int projectId)
+        => StepsAsync(db, recorder, transaction, projectId, 202603, 202603);
+
+    private static async Task<List<PlanStep>> StepsAsync(
+        EcrDbContext db, PlanRecorder recorder, IDbContextTransaction transaction, int projectId, int from, int to)
     {
         // A savepoint is gone once the transaction was rolled back to it.
         await transaction.CreateSavepointAsync("recorded");
         recorder.Commands.Clear();
         recorder.IsOn = true;
-        await new FieldMapConversionStore(db, Router()).KeepHumanCellsOfReturnedMonthsAsync(projectId, 202603, 202603, At, CancellationToken.None);
+        await new FieldMapConversionStore(db, Router()).KeepHumanCellsOfReturnedMonthsAsync(projectId, from, to, At, CancellationToken.None);
         recorder.IsOn = false;
         await transaction.RollbackToSavepointAsync("recorded");
 
