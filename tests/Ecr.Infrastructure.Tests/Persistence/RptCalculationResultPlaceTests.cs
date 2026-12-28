@@ -221,6 +221,11 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql, ITestOu
             + "SubstanceCode, SubstanceNameL10n, IsArchived, _WorkflowMode, PermitId, PermitEntryCode, PermitNumber, PermitSource";
         string[] added = ["TableInstance", "TableDef", "SheetDef", "DocumentSheet", "ApprovalState", "RowDef", "RegistryEntry", "TemplateVersion", "PermitSegment", "ColumnDef", "CellValue"];
 
+        // With a handful of runs in the database a scan of them costs the server the same page as a search, and it takes the scan for each result.
+        await OtherRunsAsync();
+        var runs = long.Parse((await TextsAsync("SELECT CAST(COUNT(*) AS nvarchar(20)) FROM calc.CalculationRun"))[0], CultureInfo.InvariantCulture);
+        Assert.True(runs >= OtherRuns, $"{runs} runs");
+
         Dictionary<string, long>? smaller = null;
         var size = 0;
         foreach (var rows in new[] { 6, 300, 1000 })
@@ -239,13 +244,19 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql, ITestOu
             var (_, steps) = await CostAsync(all, doc.DocumentId, rows);
             var read = steps.Values.Sum();
             Assert.True(read > rows, $"{rows} results: {read} rows read");
+
+            // The runs are never read over again for each result: the two steps that may scan them pass them once at most.
+            var scanned = RunScans(steps);
+            Assert.True(scanned <= 2 * runs, $"{rows} results: {scanned} rows read by scans of {runs} runs. {Most(steps)}");
             if (smaller is not null)
             {
                 // A row key wrapped in a function inside the join is not caught here: the server answers it with a hash or merge join.
                 var less = smaller.Values.Sum();
-                output.WriteLine($"{size} -> {rows} results, renamed {renamed}: {(read - less) / (rows - size)} rows read for each added result; the limit is {limit}");
+                // One pass over the runs, which the server takes for many results and not for few, is no price of a result: it is bounded above.
+                var addedRows = read - scanned - (less - RunScans(smaller));
+                output.WriteLine($"{size} -> {rows} results, renamed {renamed}: {addedRows / (rows - size)} rows read for each added result; the limit is {limit}");
                 Assert.True(
-                    read - less <= (long)limit * (rows - size),
+                    addedRows <= (long)limit * (rows - size),
                     $"{size} results: {less} rows read, {rows} results: {read}. {Grown(smaller, steps, rows - size)}{Environment.NewLine}Read most for {size}: {Most(smaller)}");
             }
 
@@ -546,6 +557,36 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql, ITestOu
             -- The other tables of the report too: what other tests left in their statistics would choose the plan, and the rows it reads.
             {string.Concat(JoinedTables.Select(t => $"UPDATE STATISTICS {t} WITH FULLSCAN;"))}
             """);
+
+    private const int OtherRuns = 5_000;
+
+    private static long RunScans(Dictionary<string, long> steps)
+        => steps.Where(s => s.Key.Contains("Scan [CalculationRun] ", StringComparison.Ordinal)).Sum(s => s.Value);
+
+    /// <summary>Runs of other projects and documents, as a database that has worked for a while holds them; added once to a database.</summary>
+    private async Task OtherRunsAsync()
+    {
+        const string mark = "F169 runs of others";
+        if ((await TextsAsync($"SELECT TOP (1) ErrorMessage FROM calc.CalculationRun WHERE ErrorMessage = N'{mark}'")).Count > 0)
+        {
+            return;
+        }
+
+        var projects = new List<int>();
+        for (var i = 0; i < 3; i++)
+        {
+            projects.Add((await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: LivePeriod, rowCount: 1)).ProjectId);
+        }
+
+        // Superseded, so that no other test takes one of them for the run of a document; their month and documents are no one's.
+        await ExecuteAsync($"""
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt, ErrorMessage)
+            SELECT TOP ({OtherRuns}) CHOOSE(1 + n.No % 3, {string.Join(", ", projects)}), 199001, 8000000000 + n.No,
+                   N'{CalculationRun.SupersededStatus}', '2026-01-01', '2026-01-01', N'{mark}'
+              FROM (SELECT ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS No FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+             ORDER BY n.No;
+            """);
+    }
 
     private static readonly string[] JoinedTables =
     [
