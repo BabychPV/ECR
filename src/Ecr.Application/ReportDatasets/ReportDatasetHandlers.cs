@@ -916,6 +916,8 @@ public sealed class PreviewReportDatasetHandler(
             ?? await store.GetPublishedAsync(datasetId, ct).ConfigureAwait(false)
             ?? throw ReportDatasetChecker.NotFound(datasetId);
 
+        // Before the rows: a rebuild that ends in between is told once too often, not once too few.
+        var rebuilds = await store.ViewRebuildsAsync(ct).ConfigureAwait(false);
         var top = Math.Clamp(request.Top ?? DefaultTop, 1, MaxTop);
         var preview = await views.PreviewAsync(
             revision.RevisionId, projectId, request.PeriodFrom, request.PeriodTo, request.SourceOrdinal, top, ct).ConfigureAwait(false);
@@ -944,7 +946,10 @@ public sealed class PreviewReportDatasetHandler(
                 currentUser.CorrelationId),
             ct).ConfigureAwait(false);
 
-        return preview;
+        var sources = revision.Spec.Sources ?? [];
+        var (since, failedAt) = ReportViewRebuild.Of(
+            rebuilds, sources.Where((_, i) => request.SourceOrdinal is not { } only || only == i + 1).Select(s => s.TemplateCode));
+        return preview with { ViewsRebuildingSince = since, ViewsRebuildFailedAt = failedAt };
     }
 
     /// <summary>Nothing was found for some months: a table that keeps a whole year in one row says so, instead of an empty list.</summary>

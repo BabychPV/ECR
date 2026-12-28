@@ -99,6 +99,33 @@ public sealed class ReportDatasetYearRowTests
         }
     }
 
+    /// <summary>F336: the preview says that the views its rows come from are behind; a template it does not read says nothing.</summary>
+    [Theory]
+    [InlineData("land", true)]
+    [InlineData("OTHER", false)]
+    public async Task A_preview_says_that_its_report_views_are_being_rebuilt(string template, bool said)
+    {
+        var since = new DateTime(2026, 12, 28, 9, 30, 0, DateTimeKind.Utc);
+        var store = Substitute.For<IReportDatasetStore>();
+        store.GetDraftAsync(5, Arg.Any<CancellationToken>())
+            .Returns(new ReportDatasetRevisionSpec(5, 50, 1, ReportDatasetRevisionStatus.Draft, Spec(null, null), []));
+        store.ViewRebuildsAsync(Arg.Any<CancellationToken>()).Returns(
+            [new ReportViewRebuild(template, since.AddMinutes(5), null), new ReportViewRebuild(template, since, null), new ReportViewRebuild(template, null, since)]);
+        var views = Substitute.For<IReportDatasetViewGenerator>();
+        views.PreviewAsync(50, 1, null, null, null, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new DatasetPreview([], []));
+        var user = Substitute.For<ICurrentUser>();
+        user.UserId.Returns(UserId);
+        var access = Substitute.For<IAccessDecisionService>();
+        access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = UserId }.Permission(PreviewReportDatasetHandler.Permission).Build());
+
+        var preview = await new PreviewReportDatasetHandler(store, views, Substitute.For<IAuditWriter>(), access, user, Substitute.For<IClock>())
+            .HandleAsync(5, new PreviewReportDatasetRequest(1, null, null, null, null), CancellationToken.None);
+
+        Assert.Equal(said ? since : null, preview.ViewsRebuildingSince);
+        Assert.Null(preview.ViewsRebuildFailedAt);
+    }
+
     private static DatasetSourceSchema Schema(bool oneRowAYear) => new(
         "v_LAND_S_T", Exists: true, [new DatasetSourceColumn("Vol", "decimal", ReportDatasetColumnKind.Number, false, false)])
     {

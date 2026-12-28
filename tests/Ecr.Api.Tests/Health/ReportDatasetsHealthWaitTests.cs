@@ -129,6 +129,26 @@ public sealed class ReportDatasetsHealthWaitTests(SqlServerFixture sql)
         Assert.Equal(HealthStatus.Healthy, await AfterAsync(ReportDatasetsUnknownSince.Limit * 3));
     }
 
+    /// <summary>F336: a rebuild that runs is no fault; one that did not finish is, and neither says that a data set must be published again.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [InlineData("Rebuilding", HealthStatus.Healthy, "are being rebuilt")]
+    [InlineData("RebuildFailed", HealthStatus.Degraded, "did not finish")]
+    [InlineData("Stale", HealthStatus.Degraded, "publish again")]
+    public async Task A_rebuild_of_the_report_views_is_named(string state, HealthStatus status, string said)
+    {
+        var views = Substitute.For<IReportDatasetViewGenerator>();
+        views.ViewStatesAsync(Arg.Any<CancellationToken>()).Returns(
+            [new DatasetViewState("ds_One", 1, 1, "Current"), new DatasetViewState("ds_Two", 1, 1, state)]);
+
+        var result = await CheckAsync(views);
+
+        Assert.Equal(status, result.Status);
+        Assert.Contains(said, result.Description, StringComparison.Ordinal);
+        Assert.Contains("rpt.ds_Two", result.Description, StringComparison.Ordinal);
+        Assert.DoesNotContain("rpt.ds_One", result.Description, StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     public async Task Many_calls_at_once_ask_the_database_once()

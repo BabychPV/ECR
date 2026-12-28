@@ -12893,6 +12893,22 @@
               "type": "array"
             },
             "type": "array"
+          },
+          "viewsRebuildFailedAt": {
+            "description": "When (UTC) the last rebuild of these views ended without finishing. `null` - it finished, or runs now.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "viewsRebuildingSince": {
+            "description": "Since when (UTC) the report views the rows come from are being built again: new documents may be missing here. `null` - they are not.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -36719,6 +36735,22 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "viewsRebuildFailedAt": {
+            "description": "When (UTC) the last rebuild of these views ended without finishing: new documents may be missing until it is repeated. `null` - it\nfinished, or runs now.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "viewsRebuildingSince": {
+            "description": "Since when (UTC) the report views of one of its templates are being built again: until this ends, new documents may be missing.\n`null` - they are not.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [

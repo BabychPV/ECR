@@ -46,4 +46,29 @@ public interface IReportViewGenerator
     /// <param name="onlyIfChanged">Пропустити, якщо входи вʼюх не змінилися з останньої успішної повної генерації.</param>
     /// <param name="ct">Скасування.</param>
     public Task GenerateAllAsync(bool onlyIfChanged, CancellationToken ct) => GenerateAsync(null, ct);
+
+    /// <summary>
+    /// All templates, the views that reports and data sets read first (F336): the stable views, then <paramref name="stableDone"/>, then the views of
+    /// single versions.
+    /// </summary>
+    /// <param name="onlyIfChanged">As <see cref="GenerateAllAsync(bool, CancellationToken)"/>.</param>
+    /// <param name="stableDone">
+    /// Called once between the two; <c>true</c> - every template was tried and none waits (one that cannot be made keeps its own mark).
+    /// </param>
+    /// <param name="ct">Cancellation.</param>
+    public async Task GenerateAllAsync(bool onlyIfChanged, Func<bool, Task> stableDone, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(stableDone);
+        await GenerateAllAsync(onlyIfChanged, ct).ConfigureAwait(false);
+        await stableDone(true).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// F60: other versions whose own views have to be made again because of these ones: they have a column these do not have.
+    /// </summary>
+    /// <param name="templateVersionIds">The versions that were made.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Versions in ascending order, without the given ones.</returns>
+    public Task<IReadOnlyList<int>> OtherVersionsAsync(IReadOnlyCollection<int> templateVersionIds, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<int>>([]);
 }

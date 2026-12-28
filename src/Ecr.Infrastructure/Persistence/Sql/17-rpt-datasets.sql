@@ -1778,12 +1778,62 @@ SELECT d.Code AS DatasetCode,
 GO
 
 -- -----------------------------------------------------------------------------
+-- F336: templates whose stable views are behind: a rebuild is pending (RebuildingSince), or the last one did not finish (FailedAt). No row - they are
+-- current. The answer comes from the queue (itg.JobProgress), so it is the same for publication, move and the run at the start, after a restart, and in
+-- another process. One range of the primary key: the id of these jobs begins with their type, other jobs are not read.
+--   A - pending: waits or runs. A process that was killed doesn't count: the queue's own rule - its lease ran out; without a lease (queue in memory)
+--       no sign of life for 5 minutes (IJobProgressStore.StaleAfter);
+--   D - done; P - the views that reports read are done, only those of single versions are left (jobs.reportViews.older), however that ends;
+--   L - failed, cancelled or lost before that.
+-- After P a template that could not be made still has its marks of Kind 'T' in rpt.ViewFingerprint; the others are current.
+-- -----------------------------------------------------------------------------
+CREATE OR ALTER FUNCTION rpt.fn_ReportViewRebuilds ()
+RETURNS TABLE
+AS
+RETURN
+    SELECT s.TemplateId, s.TemplateCode, s.RebuildingSince,
+           CASE WHEN s.RebuildingSince IS NOT NULL THEN NULL WHEN s.IsLost = 1 THEN s.LostAt WHEN s.IsPartly = 1 THEN s.PartAt END AS FailedAt
+      FROM (
+        SELECT a.TemplateId, a.TemplateCode, a.RebuildingSince, a.LostAt, a.PartAt,
+               CASE WHEN a.LostAt IS NOT NULL AND (a.DoneAt IS NULL OR a.LostAt > a.DoneAt) THEN 1 ELSE 0 END AS IsLost,
+               CASE WHEN a.PartAt = a.DoneAt
+                     AND EXISTS (SELECT 1 FROM rpt.ViewFingerprint AS f
+                                   JOIN cfg.TableDef AS td ON td.Id = f.Id
+                                   JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+                                   JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
+                                  WHERE f.Kind = 'T' AND tv.TemplateId = a.TemplateId) THEN 1 ELSE 0 END AS IsPartly
+          FROM (
+            SELECT t.Id AS TemplateId, t.Code AS TemplateCode,
+                   MIN(CASE WHEN r.Kind = 'A' THEN r.StartedAt END) AS RebuildingSince,
+                   MAX(CASE WHEN r.Kind = 'L' THEN r.EndedAt END) AS LostAt,
+                   MAX(CASE WHEN r.Kind = 'P' THEN r.EndedAt END) AS PartAt,
+                   MAX(CASE WHEN r.Kind IN ('D', 'P') THEN r.EndedAt END) AS DoneAt
+              FROM (
+                SELECT COALESCE(j.TargetKey, CASE WHEN LEN(j.JobId) > 34 AND SUBSTRING(j.JobId, LEN(j.JobId) - 32, 1) = N'~'
+                                                  THEN LEFT(j.JobId, LEN(j.JobId) - 33) END) AS Target,
+                       j.StartedAt, j.UpdatedAt AS EndedAt,
+                       CASE WHEN j.[State] = N'Succeeded' THEN 'D'
+                            WHEN j.[State] <> N'Queued' AND j.[Message] LIKE N'%jobs.reportViews.older%' THEN 'P'
+                            WHEN j.[State] = N'Queued' AND j.Lane IS NOT NULL THEN 'A'
+                            WHEN j.[State] = N'Running' AND j.Lane IS NOT NULL AND j.LeaseUntil >= SYSUTCDATETIME() THEN 'A'
+                            WHEN j.[State] IN (N'Queued', N'Running') AND j.Lane IS NULL AND j.HeartbeatAt >= DATEADD(minute, -5, SYSUTCDATETIME()) THEN 'A'
+                            ELSE 'L' END AS Kind
+                  FROM itg.JobProgress AS j
+                 WHERE j.JobId LIKE N'IReportViewsJob%') AS r
+              JOIN cfg.Template AS t ON r.Target = N'IReportViewsJob~all' OR r.Target = CONCAT(N'IReportViewsJob~template', t.Id)
+             GROUP BY t.Id, t.Code) AS a) AS s
+     WHERE s.RebuildingSince IS NOT NULL OR s.IsLost = 1 OR s.IsPartly = 1;
+GO
+
+-- -----------------------------------------------------------------------------
 -- Стан вʼюх наборів — для картки `reportdatasets` на /health/ready. Рядок на діючий набір з опублікованою редакцією:
 --   Current — вʼюха збудована з опублікованої редакції;
 --   Missing — вʼюхи немає (публікація її не створила: опис не зібрався або читачі тримали блокування);
 --   Stale   — вʼюха є, але від ІНШОЇ редакції (нова не зібралась — звіт читає попередню), або її джерело змінилося після
 --             неї: вʼюхи джерела немає чи блоки чисел мають інше імʼя (звіт дає помилку, доки набір не зібрано знову);
---   Foreign — імʼя rpt.ds_<Код> зайняте обʼєктом, якого генератор не створював.
+--   Foreign — імʼя rpt.ds_<Код> зайняте обʼєктом, якого генератор не створював;
+--   Rebuilding    - otherwise Current, but the views of one of its templates are being built again (rpt.fn_ReportViewRebuilds);
+--   RebuildFailed - otherwise Current, but the last such rebuild did not finish, so new documents may be missing.
 -- Лише читає. EXECUTE AS OWNER: текст вʼюхи (позначка з номером редакції) службі без VIEW DEFINITION не видно.
 -- -----------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE rpt.usp_DatasetViewState
@@ -1796,10 +1846,11 @@ BEGIN
     SELECT x.ViewName, x.PublishedRevision, x.ViewRevision,
            CAST(CASE WHEN x.ObjType IS NULL THEN N'Missing'
                      WHEN x.ObjType <> 'V' OR x.Pos = 0 THEN N'Foreign'
-                     WHEN x.ViewRevision = x.PublishedRevision AND x.Broken = 0 THEN N'Current'
+                     WHEN x.ViewRevision = x.PublishedRevision AND x.Broken = 0
+                         THEN CASE WHEN b.Pending = 1 THEN N'Rebuilding' WHEN b.Pending = 0 THEN N'RebuildFailed' ELSE N'Current' END
                      ELSE N'Stale' END AS nvarchar(16)) AS [State]
       FROM (
-        SELECT CAST(N'ds_' + d.Code AS sysname) AS ViewName, r.Revision AS PublishedRevision, o.[type] AS ObjType, p.Pos,
+        SELECT r.Id AS RevisionId, CAST(N'ds_' + d.Code AS sysname) AS ViewName, r.Revision AS PublishedRevision, o.[type] AS ObjType, p.Pos,
                -- Позначка: «-- ECR report dataset <Код>, revision <N>.» — 11 знаків «, revision ».
                TRY_CAST(CASE WHEN p.Pos > 0 AND q.RevPos > 0 AND q.DotPos > q.RevPos
                              THEN SUBSTRING(def.Body, q.RevPos + 11, q.DotPos - q.RevPos - 11) END AS int) AS ViewRevision,
@@ -1816,6 +1867,10 @@ BEGIN
          OUTER APPLY (SELECT CHARINDEX(N', revision ', COALESCE(def.Body, N''), p.Pos) AS RevPos) AS q0
          OUTER APPLY (SELECT q0.RevPos AS RevPos, CHARINDEX(N'.', COALESCE(def.Body, N''), q0.RevPos + 11) AS DotPos) AS q
          WHERE d.IsActive = 1) AS x
+      LEFT JOIN (SELECT s.RevisionId, MAX(CASE WHEN v.RebuildingSince IS NOT NULL THEN 1 ELSE 0 END) AS Pending
+                   FROM rpt.fn_ReportViewRebuilds() AS v
+                   JOIN cfg.ReportDatasetSource AS s ON s.TemplateCode = v.TemplateCode
+                  GROUP BY s.RevisionId) AS b ON b.RevisionId = x.RevisionId
      ORDER BY x.ViewName;
 END;
 GO

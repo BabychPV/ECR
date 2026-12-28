@@ -134,6 +134,31 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
         }
     }
 
+    /// <summary>F336: the state of the data sets reads the queue as well; the rights the service has already are enough.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_state_of_the_report_views_is_read_by_the_service()
+    {
+        await database.ArrangeAsync();
+        await using var db = database.LowPrivContext();
+        var id = $"IReportViewsJob-{Guid.NewGuid():N}";
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO itg.JobProgress (JobId, JobCode, [Percent], [State], StartedAt, UpdatedAt, Lane, AvailableAt, TargetKey)
+            VALUES ({id}, 'IReportViewsJob', 0, 'Queued', SYSUTCDATETIME(), SYSUTCDATETIME(), 'default', '2099-01-01', 'IReportViewsJob~all')
+            """);
+        try
+        {
+            Assert.All(await new ReportDatasetStore(db).ViewRebuildsAsync(default), r => Assert.NotNull(r.RebuildingSince));
+            Assert.NotEmpty(await new ReportDatasetStore(db).ViewRebuildsAsync(default));
+            _ = await new ReportDatasetViewGenerator(db).ViewStatesAsync(default);
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlAsync($"DELETE FROM itg.JobProgress WHERE JobId = {id}");
+        }
+    }
+
     /// <summary>The names of month columns come from table functions of several statements: reading the database is enough for them.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
