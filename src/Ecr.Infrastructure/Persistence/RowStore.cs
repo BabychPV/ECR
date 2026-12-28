@@ -245,19 +245,19 @@ public sealed class RowStore(
         }
 
         // The archive keeps no version of a row: an empty text, which matches nothing that is sent for an edit.
-        var archived = await archive.ReadArchivedRowsAsync(tableInstanceIds.Select(id => (periodKey.Value, id)), ct).ConfigureAwait(false);
+        var archived = await archive.ReadArchivedRowsAsync(tableInstanceIds, periodKey, ct).ConfigureAwait(false);
         return tableInstanceIds
             .Distinct()
-            .Where(id => archived.Contains((periodKey.Value, id)))
+            .Where(archived.Contains)
             .ToDictionary(
                 id => id,
                 IReadOnlyList<RowState> (id) =>
-                    [.. archived[(periodKey.Value, id)].Select(r => new RowState(r.RowKey, r.Id, string.Empty, r.IsOrphaned))]);
+                    [.. archived[id].Select(r => new RowState(r.RowKey, r.Id, string.Empty, r.IsOrphaned))]);
     }
 
     /// <summary>The archived rows of one month by table and key; the tables in the order they were asked for, one without rows is left out.</summary>
     private static Dictionary<long, IReadOnlyDictionary<string, T>> ArchivedByKey<T>(
-        ILookup<(int PeriodKey, long TableInstanceId), ArchivedRow> archived, int period, IEnumerable<long> tableInstanceIds, Func<ArchivedRow, T> value)
+        ILookup<(int PeriodKey, long TableInstanceId), ArchivedRowKey> archived, int period, IEnumerable<long> tableInstanceIds, Func<ArchivedRowKey, T> value)
         => tableInstanceIds
             .Distinct()
             .Where(id => archived.Contains((period, id)))
@@ -347,7 +347,7 @@ public sealed class RowStore(
         }
 
         // No live row of any of the tables: the month may be archived (F-13).
-        var archived = await archive.ReadArchivedRowsAsync(tableInstanceIds.Select(id => (periodKey.Value, id)), ct).ConfigureAwait(false);
+        var archived = await archive.ReadArchivedRowKeysAsync(tableInstanceIds.Select(id => (periodKey.Value, id)), ct).ConfigureAwait(false);
         return ArchivedByKey(archived, periodKey.Value, tableInstanceIds, r => r.Id);
     }
 
@@ -376,7 +376,7 @@ public sealed class RowStore(
         }
 
         // As in GetRowIdsBatchAsync; the archive keeps no version of a row.
-        var archived = await archive.ReadArchivedRowsAsync(tableInstanceIds.Select(id => (periodKey.Value, id)), ct).ConfigureAwait(false);
+        var archived = await archive.ReadArchivedRowKeysAsync(tableInstanceIds.Select(id => (periodKey.Value, id)), ct).ConfigureAwait(false);
         return ArchivedByKey(archived, periodKey.Value, tableInstanceIds, _ => string.Empty);
     }
 
@@ -1017,7 +1017,7 @@ public sealed class RowStore(
         {
             cold = await MonthsOfArchiveAsync(archive, cold, ct).ConfigureAwait(false);
             var archived = await archive
-                .ReadArchivedRowsAsync(cold.SelectMany(period => tableInstanceIdsByPeriod[period].Select(id => (period, id))), ct)
+                .ReadArchivedRowKeysAsync(cold.SelectMany(period => tableInstanceIdsByPeriod[period].Select(id => (period, id))), ct)
                 .ConfigureAwait(false);
             foreach (var period in cold)
             {
@@ -1101,7 +1101,7 @@ public sealed class RowStore(
             .Where(period => !alive.Contains(period))
             .ToDictionary(period => period, period => live[period].Intersect(wantedOf[period].Select(k => k.TableInstanceId)).ToList());
         var archived = await archive
-            .ReadArchivedRowsAsync(cold.SelectMany(month => month.Value.Select(id => (month.Key, id))), ct)
+            .ReadArchivedRowKeysAsync(cold.SelectMany(month => month.Value.Select(id => (month.Key, id))), ct)
             .ConfigureAwait(false);
         foreach (var (period, ids) in cold)
         {
