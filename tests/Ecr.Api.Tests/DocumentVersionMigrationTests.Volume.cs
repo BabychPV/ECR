@@ -146,7 +146,13 @@ public sealed partial class DocumentVersionMigrationTests
             .OrderBy(r => r.Ordinal).Select(r => r.Id).ToListAsync().ConfigureAwait(false);
     }
 
-    /// <summary>Додає <paramref name="rows"/> рядків (по 3 значення) в екземпляр таблиці документа — одним набором SQL.</summary>
+    /// <summary>Rows (three values each) of one portion of <see cref="BulkInsertAsync"/>.</summary>
+    private const int InsertPortion = 1_000;
+
+    /// <summary>
+    /// Adds <paramref name="rows"/> rows of three values to the table instance of the document, in portions with a checkpoint after each:
+    /// the log of one statement cannot be given back before the statement ends.
+    /// </summary>
     private async Task BulkInsertAsync(Scenario s, int rows)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
@@ -154,21 +160,33 @@ public sealed partial class DocumentVersionMigrationTests
         await using var command = connection.CreateCommand();
         command.CommandTimeout = 600;
         command.CommandText = """
-            ;WITH n AS (
-                SELECT TOP (@rows) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS i
-                FROM sys.all_columns a CROSS JOIN sys.all_columns b)
-            INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
-            SELECT @pk, NEXT VALUE FOR doc.TableRowSeq, @ti, CONCAT(N'V', n.i, N'_', @tag), @rowDef, 100 + n.i, 0, 0, SYSUTCDATETIME()
-            FROM n;
+            SET NOCOUNT ON;
+            DECLARE @done int = 0;
+            DECLARE @new TABLE (Id bigint NOT NULL PRIMARY KEY);
+            WHILE @done < @rows
+            BEGIN
+                DELETE @new;
 
-            INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric, IsCalculated, IsEmpty)
-            SELECT r.PeriodKey, r.Id, c.ColumnDefId, @td,
-                   CASE WHEN c.K = 1 THEN N'text' END, CASE WHEN c.K > 1 THEN 1.5 END, 0, 0
-            FROM   doc.TableRow r
-            CROSS JOIN (VALUES (1, @c1), (2, @c2), (3, @c3)) AS c(K, ColumnDefId)
-            WHERE  r.PeriodKey = @pk AND r.TableInstanceId = @ti AND r.RowKey LIKE N'V%';
+                WITH n AS (
+                    SELECT TOP (IIF(@rows - @done < @portion, @rows - @done, @portion)) @done + ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS i
+                    FROM sys.all_columns a CROSS JOIN sys.all_columns b)
+                INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
+                OUTPUT inserted.Id INTO @new (Id)
+                SELECT @pk, NEXT VALUE FOR doc.TableRowSeq, @ti, CONCAT(N'V', n.i, N'_', @tag), @rowDef, 100 + n.i, 0, 0, SYSUTCDATETIME()
+                FROM n;
+
+                INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric, IsCalculated, IsEmpty)
+                SELECT @pk, r.Id, c.ColumnDefId, @td,
+                       CASE WHEN c.K = 1 THEN N'text' END, CASE WHEN c.K > 1 THEN 1.5 END, 0, 0
+                FROM   @new r
+                CROSS JOIN (VALUES (1, @c1), (2, @c2), (3, @c3)) AS c(K, ColumnDefId);
+
+                SET @done += @portion;
+                CHECKPOINT;
+            END;
             """;
         command.Parameters.Add(new SqlParameter("@rows", rows));
+        command.Parameters.Add(new SqlParameter("@portion", InsertPortion));
         command.Parameters.Add(new SqlParameter("@pk", s.Doc.PeriodKey.Value));
         command.Parameters.Add(new SqlParameter("@ti", s.Doc.TableInstanceId));
         command.Parameters.Add(new SqlParameter("@tag", s.Tag));
