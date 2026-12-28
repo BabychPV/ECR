@@ -6085,11 +6085,12 @@ GO
 
 -- F309: the tables a stable view of a table reads: those of its code in all versions and, as in rpt.usp_GenerateStableViews (R-2), those a move gave
 -- another code, by the renames of the project (ProjectId 0: for every project) and as far as they lead. YearLayoutKind: the layout in a year template.
+-- YearReadAs: how a table of a year sheet is read (rpt.fn_YearTables, ReadAs), found here once: a data set asks it for every row of every month.
 -- A table filled once per query, on purpose, as rpt.fn_PermitColumnsNow. ⚠ A version where a new table took the old code has two tables here: the one
 -- that has the code goes first (IsNamed), for the view does not say which of them a row is of.
 CREATE OR ALTER FUNCTION rpt.fn_TablesOfName (@TemplateCode nvarchar(100), @SheetCode nvarchar(100), @TableCode nvarchar(100))
 RETURNS @table TABLE (ProjectId int NOT NULL, TemplateVersionId int NOT NULL, TableDefId int NOT NULL, TemplateVersion nvarchar(20) NOT NULL,
-                      SheetCode nvarchar(64) NOT NULL, TableCode nvarchar(64) NOT NULL, YearLayoutKind tinyint NULL, IsNamed bit NOT NULL,
+                      SheetCode nvarchar(64) NOT NULL, TableCode nvarchar(64) NOT NULL, YearLayoutKind tinyint NULL, IsNamed bit NOT NULL, YearReadAs tinyint NULL,
                       INDEX IX_TablesOfName UNIQUE CLUSTERED (ProjectId, TemplateVersionId, TableDefId))
 AS
 BEGIN
@@ -6132,14 +6133,15 @@ BEGIN
         SET @found = @@ROWCOUNT;
     END
 
-    INSERT INTO @table (ProjectId, TemplateVersionId, TableDefId, TemplateVersion, SheetCode, TableCode, YearLayoutKind, IsNamed)
+    INSERT INTO @table (ProjectId, TemplateVersionId, TableDefId, TemplateVersion, SheetCode, TableCode, YearLayoutKind, IsNamed, YearReadAs)
     SELECT n.ProjectId, tv.Id, td.Id, tv.[Version], sd.Code, td.Code, CASE WHEN tv.Layout = 1 THEN td.LayoutKind END,
-           CASE WHEN n.SheetCode = @SheetCode AND n.TableCode = @TableCode THEN 1 ELSE 0 END
+           CASE WHEN n.SheetCode = @SheetCode AND n.TableCode = @TableCode THEN 1 ELSE 0 END, yt.ReadAs
       FROM @name AS n
       JOIN cfg.Template AS t ON t.Code = @TemplateCode
       JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.[Status] IN (1, 2)
       JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = n.SheetCode AND sd.IsDeleted = 0
-      JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = n.TableCode AND td.IsDeleted = 0;
+      JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = n.TableCode AND td.IsDeleted = 0
+      LEFT JOIN rpt.fn_YearTables() AS yt ON yt.TableDefId = td.Id;
     RETURN;
 END;
 GO
