@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { Skeleton, Stack, Text, TextInput } from '@mantine/core';
 import { useLanguages } from '@/shared/i18n/useLanguages';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from './ErrorAlert';
+import { keptRead } from './keptRead';
 
 /** A name in the catalog languages: language code → text. */
 export type LocalizedValue = Record<string, string>;
@@ -60,16 +60,16 @@ export function LocalizedInput({
    * in `axe`. The neighbouring `CreateDocumentModal` shows the structure
    * refusal through `ErrorAlert` too, for the same reason.
    */
-  if (languages.error !== null) {
-    return <ErrorAlert error={languages.error} onRetry={() => void languages.refetch()} />;
-  }
+  // F322: the languages as they were read do for the field; what is typed stays. No notice: there is a field like this in every form, often several.
+  const { lost } = keptRead(languages);
+  if (lost !== null) return lost;
 
   /*
    * ⚠ A skeleton, not emptiness: while the language registry is loading, the form must show what
    * will appear here. One row - because there are usually three languages, and a strip for three
    * fields would lie about the height just as zero fields do.
    */
-  if (languages.isPending) {
+  if (languages.data === undefined) {
     return <Skeleton height={60} radius="sm" data-localized-input="pending" />;
   }
 

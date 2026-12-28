@@ -2,7 +2,7 @@ import { useState, type JSX } from 'react';
 import { Button, Collapse, Skeleton, Stack, Text, TextInput } from '@mantine/core';
 import { language as currentLanguage, t } from '@/shared/i18n';
 import { useLanguages } from '@/shared/i18n/useLanguages';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import type { LocalizedValue } from '@/shared/ui/LocalizedInput';
 
 /**
@@ -23,11 +23,11 @@ export function GroupLabelInput({
   const languages = useLanguages();
   const [open, setOpen] = useState(false);
 
-  if (languages.error !== null) {
-    return <ErrorAlert error={languages.error} onRetry={() => void languages.refetch()} />;
-  }
+  // F322: the languages as they were read do for the field; what is typed stays. No notice: there is a field like this in every form, often several.
+  const { lost } = keptRead(languages);
+  if (lost !== null) return lost;
 
-  if (languages.isPending) return <Skeleton height={60} radius="sm" data-localized-input="pending" />;
+  if (languages.data === undefined) return <Skeleton height={60} radius="sm" data-localized-input="pending" />;
 
   const list = languages.data ?? [];
 

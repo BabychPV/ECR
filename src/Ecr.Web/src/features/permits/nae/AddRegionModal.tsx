@@ -8,7 +8,7 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { codeOf, useRegistryChoice } from '@/features/registries/rc812/useRegistryChoice';
 import { SystemRegistryRole, systemRegistryCode, useSystemRegistryCodes } from '@/features/registries/systemRegistryCodes';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { AreaSelect } from './AreaSelect';
 import { createNaeRoot, type CreateNaeRootRequest, type NaeRootResult } from './naeManualApi';
@@ -95,11 +95,14 @@ export function AddRegionModal({ opened, onClose, onAdded }: AddRegionModalProps
     });
   };
 
+  const { lost, notice } = keptRead(regions);
+
   return (
     <Modal opened={opened} onClose={onClose} title={t('permits.nae.manual.addRegion')} size="md">
       <Stack gap="sm" data-nae-add-region="">
-        {regions.error !== null && regions.error !== undefined ? (
-          <ErrorAlert error={regions.error} onRetry={() => void regions.refetch()} />
+        {notice}
+        {lost !== null ? (
+          lost
         ) : (
           <Select
             allowDeselect={false}

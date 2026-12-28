@@ -7,7 +7,7 @@ import type { PeriodCalendarDto } from '@/api/types';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { projectsQuery } from './allProjects';
 import { SettingRow } from './SettingRow';
@@ -124,15 +124,15 @@ export function CurrentPeriodSetting({
     setPinning(true);
   };
 
-  if (setting.error !== null) {
-    return <ErrorAlert error={setting.error} onRetry={() => void setting.refetch()} />;
-  }
+  const { lost, notice } = keptRead(setting);
+  if (lost !== null) return lost;
 
   const data = setting.data;
   const pinned = data?.mode === 'Pinned';
 
   return (
     <>
+      {notice}
       {data !== undefined && (
         <SettingRow
           id="current-period"

@@ -11,6 +11,7 @@ import { collectionSchedulesKey, useCollectionSchedules } from '@/features/integ
 import { DataSourcesQueryKey } from '@/features/integration/dataSourcesKey';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { t } from '@/shared/i18n';
 import { cronOfFrequency, DefaultEventFrequency, EventFrequencies, frequencyOfCron } from './eventFrequency';
 
@@ -86,11 +87,9 @@ export function SourceEventFrequency({
   // FR-14.26: a deferred spinner (no flicker on a fast response), not an immediate one.
   const saveLoading = usePendingLoading(save.isPending);
 
-  if (schedules.isPending) return <Loader size="sm" role="status" aria-label={t('common.loading')} />;
-
-  if (schedules.isError) {
-    return <ErrorAlert error={schedules.error} onRetry={() => void schedules.refetch()} />;
-  }
+  const { lost, notice } = keptRead(schedules);
+  if (lost !== null) return lost;
+  if (schedules.data === undefined) return <Loader size="sm" role="status" aria-label={t('common.loading')} />;
 
   const schedule = schedules.data.find((row) => row.sourceEntityId === sourceEntityId) ?? null;
   const stored = schedule === null ? null : (frequencyOfCron(schedule.cron) ?? Custom);
@@ -105,6 +104,7 @@ export function SourceEventFrequency({
 
   return (
     <Stack gap="xs" data-source-event-frequency={sourceEntityId} data-frequency-stored={stored ?? ''}>
+      {notice}
       <Group align="flex-end" gap="sm">
         <Select
           label={t('sourceEvents.frequency.label')}

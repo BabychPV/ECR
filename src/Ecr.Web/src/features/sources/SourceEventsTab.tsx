@@ -7,6 +7,7 @@ import { t } from '@/shared/i18n';
 import { sourceEntityKind, sourceEntityLabel } from '@/features/integration/sourceEntityKind';
 import { Banner } from '@/shared/ui/Banner';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { problemText } from '@/shared/ui/problemText';
 import type { DataSource } from '@/features/integration/dataSourceApi';
 import { SourceEntitiesQueryKey } from '@/features/integration/sourceEntityApi';
@@ -97,11 +98,10 @@ export function SourceEventsTab({
   const documentsPage = useQuery({ queryKey: SourceEventsKeys.documents, queryFn: fetchDocuments });
   const documents = documentsPage.data?.items;
 
-  if (entities.isError) {
-    return <ErrorAlert error={entities.error} onRetry={() => void entities.refetch()} />;
-  }
+  const { lost, notice } = keptRead(entities);
+  if (lost !== null) return lost;
 
-  if (entities.isPending) return <Loader size="sm" />;
+  if (entities.data === undefined) return <Loader size="sm" />;
 
   if (entity === undefined) {
     return (
@@ -115,6 +115,7 @@ export function SourceEventsTab({
 
   return (
     <Stack gap="sm" data-source-events-tab={source.code}>
+      {notice}
       <Select
         label={t('sourceEvents.entity')}
         description={t('sourceEvents.entityHint')}

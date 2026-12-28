@@ -5,7 +5,7 @@ import type { TemplateTable } from '@/features/templates/ctor/ctorModel';
 import { rowModeLabel } from '@/features/templates/enumLabels';
 import { t } from '@/shared/i18n';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { deactivateCellBinding, fetchCellBindingSupport, fetchCellBindings, type CellBinding } from './bindingApi';
@@ -105,11 +105,12 @@ export function TableBindingsPanel({ table, canManage, canEditTemplate, template
       existing: list,
     });
 
+  const supportRead = keptRead(support);
+  const { lost, notice } = keptRead(bindings);
+
   if (bindableColumns.length === 0) {
-    if (plainColumns.length > 0 && support.isPending) return <Skeleton height={80} radius="sm" />;
-    if (plainColumns.length > 0 && support.isError) {
-      return <ErrorAlert error={support.error} onRetry={() => void support.refetch()} />;
-    }
+    if (plainColumns.length > 0 && supportRead.lost !== null) return supportRead.lost;
+    if (plainColumns.length > 0 && support.data === undefined) return <Skeleton height={80} radius="sm" />;
 
     return (
       <Text size="sm" c="dimmed" data-testid="pi-bindings-no-months">
@@ -137,7 +138,7 @@ export function TableBindingsPanel({ table, canManage, canEditTemplate, template
           {t('piBinding.routedTable', { table: support.data.table })}
         </Alert>
       )}
-      {support.isError && <ErrorAlert error={support.error} onRetry={() => void support.refetch()} />}
+      {supportRead.lost ?? supportRead.notice}
       {!hasTemplateRows && support.data?.bindable === true && (
         <Alert color="statusInfo" role="status" data-testid="pi-bindings-no-rows">
           {table.rowMode === 'Dynamic' &&
@@ -245,8 +246,9 @@ export function TableBindingsPanel({ table, canManage, canEditTemplate, template
 
       <Stack gap="xs">
         <Title order={4}>{t('piBinding.listTitle')}</Title>
-        {bindings.isError ? (
-          <ErrorAlert error={bindings.error} onRetry={() => void bindings.refetch()} />
+        {notice}
+        {lost !== null ? (
+          lost
         ) : bindings.data === undefined ? (
           <Skeleton height={80} radius="sm" />
         ) : list.length === 0 ? (

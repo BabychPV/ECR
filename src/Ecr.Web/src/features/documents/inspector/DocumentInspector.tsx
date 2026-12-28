@@ -12,7 +12,7 @@ import { formatDateOnly } from '@/shared/format/dateOnly';
 import { usePeriodName } from '@/features/documents/documentPeriod';
 import { yearLabel } from '@/features/documents/yearLayout';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { KeyValue, type KeyValueItem } from '@/shared/ui/KeyValue';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { TruncatedListNote } from '@/shared/ui/TruncatedListNote';
@@ -871,13 +871,8 @@ function CellHistory({
     return <Empty title={t('inspector.noCellTitle')} hint={t('inspector.noCellHint')} />;
   }
 
-  if (history.error !== null) {
-    return (
-      <Box p="sm">
-        <ErrorAlert error={history.error} onRetry={() => void history.refetch()} />
-      </Box>
-    );
-  }
+  const { lost, notice } = keptRead(history);
+  if (lost !== null) return <Box p="sm">{lost}</Box>;
 
   if (history.data === undefined) {
     return (
@@ -899,6 +894,7 @@ function CellHistory({
   if (items.length === 0) {
     return (
       <>
+        {notice}
         {mayMiss}
         <Empty title={t('inspector.noHistoryTitle')} hint={t('inspector.noHistoryHint')} />
       </>
@@ -907,6 +903,7 @@ function CellHistory({
 
   return (
     <>
+      {notice}
       {mayMiss}
       {/* Q-17: changes came from the owner period — name it, so that "changed in January" does not read as a foreign month.
           ✎ B178: only for a NON-monthly value (year anchor, L7c). A monthly column (`ownerPeriodKey` set) belongs to

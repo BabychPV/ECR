@@ -25,7 +25,7 @@ import {
 import { DefaultLanguage, t } from '@/shared/i18n';
 import { useLanguages } from '@/shared/i18n/useLanguages';
 import { can, useSession } from '@/shared/session/useSession';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 
@@ -148,20 +148,10 @@ function TemplatesEditor(): JSX.Element {
   });
   const saveLoading = usePendingLoading(save.isPending);
 
-  const failure = languages.error ?? strings.error;
-  if (failure !== null) {
-    return (
-      <ErrorAlert
-        error={failure}
-        onRetry={() => {
-          void languages.refetch();
-          void strings.refetch();
-        }}
-      />
-    );
-  }
+  const { lost, notice } = keptRead(languages, strings);
+  if (lost !== null) return lost;
 
-  if (languages.isPending || strings.isPending || languages.data === undefined || strings.data === undefined) {
+  if (languages.data === undefined || strings.data === undefined) {
     return (
       <Stack gap="xs" aria-busy="true" data-notification-templates="pending">
         <Skeleton height={28} />
@@ -240,6 +230,7 @@ function TemplatesEditor(): JSX.Element {
 
   return (
     <Stack gap="sm">
+      {notice}
       {selectors}
 
       <Recipients eventKind={eventKind} addressed={template.addressed} />
@@ -281,7 +272,8 @@ function TemplatesEditor(): JSX.Element {
       <Group gap="xs">
         <Button
           loading={saveLoading}
-          disabled={!dirty || subjectProblem !== null || bodyProblem !== null}
+          // F322: the server keeps no version of it, so what is shown could be written over a newer edit unseen.
+          disabled={notice !== null || !dirty || subjectProblem !== null || bodyProblem !== null}
           onClick={() => {
             if (save.isPending) return;
             save.mutate({
@@ -343,18 +335,12 @@ function Recipients({
     </Text>
   );
 
-  const failure = rules.error ?? channels.error;
-  if (failure !== null) {
+  const { lost, notice } = keptRead(rules, channels);
+  if (lost !== null) {
     return (
       <Stack gap="xs" data-notification-recipients="error">
         {heading}
-        <ErrorAlert
-          error={failure}
-          onRetry={() => {
-            void rules.refetch();
-            void channels.refetch();
-          }}
-        />
+        {lost}
       </Stack>
     );
   }
@@ -384,6 +370,7 @@ function Recipients({
     return (
       <Stack gap="xs" data-notification-recipients="none">
         {heading}
+        {notice}
         <Text size="sm">{t('notificationTemplates.recipientsNone')}</Text>
       </Stack>
     );
@@ -393,6 +380,7 @@ function Recipients({
     return (
       <Stack gap="xs" data-notification-recipients="addressed">
         {heading}
+        {notice}
         <Text size="sm">
           {addressed === 'sheetSubmitted'
             ? t('notificationTemplates.recipientsSheetSubmitted')
@@ -426,6 +414,7 @@ function Recipients({
   return (
     <Stack gap="xs" data-notification-recipients="list">
       {heading}
+      {notice}
       <List size="sm" spacing="xs">
         {enabled.map((rule) => {
           const channel = byId.get(rule.channelId) as NotificationChannel;

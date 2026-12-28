@@ -45,6 +45,7 @@ import {
   viewColumnsQuery,
   viewPreviewRequest,
 } from './wizardQueries';
+import { keptRead } from '@/shared/ui/keptRead';
 
 /** Switch above the tree: which way to take data (layout 11.12: "three ways"). */
 type Way = 'Template' | 'View' | 'Sql';
@@ -171,8 +172,9 @@ function CatalogTree({
     retry: false,
   });
 
-  if (catalog.isError) return <SourceReadError error={catalog.error} onRetry={() => void catalog.refetch()} />;
-  if (catalog.isPending) {
+  const { lost, notice } = keptRead(catalog);
+  if (lost !== null) return <SourceReadError error={catalog.error} onRetry={() => void catalog.refetch()} />;
+  if (catalog.data === undefined) {
     return (
       <Stack gap="xs" data-wizard-tree-loading="">
         {[0, 1, 2, 3, 4].map((n) => (
@@ -193,6 +195,7 @@ function CatalogTree({
   if (kinds.includes('ElementTemplate')) {
     return (
       <Stack gap="xs">
+        {notice}
         <AfTree
           dataSourceId={dataSourceId}
           rootItems={items}
@@ -206,6 +209,7 @@ function CatalogTree({
 
   return (
     <Stack gap="xs">
+      {notice}
       {kinds.map((kind) => {
         const own = items.filter((item) => catalogKind(item) === kind);
 
@@ -400,15 +404,17 @@ function ViewRows({ dataSourceId, view }: { readonly dataSourceId: number; reado
 /** "5 latest events from PI" for an event template. */
 function EventRows({ dataSourceId, template }: { readonly dataSourceId: number; readonly template: string }): JSX.Element {
   const events = useQuery(latestEventsQuery(dataSourceId, template));
+  const { lost, notice } = keptRead(events);
 
   return (
     <Stack gap="xs">
       <Title order={4} size="h5" fw={500}>
         {t('piWizard.latestEvents')}
       </Title>
-      {events.isError ? (
+      {notice}
+      {lost !== null ? (
         <SourceReadError error={events.error} onRetry={() => void events.refetch()} />
-      ) : events.isPending ? (
+      ) : events.data === undefined ? (
         <Skeleton h={120} />
       ) : (
         <PreviewTable

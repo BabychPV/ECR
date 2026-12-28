@@ -9,12 +9,12 @@ import { UiStringsTable } from '@/features/localization/UiStringsTable';
 import { useLanguages } from '@/shared/i18n/useLanguages';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { joinedError } from '@/shared/ui/failedRead';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { FilterInline, FilterRow } from '@/shared/ui/FilterBar';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { useUrlState } from '@/shared/ui/useUrlState';
 import { DefaultLanguage, t } from '@/shared/i18n';
+import { keptRead } from '@/shared/ui/keptRead';
 
 /**
  * UI strings editor (`FR-14.9`, `D-95`).
@@ -283,6 +283,9 @@ export function UiStringsPage(): JSX.Element {
     return () => observer.disconnect();
   }, [shown, keys.length, sentinelNode]);
 
+  const languagesRead = keptRead(languages);
+  const coverageRead = keptRead(coverage);
+
   return (
     <>
       <PageHeader
@@ -295,7 +298,7 @@ export function UiStringsPage(): JSX.Element {
                 this is the worst possible claim: a person cannot choose the target
                 language and does not know why. An element without data is not drawn
                 (`D15-06`), the reason is shown as a banner under the title. */}
-            {languages.error === null && (
+            {languagesRead.lost === null && (
               <Select
                 size="xs"
                 miw={160}
@@ -303,7 +306,7 @@ export function UiStringsPage(): JSX.Element {
                 // "Language" (the CSV selector below is labeled the same way, and they were confused).
                 label={t('uiStrings.translationLanguage')}
                 // ⚠ While the list is in flight the field is unavailable, not empty.
-                disabled={languages.isPending}
+                disabled={languages.data === undefined}
                 data={(languages.data ?? []).map((language) => ({
                   value: language.code,
                   label: language.nameNative,
@@ -352,9 +355,7 @@ export function UiStringsPage(): JSX.Element {
           into a narrow column next to the filter. The page remains
           functional for the language from the address — a list failure removes the language CHOICE, not
           the editor. */}
-      {languages.error !== null && (
-        <ErrorAlert error={languages.error} onRetry={() => void languages.refetch()} />
-      )}
+      {languagesRead.lost ?? languagesRead.notice}
 
       {/* ⛔ `BE-13` part 2: exchanging translation via CSV. Editing one field
           at a time remains — it is for fixing a label; CSV exists for other work:
@@ -369,9 +370,7 @@ export function UiStringsPage(): JSX.Element {
       {/* ⛔ FV-14.22: a coverage failure was not drawn anywhere — the counters silently
           vanished, and the failure looked like "nothing to count". A banner, not a page
           crash: the editor below does not depend on coverage. */}
-      {coverage.error !== null && (
-        <ErrorAlert error={coverage.error} onRetry={() => void coverage.refetch()} />
-      )}
+      {coverageRead.lost ?? coverageRead.notice}
 
       {/* ✎ C-11 (P-1206-FULL-UI-PASS): the coverage row arrives as a separate query and, on appearing, shifted the table down
           under the cursor. Now space for it (an `xs` row) is reserved while the query is in flight. */}

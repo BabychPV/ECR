@@ -37,6 +37,7 @@ import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import { ComparedValue, sentenceWithValues } from '@/shared/ui/ComparedValue';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { partFilter } from '@/shared/ui/listPart';
 import { showDone } from '@/shared/ui/notify';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
@@ -803,7 +804,8 @@ export function DocumentHeaderPanel({
   useEffect(() => () => publishRequiredHeader(null), []);
 
   // Whether the "Document header" row is there: "Discussion · History" stand on it, or next to Issues when there is none.
-  const headerRow = header.isPending ? 'pending' : header.error === null && seedFields.length > 0 ? 'present' : 'absent';
+  const { lost, notice } = keptRead(header);
+  const headerRow = header.isPending ? 'pending' : lost === null && seedFields.length > 0 ? 'present' : 'absent';
   useLayoutEffect(() => {
     if (collapsible) publishHeaderRow(headerRow);
   }, [collapsible, headerRow]);
@@ -815,9 +817,7 @@ export function DocumentHeaderPanel({
   // `SheetFillSummary`).
   if (header.isPending) return null;
 
-  if (header.error !== undefined && header.error !== null) {
-    return <ErrorAlert error={header.error} onRetry={() => void header.refetch()} />;
-  }
+  if (lost !== null) return lost;
 
   // ⚠ Fields — from the draft reference point (`seed`), not from the latest response:
   // that is what "changed" is compared against, and what the person saw.
@@ -1127,6 +1127,7 @@ export function DocumentHeaderPanel({
     return (
       <Stack gap="xs" data-testid="document-header-panel">
         <Title order={2} size="h4">{t('document.header.title')}</Title>
+        {notice}
         {body}
       </Stack>
     );
@@ -1163,6 +1164,7 @@ export function DocumentHeaderPanel({
           level and the "collapsed/expanded" state. During `mustStayOpen`
           the button does not collapse — `aria-disabled` and an explanation in the summary. */}
       {toggleSlot === null ? toggle : createPortal(toggle, toggleSlot)}
+      {notice}
 
       <Collapse in={expanded} id={bodyId}>
         <Stack gap="xs">{body}</Stack>

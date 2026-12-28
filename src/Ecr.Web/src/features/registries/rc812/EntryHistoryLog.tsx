@@ -3,7 +3,7 @@ import { Button, Group, Table, Text } from '@mantine/core';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { getRegistryEntryHistory } from '@/features/registries/rows/api';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { entryHistoryKey, historyChangeLabel, historyValueText } from './entryHistory';
 import type { RegistryField } from './rowModel';
@@ -39,11 +39,10 @@ export default function EntryHistoryLog({ registryCode, entryId, fields }: Entry
 
   const items = history.data?.pages.flatMap((page) => page.items) ?? [];
 
-  if (history.error !== null) {
-    return <ErrorAlert error={history.error} onRetry={() => void history.refetch()} />;
-  }
+  const { lost, notice } = keptRead(history);
+  if (lost !== null) return lost;
 
-  if (history.isPending) {
+  if (history.data === undefined) {
     return (
       <Text size="sm" c="dimmed">
         {t('common.loading')}
@@ -53,14 +52,18 @@ export default function EntryHistoryLog({ registryCode, entryId, fields }: Entry
 
   if (items.length === 0) {
     return (
-      <Text size="sm" c="dimmed" data-testid="entry-history-empty">
-        {t('registries.entryHistory.empty')}
-      </Text>
+      <>
+        {notice}
+        <Text size="sm" c="dimmed" data-testid="entry-history-empty">
+          {t('registries.entryHistory.empty')}
+        </Text>
+      </>
     );
   }
 
   return (
     <>
+      {notice}
       <Table withTableBorder striped aria-label={t('registries.entryHistory.title')} data-testid="entry-history">
         <Table.Thead>
           <Table.Tr>

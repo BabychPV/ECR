@@ -7,7 +7,7 @@ import type { AvailableResultDto, ColumnShownResultDto, TableResultsDto } from '
 import { formatMonthName, formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import type { ColumnDraft } from './column';
 
 const same = (a: string, b: string | null): boolean => b !== null && a.toUpperCase() === b.toUpperCase();
@@ -49,8 +49,9 @@ export function ColumnResultField({
     if (moved) onChange({ ...draft, result: { name: draft.monthNumber === null ? '' : chosen, wholeGroup: false } });
   }, [moved, chosen, draft, onChange]);
 
-  if (results.error !== null) return <ErrorAlert error={results.error} onRetry={() => void results.refetch()} />;
-  if (results.isPending) return <Skeleton height={60} radius="sm" data-column-result="pending" />;
+  const { lost, notice } = keptRead(results);
+  if (lost !== null) return lost;
+  if (results.data === undefined) return <Skeleton height={60} radius="sm" data-column-result="pending" />;
   if (results.data.canChoose !== true) return null;
 
   if (draft.monthNumber === null) {
@@ -65,6 +66,7 @@ export function ColumnResultField({
 
   return (
     <Stack gap="xs" data-column-result="">
+      {notice}
       <Autocomplete
         label={t('columns.result')}
         description={t('columns.result.hint')}
