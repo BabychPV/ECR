@@ -5957,14 +5957,6 @@ SELECT ofr.PeriodKey, ofr.PeriodStart, ofr.PeriodEnd
    AND mr.TableDefId = @TableDefId AND mr.RowKey = @RowKey AND mr.IsDeleted = 0;
 GO
 
--- The columns of a table that are looked up in a registry: rpt.fn_PermitOfRow asks for them beside each result and names this index. Without one that has all
--- it needs the server read the columns of every template each time (565 rows a result), and a list of the permit columns filled once per query was read
--- whole for each result as well, so a report grew with the permit columns of the templates of others. No filter: a filtered index asks more of those who write.
-IF INDEXPROPERTY(OBJECT_ID(N'cfg.ColumnDef'), N'IX_ColumnDef_TableLookup', 'IndexID') IS NULL
-    CREATE NONCLUSTERED INDEX IX_ColumnDef_TableLookup ON cfg.ColumnDef (TableDefId, DataType, IsDeleted, Ordinal)
-        INCLUDE (Code, LookupRegistryDefId, IsMonthColumn, MonthNumber);
-GO
-
 -- F171: the permit a result of a row belongs to: the one in force on the last day of the period, by the rule of rpt.v_DocumentNumbersByPermit for a
 -- column without a month. The permit column of the row, else (a table without one) the permit field of the header; the latest change up to that day,
 -- else the permit written in the row, else the one the row has in another month of the year. One row at most. This function gives the changes, the
@@ -5974,6 +5966,8 @@ GO
 -- of the document were read each time), and the copies compared by INTERSECT (NULL is the original). The row first, then its cell, each under its own
 -- TOP (1), here and in rpt.fn_PermitOfYear: as one join the server, with old statistics, read the cells of the whole table for each result.
 -- FORCESEEK for the same reason: a table of changes that its statistics call small was read whole for each result; both indexes hold these conditions.
+-- The permit column is found by IX_ColumnDef_TableLookup (migration SP01): without an index that has all it needs the server read the columns of every
+-- template for each result (565 rows), and a list of the permit columns filled once per query was read whole for each result as well.
 CREATE OR ALTER FUNCTION rpt.fn_PermitOfRow (
     @ProjectId int, @DocumentId bigint, @TableDefId int, @SheetCopyId bigint, @TableInstanceId bigint, @RowKey nvarchar(100), @PeriodKey int,
     @NowTableDefId int,   -- where the changes lie: rpt.fn_TableNow

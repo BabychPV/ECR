@@ -19,8 +19,8 @@ public sealed class SP01ReadIndexesMigrationTests
     private const string Mine = """
         SELECT CONCAT(OBJECT_SCHEMA_NAME(i.object_id), '.', OBJECT_NAME(i.object_id), ' ', i.name, ' ', i.filter_definition) AS Value
           FROM sys.indexes AS i
-         WHERE i.name IN (N'IX_ColumnDef_CascadeFromColumnId', N'IX_RowWindowValue_Map', N'IX_ApprovalState_NotApproved', N'IX_ApprovalState_WithoutBindings',
-                          N'IX_CalculationRun_CurrentMonth')
+         WHERE i.name IN (N'IX_ColumnDef_CascadeFromColumnId', N'IX_ColumnDef_TableLookup', N'IX_RowWindowValue_Map', N'IX_ApprovalState_NotApproved',
+                          N'IX_ApprovalState_WithoutBindings', N'IX_CalculationRun_CurrentMonth')
             OR (i.name IN (N'IX_Document_Template', N'IX_CalculationRun_Running')
                 AND EXISTS (SELECT 1 FROM sys.index_columns AS k
                              WHERE k.object_id = i.object_id AND k.index_id = i.index_id AND COL_NAME(k.object_id, k.column_id) = N'ProjectId'))
@@ -37,6 +37,7 @@ public sealed class SP01ReadIndexesMigrationTests
         "calc.CalculationRun IX_CalculationRun_CurrentMonth ([Status]='Current')",
         "calc.CalculationRun IX_CalculationRun_Running ([Status]='Running')",
         "cfg.ColumnDef IX_ColumnDef_CascadeFromColumnId ",
+        "cfg.ColumnDef IX_ColumnDef_TableLookup ",
         "doc.Document IX_Document_Template ",
         "ext.RowWindowValue IX_RowWindowValue_Map ",
         "wf.ApprovalState IX_ApprovalState_NotApproved ([Status] IN ((0), (1), (3)))",

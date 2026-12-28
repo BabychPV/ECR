@@ -1980,6 +1980,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UQ_ColumnDef");
 
+                    b.HasIndex("TableDefId", "DataType", "IsDeleted", "Ordinal")
+                        .HasDatabaseName("IX_ColumnDef_TableLookup");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TableDefId", "DataType", "IsDeleted", "Ordinal"), new[] { "Code", "LookupRegistryDefId", "IsMonthColumn", "MonthNumber" });
+
                     b.ToTable("ColumnDef", "cfg", t =>
                         {
                             t.HasTrigger("TR_ColumnDef_Immutable");

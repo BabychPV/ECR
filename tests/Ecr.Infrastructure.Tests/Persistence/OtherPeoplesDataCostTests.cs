@@ -217,6 +217,7 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
     /// <summary>The indexes of the questions above, also where the archive takes a whole part of the table over: there both tables have to be alike.</summary>
     [Theory]
     [InlineData("cfg.ColumnDef", "IX_ColumnDef_CascadeFromColumnId", "CascadeFromColumnId", "")]
+    [InlineData("cfg.ColumnDef", "IX_ColumnDef_TableLookup", "TableDefId,DataType,IsDeleted,Ordinal", "")]
     [InlineData("doc.Document", "IX_Document_Template", "TemplateId,ProjectId", "")]
     [InlineData("ext.RowWindowValue", "IX_RowWindowValue_Map", "RowWindowMapId", "")]
     [InlineData("wf.ApprovalState", "IX_ApprovalState_NotApproved", "DocumentId,PeriodKey,SheetDefId", "([Status] IN ((0), (1), (3)))")]
