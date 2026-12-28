@@ -9,7 +9,7 @@ Some numbers in the system are taken from others. For example, emissions in a La
 |---|---|---|
 | A formula in a table | From other tables and sheets of the same document and from registries | The cell is calculated, and you cannot change it by hand (section 4.8). It recalculates by itself after saving |
 | A link between tables inside a template | From another table of the same document and period: a total by rows (the Rollup kind) or a reconciliation of two columns (the Check kind) | The total column is filled in by the system. A reconciliation mismatch is shown in “Issues” |
-| A methodology | From the rows of a table whose columns the methodology is bound to, and from registries | The calculation results are on the “Calculation results” page (section 9.6). They are recalculated by a separate action (section 4.10) |
+| A methodology | From the rows of a table whose columns the methodology is bound to, and from registries | The calculation results are on the “Calculation results” page (section 9.6). They are recalculated by themselves after an edit, or with the “Recalculate” button (section 4.10) |
 | A registry | The registry entries that a formula or a methodology reads | If a registry entry was changed, the results are marked “These results are out of date” |
 | A direct reference to another document | A value from the source document of the same project, the same year and the same month | “Issues” shows which month of the source is missing. Example — HSE400 → Land |
 
@@ -47,7 +47,7 @@ Example: the HSE400 owner corrected the gas composition for November.
 1. The system finds the documents that read HSE400 and queues them for recalculation by itself. In the status line of such a document you see “Recalculating…”. If you select this state, the hint gives the reason: “after a source document changed”.
 2. If recalculation is not on (the administrator can turn it off, section A8.1), the consumer’s results simply become out of date until someone selects “Recalculate”.
 3. These are not recalculated:
-   - approved months and sheets of the consumer (“approved — will NOT be recalculated”). The approved numbers stay as they were, and the document shows an issue saying that the HSE400 data changed after approval;
+   - approved months and sheets of the consumer (“approved — will NOT be recalculated”). The approved numbers stay as they were, and the Issues list of the document says under “For your information, not counted” that the HSE400 data changed after approval;
    - closed months after the project window has ended, and months of an archived project. While the window is open, months closed for input are recalculated too;
    - months that cannot be written to.
 4. The banner “These results are out of date” appears above the results table. While it is there, you cannot submit a sheet with a methodology.
@@ -82,7 +82,7 @@ Approval does not check for out-of-date results by itself. So whoever approves l
 
 4. Typical issues about the link with HSE400:
    - “The source document for … is not approved” — its owner must approve the period;
-   - “The source data for … changed after this period was approved” — the numbers of the period may be out of date: return the period to work and recalculate;
+   - “The source data for … changed after this period was approved” — the numbers of the period may be out of date: return the period to work and recalculate. This line stands under “For your information, not counted”: it does not change the number of issues;
    - “The source document has only zeros for this period, so the results that use it are zero or wrong.” — ask the owner of the source document to enter the data.
 5. The “Calculation results” page (the address `/documents/<number>/results`) shows all calculated values of the document side by side by month. Open it from the document. The rows are grouped “Sheet › table › equipment › methodology › output”. A row has a unit, and each month has a number. There are filters by sheets, methodologies and substances, the “Problems only” button, collapsing of groups and the “Excel export” button. The color of a cell and the caption above the table show what is out of date, where there is no value or no calculation, and which month is currently open on the sheet. If you select a number, a card opens on the right with the methodology, the version, the calculation time and the yearly total.
 
@@ -95,5 +95,5 @@ Approval does not check for out-of-date results by itself. So whoever approves l
 1. The HSE400 owner enters the gas composition for a month and approves the month.
 2. The system calculates the Land document: it takes the gas composition for the same month from HSE400 and calculates the emissions from fuel burning.
 3. If the HSE400 month is not approved (and the admission is “Approved only”), Land shows the issue “HSE400 … is not approved”, and the rows are not calculated.
-4. If the composition was changed after HSE400 was approved, the approved Land month is not recalculated by itself, and the document shows an issue about the change in the source data. Return the Land month to work, select “Recalculate” and submit the sheet again.
+4. If the composition was changed after HSE400 was approved, the approved Land month is not recalculated by itself, and the Issues list says under “For your information, not counted” that the source data changed. Return the Land month to work, select “Recalculate” and submit the sheet again.
 5. The administrator sees the whole chain on the “Dependency graph” screen and in the template card (section A8).

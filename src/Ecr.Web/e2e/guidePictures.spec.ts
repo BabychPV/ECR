@@ -5,6 +5,7 @@ import { expect, test, type APIRequestContext, type APIResponse, type Browser, t
 import { waitsForRecalculation } from './calcIdle';
 import { openDocumentMore } from './documentMore';
 import { GuideGraphPanel, serveGuideGraph, serveUnitsOfEditor } from './graphGuideWorld';
+import { serveSourceIssues } from './issuesGuideWorld';
 import { openNoticeDetails } from './notices';
 import { overSeen, type SeenRow } from './seenCell';
 import { serveGuideSources } from './sourcesGuideWorld';
@@ -266,10 +267,16 @@ async function textsOf(context: BrowserContext, language: Language): Promise<Tex
   return (key) => catalogue[key] ?? key;
 }
 
+interface Box { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+
+/** What of the page is taken: so many pixels from its top, or a box measured when the view is open; without it the whole window. */
+type Part = number | (() => Promise<Box>);
+
 /** WebP, as the guide keeps its pictures: Playwright writes PNG only, the browser itself can write the other. */
-async function save(page: Page, language: Language, name: string, height?: number): Promise<void> {
+async function save(page: Page, language: Language, name: string, part?: Part): Promise<void> {
   await page.waitForTimeout(700);
-  const png = await page.screenshot({ type: 'png', animations: 'disabled', ...(height === undefined ? {} : { clip: { x: 0, y: 0, width: Size.width, height } }) });
+  const clip = typeof part === 'function' ? await part() : part === undefined ? undefined : { x: 0, y: 0, width: Size.width, height: part };
+  const png = await page.screenshot({ type: 'png', animations: 'disabled', ...(clip === undefined ? {} : { clip }) });
   const webp = await page.evaluate(async (data) => {
     const image = new Image();
     image.src = `data:image/png;base64,${data}`;
@@ -291,11 +298,11 @@ let world: World;
 const missing: string[] = [];
 
 /** One picture; a view that did not open is remembered with its reason, the others are still taken. */
-async function view(page: Page, language: Language, picture: string | readonly string[], open: () => Promise<void>, height?: number): Promise<void> {
+async function view(page: Page, language: Language, picture: string | readonly string[], open: () => Promise<void>, part?: Part): Promise<void> {
   const files = typeof picture === 'string' ? [picture] : picture;
   try {
     await open();
-    for (const file of files) await save(page, language, file, height);
+    for (const file of files) await save(page, language, file, part);
   } catch (error) {
     missing.push(`${language} ${files.join(', ')}: ${reasonOf(error)}`);
     // What the page shows instead, for the next try; it is not a picture of the guide.
@@ -361,7 +368,7 @@ for (const language of Languages) {
     try {
       await setLanguage(context, language);
       const t = await textsOf(context, language);
-      const take = (picture: string | readonly string[], open: () => Promise<void>, height?: number): Promise<void> => view(page, language, picture, open, height);
+      const take = (picture: string | readonly string[], open: () => Promise<void>, part?: Part): Promise<void> => view(page, language, picture, open, part);
       const close = async (): Promise<void> => {
         await page.keyboard.press('Escape');
         await page.waitForTimeout(300);
@@ -393,8 +400,6 @@ for (const language of Languages) {
       await openDocument(page, 6);
       await take('user/month-picker', async () => { await expect(page.getByTestId('document-month-strip')).toBeVisible(short); }, 300);
       await openDocument(page, 2);
-      await take('user/submit-info-popover', async () => { await expect(page.getByTestId('document-status')).toContainText('E2E', short); }, 300);
-      await openDocument(page, 2);
       await take('user/document-history', async () => {
         await more(() => page.locator('[data-document-log="history"]'));
         await expect(page.getByTestId('workflow-history')).toBeVisible(short);
@@ -413,10 +418,10 @@ for (const language of Languages) {
       await openDocument(page, 2);
       await take('user/discussion-panel', async () => { await page.locator('[data-discussion-trigger]').click(short); });
       await openDocument(page, 2);
-      await take('user/issues-panel', async () => { await page.locator('[data-inspector-issues]').click(short); });
-      await take('user/inspector-info-tab', async () => { await page.getByRole('tab', { name: t('inspector.tabInfo') }).click(short); });
-      await openDocument(page, 2);
-      await take('user/cell-legend', async () => { await page.getByRole('button', { name: t('grid.legend.title') }).first().click(short); });
+      await take('user/inspector-info-tab', async () => {
+        await page.locator('[data-inspector-issues]').click(short);
+        await page.getByRole('tab', { name: t('inspector.tabInfo') }).click(short);
+      });
       await openDocument(page, 2);
       await take('user/shortcuts-dialog', async () => { await page.getByRole('button', { name: t('grid.keys.help') }).first().click(short); });
       await openDocument(page, 2);
@@ -495,6 +500,47 @@ for (const language of Languages) {
         await page.goto('/admin/security');
         await page.getByRole('tab', { name: t('security.users'), exact: true }).click({ timeout: 60_000 });
         await expect(page.locator('table tbody tr').first()).toBeVisible({ timeout: 60_000 });
+      });
+    } finally {
+      await setLanguage(context, null);
+      await context.close();
+    }
+  });
+
+  test(`guide pictures: the status line, the cell markers and the issues (${language})`, async ({ browser }) => {
+    const context = await signedIn(browser, Admin);
+    const page = await context.newPage();
+    try {
+      await setLanguage(context, language);
+      const t = await textsOf(context, language);
+      await openDocument(page, 2);
+      // Only the strip of months and the line under it: in a picture of the page nobody sees who submitted.
+      await view(page, language, 'user/submit-info-popover', async () => { await expect(page.getByTestId('document-status')).toContainText('E2E', short); }, async () => {
+        const strip = await page.getByTestId('document-month-strip').boundingBox();
+        const line = await page.getByTestId('document-toolbar').boundingBox();
+        if (strip === null || line === null) throw new Error('the strip of months or the status line is not on the page');
+        const x = Math.min(strip.x, line.x) - 5;
+
+        // To the edge of the window, otherwise a text is cut in the middle; the frame of the chosen month is 4 px wide.
+        return { x, y: strip.y - 5, width: Size.width - x, height: line.y + line.height - strip.y + 10 };
+      });
+      await view(page, language, 'user/cell-legend', async () => {
+        // The whole list of the markers is higher than the window of the other pictures.
+        await page.setViewportSize({ width: Size.width, height: 1_250 });
+        await page.locator('[data-grid-legend]').first().click(short);
+        const list = page.getByRole('dialog', { name: t('grid.legend.title') });
+        await expect(list).toBeVisible(short);
+        const box = await list.boundingBox();
+        expect(box === null ? 0 : box.y + box.height, 'the list of the markers is cut').toBeLessThan(1_250);
+      });
+      await page.setViewportSize(Size);
+      await serveSourceIssues(page, context.request, world.documentId, world.year);
+      await openDocument(page, 6);
+      await view(page, language, 'user/issues-panel', async () => {
+        await page.locator('[data-inspector-issues]').click(short);
+        const scope = page.getByTestId('issues-scope');
+        if (await scope.isVisible()) await scope.locator('label').last().click(short);
+        await expect(page.locator('[data-inspector-issues-list]')).toContainText('HSE400', short);
       });
     } finally {
       await setLanguage(context, null);

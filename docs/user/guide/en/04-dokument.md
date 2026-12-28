@@ -89,20 +89,22 @@ If, when you save, it turns out that another user has already changed the cell, 
 4. An error blocks submitting the sheet. A warning does not (you can confirm it when you submit).
 5. If there are no issues, the system reports: “The check found no errors”.
 
-The number of issues is also visible in the status line and in the list of documents (the “Errors” column).
+The number of issues is also visible in the status line and in the list of documents (the “Errors” column). It is the same number everywhere. When there are only notes that are not counted, the button in the head of the document says “Issues: notes only”.
 
 ## 4.10. Recalculating methodology results
 
-Template formulas recalculate by themselves: after saving, “Recalculating…” appears, then “Recalculated at HH:MM”. The results of methodologies (emission calculations) are recalculated by a separate action:
+Template formulas recalculate by themselves: after saving, “Recalculating…” appears, then “Recalculated at HH:MM”. The results of methodologies (emission calculations) are recalculated by themselves too: a few seconds after an edit, a paste, an import, or adding or deleting a row. The calculation state in the status line shows it.
+
+You need the button when the banner “These results are out of date” stays: for example, a registry was changed, the document is very large (more than 20,000 rows in a month), or the administrator turned the automatic recalculation off. To recalculate yourself:
 
 1. Open the “More” menu and select “Recalculate”, or press F9. The data you typed is saved automatically.
 2. Wait for the message: “Recalculation finished: the numbers are up to date”.
 
-When recalculation is not available: the document has a submitted or approved sheet, the period is closed, or the screen is too narrow.
+When recalculation is not available: the sheet is approved, the month is closed and the project window has ended, the project is in the archive, or the screen is too narrow. A submitted sheet is recalculated, and the approver sees a mark about it.
 
 You can restart recalculation of one document no more than 6 times a minute, and of all documents together no more than 30 times a minute. If you go over the limit, the system asks you to wait.
 
-If the banner “These results are out of date” appears above the results table, the entered data changed after the last calculation. Select “Recalculate”. While the banner is there, you cannot submit a sheet that has a methodology attached.
+If the banner “These results are out of date” appears above the results table, the data changed after the last calculation. If you have just edited something, wait a few seconds: the banner goes away by itself. If it stays, select “Recalculate”. While the banner is there, you cannot submit a sheet that has a methodology attached.
 
 ## 4.11. History and comparing versions
 
@@ -186,7 +188,7 @@ If you select the number of issues in the row under the header (“0 on this she
 
 ![Inspector: the “Issues” tab](img/user/issues-panel.webp)
 
-- “Issues” — the check result and calculation problems. The switch “This sheet” / “Whole document” changes the scope. Issues are grouped by table and block. Each has the buttons “Go to” (to the cell), “Where exactly”, “Show cells” and “Details”.
+- “Issues” — the check result and calculation problems. The switch “This sheet” / “Whole document” changes the scope. Issues are grouped by table and block. Each has the buttons “Go to” (to the cell), “Where exactly”, “Show cells” and “Details”. Below them, under “For your information, not counted”, stand lines that are in no number: for example, the source data changed after the approval, or a calculation reads a registry field that is no longer used.
 - “History” — changes of the selected cell: who, when, was → becomes.
 - “Info” — information about the selected cell, including the source of the value from PI (section 4.12). While no cell is selected, it says “No cell selected”.
 
