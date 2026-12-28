@@ -1,6 +1,7 @@
 import { useMemo, useState, type JSX, type ReactNode } from 'react';
 import { Button, Group, ScrollArea, Table, Text, UnstyledButton } from '@mantine/core';
 import { AsyncBoundary, type EmptyHeadingOrder } from '../AsyncBoundary';
+import { HiddenCaption } from '../HiddenCaption';
 import { useUrlState } from '../useUrlState';
 import {
   decimalEquals,
@@ -619,9 +620,7 @@ function DataTableView<Row>({
               {/* ⚠ Row highlight is the `--ecr-hover` token, not Mantine gray (`dark-5` = #3b3b3b): on it
                   the muted second line had 4.34:1 (live run batch-2-a, defect 5). */}
               <Table striped highlightOnHover highlightOnHoverColor="var(--ecr-hover)" className="ecr-sticky-head">
-                {caption !== undefined && (
-                  <Table.Caption {...(captionHidden === true ? { className: 'mantine-visually-hidden' } : {})}>{caption}</Table.Caption>
-                )}
+                {caption !== undefined && (captionHidden === true ? <HiddenCaption>{caption}</HiddenCaption> : <Table.Caption>{caption}</Table.Caption>)}
 
                 <Table.Thead>
                   <Table.Tr>
