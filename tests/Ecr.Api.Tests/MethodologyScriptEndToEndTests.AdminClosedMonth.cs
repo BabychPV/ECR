@@ -4,12 +4,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -194,6 +196,7 @@ public sealed partial class MethodologyScriptEndToEndTests
     /// carry the target in the job id, not in TargetKey) and by the job rows of the document. A publish leaves its parts to the dispatcher
     /// of <c>itg.RecalcOutbox</c>: they are read before the jobs, so a part that becomes a job meanwhile is seen as one of the two.
     /// Only a publication of a methodology that writes to a table of this template: one of a test before may wait for minutes, and it is not of this document.
+    /// The dispatcher takes the oldest intent of the shared database first, so what is due here is dispatched here, not waited for behind those.
     /// </summary>
     private static async Task DrainDocumentJobsAsync(EcrApiFactory app, HttpClient reader, Stand s)
     {
@@ -214,11 +217,18 @@ public sealed partial class MethodologyScriptEndToEndTests
                 .Where(i => i.DispatchedAt == null
                             && ((i.Kind == RecalcIntents.MethodologyPublished && publications.Contains(i.DedupKey)) // Not divided into documents yet.
                                 || (i.Kind == RecalcIntents.MethodologyDocument && i.DedupKey.StartsWith(partPrefix))))
-                .Select(i => new { i.DedupKey, i.Attempts, i.AvailableAt, i.ClaimedUntil, i.LastError })
+                .Select(i => new { i.Id, i.DedupKey, i.Attempts, i.AvailableAt, i.ClaimedUntil, i.LastError })
                 .ToListAsync().ConfigureAwait(false);
             var parts = waiting.ConvertAll(i => string.Create(
                 CultureInfo.InvariantCulture,
                 $"intent {i.DedupKey} (attempts {i.Attempts}, due {i.AvailableAt:O}, claimed until {i.ClaimedUntil:O}, error {i.LastError})"));
+            foreach (var due in waiting.Where(i => i.Attempts == 0 && i.ClaimedUntil == null && i.AvailableAt <= DateTime.UtcNow))
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<IRecalcOutbox>()
+                    .DispatchNowAsync(new RecalcIntentRef(due.Id), CancellationToken.None).ConfigureAwait(false);
+            }
+
             var status = await JsonAsync(
                 await reader.GetAsync(new Uri(
                     $"/api/v1/documents/{s.Document.DocumentId}/calc-status?periodKey={s.PeriodKey}", UriKind.Relative)).ConfigureAwait(false),
