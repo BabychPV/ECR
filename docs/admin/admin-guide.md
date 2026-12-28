@@ -9,7 +9,7 @@
 
 ## 1. Ролі й права
 
-Каталог прав і вбудовані ролі засіває `src/Ecr.Infrastructure/Persistence/Sql/09-seed.sql`.
+Каталог прав і вбудовані ролі засіває `src/Ecr.Infrastructure/Persistence/Sql/seed/`.
 Сід виконується на **кожному** старті застосунку (`SeedRunner`, `StartupSequence.cs`) і лише
 додає відсутні права, ролі й пари «роль–право». ⚠ Тому зняти право з вбудованої ролі не
 вийде — на наступному старті воно повернеться; потрібен інший набір — створіть власну роль.
@@ -20,24 +20,24 @@
 
 | Роль | Що має за замовчуванням |
 |---|---|
-| `SystemAdministrator` | усі безпечні права (`%`) **і десять небезпечних прав керування** (рішення людини 2026-10-11 і 2026-10-12, секція сіду `FP:sysadmin-rights`): `Security.ManageUsers`, `Security.ManageRoles`, `Security.Simulate`, `Integration.Manage`, `System.ManageNotifications`, `System.RunJob`, `Report.ViewCampaign`, `Calculation.Publish`, `Period.Reopen`, `Document.ChangeKey`. **Не** має `Report.EditDefinition` (лише `Approver`, `D-203`) |
+| `SystemAdministrator` | усі безпечні права (`%`) **і одинадцять небезпечних прав керування** (рішення людини 2026-10-11, 2026-10-12 і 2026-11-30, секція сіду `FP:sysadmin-rights`): `Security.ManageUsers`, `Security.ManageRoles`, `Security.Simulate`, `Integration.Manage`, `System.ManageNotifications`, `System.RunJob`, `Report.ViewCampaign`, `Calculation.Publish`, `Period.Reopen`, `Document.ChangeKey`, `Document.AdministerAll`. **Не** має лише `ReportDataset.PreviewData` (перегляд значень звітного набору) |
 | `TemplateAdministrator` | `Template.*`, `Registry.View`, `Calculation.View`, `Document.View`, `System.ViewHealth` |
 | `PeriodAdministrator` | `Period.*` (крім небезпечного `Period.Reopen`), `Project.Manage`, `Document.View`, `System.ViewHealth` |
-| `DataEntry` | `Document.View/Create/Import/Export/Submit`, `Template.View`, `Registry.View`, `Calculation.View`, `Report.Export` |
-| `Approver` | `Document.View/Export/Reopen`, `Registry.View`, `Calculation.View`, `Report.*` без небезпечних (`ViewRegulatory`, `ViewSnapshot`, `BuildSnapshot`, `Export`) і окремим рядком — небезпечне `Report.EditDefinition` (`D-203`) |
-| `Viewer` | `Document.View`, `Registry.View`, `Calculation.View`, `Report.ViewRegulatory`, `Report.Export` |
-| `Auditor` | `Document.View`, `Registry.View`, `Calculation.View`, `Template.View`, `Integration.View`, `Report.ViewRegulatory`, `Report.ViewSnapshot` (без `Report.Export`), `Security.ViewAudit`, `System.ViewHealth` |
-| `ReportViewer` | `Report.ViewRegulatory`, `Report.ViewSnapshot`, `Report.Export` (секція `SEC:RPT` сіду). Без ресурсного гранта Read на проєкт не бачить нічого. Стартова сторінка — «Report snapshots» (без `Document.View` перелік документів недоступний); перелік проєктів для вибору (`GET /api/v1/projects`) віддається і за `Report.ViewRegulatory` (FP-1) |
+| `DataEntry` | `Document.View/Create/Import/Export/Submit`, `Template.View`, `Registry.View`, `Calculation.View` |
+| `Approver` | `Document.View/Export/Reopen`, `Registry.View`, `Calculation.View`, `Report.ViewRegulatory` |
+| `Viewer` | `Document.View`, `Registry.View`, `Calculation.View`, `Report.ViewRegulatory` |
+| `Auditor` | `Document.View`, `Registry.View`, `Calculation.View`, `Template.View`, `Integration.View`, `Report.ViewRegulatory`, `Security.ViewAudit`, `System.ViewHealth` |
+| `ReportViewer` | `Report.ViewRegulatory` (секція `SEC:RPT` сіду). Без ресурсного гранта Read на проєкт не бачить нічого. Стартова сторінка — пояснення, що звіти відкриваються в SSRS (без `Document.View` перелік документів недоступний); перелік проєктів для вибору (`GET /api/v1/projects`) віддається і за `Report.ViewRegulatory` (FP-1) |
 | `RegistryDeleter` | ✎ 29.11 (P-1129-REGDEL-ROLE): «Видалення довідників» — `Registry.Delete`, `Registry.View` (секція `REG:delete-role` у `00-prelude.sql`). Архівує, повертає з архіву й остаточно видаляє невикористаний довідник (Configure → Registries → довідник → «Archive and delete»). `Registry.EditDefinition` не має: опис довідника не змінює. Адміністратор видає роль будь-якому користувачу на `/admin/users` |
 | `BootstrapAdministrator` | лише `Security.ManageUsers`, `Security.ManageRoles` |
 
 ⛔ Шаблонні роздачі сіду фільтруються `WHERE p.IsDangerous = 0` у самому `MERGE`.
 Поіменні винятки — окремими `MERGE`: `BootstrapAdministrator` (`Security.ManageUsers`,
-`Security.ManageRoles`), `Approver` (`Report.EditDefinition`, `D-203`) і `SystemAdministrator`
-(десять прав: вісім адмін-прав керування 2026-10-11 і з 2026-10-12 ще `Period.Reopen`,
-`Document.ChangeKey`; секція `FP:sysadmin-rights`). Решту небезпечних
-прав (`Report.EditDefinition` для всіх, крім `Approver`)
-адміністратор дає, **створюючи роль** із ними (п. 2.3); у журналі безпеки — подія
+`Security.ManageRoles`) і `SystemAdministrator`
+(одинадцять прав: вісім адмін-прав керування 2026-10-11, з 2026-10-12 ще `Period.Reopen`,
+`Document.ChangeKey`, з 2026-11-30 `Document.AdministerAll`; секція `FP:sysadmin-rights`). Останнє небезпечне
+право (`ReportDataset.PreviewData`) не має жодна вбудована роль: його
+адміністратор дає, **створюючи роль** із ним (п. 2.3); у журналі безпеки — подія
 `DangerousPermissionsGranted`. Призначення групі AD ролі з небезпечними правами
 (зокрема `SystemAdministrator`) вимагає підтвердження.
 
@@ -97,21 +97,19 @@ Known limitations (не цього циклу): (а) заборона, дода�
 | `Document.Import` / `Document.Export` | | імпорт / експорт Excel; експорт (xlsx/CSV/JSON) включає **поля шапки** документа з підписами (A2-12). Окремого рівня доступу до поля шапки немає — шапка вивантажується за тим самим правилом, що й сам документ (видимість документа, перевірка до постановки задачі); приховування на рівні поля, як для колонок, неможливе | DataEntry (обидва), Approver (Export), SysAdm |
 | `Document.Reopen` | | повторне відкриття поданого | Approver, SysAdm |
 | `Document.Submit` | | подання (і відкликання автором) аркуша на погодження для рівня гранта `Write` (`D-285`, варіант B′): подати можна з рівнем `Submit` і вище АБО з рівнем `Write` разом із цим правом; сам `Write` подання не дає, а право без рівня `Write` нічого не підіймає. Проєктне; **не** звужується областю аркуша/періоду. Заборона (`IsDeny`) на проєкт/аркуш/таблицю/колонку перемагає | DataEntry, SysAdm |
-| `Document.ChangeKey` | так | зміна бізнес-ключа (номера справи) документа | — |
+| `Document.ChangeKey` | так | зміна бізнес-ключа (номера справи) документа | SysAdm |
+| `Document.AdministerAll` | так | адміністратор усіх документів у режимі власника (`P-1130-ADMIN-ALL`) | SysAdm |
 | `Project.Manage` | | проєкти | PeriodAdm, SysAdm |
 | `Period.Configure` | | календар періодів, `/admin/periods` | PeriodAdm, SysAdm |
-| `Period.Reopen` | так | повторне відкриття закритого періоду | — |
+| `Period.Reopen` | так | повторне відкриття закритого періоду | SysAdm |
 | `Calculation.View` | | методики, одиниці (`/admin/methodologies`, `/admin/units`) | TemplateAdm, DataEntry, Approver, Viewer, Auditor, SysAdm |
 | `Calculation.EditFormula` / `EditRule` | | формули, правила (✎ 18.12: `EditConstant` прибрано — константи лише в скрипті, `const`) | SysAdm |
 | `Calculation.ManageRequiredInputs` | | обов'язкові входи | SysAdm |
 | `Calculation.Recalculate` | | проєктний/масовий перерахунок (перерахунок СВОГО документа кнопкою «Recalculate» — за читанням, `Document.View` + видимість документа). Виконавець без `Calculation.Recalculate` ставить перерахунок документа без витіснення: повторні запити зливаються з наявною задачею; витіснення доступне лише власникам `Calculation.Recalculate`. Частота — дві межі разом (однаково для власників `Calculation.Recalculate`): 6 запитів на хвилину на пару «користувач + документ» (`Security:RateLimit:RecalculatePermitPerMinute`) і 30 на хвилину на користувача для всіх документів разом (`Security:RateLimit:RecalculateUserPermitPerMinute`, мінімум 1); понад будь-яку з них — `429`. Запит, відхилений `4xx` (`403`/`404`/`422`), обидві межі не витрачає; `5xx` і скасований клієнтом запит — витрачають (робота могла вже статися). Відмова межі пари повертає дозвіл користувацької межі. | SysAdm |
 | `Calculation.Publish` | так | публікація версії методики | SysAdm |
-| `Report.ViewRegulatory` | | регуляторні зрізи, `/admin/snapshots` | Approver, Viewer, ReportViewer, Auditor, SysAdm |
-| `Report.ViewSnapshot` | | вміст зрізу: «View rows», книга `.xlsx` (разом із `Report.Export`); потрібен ще грант Read на проєкт | Approver, ReportViewer, Auditor, SysAdm |
-| `Report.BuildSnapshot` | | побудова зрізу | Approver, SysAdm |
-| `Report.Export` | | вивантаження звіту | DataEntry, Approver, Viewer, ReportViewer, SysAdm |
-| `Report.EditDefinition` | так | авторство державної форми | Approver (явним рядком seed, `D-203`) |
+| `Report.ViewRegulatory` | | перелік проєктів без `Document.View`; екран зрізів прибрано 2026-11-24 (`D-609`), звіти будує SSRS | Approver, Viewer, ReportViewer, Auditor, SysAdm |
 | `Report.ViewCampaign` | так | огляд кампанії `/admin/campaign`: усі проєкти періоду без меж грантів | SysAdm |
+| `ReportDataset.PreviewData` | так | перегляд значень звітного набору | — |
 | `Integration.View` | | джерела даних (лише перегляд) | Auditor, SysAdm |
 | `Integration.Manage` | так | джерела, з'єднання, мапінг (`/admin/sources`, `/admin/mapping`) | SysAdm |
 | `Integration.EditSchedule` | | розклад збору | SysAdm |
@@ -125,10 +123,9 @@ Known limitations (не цього циклу): (а) заборона, дода�
 | `System.ManageLocalization` | | рядки інтерфейсу, `/admin/ui-strings` | SysAdm |
 | `System.ManageNotifications` | так | SMTP (панель «SMTP (outgoing mail)»), канали, правила й журнал доставок сповіщень, `/admin/notifications`; керує адресатами, паролем SMTP і секретами каналів | SysAdm |
 
-⚠ **Одразу після встановлення** `SystemAdministrator` може все з наведеного, **крім**: авторства
-державних форм (`Report.EditDefinition`), повторного відкриття закритих періодів
-(`Period.Reopen`) і зміни бізнес-ключа документа (`Document.ChangeKey`). Ці три права
-дає лише нова роль, створена з ними (п. 2.3). До 2026-10-11 роль не мала й решти
+⚠ **Одразу після встановлення** `SystemAdministrator` може все з наведеного, **крім** перегляду
+значень звітного набору (`ReportDataset.PreviewData`): це право дає лише нова роль, створена з ним (п. 2.3). Повторне відкриття закритих періодів (`Period.Reopen`) і зміну
+бізнес-ключа документа (`Document.ChangeKey`) роль має з 2026-10-12. До 2026-10-11 вона не мала й решти
 небезпечних прав (публікація методик, джерела й мапінг, сповіщення, користувачі й ролі,
 системні задачі, огляд кампанії, «View as») — на стендах, розгорнутих раніше, вони з'являться
 на наступному старті застосунку (сід додає відсутні пари).
@@ -907,7 +904,7 @@ NetBIOS-ім'я) завжди дає `422 ECR-REQ-0422` `dataSourceEndpointMalfo
 редагуються по одному.
 
 ⚠ Імпорту чи експорту CSV для рядків інтерфейсу в коді **немає**. Масова заливка
-можлива лише через `09-seed.sql` при оновленні версії.
+можлива лише через сід (`Sql/seed/`) при оновленні версії.
 
 ## 8. Журнал аудиту
 
