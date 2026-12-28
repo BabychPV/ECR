@@ -91,7 +91,7 @@ describe('CoverageEventsPanel', () => {
     const scoped = within(row as HTMLElement);
 
     expect(scoped.getByText('PI-MAIN')).toBeTruthy();
-    expect(scoped.getByText('202609')).toBeTruthy();
+    expect(scoped.getByText('September 2026')).toBeTruthy();
     expect(scoped.getByText('Field TOTAL: 120000 points, ceiling 100000.')).toBeTruthy();
 
     // ⛔ Статус — бейдж набору з тоном, а не сирий код сервера.
