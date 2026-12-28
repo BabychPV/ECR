@@ -23,11 +23,11 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// з кількістю ЧУЖИХ рядків.
 /// </summary>
 /// <remarks>
-/// ⛔ Доказ — <c>SET sys.dm_exec_sessions.logical_reads</c> на реальній базі, а не читання коду: на порожній таблиці
-/// скан і seek однакові, тому кожен тест спершу міряє читання, потім додає 40 000 чужих рядків і
-/// міряє знову. Мутаційний доказ: повернути в <c>UnitStore</c> <c>RawDataPoints.AnyAsync(UnitId ==)</c>
+/// ⛔ Доказ — замір на реальній базі, а не читання коду: на порожній таблиці скан і seek однакові, тому кожен тест спершу міряє
+/// читання, потім додає 40 000 чужих рядків і міряє знову. The search of the uses of a unit is judged by the rows its actual plans read, the filter
+/// of closed periods by the pages of its session. Мутаційний доказ: повернути в <c>UnitStore</c> <c>RawDataPoints.AnyAsync(UnitId ==)</c>
 /// або прибрати з EXISTS у <c>KeepClosedWithRawPointsAsync</c> зв'язок із <c>ext.EntityFieldMap</c> —
-/// читання ростуть на сотні сторінок, обидва тести червоні.
+/// читання ростуть, обидва тести червоні.
 /// </remarks>
 [Collection("SqlServer")]
 public sealed class RawDataPointReadersScanTests(SqlServerFixture sql, ITestOutputHelper output) : IAsyncLifetime
@@ -40,7 +40,6 @@ public sealed class RawDataPointReadersScanTests(SqlServerFixture sql, ITestOutp
     public Task DisposeAsync() => SharedDataCleanup.DeleteRawPointsAndCoverageAsync(sql.ConnectionString, _sourceEntityIds);
 
     private const int ForeignRows = 40_000;
-    private const int Slack = 4;
 
     private readonly string _tag = Guid.NewGuid().ToString("N")[..8];
 
@@ -57,26 +56,23 @@ public sealed class RawDataPointReadersScanTests(SqlServerFixture sql, ITestOutp
         Assert.True(await UsesRawAsync(used));
         Assert.False(await UsesRawAsync(unused));
 
-        var usedBefore = await ReadsAsync(db => new UnitStore(db).FindUnitUsageAsync(used, 10, CancellationToken.None));
-        var unusedBefore = await ReadsAsync(db => new UnitStore(db).FindUnitUsageAsync(unused, 10, CancellationToken.None));
+        var usedBefore = await StepsAsync(used);
+        var unusedBefore = await StepsAsync(unused);
 
         await InsertForeignRowsAsync(entityId, runId, "Foreign_" + _tag);
 
-        // Розігрів: перший запит після масової вставки платить за синхронне оновлення статистики
-        // (~2 тис. читань) — це не скан читача, і міряти його не можна.
-        await ReadsAsync(db => new UnitStore(db).FindUnitUsageAsync(used, 10, CancellationToken.None));
-        await ReadsAsync(db => new UnitStore(db).FindUnitUsageAsync(unused, 10, CancellationToken.None));
+        var usedAfter = await StepsAsync(used);
+        var unusedAfter = await StepsAsync(unused);
 
-        var usedAfter = await ReadsAsync(db => new UnitStore(db).FindUnitUsageAsync(used, 10, CancellationToken.None));
-        var unusedAfter = await ReadsAsync(db => new UnitStore(db).FindUnitUsageAsync(unused, 10, CancellationToken.None));
+        // Rows, not pages: an index of 40 000 more rows has more levels, and each lookup goes through them.
+        var report = $"The used unit, before\n{Text(usedBefore)}\nand after {ForeignRows} foreign rows\n{Text(usedAfter)}\n"
+            + $"The unused one, before\n{Text(unusedBefore)}\nand after\n{Text(unusedAfter)}";
+        output.WriteLine(report);
+        Assert.True(usedBefore.Sum(s => s.Rows) > 0, "The point of the used unit is not read: the check proves nothing.\n" + report);
 
         // ⛔ Невикористана одиниця — саме той випадок, де AnyAsync(UnitId) читав ВСЮ таблицю.
-        Assert.True(
-            unusedAfter <= unusedBefore + Slack,
-            $"Невикористана одиниця: читань RawDataPoint {unusedBefore} -> {unusedAfter} після {ForeignRows} чужих рядків.");
-        Assert.True(
-            usedAfter <= usedBefore + Slack,
-            $"Використана одиниця: читань RawDataPoint {usedBefore} -> {usedAfter} після {ForeignRows} чужих рядків.");
+        Assert.True(unusedAfter.Sum(s => s.Rows) == unusedBefore.Sum(s => s.Rows), "The unused unit reads foreign rows.\n" + report);
+        Assert.True(usedAfter.Sum(s => s.Rows) == usedBefore.Sum(s => s.Rows), "The used unit reads foreign rows.\n" + report);
         Assert.True(await UsesRawAsync(used));
         Assert.False(await UsesRawAsync(unused));
     }
@@ -237,6 +233,19 @@ public sealed class RawDataPointReadersScanTests(SqlServerFixture sql, ITestOutp
 
         return (entity.Id, runId, used.Id, unused.Id);
     }
+
+    /// <summary>What the search of the uses of a unit reads in <c>ext.RawDataPoint</c>, from its actual plans.</summary>
+    private async Task<List<PlanStep>> StepsAsync(int unitId)
+    {
+        var recorder = new PlanRecorder { IsOn = true };
+        await using var db = sql.CreateContext(recorder);
+        _ = await new UnitStore(db).FindUnitUsageAsync(unitId, 10, CancellationToken.None);
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        return [.. (await PlanStep.ReplayAsync(connection, null, recorder)).Where(s => s.Table == "RawDataPoint")];
+    }
+
+    private static string Text(List<PlanStep> steps) => steps.Count == 0 ? "  nothing" : string.Join('\n', steps);
 
     private async Task<bool> UsesRawAsync(int unitId)
     {
