@@ -106,12 +106,26 @@ public sealed class DocumentIssueProcedurePriceTests(ITestOutputHelper output)
         // Every second month was checked before the counts stood at the start of the text: its findings are read one by one.
         var empty = Enumerable.Range(1, Rows).Select(i => new ValidationMessage(
             ValidationSeverity.Error, CheckIssueCounts.EmptyRequiredCellRule, "synthetic", f.Document.TableDefId, $"R{i}", "C1", false)).ToList();
+
+        // The other months also found a number shared by the year, so for every document it is asked which check decides about it.
+        List<ValidationMessage> withShared =
+        [
+            .. empty,
+            new(ValidationSeverity.Error, UnitLimitIssues.RuleCode, "synthetic", f.Document.TableDefId, "SHARED", "C1", false)
+            {
+                Params = new Dictionary<string, string>
+                {
+                    [UnitLimitIssues.SharedParameter] = f.Document.SheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                },
+            },
+        ];
         foreach (var counted in new[] { false, true })
         {
+            var found = counted ? withShared : empty;
             await new ValidationResultStore(db).SaveAsync(
-                new ValidationSummary(f.Document.DocumentId, First + (counted ? 1 : 0), T0, Rows, 0, 0, JsonSerializer.Serialize(empty))
+                new ValidationSummary(f.Document.DocumentId, First + (counted ? 1 : 0), T0, found.Count, 0, 0, JsonSerializer.Serialize(found))
                 {
-                    IssueCounts = counted ? CheckIssueCounts.Of(empty, new Dictionary<int, int> { [f.Document.TableDefId] = f.Document.SheetDefId }) : null,
+                    IssueCounts = counted ? CheckIssueCounts.Of(found, new Dictionary<int, int> { [f.Document.TableDefId] = f.Document.SheetDefId }) : null,
                 },
                 CancellationToken.None);
         }
