@@ -62,7 +62,7 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
         output.WriteLine($"{many.Count} commands, {pages} pages, {clock.ElapsedMilliseconds} ms with two requests and two readings");
 
         Assert.Equal(few, many);
-        Assert.True(pages is > 0 and < 12_000, $"Two permits read {pages} pages.");
+        Assert.True(pages is > 0 and < 8_000, $"Two permits read {pages} pages.");
     }
 
     /// <summary>The commands of the second request of a person (the first one reads the profile), and the pages of the batch.</summary>
