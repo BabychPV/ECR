@@ -173,6 +173,7 @@ test('changed cells of a submitted sheet: frame, submitted value, next, and noth
 
     // The number is left of «Discussion», in its row and of its height; the table begins where it began without it.
     await expect(button).toHaveText('2');
+    await expect(button).toHaveCSS('color', scheme === 'dark' ? 'rgb(59, 201, 219)' : 'rgb(11, 114, 133)');
     await expect(button).toHaveAttribute('aria-label', /^Changed since the submission: 2\./);
     await expect(page.getByTestId('notice-since-submission')).toHaveCount(0);
     await expect.poll(top, { message: 'the top of the table with the number and without it' }).toBe(without);
@@ -186,6 +187,7 @@ test('changed cells of a submitted sheet: frame, submitted value, next, and noth
     await button.focus();
     await page.keyboard.press('Enter');
     await expect(popover).toContainText('Changed since the submission: 2');
+    await expect(popover).toHaveCSS('opacity', '1');
     expect(await axeViolations(page, 'color-contrast', '[data-testid="since-submission-popover"]')).toEqual([]);
     await page.screenshot({ path: path.join(Shots, `${String(width)}-${scheme}-open.png`) });
     await page.keyboard.press('Escape');
@@ -213,7 +215,7 @@ test('changed cells of a submitted sheet: frame, submitted value, next, and noth
   await page.goto(`/documents/${String(world.documentId)}?periodKey=${String(world.january)}&full=1`);
   await expect(page.getByTestId('sheet-full-toggle')).toHaveAttribute('data-full', 'true', { timeout: 60_000 });
   await button.click();
-  await expect(popover).toBeVisible();
+  await expect(popover).toHaveCSS('opacity', '1');
   await page.screenshot({ path: path.join(Shots, 'full-open.png') });
   await page.keyboard.press('Escape');
   await expect(popover).toBeHidden();

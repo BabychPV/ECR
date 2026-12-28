@@ -109,6 +109,8 @@ describe('DocumentPage: шапка документа в одному рядку
     // ✎ fx-doc-discussion-history-placement (людина 21.12, 22.12): історія (і Discussion) — у рядку «Document header», а не біля Issues.
     // За місцем, а не за підписом: каталогу текстів у цьому файлі немає.
     await waitFor(() => expect(headerRow.querySelector('[data-inspector-row="header"] button')).not.toBeNull(), { timeout: 30_000 });
+    // The place of «Changed since the submission» is there without the discussion too, before everything else of this row.
+    expect(headerRow.querySelector('[data-inspector-row="header"]')?.firstElementChild?.hasAttribute('data-head-changes')).toBe(true);
     expect(tools.querySelector('[data-inspector-issues]')).not.toBeNull();
     expect(tools.querySelectorAll('button')).toHaveLength(1);
     // Тіло шапки — у рядку під шапкою документа; згорнуте — рядок без видимого вмісту.

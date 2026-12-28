@@ -2,6 +2,10 @@ import { useState, type JSX, type KeyboardEvent } from 'react';
 import { ActionIcon, Button, Group, Popover, Stack, Text } from '@mantine/core';
 import { useOpenStatus } from '@/features/documents/notices/useOpenStatus';
 import { t } from '@/shared/i18n';
+import './SinceSubmissionButton.css';
+
+/** The colour of the frame of the changed cells: the number and the cells are seen as one thing. */
+const FrameColour = 'var(--ecr-cell-since-submission)';
 
 interface SinceSubmissionButtonProps {
   /** Changed cells that were counted; `more` - there are at least so many. */
@@ -47,11 +51,12 @@ export function SinceSubmissionButton({ count, more, sentences, next, details }:
           <Button
             ref={setButton}
             size="xs"
-            variant="light"
-            color="statusInfo"
+            variant="default"
+            c={FrameColour}
+            className="ecr-since-submission-btn"
             aria-label={sentence}
             title={sentence}
-            leftSection={<Glyph d="M4 4h16v16H4zM12 8v4l3 2" />}
+            leftSection={<Glyph d="M3 4h18v16H3zM12 8.5l4 7H8z" />}
             onClick={() => setOpened((value) => !value)}
             onKeyDown={onKeyDown}
             data-testid="since-submission-button"
@@ -101,7 +106,7 @@ export function SinceSubmissionButton({ count, more, sentences, next, details }:
         <ActionIcon
           size="sm"
           variant="subtle"
-          color="statusInfo"
+          c={FrameColour}
           aria-label={t('grid.sinceSubmission.next')}
           title={t('grid.sinceSubmission.next')}
           onClick={next}
