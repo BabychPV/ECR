@@ -126,6 +126,11 @@ public sealed partial class FieldMapConversionStore(
             ON o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = a.ColumnDefId
         OPTION (RECOMPILE);
 
+        -- The codes looked for, one row each, and below every look into @found and @typed by the whole key: both were left to the estimate of the server,
+        -- which in some runs read all found cells again for each entry of the journal.
+        DECLARE @wanted TABLE (Code nvarchar(200) NOT NULL PRIMARY KEY, N int NOT NULL);
+        INSERT @wanted (Code, N) SELECT f.Code, MIN(f.ColumnDefId) FROM @found AS f WHERE f.Marked = 0 GROUP BY f.Code;
+
         DECLARE @typed TABLE (DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, FromKey int NOT NULL,
                               Code nvarchar(200) NOT NULL, PeriodKey int NOT NULL, INDEX IX_typed CLUSTERED (DocumentId, TableDefId, RowKey, FromKey));
         INSERT @typed (DocumentId, TableDefId, RowKey, FromKey, Code, PeriodKey)
@@ -154,8 +159,8 @@ public sealed partial class FieldMapConversionStore(
                               SELECT b.Code, CAST(b.Doubt AS int) WHERE b.Code IS NOT NULL) AS nm
                   -- A row has entries of all its columns: those of other codes are left out before they are sorted and numbered, by code.
                   -- They are numbered by N, which only this join knows: by the code itself the server may number all entries first and join later.
-                  JOIN (SELECT Code, MIN(ColumnDefId) AS N FROM @found WHERE Marked = 0 GROUP BY Code) AS wanted ON wanted.Code = nm.Code) AS n
-          JOIN @found AS kept
+                  JOIN @wanted AS wanted ON wanted.Code = nm.Code) AS n
+          JOIN @found AS kept WITH (FORCESEEK (IX_found (DocumentId, TableDefId, RowKey, FromKey)))
             ON kept.DocumentId = n.DocumentId AND kept.TableDefId = n.TableDefId AND kept.RowKey = n.RowKey AND kept.FromKey = n.FromKey
            AND kept.Code = n.Code AND kept.Marked = 0 AND (kept.IsMonth = 0 OR kept.PeriodKey = n.PeriodKey)
           JOIN aud.CellChange AS lc
@@ -169,7 +174,7 @@ public sealed partial class FieldMapConversionStore(
         DELETE f
           FROM @found AS f
          WHERE f.Marked = 0
-           AND NOT EXISTS (SELECT 1 FROM @typed AS t
+           AND NOT EXISTS (SELECT 1 FROM @typed AS t WITH (FORCESEEK (IX_typed (DocumentId, TableDefId, RowKey, FromKey)))
                             WHERE t.DocumentId = f.DocumentId AND t.TableDefId = f.TableDefId AND t.RowKey = f.RowKey
                               AND t.FromKey = f.FromKey AND t.Code = f.Code AND t.PeriodKey = f.PeriodKey)
         OPTION (RECOMPILE);
