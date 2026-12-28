@@ -77,7 +77,7 @@ public sealed partial class MonthMirrorLateRowsTests(SqlServerFixture sql, ITest
         var body = await ExpectAsync(app, HttpStatusCode.Forbidden, PostRowAsync(client, s, shown, "HERE")).ConfigureAwait(true);
 
         Assert.Contains("err.ECR-ACCS-0403.addRowMonthApproved", body, StringComparison.Ordinal);
-        Assert.Contains($"{month:00}.2026", body, StringComparison.Ordinal);
+        Assert.Contains(month == 11 ? "November 2026" : "January 2026", body, StringComparison.Ordinal);
         Assert.Empty(await LiveRowsAsync(s, "HERE").ConfigureAwait(true));
 
         // The second way the text names.
@@ -108,7 +108,7 @@ public sealed partial class MonthMirrorLateRowsTests(SqlServerFixture sql, ITest
             app, HttpStatusCode.Forbidden, PatchNewRowAsync(client, s, 202600 + month, "HERE", (column, 4m))).ConfigureAwait(true);
 
         Assert.Contains("err.ECR-ACCS-0403.addRowsMonthApproved", body, StringComparison.Ordinal);
-        Assert.Contains($"{month:00}.2026", body, StringComparison.Ordinal);
+        Assert.Contains(month == 11 ? "November 2026" : "January 2026", body, StringComparison.Ordinal);
         Assert.Contains("HERE", JsonDocument.Parse(body).RootElement.GetProperty("detail").GetString(), StringComparison.Ordinal);
         // With a reason the grid would show its short text instead of this one, without the month and the ways out.
         Assert.False(JsonDocument.Parse(body).RootElement.TryGetProperty("reason", out var reason), reason.ToString());
