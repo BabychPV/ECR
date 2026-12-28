@@ -69,10 +69,14 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
         var rows = await db.Database
             .SqlQuery<ReportViewRebuild>($"SELECT TemplateCode, RebuildingSince, FailedAt FROM rpt.fn_ReportViewRebuilds()")
             .ToListAsync(ct).ConfigureAwait(false);
-        return [.. rows.Select(r => new ReportViewRebuild(r.TemplateCode, Utc(r.RebuildingSince), Utc(r.FailedAt)))];
+        return
+        [
+            .. rows.Select(r => new ReportViewRebuild(
+                r.TemplateCode,
+                r.RebuildingSince is { } since ? DateTime.SpecifyKind(since, DateTimeKind.Utc) : null,
+                r.FailedAt is { } failedAt ? DateTime.SpecifyKind(failedAt, DateTimeKind.Utc) : null)),
+        ];
     }
-
-    private static DateTime? Utc(DateTime? value) => value is { } v ? DateTime.SpecifyKind(v, DateTimeKind.Utc) : null;
 
     /// <inheritdoc />
     public async Task<bool?> IsArchivedAsync(int datasetId, CancellationToken ct)

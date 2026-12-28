@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Reporting/ReportViewRebuildStateTests.cs
 using System.Globalization;
+using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Application.ReportDatasets;
 using Ecr.Domain.Entities.ReportDatasets;
@@ -89,6 +90,26 @@ public sealed class ReportViewRebuildStateTests(ITestOutputHelper output) : IAsy
         }
 
         await AssertStateAsync(expected);
+    }
+
+    /// <summary>
+    /// The page shows "since hh:mm" in the time of the reader: the moment of the queue leaves the server unchanged and marked as UTC. Without the mark
+    /// the browser would take it for local time.
+    /// </summary>
+    [Theory]
+    [InlineData("Queued")]
+    [InlineData("Failed")]
+    public async Task The_moment_leaves_the_server_as_utc(string state)
+    {
+        await AddAsync($"mine {state} 1");
+        await using var db = _sql.CreateContext();
+        await db.Database.ExecuteSqlRawAsync("UPDATE itg.JobProgress SET StartedAt = '2026-12-28T09:30:00', UpdatedAt = '2026-12-28T09:30:00'");
+
+        var item = Assert.Single(await new ReportDatasetStore(db).ListAsync(null, false, default));
+
+        Assert.Equal("\"2026-12-28T09:30:00Z\"", JsonSerializer.Serialize(state == "Queued" ? item.ViewsRebuildingSince : item.ViewsRebuildFailedAt));
+        var read = Assert.Single(await new ReportDatasetStore(db).ViewRebuildsAsync(default));
+        Assert.Equal("\"2026-12-28T09:30:00Z\"", JsonSerializer.Serialize(state == "Queued" ? read.RebuildingSince : read.FailedAt));
     }
 
     /// <summary>The run over all templates went on past one that cannot be made: only that one is behind, and its marks say so.</summary>

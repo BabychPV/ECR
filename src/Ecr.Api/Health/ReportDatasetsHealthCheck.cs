@@ -113,15 +113,9 @@ public sealed partial class ReportDatasetsHealthCheck(
                 new Dictionary<string, object>(StringComparer.Ordinal) { ["datasets"] = states.Count });
         }
 
-        var details = string.Join(
-            ", ",
-            behind.Take(MaxListed).Select(s => string.Create(
-                CultureInfo.InvariantCulture,
-                $"rpt.{s.ViewName} ({s.State}, revision {s.PublishedRevision})")));
-        if (behind.Count > MaxListed)
-        {
-            details += ", …";
-        }
+        var details = Listed(behind.Select(s => string.Create(
+            CultureInfo.InvariantCulture,
+            $"rpt.{s.ViewName} ({s.State}, revision {s.PublishedRevision})")));
 
         var stale = await Text(
             "health.reportdatasets.stale",
@@ -139,10 +133,13 @@ public sealed partial class ReportDatasetsHealthCheck(
             });
     }
 
-    private static string Views(IEnumerable<DatasetViewState> states)
+    private static string Views(IEnumerable<DatasetViewState> states) => Listed(states.Select(s => $"rpt.{s.ViewName}"));
+
+    /// <summary>The first names; "…" at the end says that there are more.</summary>
+    private static string Listed(IEnumerable<string> names)
     {
-        var names = states.Select(s => $"rpt.{s.ViewName}").ToList();
-        return string.Join(", ", names.Take(MaxListed)) + (names.Count > MaxListed ? ", …" : string.Empty);
+        var all = names.ToList();
+        return string.Join(", ", all.Take(MaxListed)) + (all.Count > MaxListed ? ", …" : string.Empty);
     }
 
     private Task<string> Unreadable(CancellationToken ct)

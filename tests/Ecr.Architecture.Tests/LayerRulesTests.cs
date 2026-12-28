@@ -178,6 +178,9 @@ public sealed class LayerRulesTests
         // Names of the month columns that were read by key just above: twelve a table and version. A name left out would be offered to a second value.
         ("src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs", "SqlQuery<MonthNameRow>", 1),
 
+        // At most one row for each template: those whose report views are behind. One left out would call its data sets current (F336).
+        ("src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs", "SqlQuery<ReportViewRebuild>", 1),
+
         // One row for each column of the edit, read by its key; a column left out would leave the months that read it without their mark.
         ("src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs", "SqlQuery<WrittenColumn>", 1),
         ("src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs", "SqlQuery<ColumnOfVersion>", 1),

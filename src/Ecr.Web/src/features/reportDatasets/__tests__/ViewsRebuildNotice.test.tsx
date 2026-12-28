@@ -86,6 +86,14 @@ describe('ViewsRebuildNotice', () => {
     expect(asked.filter((url) => url.includes('/api/v1/report-datasets'))).toHaveLength(1);
   });
 
+  it('shows the UTC moment of the server in the time of the reader', async () => {
+    const shown = new Date(Date.UTC(2026, 11, 28, 9, 30));
+    const clock = `${String(shown.getHours()).padStart(2, '0')}:${String(shown.getMinutes()).padStart(2, '0')}`;
+    await show([item(1, 'Waits', { viewsRebuildingSince: '2026-12-28T09:30:00Z' })]);
+
+    await waitFor(() => expect(text('data-views-rebuilding')).toContain(`, ${clock}.`));
+  });
+
   it('says nothing when all views are current', async () => {
     await show([item(1, 'Fresh')]);
 
