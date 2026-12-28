@@ -49,6 +49,8 @@ Ctrl+V pastes a block of values from Excel. Extra digits after the decimal separ
 
 A value you type by hand with extra digits is not rounded by the server but rejected: “Some cells were not saved”.
 
+A unit may be written in another case (`KG` for `kg`), as long as it cannot be mistaken for another unit. `Mg` (megagram) is never read as `mg` (milligram): such a cell keeps your text, and you choose the unit from the list.
+
 ## 4.5. Autosave
 
 Changes are saved by themselves half a second after your last edit. The state is shown next to the table: “Saving…” → “Saved”. If saving fails, the message says that the changes were not saved, with the reason above.
@@ -120,6 +122,15 @@ You need the right to export. Open the “More” menu, the “Export” section
 
 The file is prepared in the background. While it is being built, “Preparing…” is shown. When it is ready, a message with a download link appears; the same link stays in “My tasks” (section 6). Formulas are always exported: in Excel as formulas, in CSV and JSON as the text of the expression. The document header fields are exported too.
 
+The file says about the numbers what the page says:
+
+- a number typed over a formula is exported as that number, not as the formula, with a note;
+- a number divided between permits has a note;
+- in a file of the year, a row added after the period was approved has a note: the sums of that period leave it out;
+- a column with results that are out of date says so in its header, if you see the whole document.
+
+In Excel the notes are comments on the cells, in CSV they are in the file `000-notes.csv`, in JSON they are fields next to the rows and columns.
+
 ## 4.14. Import from Excel
 
 You need the right to import. Only an .xlsx file is accepted.
@@ -128,7 +139,7 @@ You need the right to import. Only an .xlsx file is accepted.
 2. The “Review the import” window appears: what will change, what conflicts, which rows are rejected.
 3. Select “Apply”. The button works only if the check is clean.
 
-Import does not create new rows and does not change calculated cells. First add a new row in the document itself with the “Add row” button, then export the file again. If there is even one conflict or one rejected cell, the system says that the file cannot be applied as it is: correct the file and upload it again. The “Header” sheet in the file is ignored during import: the header is edited in the document. A large file is applied in the background, and you can see the progress in “My tasks”.
+Import does not create new rows and does not change calculated cells. An empty cell in the file clears the value, except in a required column: there the review names every such cell, and the stored value stays. First add a new row in the document itself with the “Add row” button, then export the file again. If there is even one conflict or one rejected cell, the system says that the file cannot be applied as it is: correct the file and upload it again. The “Header” sheet in the file is ignored during import: the header is edited in the document. A large file is applied in the background, and you can see the progress in “My tasks”.
 
 ## 4.15. The “More” menu
 
