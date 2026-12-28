@@ -28,6 +28,8 @@ public sealed class SourceEntitiesViewAccessTests(SqlServerFixture sql)
         "keyAttribute",
         // F294: the gap is older than the look-back; where the entity writes.
         "gapOverDays", "target",
+        // F294: two yes/no words about the gap the viewer already sees (oldestGap): a mass deletion waits for a person; the schedule is off.
+        "removalBlocked", "scheduleOff",
     ];
 
     [Fact]

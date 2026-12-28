@@ -24,6 +24,8 @@ public sealed class ListSourceEntitiesResponseShapeTests
         "keyAttribute",
         // F294: the gap is older than the look-back; where the entity writes (names only with the right to see them).
         "gapOverDays", "target",
+        // F294: two yes/no words about that gap: a mass deletion waits for a person; the schedule is off.
+        "removalBlocked", "scheduleOff",
     ];
 
     // F294: the reason of a failed read is the one the run details give under the same right (an envelope of the run log, without

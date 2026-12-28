@@ -19,6 +19,7 @@ import { SourceEntitiesQueryKey } from './sourceEntityApi';
 import { RunPanelPrefix } from './sourcesPage/place';
 import { Everything, type ReadScope } from './sourcesPage/scope';
 import { DataTable } from '@/shared/ui/DataTable';
+import { FilterRow } from '@/shared/ui/FilterBar';
 import { useUrlNumber, useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 import { DrawerNotLoaded } from '@/shared/ui/drawerNotLoaded';
@@ -179,7 +180,7 @@ export function CollectionRunsPanel({ scope = Everything }: { readonly scope?: R
 
   return (
     <div data-collection-runs-panel="">
-      <div className="ecr-src-filters">
+      <FilterRow mb="xs">
         {scope.connection === null && (
           <Select
             size="xs"
@@ -240,7 +241,7 @@ export function CollectionRunsPanel({ scope = Everything }: { readonly scope?: R
             onChange={(next) => setToDate(formatDateOnly(next))}
           />
         </Suspense>
-      </div>
+      </FilterRow>
 
       <DataTable<CollectionRunView>
         columns={[
