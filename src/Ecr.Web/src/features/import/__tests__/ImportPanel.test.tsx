@@ -341,6 +341,42 @@ describe('ImportPanel: четвертий раунд (F-01, F-06)', () => {
     await vi.waitFor(() => expect(vi.mocked(showDone)).toHaveBeenCalledWith('⟦import.queued⟧'));
     expect(vi.mocked(showDone)).not.toHaveBeenCalledWith('⟦import.applied⟧');
   });
+
+  // Mutation: await the list of jobs before the message.
+  it('F318: the message and the following of a queued import do not wait for the list of jobs', async () => {
+    vi.mocked(showDone).mockClear();
+    const followed: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const json = (body: unknown, status = 200): Response =>
+          new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+        if (url.includes('/import/preview')) {
+          return json({
+            previewToken: 'tok',
+            changes: [{ rowKey: 'R1', columnCode: 'A', oldValue: null, newValue: 1, tableCode: 'T1' }],
+            rejected: [],
+            conflicts: [],
+            overwritable: [],
+          } satisfies ImportPreview);
+        }
+        if (url.includes('/import/apply')) return json({ jobId: 'IExcelImportJob-2' }, 202);
+        followed.push(url);
+        return json({ jobId: 'IExcelImportJob-2', state: 'Running', percent: 1 });
+      }),
+    );
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries').mockReturnValue(new Promise<void>(() => undefined));
+    try {
+      await openPreview();
+      await userEvent.click(screen.getByRole('button', { name: '⟦import.apply⟧' }));
+
+      await vi.waitFor(() => expect(vi.mocked(showDone)).toHaveBeenCalledWith('⟦import.queued⟧'));
+      await vi.waitFor(() => expect(followed.some((url) => url.includes('IExcelImportJob-2'))).toBe(true), { timeout: 10_000 });
+    } finally {
+      invalidate.mockRestore();
+    }
+  });
 });
 
 describe('ImportPanel: застосування впирається в блокування аркуша (ECR-DOC-4091)', () => {

@@ -8,7 +8,7 @@ import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { DialogFooter, DisabledReason, FormModal } from '@/shared/ui/FormModal';
 import { showDone } from '@/shared/ui/notify';
-import { projectsQuery } from '../allProjects';
+import { noteProject, projectsQuery } from '../allProjects';
 import { archiveReadinessKey } from '../archiveReadinessApi';
 import type { ProjectSummary } from '../projectYear';
 import { addDays } from '../policyPreviewDates';
@@ -82,7 +82,7 @@ export function UnarchiveDialog({
   const save = useMutation({
     meta: { handled: true },
     mutationFn: (offsetDays: number) => unarchiveProject(project.id, { reason: reason.trim(), windowOffsetDays: offsetDays }),
-    onSuccess: async (result) => {
+    onSuccess: (result, offsetDays) => {
       if (result.state === 'Returning' && result.jobId != null) {
         // The page shows the return at once and follows it to its end, also when the job is faster than the next answer of the server.
         queryClient.setQueryData<UnarchiveStateView>(unarchiveStateKey(project.id), {
@@ -93,8 +93,19 @@ export function UnarchiveDialog({
             jobId: result.jobId, state: 'Queued', percent: 0, message: null, error: null, updatedAtUtc: new Date().toISOString(), mayStop: false,
           },
         });
+      } else if (result.state === 'PendingRestore') {
+        queryClient.setQueryData<UnarchiveStateView>(unarchiveStateKey(project.id), {
+          projectId: project.id,
+          pending: {
+            requestId: result.restoreRequestId ?? 0, year: result.year, windowOffsetDays: offsetDays, requestedAtUtc: new Date().toISOString(), attempts: 0,
+          },
+          return: null,
+        });
+      } else {
+        noteProject(queryClient, project.id, { status: 'Active' });
       }
-      await Promise.all([
+      // F318: the page already shows the answer, so the dialog does not wait for the readings below: behind a lock of the job they take long.
+      void Promise.all([
         // The `['projects']` prefix: the project list (state, window) and the nightly restore state of this project.
         queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey }),
         queryClient.invalidateQueries({ queryKey: ['periods', project.id] }),
