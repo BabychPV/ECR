@@ -13,7 +13,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// </summary>
 /// <remarks>
 /// Price: a month of a source, or one with a changed number in a submitted sheet or closed for input, one command in the switch and one at the end; the
-/// entries of its sheets are written after one more question, in a transaction of their own. No other month pays.
+/// entries of its sheets are written after one more question, in a transaction of their own. A month of a source also asks in the switch, by key, whether
+/// the replaced run has a result. No other month pays.
 /// </remarks>
 public sealed partial class RecalculationJob
 {
@@ -113,6 +114,11 @@ public sealed partial class RecalculationJob
             _storedEntries[RecalculationSkips.AuditCorrelation(request.DocumentId, sheetDefId, month, copyId)] = at;
         }
 
+        var monthsUnknown = NobodySaysTheMonths(request);
+        var replacedHadNoResults = tellReaders && !monthsUnknown && replacedRunId is { } replaced
+            && !await db.CalculationResults.AsNoTracking()
+                .AnyAsync(r => r.PeriodKey == period && r.DocumentId == request.DocumentId && r.CalculationRunId == replaced, ct)
+                .ConfigureAwait(false);
         return await outbox
             .AddForCallerAsync(
                 RecalcIntents.MonthSwitched,
@@ -121,7 +127,7 @@ public sealed partial class RecalculationJob
                         request.DocumentId, period, runId, replacedRunId, at, tellReaders, request.SourceHop,
                         request.PersonEdit || _coversPersonEdit,
                         [.. (request.SourceMonths ?? []).Where(m => m != SourceDocumentChangeHook.OtherMonths).Distinct().Order()],
-                        NobodySaysTheMonths(request), sheets, AllSubmitted: false, request.TriggeredByUserId, closed)),
+                        monthsUnknown, sheets, AllSubmitted: false, request.TriggeredByUserId, closed, replacedHadNoResults)),
                 [], ct)
             .ConfigureAwait(false);
     }
