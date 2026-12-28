@@ -1,0 +1,109 @@
+// tests/Ecr.Api.Tests/MyPermitTasksRunSqlTests.cs
+using System.Data.Common;
+using System.Diagnostics;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>F295: what the permits of "My tasks" cost. The button in the header asks for them on every page.</summary>
+[Collection("SqlServer")]
+public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHelper output)
+{
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F295")]
+    public async Task One_permit_and_ten_cost_the_same_commands_and_few_pages()
+    {
+        var kit = await MyPermitTasksApiTests.Kit.CreateAsync(sql).ConfigureAwait(true);
+        await kit.UsedAsync("P-00", 3).ConfigureAwait(true);
+        var (one, onePages) = await CostAsync(kit, 1).ConfigureAwait(true);
+
+        for (var i = 1; i < 10; i++)
+        {
+            await kit.UsedAsync($"P-{i:D2}", 3 + i).ConfigureAwait(true);
+        }
+
+        var (ten, tenPages) = await CostAsync(kit, 10).ConfigureAwait(true);
+        output.WriteLine($"one permit: {one.Count} commands, {onePages} pages; ten: {ten.Count} commands, {tenPages} pages");
+
+        foreach (var command in ten)
+        {
+            output.WriteLine(command.ReplaceLineEndings(" ")[..Math.Min(command.Length, 160)]);
+        }
+
+        // Its own commands are two: the types of permits, then one batch; the others read the profile of the caller.
+        Assert.Equal(one, ten);
+        Assert.Equal(2, ten.Count(c => c.Contains("PermitTypeDef", StringComparison.Ordinal) || c.Contains("@permit", StringComparison.Ordinal)));
+        Assert.True(ten.Count <= 5, $"The request sent {ten.Count} commands.");
+
+        // About 1500 of the pages are the temporary tables of the batch; a permit adds about 70.
+        Assert.True(tenPages is > 0 and < 5_000, $"Ten permits read {tenPages} pages.");
+        Assert.True(tenPages - onePages < 9 * 200, $"One permit read {onePages} pages, ten read {tenPages}.");
+    }
+
+    /// <summary>The commands of the second request of a person (the first one reads the profile), and the pages of the batch.</summary>
+    private async Task<(List<string> Commands, long Pages)> CostAsync(MyPermitTasksApiTests.Kit kit, int expected)
+    {
+        using var app = new EcrApiFactory(sql);
+        using var client = await MyPermitTasksApiTests.Kit.SignInAsync(app, kit.Editor).ConfigureAwait(false);
+        var url = new Uri("/api/v1/me/permit-tasks", UriKind.Relative);
+        using (var warm = await client.GetAsync(url).ConfigureAwait(false))
+        {
+            Assert.True(warm.IsSuccessStatusCode, app.ErrorsText);
+        }
+
+        var trace = ActivityTraceId.CreateRandom();
+        var commands = new List<string>();
+        bool Mine(DbCommand command)
+        {
+            if (Activity.Current?.TraceId != trace)
+            {
+                return false;
+            }
+
+            lock (commands)
+            {
+                commands.Add(command.CommandText);
+            }
+
+            return true;
+        }
+
+        using (new SqlClientCommandCounter(new CommandTally(), Mine))
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Add("traceparent", $"00-{trace}-{ActivitySpanId.CreateRandom()}-01");
+            using var response = await client.SendAsync(request).ConfigureAwait(false);
+            Assert.True(response.IsSuccessStatusCode, app.ErrorsText);
+        }
+
+        await using var db = sql.CreateContext();
+        var store = new PermitTaskStore(db);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        async Task<int> ReadAsync()
+            => (await store.ListAsync([kit.Registry], [kit.Document.ProjectId], today, today.AddDays(30), 51, CancellationToken.None).ConfigureAwait(false)).Count;
+        await db.Database.OpenConnectionAsync().ConfigureAwait(false);
+        await ReadAsync().ConfigureAwait(false);
+        var session = (await db.Database.SqlQueryRaw<int>("SELECT CAST(@@SPID AS int) AS Value").ToListAsync().ConfigureAwait(false)).Single();
+        var before = await PagesReadAsync(session).ConfigureAwait(false);
+        Assert.Equal(expected, await ReadAsync().ConfigureAwait(false));
+        var pages = await PagesReadAsync(session).ConfigureAwait(false) - before;
+        lock (commands)
+        {
+            return ([.. commands], pages);
+        }
+    }
+
+    /// <summary>Pages the session has read so far, asked on a connection of its own.</summary>
+    private async Task<long> PagesReadAsync(int session)
+    {
+        await using var other = sql.CreateContext();
+        return (await other.Database
+            .SqlQuery<long>($"SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = {session}")
+            .ToListAsync().ConfigureAwait(false)).Single();
+    }
+}

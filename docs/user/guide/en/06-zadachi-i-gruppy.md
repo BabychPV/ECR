@@ -7,7 +7,7 @@ This section describes two screens available to everyone: “My tasks” (what i
 
 ![The “My tasks” panel: a list of sheets returned for rework, with the reason and the “Open sheet” link](img/user/my-tasks.webp)
 
-The “My tasks” button is in the top bar. It shows the number of active tasks.
+The “My tasks” button is in the top bar. It shows two numbers: the background jobs that are running, and what is waiting for you, including the permits to renew.
 
 The panel opens on the right. The list updates by itself. In the screenshot it has the group “Returned for edits” (the number next to the name shows how many sheets are in the group). Each card contains:
 
@@ -27,7 +27,7 @@ The “My tasks” panel collects everything that is waiting for you. It can hav
 - “You were mentioned” — discussions where you were mentioned with “@” (section 4.16);
 - “Project tasks” — what a project waits from you as its manager or notification recipient: activate the next-year project, resubmit or approve sheets so that a closed year can be archived, assign a document source project for the year to a stream (also when last year's source project of a stream has no next-year project, so the new year got no source). A task disappears by itself when it is done;
 - “Background jobs” — your exports, imports and recalculations;
-- “Permits ending soon” — a warning about permits that are about to expire.
+- “Permits to renew” — only for those who may change permits: permits used in documents that have ended or end within 30 days and have no replacement. The ended ones are on top. A permit leaves the list when its renewal with the same number is activated or when the document goes on to another permit. A draft of the renewal is not enough.
 
 The work of the executor and the owner is described in section 8.
 

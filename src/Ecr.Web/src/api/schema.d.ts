@@ -16989,6 +16989,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/permit-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Permits that documents use and nothing follows, ended or ending within 30 days, the most urgent first. Rights: `Registry.View`
+         *     and `Registry.EditData` (or a grant to write the type); only documents that the caller sees count. Computed on the fly: the row is
+         *     gone as soon as the replacement is active.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Rows at most, 1..200 (50 by default). */
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PermitTasksDto"];
+                        "text/json": components["schemas"]["PermitTasksDto"];
+                        "text/plain": components["schemas"]["PermitTasksDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/preferences": {
         parameters: {
             query?: never;
@@ -56156,6 +56212,39 @@ export interface components {
             total: null | string;
             /** @description Головний числовий стовпець (перший обов'язковий `Decimal` за порядком); `null` - такого немає. */
             totalColumnCode: null | string;
+        };
+        /** @description A permit that documents use and nothing follows. */
+        PermitTaskItemDto: {
+            /**
+             * Format: int32
+             * @description Days until then; zero or less - it has ended.
+             */
+            endsInDays: number;
+            /**
+             * Format: date
+             * @description The first day it is not in force.
+             */
+            endsOn: string;
+            /**
+             * Format: int64
+             * @description The permit.
+             */
+            id: number;
+            /** @description Its number. */
+            number: string;
+            /** @description Code of its type. */
+            typeCode: string;
+            /** @description Name of its type. */
+            typeNameL10n: {
+                [key: string]: string;
+            };
+        };
+        /** @description F295: the permits the caller has to replace, the most urgent first. */
+        PermitTasksDto: {
+            /** @description There are more than Items. */
+            hasMore: boolean;
+            /** @description The permits: the ended ones first, then by the day of the end. */
+            items: components["schemas"]["PermitTaskItemDto"][];
         };
         /** @description Стовпець таблиці типу дозволу (і поле шапки) — у запиті й у відповіді (Permits, PM-03). */
         PermitTypeColumnDto: {

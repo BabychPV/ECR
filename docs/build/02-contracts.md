@@ -6122,6 +6122,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/me/table-discussion-mentions` | — (TC: лише непрочитані згадки самого викликача в таблицях, які він досі бачить; ✎ TC02: елемент несе `sheetCopyId` (`null` — чат оригінала)) | 8 |
 | `GET` | `/api/v1/me/approval-queue` | — (лише аркуші, які викликач може затвердити зараз; обробник) | 8 |
 | `GET` | `/api/v1/me/returned-sheets` | — (✎ D-449: лише аркуші, повернені на доопрацювання власнику документа, учаснику з наданням ≥ Write або останньому подавачу з правом писати; обробник) | 8 |
+| `GET` | `/api/v1/me/permit-tasks` | `Registry.View` + `Registry.EditData` (or a grant to write the type); only documents the caller sees (F295) | 8 |
 | `GET` | `/api/v1/me/project-tasks` | — (✎ project-window етап 6: лише завдання проєктів самого викликача, і лише ті, чию сторінку він відкриє: активація й аркуші архівації — `Period.Configure` + `Project.Manage` глобально, `Document.View` і `Project.Manage` у проєкті з грантом `Manage` (для активації — ще й отримувач переходу року з «Мої завдання»); джерело на рік — `Calculation.View` + `Integration.Manage` + `Calculation.ManageSourceBinding`, видимий проєкт; обробник) | 8 |
 | `GET` | `/api/v1/me/editor-sets` | — (лише власні набори) | 8 |
 | `POST` | `/api/v1/me/editor-sets` | — (лише власні набори) | 8 |
@@ -9343,3 +9344,11 @@ reopened, or a person leaves the approved one.
   of the document has written something that is not committed yet; it waits for nobody.
 - `IThingNameStore`: names of the things a message knows by number (project, documents, source entity, data source). It only reads, one command a call;
   `ReadableNames` decides before the call whether the reader may see the name.
+
+## ✎ 2026-12-28 Permits to renew in "My tasks" (F295)
+
+- `GET /api/v1/me/permit-tasks?limit=` (1..200, 50 by default) → `PermitTasksDto { items: [{ id, number, typeCode, typeNameL10n, endsOn, endsInDays }], hasMore }`.
+- `endsOn` is the first day the permit is not in force, `endsInDays` counts to it: zero or less - it has ended. The earliest end first; 30 days ahead.
+- Used: the last permit of a header field or of a live row in a document whose project is not archived and still has an open period that the end concerns.
+- Replacement: an active permit of the same type and number that lasts longer, or another permit that follows this one in the same place of the document.
+  A draft is not a replacement. Nothing is stored: two commands, no database object of its own.

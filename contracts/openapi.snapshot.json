@@ -28504,6 +28504,71 @@
         ],
         "type": "object"
       },
+      "PermitTaskItemDto": {
+        "description": "A permit that documents use and nothing follows.",
+        "properties": {
+          "endsInDays": {
+            "description": "Days until then; zero or less - it has ended.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "endsOn": {
+            "description": "The first day it is not in force.",
+            "format": "date",
+            "type": "string"
+          },
+          "id": {
+            "description": "The permit.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "number": {
+            "description": "Its number.",
+            "type": "string"
+          },
+          "typeCode": {
+            "description": "Code of its type.",
+            "type": "string"
+          },
+          "typeNameL10n": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Name of its type.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "typeCode",
+          "typeNameL10n",
+          "endsOn",
+          "endsInDays"
+        ],
+        "type": "object"
+      },
+      "PermitTasksDto": {
+        "description": "F295: the permits the caller has to replace, the most urgent first.",
+        "properties": {
+          "hasMore": {
+            "description": "There are more than Items.",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "The permits: the ended ones first, then by the day of the end.",
+            "items": {
+              "$ref": "#/components/schemas/PermitTaskItemDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "hasMore"
+        ],
+        "type": "object"
+      },
       "PermitTypeColumnDto": {
         "description": "Стовпець таблиці типу дозволу (і поле шапки) — у запиті й у відповіді (Permits, PM-03).",
         "properties": {
@@ -77889,6 +77954,67 @@
         ]
       }
     },
+    "/api/v1/me/permit-tasks": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Rows at most, 1..200 (50 by default).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermitTasksDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermitTasksDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermitTasksDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Permits that documents use and nothing follows, ended or ending within 30 days, the most urgent first. Rights: `Registry.View`\nand `Registry.EditData` (or a grant to write the type); only documents that the caller sees count. Computed on the fly: the row is\ngone as soon as the replacement is active.",
+        "tags": [
+          "MePermitTasks"
+        ]
+      }
+    },
     "/api/v1/me/preferences": {
       "get": {
         "responses": {
@@ -113929,6 +114055,9 @@
     },
     {
       "name": "MeEditorSets"
+    },
+    {
+      "name": "MePermitTasks"
     },
     {
       "name": "MeProjectTasks"
