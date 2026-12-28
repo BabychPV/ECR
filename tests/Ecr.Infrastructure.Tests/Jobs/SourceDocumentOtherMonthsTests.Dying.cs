@@ -42,7 +42,10 @@ public sealed partial class SourceDocumentOtherMonthsTests
     /// The calculation is repeated before the dispatcher comes, and its process ends as well. The second run replaces one without October, so only the
     /// first switch can say it: the second must not take its place.
     /// </summary>
-    /// <remarks>MUTATION: one key for the document and month - red: January only.</remarks>
+    /// <remarks>
+    /// MUTATION: one key for the document and month - red: January only. <c>ReplacedHadNoResults</c> not stored - red: also the whole year, since the
+    /// first run gave no number and that looked like a run that was cleaned up.
+    /// </remarks>
     [Fact]
     [Trait("Finding", "G10")]
     public async Task Two_switches_before_the_dispatcher_comes_are_both_told()
@@ -57,6 +60,23 @@ public sealed partial class SourceDocumentOtherMonthsTests
         await DyingCalculation.DispatchAsync(next);
 
         Assert.Equal(JanuaryAndOctober, await ToldMonthsAsync(source));
+        Assert.Equal(0, await DyingCalculation.OutboxAsync(Sql, Waiting));
+    }
+
+    /// <summary>The numbers of the replaced run are cleaned up before the dispatcher comes: nobody can say which months it had, so the whole year is told.</summary>
+    /// <remarks>MUTATION: the handler takes a run without results for one that never had any - red: January only.</remarks>
+    [Fact]
+    [Trait("Finding", "G10")]
+    public async Task A_replaced_run_cleaned_up_before_the_dispatcher_comes_tells_the_whole_year()
+    {
+        var (source, clock) = await DiedAsync();
+        await ExecAsync($"DELETE FROM calc.CalculationResult WHERE PeriodKey = {source.PeriodKey.Value} AND DocumentId = {source.DocumentId}");
+
+        clock.Advance(RecalcOutbox.CallerGrace + TimeSpan.FromSeconds(1));
+        await using var next = DyingCalculation.Process(Sql, clock);
+        await DyingCalculation.DispatchAsync(next);
+
+        Assert.Equal(TheYear, await ToldMonthsAsync(source));
         Assert.Equal(0, await DyingCalculation.OutboxAsync(Sql, Waiting));
     }
 

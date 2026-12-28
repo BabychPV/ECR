@@ -11,16 +11,13 @@ import { requestIssuesTab } from '../notices/useOpenStatus';
 import { approvedMonthNotes } from './approvedMonthNotes';
 import {
   calcStatusOf,
-  NoPreviousMonths,
-  previousMonthsAfter,
-  previousShown,
   type CalcStatusView,
   type CardStaleness,
   type JobOrigin,
   type LocalRecalc,
   type LockedReason,
-  type PreviousShown,
 } from './calcStatusModel';
+import { NoPreviousMonths, previousMonthsAfter, previousShown, type PreviousShown } from './previousMonths';
 import { useShownOwnRecalculation } from './ownRecalculation';
 import { useCalcStatusAnswer } from './useDocumentCalcStatus';
 

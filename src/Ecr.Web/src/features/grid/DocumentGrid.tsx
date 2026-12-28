@@ -63,7 +63,7 @@ import { createUnitCellEditor, unitCellDisplay } from './UnitCellEditor';
 import { createDateCellEditor } from './DateCellEditor';
 import type { RoundedCell } from './rounding';
 import { attachLater } from './attachLater';
-import { copyPiece, listEditorPiece, pastePiece, revealGridCell, revealPiece, showGridColumn, type PastePiece } from './gridPieces';
+import { copyPiece, filterEditorPiece, listEditorPiece, pastePiece, revealGridCell, revealPiece, showGridColumn, type PastePiece } from './gridPieces';
 import {
   addRowDenialOf,
   cellKey,
@@ -637,6 +637,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     void loadNeedsInputCounter();
     pastePiece.preload();
     listEditorPiece.preload();
+    filterEditorPiece.preload();
     revealPiece.preload();
     preloadRefreshIssues();
     void loadStickyGroupLabels().catch(() => undefined);

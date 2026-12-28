@@ -3,13 +3,12 @@ import type { DocumentTableDto } from '@/api/types';
 import type { TableStatus } from '@/features/documents/api';
 import {
   buildTableTree,
-  filterTableTree,
   fillStateOf,
   resolveTable,
-  sheetProgress,
   tableNumber,
   tableUrlKey,
 } from '../tableTreeModel';
+import { filterTableTree, sheetProgress } from '../tableTreeFilter';
 
 /**
  * Table tree model (`UI-22`): table state, filter, key in the address.

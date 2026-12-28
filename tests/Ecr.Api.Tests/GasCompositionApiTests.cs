@@ -323,7 +323,7 @@ public sealed class GasCompositionApiTests(SqlServerFixture sql)
             await using var holding = Context();
             await using var lists = await HoldListsAsync(holding);
             var change = editor.PutAsJsonAsync(Url($"versions/{versionId}"), Update("2026-01-01", ("Methane", 90m)));
-            Assert.True(await IsStoppedByAsync(holding, change), "The change did not come to its first write.");
+            await StopsAtItsFirstWriteAsync(holding, change);
             await using (var approving = Context())
             {
                 var sheet = new ApprovalState(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value);
@@ -366,7 +366,7 @@ public sealed class GasCompositionApiTests(SqlServerFixture sql)
             await using var holding = Context();
             await using var lists = await HoldListsAsync(holding);
             var change = RenameAsync(editor, list, entry);
-            Assert.True(await IsStoppedByAsync(holding, change), "The save did not come to its first write.");
+            await StopsAtItsFirstWriteAsync(holding, change);
 
             await using (var approving = Context())
             {
@@ -453,16 +453,20 @@ public sealed class GasCompositionApiTests(SqlServerFixture sql)
                 values = new Dictionary<string, object?>(),
             });
 
-    /// <summary>Holds the rows of the lists with a role: a save reads and checks, and stops at its first write.</summary>
+    /// <summary>
+    /// Holds the rows of the lists with a role: a save reads and checks, and stops at its first write. The rows themselves (index 1), as the
+    /// save takes them by their id: left to choose, the server may read the index of the roles, lock only its keys and stop nobody.
+    /// </summary>
     private static async Task<IDbContextTransaction> HoldListsAsync(EcrDbContext holding)
     {
         var transaction = await holding.Database.BeginTransactionAsync();
         await holding.Database.ExecuteSqlRawAsync(
-            "DECLARE @id int; SELECT @id = Id FROM cfg.RegistryDef WITH (UPDLOCK, ROWLOCK) WHERE SystemRole IS NOT NULL;");
+            "DECLARE @id int; SELECT @id = Id FROM cfg.RegistryDef WITH (UPDLOCK, ROWLOCK, INDEX(1)) WHERE SystemRole IS NOT NULL;");
         return transaction;
     }
 
-    private static async Task<bool> IsStoppedByAsync(EcrDbContext holding, Task change)
+    /// <summary>The change waits for the rows that <paramref name="holding"/> has; red with the answer when it ended without that.</summary>
+    private static async Task StopsAtItsFirstWriteAsync(EcrDbContext holding, Task<HttpResponseMessage> change)
     {
         for (var attempt = 0; attempt < 200 && !change.IsCompleted; attempt++)
         {
@@ -470,13 +474,19 @@ public sealed class GasCompositionApiTests(SqlServerFixture sql)
                 .SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID").SingleAsync();
             if (stopped > 0)
             {
-                return true;
+                return;
             }
 
             await Task.Delay(50);
         }
 
-        return false;
+        if (!change.IsCompleted)
+        {
+            Assert.Fail("The change has not ended after 10 s, and nobody waits for the lists held here.");
+        }
+
+        using var answer = await change;
+        Assert.Fail($"The change ended before its first write was stopped: {(int)answer.StatusCode} {await answer.Content.ReadAsStringAsync()}");
     }
 
     /// <summary><c>true</c> - somebody waits for the lock of a sheet; <c>false</c> - the change ended without that.</summary>

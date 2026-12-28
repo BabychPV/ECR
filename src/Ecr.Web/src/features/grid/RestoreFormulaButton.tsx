@@ -3,10 +3,10 @@ import { Button, VisuallyHidden } from '@mantine/core';
 import type { TableSliceDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { showWarning } from '@/shared/ui/notify';
-import { restorableCellsIn } from './formulaOverride';
 import { isPlaceholderRow } from './paging/pagedSource';
 import { decide } from './permissions';
 import { overrideKindOf, restoreLabelOf } from './piCells';
+import { restorableCellsIn } from './restorableCells';
 import { columnIndexOf } from './rowIndex';
 import type { GridSelection } from './selection';
 

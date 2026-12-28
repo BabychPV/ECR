@@ -3,13 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
-import {
-  cancelAutosave,
-  registerSliceSaver,
-  registerUnloadFlush,
-  scheduleAutosave,
-  useDocumentPending,
-} from '../autosave';
+import { cancelAutosave, registerSliceSaver, scheduleAutosave } from '../autosave';
+import { registerUnloadFlush, useDocumentPending } from '../documentPending';
 import { markPendingRejected, putPendingEdit, resetPending } from '../pendingStore';
 import type { PendingEdit } from '../useCellPatch';
 

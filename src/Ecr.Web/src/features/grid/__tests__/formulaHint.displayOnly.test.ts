@@ -22,6 +22,7 @@ const PatchPath = [
   'features/grid/cellPatchRequest.ts',
   'features/grid/useCellPatch.ts',
   'features/grid/autosave.ts',
+  'features/grid/documentPending.ts',
   'features/grid/rangeEdit.ts',
   'features/grid/settleEdits.ts',
   'features/grid/restoreEdits.ts',

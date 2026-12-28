@@ -6,7 +6,6 @@ import { showApiError, showErrorText } from '@/shared/ui/notify';
 import { denyText } from './permissions';
 import { afterSaved } from './afterSaved';
 import { refreshAfterDataChange } from './refreshAfterDataChange';
-import { tellRowsLeftOut } from './rowsLeftOut';
 import { followRecalculation } from './useCellPatch';
 
 /**
@@ -104,7 +103,10 @@ export function useAddRow(
           }
         },
         () => onAdded(response.rowKey),
-        () => tellRowsLeftOut(response.leftOut, tableInstanceId),
+        () => {
+          // Only a table with an approved month has something to say; the words come apart from the grid (its chunk budget).
+          if (response.leftOut != null) void import('./rowsLeftOut').then((told) => told.tellRowsLeftOut(response.leftOut, tableInstanceId));
+        },
       ]);
     },
     retry: shouldRetryAddRow,

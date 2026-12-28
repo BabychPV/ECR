@@ -52,8 +52,8 @@ public sealed class MonthSwitchedIntentHandler(EcrDbContext db, IRecalculationCo
     /// <summary>What the hook would have been told. Months the job had not proven stay unproven: the page adds the ones it holds.</summary>
     private async Task<ChangedPeriodsDictionary> SwitchedAsync(RecalcIntents.MonthSwitchedPayload p, CancellationToken ct)
     {
-        // Cleaned up meanwhile: nobody can say any more which months it had.
-        var gone = p.ReplacedRunId is { } replaced
+        // Cleaned up meanwhile: nobody can say any more which months it had. A run that had none at the switch has not lost any.
+        var gone = !p.ReplacedHadNoResults && p.ReplacedRunId is { } replaced
             && !await db.CalculationResults.AsNoTracking()
                 .AnyAsync(r => r.PeriodKey == p.PeriodKey && r.DocumentId == p.DocumentId && r.CalculationRunId == replaced, ct)
                 .ConfigureAwait(false);

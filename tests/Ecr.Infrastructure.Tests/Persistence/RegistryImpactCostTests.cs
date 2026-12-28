@@ -24,6 +24,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "fx-registry-affected-list-cost")]
 public sealed partial class RegistryImpactCostTests(SqlServerFixture sql, ITestOutputHelper output)
+    : IClassFixture<SqlServerFixture>
 {
     /// <summary>
     /// Pages that may come on top when the unrelated documents become four times as many: deeper indexes, not a longer reading. On a cut-down copy

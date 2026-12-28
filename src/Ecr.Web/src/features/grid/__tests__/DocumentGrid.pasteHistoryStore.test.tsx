@@ -5,7 +5,8 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ColumnRegular } from '@revolist/revogrid';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
-import { cancelAutosave, useDocumentPending } from '../autosave';
+import { cancelAutosave } from '../autosave';
+import { useDocumentPending } from '../documentPending';
 import { pendingSlice, resetPending, subscribePending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 // The grid loads it when it mounts; here it must be ready at the first paste.
