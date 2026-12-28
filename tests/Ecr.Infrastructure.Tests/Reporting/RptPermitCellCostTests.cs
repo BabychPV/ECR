@@ -170,20 +170,55 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
     }
 
     /// <summary>
-    /// F321: the state of the rows of one project is read from the runs of that project. The view grouped the states of all projects first, so a report of
-    /// 480 rows read a million of them, in 4 to 7 seconds.
+    /// F321: the state of the rows of one project, month or document is read from its runs, however it is asked for, also when the statistics are from before
+    /// the load. The view grouped the states of all projects first, so a report of 480 rows read a million of them, in 4 to 7 seconds.
     /// </summary>
+    /// <remarks>Mutation: take <c>TOP (9223372036854775807)</c> out of the counting in <c>rpt.v_CalculationRowStatus</c>, or count before the joins again.</remarks>
     [Theory]
     [Trait("Requirement", "F321")]
-    [InlineData("ProjectCode = N'ROWSTATE' AND PeriodKey = 202601")]
-    [InlineData("ProjectCode = N'ROWSTATE'")]
-    [InlineData("DocumentKey = N'OTHER4'")]
-    public async Task The_state_of_the_rows_of_one_project_does_not_cost_the_rows_of_the_others(string asked)
+    [InlineData("ProjectCode = N'ROWSTATE' AND PeriodKey = 202601", false)]
+    [InlineData("ProjectCode = N'ROWSTATE'", false)]
+    [InlineData("ProjectId = (SELECT Id FROM doc.Project WHERE Code = N'ROWSTATE')", false)]
+    [InlineData("DocumentKey = N'OTHER4'", false)]
+    [InlineData("DocumentId = @doc", false)]
+    [InlineData("ProjectCode = N'ROWSTATE' AND PeriodKey = 202601", true)]
+    [InlineData("ProjectCode = N'ROWSTATE'", true)]
+    [InlineData("ProjectId = (SELECT Id FROM doc.Project WHERE Code = N'ROWSTATE')", true)]
+    [InlineData("DocumentKey = N'OTHER4'", true)]
+    [InlineData("DocumentId = @doc", true)]
+    public async Task The_state_of_the_rows_of_one_project_does_not_cost_the_rows_of_the_others(string asked, bool oldStatistics)
     {
-        var (shown, read) = await world.RowStatesAsync(asked, others: 400_000);
+        var (shown, read) = await world.RowStatesAsync(asked, others: 400_000, oldStatistics);
 
         Assert.Equal(20, shown);
         Assert.True(read is > 0 and <= 1_000, $"{asked}: {read} states read for {shown} rows shown");
+    }
+
+    /// <summary>F321: a run of the whole project keeps the states of all its documents; one of them does not pay for the others.</summary>
+    [Theory]
+    [Trait("Requirement", "F321")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_state_of_one_document_does_not_cost_the_other_documents_of_its_run(bool oldStatistics)
+    {
+        var (shown, read) = await world.RowStatesAsync("DocumentId = @one AND PeriodKey = 202601", others: 400_000, oldStatistics, oneRun: true);
+
+        Assert.Equal(400_000 / RptPermitCellWorld.TablesBeside, shown);
+        Assert.True(read is > 0 && read <= shown * 3 + 1_000, $"{read} states read for {shown} rows shown");
+    }
+
+    /// <summary>F321: everything at once, or by what is no key, reads each state three times at most: to count it, and for the two lists of methodologies.</summary>
+    [Theory]
+    [Trait("Requirement", "F321")]
+    [InlineData("1 = 1")]
+    [InlineData("CalculationStatus = N'Calculated'")]
+    [InlineData("SheetCode = N'S'")]
+    public async Task The_state_of_all_rows_reads_each_of_them_three_times_at_most(string asked)
+    {
+        var (shown, read) = await world.RowStatesAsync(asked, others: 40_000);
+
+        Assert.Equal(20 + (40_000 / RptPermitCellWorld.TablesBeside * RptPermitCellWorld.TablesBeside), shown);
+        Assert.True(read is > 0 && read <= shown * 3, $"{asked}: {read} states read for {shown} rows shown");
     }
 
     /// <summary>
@@ -263,8 +298,31 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
     /// <inheritdoc />
     public Task DisposeAsync() => _database?.DisposeAsync() ?? Task.CompletedTask;
 
-    /// <summary>Twenty states of rows in a project of its own, and many in another: rows shown of what is asked, and states read for them. Nothing stays.</summary>
-    internal async Task<(int Shown, long Read)> RowStatesAsync(string asked, int others)
+    private const string ARunOfEachDocument = """
+        INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+        SELECT i.ProjectId, i.PeriodKey, i.DocumentId, N'Current', '2026-01-10', '2026-01-10'
+          FROM (SELECT DISTINCT d.ProjectId, t.PeriodKey, t.DocumentId FROM doc.TableInstance AS t JOIN doc.Document AS d ON d.Id = t.DocumentId WHERE d.ProjectId = @big) AS i
+         WHERE NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS u WHERE u.DocumentId = i.DocumentId AND u.PeriodKey = i.PeriodKey AND u.Status = N'Current');
+        SELECT u.Id AS RunId, t.Id AS InstanceId, t.DocumentId, t.PeriodKey INTO #others FROM doc.TableInstance AS t
+          JOIN calc.CalculationRun AS u ON u.DocumentId = t.DocumentId AND u.PeriodKey = t.PeriodKey AND u.Status = N'Current' AND u.ProjectId = @big;
+        """;
+
+    private const string OneRunAMonth = """
+        UPDATE calc.CalculationRun SET Status = N'Superseded' WHERE ProjectId = @big;
+        INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+        SELECT ProjectId, PeriodKey, NULL, N'Current', '2026-01-10', '2026-01-10' FROM doc.Period WHERE ProjectId = @big;
+        SELECT u.Id AS RunId, t.Id AS InstanceId, t.DocumentId, t.PeriodKey INTO #others FROM doc.TableInstance AS t JOIN doc.Document AS d ON d.Id = t.DocumentId
+          JOIN calc.CalculationRun AS u ON u.DocumentId IS NULL AND u.PeriodKey = t.PeriodKey AND u.Status = N'Current' AND u.ProjectId = @big WHERE d.ProjectId = @big;
+        """;
+
+    /// <summary>The tables of the project with many states: 102 documents, twelve months.</summary>
+    internal const int TablesBeside = 102 * Months;
+
+    /// <summary>
+    /// Twenty states of rows in a project of its own (<c>@doc</c>), and many in another (<c>@one</c> is a document there): rows shown of what is asked, and
+    /// states read for them. The other project has a run for each document, or one a month for all. Nothing stays.
+    /// </summary>
+    internal async Task<(int Shown, long Read)> RowStatesAsync(string asked, int others, bool oldStatistics = false, bool oneRun = false)
     {
         await using var connection = new SqlConnection(_database!.ConnectionString);
         await connection.OpenAsync();
@@ -274,7 +332,8 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
         command.CommandTimeout = 300;
         command.CommandText = $"""
             DECLARE @p int, @m int = (SELECT MIN(Id) FROM calc.Methodology), @big int = (SELECT Id FROM doc.Project WHERE Code = N'PERMITCOST');
-            DECLARE @doc bigint = (SELECT Id FROM doc.Document WHERE BusinessKey = N'OTHER4');
+            DECLARE @doc bigint = (SELECT Id FROM doc.Document WHERE BusinessKey = N'OTHER4'), @one bigint = (SELECT Id FROM doc.Document WHERE BusinessKey = N'OTHER5');
+            {(oldStatistics ? "UPDATE STATISTICS calc.CalculationRowStatus WITH FULLSCAN, NORECOMPUTE; UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN, NORECOMPUTE;" : "")}
             INSERT INTO doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, TemplateVersionId, PeriodKind, PeriodPolicyId, TimeZoneId, Status)
             SELECT N'ROWSTATE', NameL10n, PeriodStart, PeriodEnd, TemplateVersionId, PeriodKind, PeriodPolicyId, TimeZoneId, Status FROM doc.Project WHERE Id = @big;
             SET @p = SCOPE_IDENTITY();
@@ -282,20 +341,14 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
             DELETE calc.CalculationRun WHERE DocumentId = @doc;
             INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt) VALUES (@p, 202601, @doc, N'Current', '2026-01-10', '2026-01-10');
             DECLARE @run bigint = SCOPE_IDENTITY();
-            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
-            SELECT i.ProjectId, i.PeriodKey, i.DocumentId, N'Current', '2026-01-10', '2026-01-10'
-              FROM (SELECT DISTINCT d.ProjectId, t.PeriodKey, t.DocumentId FROM doc.TableInstance AS t JOIN doc.Document AS d ON d.Id = t.DocumentId WHERE d.ProjectId = @big) AS i
-             WHERE NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS u WHERE u.DocumentId = i.DocumentId AND u.PeriodKey = i.PeriodKey AND u.Status = N'Current');
-            SELECT u.Id AS RunId, t.Id AS InstanceId, t.DocumentId, t.PeriodKey INTO #others FROM doc.TableInstance AS t
-              JOIN calc.CalculationRun AS u ON u.DocumentId = t.DocumentId AND u.PeriodKey = t.PeriodKey AND u.Status = N'Current' AND u.ProjectId = @big;
+            {(oneRun ? OneRunAMonth : ARunOfEachDocument)}
             INSERT INTO calc.CalculationRowStatus (CalculationRunId, TableInstanceId, RowKey, MethodologyId, DocumentId, PeriodKey, Reason)
             SELECT TOP (20) @run, i.Id, r.RowKey, @m, @doc, 202601, 0 FROM doc.TableInstance AS i JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
              WHERE i.DocumentId = @doc AND i.PeriodKey = 202601;
             INSERT INTO calc.CalculationRowStatus (CalculationRunId, TableInstanceId, RowKey, MethodologyId, DocumentId, PeriodKey, Reason)
             SELECT o.RunId, o.InstanceId, CONCAT(N'X', n.No), @m, o.DocumentId, o.PeriodKey, 0
               FROM #others AS o CROSS JOIN (SELECT TOP ({others} / (SELECT COUNT(*) FROM #others)) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS No FROM sys.all_columns) AS n;
-            UPDATE STATISTICS calc.CalculationRowStatus WITH FULLSCAN;
-            UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN;
+            {(oldStatistics ? "UPDATE STATISTICS calc.CalculationRowStatus WITH ROWCOUNT = 1, PAGECOUNT = 1;" : "UPDATE STATISTICS calc.CalculationRowStatus WITH FULLSCAN; UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN;")}
             SET STATISTICS XML ON;
             SELECT * FROM rpt.v_CalculationRowStatus WHERE {asked} OPTION (RECOMPILE);
             """;

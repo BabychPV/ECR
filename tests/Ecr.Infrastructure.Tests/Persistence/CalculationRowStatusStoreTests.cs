@@ -463,6 +463,47 @@ public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
             .ToListAsync();
         Assert.Equal([2], ordinals);
     }
+
+    /// <summary>
+    /// F321: a run of the whole project says the state of the rows until the document has a run of its own; from then on only that one does, also for a row
+    /// it says nothing of. A superseded run says nothing.
+    /// </summary>
+    /// <remarks>Mutation: show both runs at once in <c>rpt.v_CalculationRowStatus</c> - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F321")]
+    public async Task The_run_of_the_document_says_the_state_of_its_rows_before_the_run_of_the_project()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202608);
+        await using var db = f.Builder.CreateContext();
+        var table = f.Document.TableInstanceId;
+        var doc = f.Document.DocumentId;
+        var store = new CalculationRowStatusStore(db);
+
+        var old = await PurgeKit.AddRunAsync(db, f, "Superseded", T0, documentScoped: false);
+        await InTransactionAsync(db, () => store.WriteAsync(
+            old, [new RowStatusInput(doc, table, "R9", f.MethodologyId, RowCalculationReason.Counted)], [table], [], CancellationToken.None));
+        var project = await PurgeKit.AddRunAsync(db, f, "Current", T0, documentScoped: false);
+        await InTransactionAsync(db, () => store.WriteAsync(
+            project,
+            [
+                new RowStatusInput(doc, table, "R1", f.MethodologyId, RowCalculationReason.Counted),
+                new RowStatusInput(doc, table, "R2", f.MethodologyId, RowCalculationReason.Counted),
+            ],
+            [table], [], CancellationToken.None));
+        Assert.Equal([$"{project} R1 Calculated", $"{project} R2 Calculated"], await ShownAsync());
+
+        var own = await PurgeKit.AddRunAsync(db, f, "Current", T0.AddHours(1));
+        await InTransactionAsync(db, () => store.WriteAsync(
+            own, [new RowStatusInput(doc, table, "R1", f.MethodologyId, RowCalculationReason.ExcludedInactive)], [table], [], CancellationToken.None));
+        Assert.Equal([$"{own} R1 Not calculated — inactive"], await ShownAsync());
+
+        async Task<List<string>> ShownAsync() => await db.Database
+            .SqlQuery<string>($"SELECT CONCAT(CalculationRunId, N' ', RowKey, N' ', CalculationStatus) AS Value FROM rpt.v_CalculationRowStatus WHERE DocumentId = {doc} ORDER BY RowKey OFFSET 0 ROWS")
+            .ToListAsync();
+    }
+
     private static async Task BindAsync(EcrDbContext db, PurgeStand f, int methodologyId)
     {
         db.CalculationBindings.Add(new Ecr.Domain.Entities.Configuration.CalculationBinding(
