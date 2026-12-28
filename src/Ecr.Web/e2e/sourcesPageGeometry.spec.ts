@@ -80,6 +80,7 @@ function many(connections: number, itemsEach: number): World {
     { gapOverDays: 45, oldestGap: ago(45 * 24) },
     { lastRun: { errorMessage: null, finishedAt: ago(3), pointsRetrieved: 0, startedAt: ago(3), status: 'Succeeded' } },
     { lastRun: null },
+    { oldestGap: ago(30), scheduleOff: true },
     { isActive: false },
     { target: calculation(1, 'STACK_FUEL_GAS_HOURLY_AVERAGE_FLOW_OF_THE_UNIT', 'STACK_FUEL_GAS_MASS_BALANCE') },
   ];
@@ -123,6 +124,11 @@ function small(): World {
       item(900_005, second, 'Давление на линии', {
         lastRun: { errorMessage: null, finishedAt: ago(3), pointsRetrieved: 0, startedAt: ago(3), status: 'Succeeded' },
       }),
+      item(900_008, second, 'Расход воды', {
+        lastRun: { errorMessage: null, finishedAt: ago(30), pointsRetrieved: 1_440, startedAt: ago(30), status: 'Succeeded' },
+        oldestGap: ago(30),
+        scheduleOff: true,
+      }),
       item(900_006, lab, 'Анализы состава', { lastRun: null }),
       item(900_007, lab, 'Старые анализы', { isActive: false }),
     ],
@@ -140,6 +146,7 @@ function calm(): World {
       gapOverDays: null,
       lastRun: { errorMessage: null, finishedAt: ago(1), pointsRetrieved: 1_440, startedAt: ago(1), status: 'Succeeded' },
       oldestGap: null,
+      scheduleOff: false,
     })),
   };
 }
@@ -171,7 +178,7 @@ function refusals({ connections, items }: World): Row[] {
   return items.slice(0, 6).map((entry, index) => ({
     at: ago(index + 1),
     dataSourceCode: connections.find((source) => source['id'] === entry['dataSourceId'])?.['code'],
-    details: index % 2 === 0 ? null : JSON.stringify({ k: 'jobs.collectionPageLimit', p: { path: 'Flow', pages: '10', limit: '50000', cursor: '2026-12-01' } }),
+    details: index % 2 === 0 ? null : JSON.stringify({ k: 'jobs.collectionPageLimit', p: { path: 'Flow', pages: '10', limit: '50000', cursor: '2026-12-01', to: '2026-12-08' } }),
     id: 900_001 + index,
     periodKey: 202_611,
     sourceEntityCode: entry['code'],
@@ -212,6 +219,26 @@ async function chainIsEven(page: Page, where: string): Promise<void> {
   }
 }
 
+/** Every hour for what is read; switched off for the item that says so; nothing for an inactive one. */
+function schedules({ connections, items }: World): Row[] {
+  return items.filter((entry) => entry['isActive'] !== false).map((entry) => ({
+    cron: '0 0 * * * ?',
+    dataSourceCode: connections.find((source) => source['id'] === entry['dataSourceId'])?.['code'],
+    dataSourceId: entry['dataSourceId'],
+    dependsOnScheduleId: null,
+    id: entry['id'],
+    isEnabled: entry['scheduleOff'] !== true,
+    lastError: null,
+    lastErrorAt: null,
+    lastRunAt: ago(2),
+    lookbackDays: 7,
+    rowVersion: 'AAAAAAAAB9E=',
+    sourceEntityCode: entry['code'],
+    sourceEntityId: entry['id'],
+    sourceEntityName: entry['displayName'],
+  }));
+}
+
 /** Answers of the lists come from `world`; returns the reading requests of the page. */
 async function serve(page: Page, world: () => World): Promise<string[]> {
   const asked: string[] = [];
@@ -221,6 +248,11 @@ async function serve(page: Page, world: () => World): Promise<string[]> {
   });
   await page.route(/\/api\/v1\/data-sources$/, (route) => route.fulfill({ json: world().connections }));
   await page.route(/\/api\/v1\/sources$/, (route) => route.fulfill({ json: world().items }));
+  await page.route(/\/api\/v1\/collection-schedules(\?|$)/, (route) => {
+    const code = new URL(route.request().url()).searchParams.get('dataSource');
+
+    return route.fulfill({ json: schedules(world()).filter((entry) => code === null || entry['dataSourceCode'] === code) });
+  });
   await page.route(/\/api\/v1\/collection-runs\/coverage-events(\?|$)/, (route) =>
     route.fulfill({ json: { items: refusals(world()), nextCursor: null, totalCount: null } }),
   );
@@ -357,6 +389,8 @@ test.describe('sourcesPageGeometry: the Sources page as drawn', () => {
             ['setup', '/admin/sources?panel=PI_MAIN&columns=setup', '[data-entities-tab] tbody tr'],
             ['item', '/admin/sources?entity=900002', '[data-source-entity-problem]'],
             ['runs', '/admin/sources?tab=runs', '[data-run-open]'],
+            ['item-off', '/admin/sources?entity=900008', '[data-source-entity-problem] [data-schedule-off]'],
+            ['notApplied', '/admin/sources?tab=notApplied', '[data-coverage-events-panel] tbody tr'],
             ['trash', '/admin/sources?view=trash', '[data-deleted-sources]'],
           ] as const) {
             world = place === 'all-calm' ? calm() : small();
@@ -366,7 +400,7 @@ test.describe('sourcesPageGeometry: the Sources page as drawn', () => {
             await page.waitForLoadState('networkidle');
             await noSideways(page, `${place} ${String(width)}`);
             await hiddenStaysHidden(page, `${place} ${String(width)}`);
-            if (place === 'item') await chainIsEven(page, place);
+            if (place.startsWith('item')) await chainIsEven(page, place);
             await page.screenshot({ path: path.join(ReportDir, `sources-${place}-${String(width)}-${scheme}-ru.png`) });
           }
         }
