@@ -93,6 +93,8 @@ public sealed record ArchivePendingDocumentSheet(
 /// <param name="StreamSyncsActive">Синхронізацій потоків у черзі чи в роботі.</param>
 /// <param name="Waivers">Діючі зняття з очікування.</param>
 /// <param name="CanWaive">Поточний користувач може знімати й повертати (проєкт не архівований).</param>
+/// <param name="ReturnedNotNamed">How many of the returned ones the reader does not see: counted here and in the total, named nowhere.</param>
+/// <param name="SubmittedNotNamed">The same among the submitted, not approved ones.</param>
 public sealed record ArchiveReadinessView(
     int ProjectId,
     string ProjectStatus,
@@ -113,7 +115,9 @@ public sealed record ArchiveReadinessView(
     int RecalculationsActive,
     int StreamSyncsActive,
     IReadOnlyList<SheetPeriodWaiverView> Waivers,
-    bool CanWaive);
+    bool CanWaive,
+    int ReturnedNotNamed,
+    int SubmittedNotNamed);
 
 /// <summary>Запит «не подається».</summary>
 /// <param name="DocumentId">Документ.</param>
@@ -162,9 +166,10 @@ public sealed class ArchiveReadinessHandlers(
     /// <param name="ct">Токен скасування.</param>
     public async Task<ArchivePendingDocumentSheets> GetDocumentSheetsAsync(int projectId, long documentId, CancellationToken ct)
     {
-        _ = await RequireAsync(projectId, ct).ConfigureAwait(false);
+        var profile = await RequireAsync(projectId, ct).ConfigureAwait(false);
         var (_, readiness) = await EvaluateAsync(projectId, ct).ConfigureAwait(false);
-        return SheetsOf(documentId, readiness.Returned);
+        var seen = await ArchiveSheetsSeen.ReadAsync(access, profile, [documentId], ct).ConfigureAwait(false);
+        return SheetsOf(documentId, seen.Of([.. readiness.Returned.Where(s => s.DocumentId == documentId)]));
     }
 
     private async Task<(Project Project, ArchiveReadiness Readiness)> EvaluateAsync(int projectId, CancellationToken ct)
@@ -187,12 +192,25 @@ public sealed class ArchiveReadinessHandlers(
     public async Task<ArchiveReadinessView> GetAsync(int projectId, CancellationToken ct)
     {
         var profile = await RequireAsync(projectId, ct).ConfigureAwait(false);
-        _ = profile;
-
         var (project, readiness) = await EvaluateAsync(projectId, ct).ConfigureAwait(false);
         var waivers = await store.ListActiveWaiversAsync(projectId, ct).ConfigureAwait(false);
         var enabled = ProjectAutoArchiveRunner.ParseEnabled(
             await settings.ReadSettingAsync(ProjectAutoArchiveRunner.EnabledKey, ct).ConfigureAwait(false));
+
+        // The right to archive does not mean seeing every sheet: a deny of a sheet is stronger. What may not be named is still counted, so that the
+        // year never looks ready when it is not.
+        var seen = await ArchiveSheetsSeen
+            .ReadAsync(
+                access, profile,
+                [
+                    .. readiness.Returned.Select(s => s.DocumentId),
+                    .. readiness.SubmittedNotApproved.Select(s => s.DocumentId),
+                    .. waivers.Select(w => w.DocumentId),
+                ],
+                ct)
+            .ConfigureAwait(false);
+        var returned = seen.Of(readiness.Returned);
+        var submitted = seen.Of(readiness.SubmittedNotApproved);
 
         return new ArchiveReadinessView(
             projectId,
@@ -206,15 +224,17 @@ public sealed class ArchiveReadinessHandlers(
             readiness.OpenPeriodKeys,
             readiness.DocumentReopenPeriodKeys,
             readiness.Returned.Count,
-            [.. readiness.Returned.Take(MaxListed).Select(ToView)],
-            SummarizeByDocument(readiness.Returned),
+            [.. returned.Take(MaxListed).Select(ToView)],
+            SummarizeByDocument(returned),
             readiness.SubmittedNotApproved.Count,
-            [.. readiness.SubmittedNotApproved.Take(MaxListed).Select(ToView)],
+            [.. submitted.Take(MaxListed).Select(ToView)],
             readiness.WaivedSheets,
             readiness.RecalculationsActive,
             readiness.StreamSyncsActive,
-            waivers,
-            project.Status != ProjectStatus.Archived && !project.IsArchiving);
+            [.. waivers.Where(w => seen.Sees(w.DocumentId, w.SheetCode, w.PeriodKey))],
+            project.Status != ProjectStatus.Archived && !project.IsArchiving,
+            ReturnedNotNamed: readiness.Returned.Count - returned.Count,
+            SubmittedNotNamed: readiness.SubmittedNotApproved.Count - submitted.Count);
     }
 
     /// <summary>«Не подається»: знімає аркуш (документ) з очікування за період (рік).</summary>
@@ -315,7 +335,9 @@ public sealed class ArchiveReadinessHandlers(
                 .ToList();
             if (refused.Count > 0)
             {
-                var listed = refused.Take(ProjectArchiving.MaxListedSheets).ToList();
+                var seen = await ArchiveSheetsSeen.ReadAsync(access, profile, [request.DocumentId], innerCt).ConfigureAwait(false);
+                var listed = seen.Of(refused).Take(ProjectArchiving.MaxListedSheets).ToList();
+                var rest = ProjectArchiving.Rest(refused.Count - listed.Count, listed.Count);
                 throw new ConcurrencyConflictException(
                     "ECR-PRD-0409",
                     $"Поданий чи погоджений аркуш не знімається з очікування ({refused.Count}).",
@@ -324,13 +346,13 @@ public sealed class ArchiveReadinessHandlers(
                         ["messageKey"] = "err.ECR-PRD-0409.waiverSubmittedOrApproved",
                         ["count"] = refused.Count.ToString(CultureInfo.InvariantCulture),
                         ["sheets"] = string.Join(
-                            ", ", listed.Select(s => string.Create(CultureInfo.InvariantCulture, $"{s.SheetCode} ({s.PeriodKey})"))),
+                            ", ", listed.Select(s => string.Create(CultureInfo.InvariantCulture, $"{s.SheetCode} ({s.PeriodKey})"))) + rest,
                         ["sheetNames"] = MessageNames.Compose(
                             listed.Select(s => s.SheetName),
                             language => string.Join(
                                 ", ",
                                 listed.Select(s => string.Create(
-                                    CultureInfo.InvariantCulture, $"{MessageNames.Text(s.SheetName, language, s.SheetCode)} ({s.PeriodKey})")))),
+                                    CultureInfo.InvariantCulture, $"{MessageNames.Text(s.SheetName, language, s.SheetCode)} ({s.PeriodKey})"))) + rest),
                     });
             }
 

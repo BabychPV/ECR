@@ -1,0 +1,17 @@
+-- PROJECTS:archive-readiness-not-named -- the panel of the archive counts the sheets it does not name.
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'projects.archiveReadiness.notNamed', N'en', N'Sheet-periods that also hold the year, whose names are not shown to you: {count}.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'projects.archiveReadiness.notNamed', N'ru', N'Год держат и листы×периоды, названия которых вам не показаны: {count}.'),
+    (N'projects.archiveReadiness.notNamed', N'kz', N'Жылды атаулары сізге көрсетілмейтін парақ×кезеңдер де ұстап тұр: {count}.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- PROJECTS:archive-readiness-not-named -- end of the section.

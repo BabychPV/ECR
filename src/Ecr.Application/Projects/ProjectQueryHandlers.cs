@@ -1369,16 +1369,26 @@ public sealed class ArchiveProjectHandler(
         // ✎ project-window (етап 7, §10.1): тепер ще й відмова за поданих-непогоджених аркушів (зі списком), звірка
         // станів періодів під замком (гонка з повторним відкриттям) і запис у журнал (§10.6 п. 5). Ядро спільне з
         // автоматичною позначкою — `ProjectArchiving`.
-        await Archive.ProjectArchiving.ArchiveAsync(
-                new Archive.ProjectArchivingPorts(
-                    periods, uow, documentReopens, readiness, audit, windowDefaults, windowResolver),
-                project,
-                Archive.ArchiveMode.Manual,
-                profile.UserId,
-                currentUser.CorrelationId,
-                clock.UtcNow,
-                ct)
-            .ConfigureAwait(false);
+        IReadOnlyList<SheetPeriodStatus> held = [];
+        try
+        {
+            await Archive.ProjectArchiving.ArchiveAsync(
+                    new Archive.ProjectArchivingPorts(
+                        periods, uow, documentReopens, readiness, audit, windowDefaults, windowResolver, Held: sheets => held = sheets),
+                    project,
+                    Archive.ArchiveMode.Manual,
+                    profile.UserId,
+                    currentUser.CorrelationId,
+                    clock.UtcNow,
+                    ct)
+                .ConfigureAwait(false);
+        }
+        catch (ConcurrencyConflictException) when (held.Count > 0)
+        {
+            // The rights are read here, after the transaction: the rows of the project are not held for it.
+            var seen = await Archive.ArchiveSheetsSeen.ReadAsync(access, profile, held.Select(s => s.DocumentId), ct).ConfigureAwait(false);
+            throw Archive.ProjectArchiving.SubmittedNotApproved(projectId, held, seen.Of(held));
+        }
     }
 }
 

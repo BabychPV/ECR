@@ -97,7 +97,7 @@ told|src/Ecr.Application/Localization/MessageNames.cs|Take(MaxListed)|1|the numb
 told|src/Ecr.Application/Projects/Archive/ArchiveReadinessHandlers.cs|Take(MaxListed)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Projects/Archive/ArchiveReadinessHandlers.cs|Take(ProjectArchiving.MaxListedSheets)|1|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Projects/Archive/ArchiveReadinessMailNotifier.cs|Take(ProjectArchiving.MaxListedSheets)|1|the number of the rest is named
-told|src/Ecr.Application/Projects/Archive/ProjectArchiving.cs|Take(MaxListedSheets)|2|the number of the rest is named
+told|src/Ecr.Application/Projects/Archive/ProjectArchiving.cs|Take(MaxListedSheets)|1|the number of the rest is named
 told|src/Ecr.Application/Projects/ChangeDocumentAccessModeHandler.cs|break at MaxItems|1|the refusal has the full counts
 told|src/Ecr.Application/Projects/ProjectStreamEnforcementHandlers.cs|Take(20)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Projects/ProjectStreamEnforcementHandlers.cs|Take(ProjectStreamEnforcementPlan.MaxViolations)|2|the answer has the total or a sign that it is cut
