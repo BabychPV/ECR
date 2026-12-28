@@ -141,7 +141,14 @@ public sealed class HeaderGroupMetadataTests
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
     public async Task Структура_шаблону_віддає_прив_язку_місяця_колонки()
     {
-        _sheet.Tables.Single().Columns.Single(c => c.Code == "MG").SetMonth(true, 2);
+        var measured = _sheet.Tables.Single().Columns.Single(c => c.Code == "MG");
+        measured.SetMonth(true, 2);
+
+        // The unit is named as in the unit catalogue ("% vol"), not by its code: one unit had two names on the pages.
+        measured.SetUnit(5);
+        _units.GetAsync(Arg.Any<CancellationToken>()).Returns(new UnitCatalogSnapshot(
+            new Dictionary<string, UnitRef>(StringComparer.OrdinalIgnoreCase) { ["pct_vol"] = new(5, "pct_vol", DimensionId: 1) },
+            new Dictionary<string, int>(StringComparer.Ordinal)));
         var versions = Substitute.For<IRepository<TemplateVersion, int>>();
         versions.FindAsync(2, Arg.Any<CancellationToken>()).Returns(new TemplateVersion(1, "1.0.0.0", 1, DateTime.UtcNow));
         var documents = Substitute.For<IDocumentStore>();
@@ -159,6 +166,7 @@ public sealed class HeaderGroupMetadataTests
         var month = Assert.Single(columns, c => c.Code == "MG");
         Assert.True(month.IsMonthColumn);
         Assert.Equal((byte)2, month.MonthNumber);
+        Assert.Equal("% vol", month.UnitSymbol);
         var plain = Assert.Single(columns, c => c.Code == "Plain");
         Assert.False(plain.IsMonthColumn);
         Assert.Null(plain.MonthNumber);

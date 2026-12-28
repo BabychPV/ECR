@@ -145,7 +145,7 @@ describe('ColumnEditor: одиниця колонки (R-07)', () => {
     withProviders(<Harness initial={{ ...emptyColumnDraft(0), dataType: 'Decimal' }} />);
 
     fireEvent.click(await screen.findByLabelText(/columns\.unit⟧/));
-    fireEvent.click(await screen.findByRole('option', { name: 't (Mass)' }));
+    fireEvent.click(await screen.findByRole('option', { name: 't (⟦units.dim.Mass⟧)' }));
 
     expect(screen.getByLabelText('unit-id').textContent).toBe('12');
   });

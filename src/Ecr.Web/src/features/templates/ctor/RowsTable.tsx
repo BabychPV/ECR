@@ -2,6 +2,8 @@ import type { JSX } from 'react';
 import { Button, Group, Table, Text } from '@mantine/core';
 import { ReorderCell, ReorderableRows } from '@/features/templates/ReorderControls';
 import { rowKindLabel } from '@/features/templates/enumLabels';
+import { useUnitOptions } from '@/features/templates/useUnitOptions';
+import { unitSymbol } from '@/features/units/unitFormat';
 import { t } from '@/shared/i18n';
 import type { TemplateRow, TemplateTable } from './ctorModel';
 
@@ -38,6 +40,16 @@ export function RowsTable({
   onFormula,
   withTitle = true,
 }: RowsTableProps): JSX.Element {
+  // Only a table whose rows have units asks for their names.
+  const { units } = useUnitOptions(table.rows.some((row) => row.unitId != null));
+  const unitOf = (unitId: number | null | undefined): string => {
+    if (unitId == null) return '—';
+    if (units.data === undefined) return units.isError ? t('grid.nameUnknown') : '…';
+    const unit = units.data.find((known) => known.id === unitId);
+
+    return unit === undefined ? t('grid.nameUnknown') : unitSymbol(unit);
+  };
+
   return (
     <>
       <Group justify={withTitle ? 'space-between' : 'flex-end'} mt="sm">
@@ -64,6 +76,7 @@ export function RowsTable({
               {canEditStructure && <Table.Th>{t('reorder.column')}</Table.Th>}
               <Table.Th>{t('rows.label')}</Table.Th>
               <Table.Th>{t('rows.rowKind')}</Table.Th>
+              <Table.Th>{t('rows.unit')}</Table.Th>
               <Table.Th />
             </Table.Tr>
           </Table.Thead>
@@ -91,6 +104,7 @@ export function RowsTable({
                     </Text>
                   </Table.Td>
                   <Table.Td>{rowKindLabel(row.rowKind)}</Table.Td>
+                  <Table.Td>{unitOf(row.unitId)}</Table.Td>
                   <Table.Td>
                     {canEditStructure && (
                       <Group gap="xs" wrap="nowrap" justify="flex-end">

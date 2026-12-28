@@ -1,5 +1,6 @@
 import type { UnitRef } from '@/api/types';
 import { DefaultLanguage, language } from '@/shared/i18n';
+import { unitSymbol } from '@/features/units/unitFormat';
 import { displayName } from './ops';
 
 /**
@@ -34,7 +35,7 @@ export function toUnitOptions(units: readonly UnitRef[]): UnitOption[] {
   return units.map((unit) => ({
     id: unit.id,
     code: unit.code,
-    label: unit.symbolL10n != null ? pickName(unit.symbolL10n) || unit.code : unit.code,
+    label: unitSymbol(unit),
   }));
 }
 

@@ -112,7 +112,7 @@ export function ColumnInspector({ table, column, tables, editable, problems, onC
             disabled={!editable}
             clearable
             searchable
-            data={units.list.map((unit) => ({ value: String(unit.id), label: unit.code }))}
+            data={units.list.map((unit) => ({ value: String(unit.id), label: units.symbolOf(unit.id) }))}
           />
         )}
         <TextInput

@@ -61,7 +61,7 @@ export default function UnitConvertModal({
   // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const convertLoading = usePendingLoading(convert.isPending);
 
-  const options = units.map((unit) => ({ value: unit.code, label: unit.code }));
+  const options = units.map((unit) => ({ value: unit.code, label: unitSymbol(unit) }));
 
   return (
     <Modal opened onClose={onClose} title={t('units.checkConversion')}>
@@ -96,7 +96,7 @@ export default function UnitConvertModal({
         <Select
           label={t('units.to')}
           description={source === undefined ? t('units.pickFrom') : undefined}
-          data={targets.map((unit) => ({ value: unit.code, label: unit.code }))}
+          data={targets.map((unit) => ({ value: unit.code, label: unitSymbol(unit) }))}
           value={toUnit}
           onChange={(next) => {
             setToUnit(next);

@@ -11,7 +11,6 @@ import {
   Group,
   List,
   Select,
-  SimpleGrid,
   Stack,
   Text,
   TextInput,
@@ -32,6 +31,7 @@ import { can, useSession } from '@/shared/session/useSession';
 import { lookupCellDisplay } from '@/features/grid/LookupCellEditor';
 import { unlistedIdsOf, useUnlistedLookupLabels } from '@/features/grid/unlistedLookupEntries';
 import { unitCellDisplay } from '@/features/grid/UnitCellEditor';
+import { unitChoice } from '@/features/units/unitChoice';
 import { formatDateOnly, parseDateOnly, todayDateOnly } from '@/shared/format';
 import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
@@ -1007,7 +1007,7 @@ export function DocumentHeaderPanel({
       {contract.length > 0 && (
         <Stack gap="xs" data-testid="document-header-contract">
           <Title order={3} size="h5">{t('document.header.contract.title')}</Title>
-          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
+          <div className="ecr-header-fields">
             {contract.map(([key, field]) =>
               field === null ? (
                 <TextInput
@@ -1027,7 +1027,7 @@ export function DocumentHeaderPanel({
                 renderField(field, key)
               ),
             )}
-          </SimpleGrid>
+          </div>
         </Stack>
       )}
 
@@ -1291,7 +1291,7 @@ function HeaderFieldInput({
     const selectedIdValid = selectedId !== null && Number.isFinite(selectedId);
     const known = selectedIdValid && (units ?? []).some((unit) => unit.id === selectedId);
     const options = [
-      ...(units ?? []).map((unit) => ({ value: String(unit.id), label: `${unit.code} · ${unit.dimensionCode}` })),
+      ...(units ?? []).map((unit) => ({ value: String(unit.id), label: unitChoice(unit) })),
       // ⚠ A unit that is not in the list stays visible — the data exists.
       ...(selectedIdValid && !known
         ? [{ value: String(selectedId), label: unitCellDisplay(selectedId, units) }]

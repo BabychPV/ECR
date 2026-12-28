@@ -53,6 +53,7 @@ import {
 import { language, t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { can, useSession } from '@/shared/session/useSession';
+import { unitChoice } from '@/features/units/unitChoice';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { useDetailPanel } from '@/shared/ui/DetailDrawer';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -250,7 +251,7 @@ export function RegistryConstructorPage(): JSX.Element {
     () =>
       (units.data ?? []).map((unit) => ({
         value: String(unit.id),
-        label: `${unit.code} (${unit.dimensionCode})`,
+        label: unitChoice(unit),
       })),
     [units.data],
   );

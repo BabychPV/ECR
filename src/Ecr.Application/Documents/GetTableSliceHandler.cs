@@ -582,7 +582,8 @@ public sealed class GetTableSliceHandler(
         // запит на колонку зробив би шістдесят походів у базу там, де
         // бюджет усього зрізу — 1.5 с.
         var symbolById = detail == SliceDetail.Full
-            ? (await units.GetAsync(ct).ConfigureAwait(false)).Units.Values.ToDictionary(u => u.Id, u => u.Code)
+            ? (await units.GetAsync(ct).ConfigureAwait(false)).Units.Values
+                .ToDictionary(u => u.Id, u => Units.UnitSymbolText.Of(u).Get(language) ?? u.Code)
             : [];
 
         // ⛔ Директива «правила методологій на сторінці»: оператор мав

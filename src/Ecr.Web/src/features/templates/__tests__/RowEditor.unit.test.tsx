@@ -47,9 +47,9 @@ describe('RowEditor: unit of the row', () => {
     const onChange = renderEditor();
 
     const unit = await screen.findByRole<HTMLInputElement>('textbox', { name: /rows\.unit/ });
-    expect(unit.value).toBe('pct_vol (Dimensionless)');
+    expect(unit.value).toBe('% vol (⟦units.dim.Dimensionless⟧)');
     fireEvent.click(unit);
-    fireEvent.click(await screen.findByRole('option', { name: 'kg_per_m3 (Density)' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'kg/m³ (Density)' }));
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ unitId: 4 }));
   });
 

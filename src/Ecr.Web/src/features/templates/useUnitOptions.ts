@@ -3,6 +3,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { UnitRef } from '@/api/types';
+import { unitChoice } from '@/features/units/unitChoice';
 
 /** The unit catalogue as choices of a column or a row; it rarely changes, so all forms share one answer for an hour. */
 export function useUnitOptions(enabled: boolean): {
@@ -17,7 +18,7 @@ export function useUnitOptions(enabled: boolean): {
   });
 
   const unitOptions = useMemo(
-    () => (units.data ?? []).map((unit) => ({ value: String(unit.id), label: `${unit.code} (${unit.dimensionCode})` })),
+    () => (units.data ?? []).map((unit) => ({ value: String(unit.id), label: unitChoice(unit) })),
     [units.data],
   );
 
