@@ -408,7 +408,7 @@ internal static partial class PeriodSheetScope
     /// version; they keep their own sheets.
     /// </summary>
     /// <remarks><c>FORCESEEK</c>: by <c>IX_DocumentSheet_Document</c>. Going by the average size of a project, the server reads the sheets of all documents, for a small one too.
-    /// On <c>doc.Document</c>: by project. Beside some thousands of documents of other projects the server went through all of them first.</remarks>
+    /// On <c>doc.Document</c>: by project. Beside one project of some thousands of documents the server went through all of them first (SQL Server 2025).</remarks>
     private const string YearSheetTables = """
         DECLARE @pssMapY TABLE (v int NOT NULL, own int NOT NULL, st int NULL, PRIMARY KEY (v, own));
         INSERT INTO @pssMapY (v, own, st)
