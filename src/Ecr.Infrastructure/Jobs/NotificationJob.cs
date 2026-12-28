@@ -5,6 +5,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Entities.Notifications;
+using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -257,21 +258,32 @@ public sealed class NotificationJob(
         var failedJobs = db.JobProgresses
             .AsNoTracking()
             .Where(p => p.UpdatedAt >= since && p.State == "Failed" && alertedCodes.Contains(p.JobCode));
-        var jobFailures = (await failedJobs
+        var failedJobRows = (await failedJobs
                 .Select(p => p.JobCode)
                 .Distinct()
                 .SelectMany(code => failedJobs
                     .Where(p => p.JobCode == code)
                     .OrderByDescending(p => p.UpdatedAt)
                     .Take(MaxDigestItems))
-                .Select(p => new { p.JobId, p.JobCode, p.State, p.Error, p.UpdatedAt })
+                .Select(p => new { p.JobId, p.JobCode, p.State, p.Error, p.UpdatedAt, p.DocumentId })
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
             .OrderBy(p => p.JobCode != MaterializeJobCode)
             .ThenByDescending(p => p.UpdatedAt)
-            .Select(p => new DigestItem(
+            .ToList();
+
+        // The error of a job is an envelope as well (key and parameters): the mail gets the sentence, with the periods named by the kind of the
+        // project of the document.
+        var documentKinds = await PeriodKindsAsync(failedJobRows.Select(p => p.DocumentId), ct).ConfigureAwait(false);
+        var jobErrors = await JobProgressMessageResolver
+            .ResolveManyAsync(
+                catalog, DigestLanguage, [.. failedJobRows.Select(p => p.Error)], ct,
+                [.. failedJobRows.Select(p => p.DocumentId is { } id ? documentKinds.GetValueOrDefault(id) : null)])
+            .ConfigureAwait(false);
+        var jobFailures = failedJobRows
+            .Select((p, i) => new DigestItem(
                 p.JobCode == MaterializeJobCode ? MaterializationKind : AlertedJobKinds[p.JobCode],
-                p.JobId, p.State, p.Error, p.UpdatedAt))
+                p.JobId, p.State, jobErrors[i], p.UpdatedAt))
             .ToList();
 
         // ⛔ Y4-04: `Details` подій покриття — конверт (`CoverageDetails.Encode`,
@@ -279,8 +291,14 @@ public sealed class NotificationJob(
         // літералами. Лист мовою каталогу за замовчуванням (`DigestLanguage`), як і
         // причини прогонів вище: конверт резолвиться, рамка — з каталогу, а без
         // каталогу — англійський запасний шаблон, той самий, що в сіді.
+        var coverageKinds = await CoveragePeriodKinds
+            .ReadAsync(db, coverage.Select(c => (c.SourceEntityId, c.PeriodKey)), ct).ConfigureAwait(false);
+        IReadOnlyList<PeriodKind> KindsOf(int sourceEntityId, int? periodKey)
+            => periodKey is { } key && coverageKinds.TryGetValue((sourceEntityId, key), out var kinds) ? kinds : [];
         var coverageDetails = await JobProgressMessageResolver
-            .ResolveManyAsync(catalog, DigestLanguage, [.. coverage.Select(c => c.Details)], ct)
+            .ResolveManyAsync(
+                catalog, DigestLanguage, [.. coverage.Select(c => c.Details)], ct,
+                [.. coverage.Select(c => KindsOf(c.SourceEntityId, c.PeriodKey) is [var only] ? only.ToString() : null)])
             .ConfigureAwait(false);
 
         var strings = await DigestStringsAsync(ct).ConfigureAwait(false);
@@ -297,7 +315,7 @@ public sealed class NotificationJob(
                     CoverageLineFallback,
                     new Dictionary<string, string>(StringComparer.Ordinal)
                     {
-                        ["period"] = c.PeriodKey?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+                        ["period"] = c.PeriodKey is { } key ? CoveragePeriodName(strings, key, KindsOf(c.SourceEntityId, key)) : string.Empty,
                         ["count"] = c.Count.ToString(CultureInfo.InvariantCulture),
                         ["details"] = coverageDetails[i] ?? string.Empty,
                     }),
@@ -604,6 +622,40 @@ public sealed class NotificationJob(
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// The period as each project that takes the values calls it: <c>February 2026</c>, or <c>February 2026 / Q2 2026</c> when a source feeds
+    /// projects of different kinds.
+    /// </summary>
+    private static string CoveragePeriodName(UiStringCatalog? strings, int periodKey, IReadOnlyList<PeriodKind> kinds)
+    {
+        var raw = periodKey.ToString(CultureInfo.InvariantCulture);
+        if (strings is null)
+        {
+            return raw;
+        }
+
+        IEnumerable<PeriodKind> named = kinds.Count == 0 ? [PeriodKind.Monthly] : kinds;
+        return string.Join(
+            " / ",
+            named.Select(k => Application.Localization.UiStringResolver.PeriodName(strings, k.ToString(), raw) ?? raw).Distinct(StringComparer.Ordinal));
+    }
+
+    /// <summary>Kinds of the periods of the documents, in one command; none without documents.</summary>
+    private async Task<Dictionary<long, string>> PeriodKindsAsync(IEnumerable<long?> documentIds, CancellationToken ct)
+    {
+        var ids = documentIds.OfType<long>().Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var kinds = await db.Documents.AsNoTracking()
+            .Where(d => ids.Contains(d.Id))
+            .Join(db.Projects.AsNoTracking(), d => d.ProjectId, p => p.Id, (d, p) => new { d.Id, p.PeriodKind })
+            .ToListAsync(ct).ConfigureAwait(false);
+        return kinds.ToDictionary(k => k.Id, k => k.PeriodKind.ToString());
     }
 
     /// <summary>Тема листа й повідомлення каналу зі зведенням збоїв.</summary>
