@@ -14,7 +14,7 @@ namespace Ecr.Application.Documents.CalculationYear;
 /// </remarks>
 /// <param name="DocumentId">Документ.</param>
 /// <param name="Year">Рік.</param>
-/// <param name="Months">Рівно 12 місяців, січень першим.</param>
+/// <param name="Months">Periods the project has in the year, the first one first: 12 months, 4 quarters or the year itself.</param>
 /// <param name="Tables">Таблиці в порядку показу (аркуш → копія → таблиця); без виходів — немає.</param>
 /// <param name="Methodologies">Методології для фільтра (код, назва).</param>
 /// <param name="Substances">Речовини для фільтра (код, назва).</param>
@@ -34,7 +34,11 @@ public sealed record CalculationYearSummaryDto(
     int TotalRows,
     int MatchedRows,
     int ProblemRows,
-    bool FreshnessHidden);
+    bool FreshnessHidden)
+{
+    /// <summary><c>PeriodKind</c> of the project: what a period of the year is called.</summary>
+    public string? PeriodKind { get; init; }
+}
 
 /// <summary>Таблиця у зведенні.</summary>
 /// <param name="Key">Ключ таблиці для запиту рядків: <c>TableDefId</c>, <c>TableDefId~SheetCopyId</c>, <c>0</c> — числа без таблиці.</param>
@@ -307,7 +311,10 @@ public static class CalculationYearPages
             view.Rows.Count,
             matched,
             problems,
-            view.FreshnessHidden);
+            view.FreshnessHidden)
+        {
+            PeriodKind = view.PeriodKind,
+        };
     }
 
     /// <summary>

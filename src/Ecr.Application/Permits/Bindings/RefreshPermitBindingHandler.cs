@@ -89,7 +89,7 @@ public sealed class RefreshPermitBindingHandler(
 
         var periodKey = PeriodKey.Parse(periodKeyValue);
         var bounds = await periods.FindPeriodBoundsAsync(documentId, periodKey.Value, ct).ConfigureAwait(false)
-            ?? throw PermitBindingErrors.PreviewPeriodUnknown(periodKey.Value);
+            ?? throw PermitBindingErrors.PreviewPeriodUnknown(documentId, periodKey.Value);
 
         // ✎ B2 L2 (знахідка 4): версія ПЕРІОДУ, а не чинна — інакше після переносу «з місяця» прив'язка старого періоду не
         // знаходилась (404), бо екземпляр таблиці живе на старій версії.
@@ -383,7 +383,9 @@ public sealed class RefreshPermitBindingHandler(
             .DistinctBy(s => s.Code)
             .ToDictionary(s => s.Code, s => s.NameL10n, StringComparer.Ordinal);
 
-        return result with { Warnings = [.. result.Warnings.Select(w => PermitWarningNames.Named(w, kept, names))] };
+        var kind = await periods.FindPeriodKindAsync(documentId, ct).ConfigureAwait(false);
+
+        return result with { Warnings = [.. result.Warnings.Select(w => PermitWarningNames.Named(w, kept, names, kind))] };
     }
 
     private async Task EnsureAssignmentsHoldAsync(

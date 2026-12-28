@@ -135,7 +135,10 @@ export interface IssueItem {
 }
 
 export interface DocumentIssues {
+  /** What is counted: by the button, the tabs, the toast and, with the same number, the list of documents. */
   readonly items: readonly IssueItem[];
+  /** Shown below the counted ones and counted nowhere (D-616): a retired field that is read, what has changed since an approval. */
+  readonly noted?: readonly IssueItem[];
   /** Values of sources left as approved: not issues, only to be found again. */
   readonly left?: readonly WaitingIssue[];
   /** Names of rows and columns, for the lists that name cells themselves. */
@@ -632,7 +635,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
           .filter(isPersonFacingIssue)
           .filter((issue) => issue.kind !== 'StepError' || !formulaRows.has(`${tableKey(issue.tableCode, issue.sheetCopyId ?? null)}|${issue.rowKey}`))
           .filter((issue) => {
-            if (issue.kind !== 'MissingInputs' || lockedMonths.size === 0) return true;
+            if (lockedMonths.size === 0) return true;
             const table = byCode.get(tableKey(issue.tableCode, issue.sheetCopyId ?? null));
             return !isLockedMissingInput(issue, table?.tableDefId, month.periodKey, lockedMonths);
           })
@@ -912,6 +915,10 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
 
   items.sort((a, b) => a.order - b.order || a.problem.localeCompare(b.problem));
 
+  // D-616: the list of documents does not count these, so the panel does not either.
+  const uncounted = new Set([...(sources.retired ?? []), ...(sources.approvedMonths ?? [])].map((item) => item.id));
+  const isNoted = (item: IssueItem): boolean => item.causeKind === 'sourceChanged' || uncounted.has(item.id);
+
   // One place — nothing to expand: the item itself names the row (and column).
   const located = items.map((item) => {
     const only = item.entries.length === 1 ? item.entries[0] : undefined;
@@ -923,7 +930,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
 
   const calcState = recalcPending ? 'pending' : (sources.calcState ?? null);
 
-  return { items: located, checked: sources.messages !== null, calcState, left: waiting.left, names };
+  return { items: located.filter((item) => !isNoted(item)), noted: located.filter(isNoted), checked: sources.messages !== null, calcState, left: waiting.left, names };
 }
 
 /** "Why" of document gates — keys as literals (catalog guard). */
@@ -947,8 +954,11 @@ function gateWhy(gate: GateKind): string {
   }
 }
 
-/** Kinds of calculation problems that are NOT a consequence of an empty required cell (the row's own cause). */
-const ConsequenceExempt: ReadonlySet<string> = new Set(['StepError', 'InputsByMonth', 'RowInactive', 'YearResultHeld', 'YearResultMissing', 'YearResultOutdated']);
+/**
+ * Kinds of calculation problems that are NOT a consequence of an empty required cell (the row's own cause). `InputsByMonth` is not here: the list of
+ * documents knows it only as a missing input, and both must show one number; it is named once the cell is filled.
+ */
+const ConsequenceExempt: ReadonlySet<string> = new Set(['StepError', 'RowInactive', 'YearResultHeld', 'YearResultMissing', 'YearResultOutdated']);
 
 /** Whether the required-value item absorbs the rows not included in calculation (keys `"{instance}|{row}"`). */
 function absorbsCalc(item: IssueItem, absorbed: ReadonlySet<string>): boolean {

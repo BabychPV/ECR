@@ -21,12 +21,12 @@ Goal: connect a PI System or an SQL database from which values will be collected
 
 ![The “New connection” dialog with the “Code”, “Name”, “Transport”, “Endpoint” and “Secondary endpoint” fields](img/admin-howto/a12-connection-new-dialog.webp)
 
-**Result:** the connection appears in the “Connections” table with its state. For it to start collecting data, add entities (A12.2) and a schedule (A12.3).
+**Result:** the connection appears in the list on the left. For it to start collecting data, add entities (A12.2) and a schedule (A12.3).
 
 **If it does not work:**
 - The code cannot be saved. Start with a letter; use Latin letters, digits and underscores.
 - The endpoint contains a password. Remove it and choose the authentication in the separate field.
-- The connection does not respond. Check the state in the “State” column of the “Connections” table (A12.4) and the availability of the server from the ECR network.
+- The connection does not respond. Open it, click “Test connection” (A12.4) and check the availability of the server from the ECR network.
 
 ## A12.2. How to add a collection entity
 
@@ -34,13 +34,13 @@ Goal: set which tag or table of the source is collected into which place.
 
 **Who can:** the “System administrator” role or a role with the “Manage integration” permission.
 
-1. Open “Sources” and find the “Entities” section.
-2. Select the connection to which the entity belongs. A connection used only for gas composition has no collection entities.
-3. Add the entity and save it.
+1. Open “Sources” and choose the connection on the left. A connection used only for gas composition has no collection entities.
+2. Click “Add collection entity”; for PI SQL Client — “Add PI data”.
+3. Choose what to read and save it.
 
-![The “Sources” screen with the “Entities”, “Connections” and “Collection runs” sections](img/admin-howto/a12-sources.webp)
+![The “Sources” screen: connections on the left, what is read on the right](img/admin-howto/a12-sources.webp)
 
-**Result:** the entity appears in the list and takes part in the next collection by schedule.
+**Result:** the entity appears in “What is read” and takes part in the next collection by schedule.
 
 **If it does not work:**
 - There are no entities yet. An empty list means collection is not set up yet: add an entity to a connection.
@@ -52,13 +52,13 @@ Goal: set when the source collects data.
 
 **Who can:** the “System administrator” role or a role with the “Manage integration” permission.
 
-1. Open “Sources” and find the “Schedules” column in the “Connections” table.
-2. Select the connection and set its schedule: each source runs on its own schedule.
+1. Open “Sources”, choose the connection on the left and open its “Schedule” tab.
+2. Set the schedule of the entity: each entity has its own.
 3. Save the schedule.
 
-![The “Connections” table on the “Sources” screen with the columns “Transport”, “State”, “Entities” and “Schedules”](img/admin-howto/a12-sources.webp)
+![The “Sources” screen: the “Schedule” column in “What is read”](img/admin-howto/a12-sources.webp)
 
-**Result:** collection starts by schedule. Runs are visible under “Collection runs” (A12.4).
+**Result:** collection starts by schedule. Runs are visible under “Read history” (A12.4).
 
 **If it does not work:**
 - There are no runs. No schedule has fired in the selected interval. Check whether the schedule is enabled.
@@ -70,12 +70,13 @@ Goal: find out whether a connection works, and find a run that failed.
 
 **Who can:** a role with the permission to view the system state (“View system health”).
 
-1. Open “Sources” and find the “State” column in the “Connections” table.
-2. Check the connection status (for example, “ACTIVE”).
-3. In the “Collection runs” block, choose “Connection”, “Entity”, “State” and the period “From” — “To”.
-4. Open a run with an error. The “Collected but not applied” section shows values that were collected but not written to documents.
+1. Open “Sources”. The number next to a connection on the left says how many of its items need attention.
+2. To check the connection itself, open it and click “Test connection”.
+3. In “What is read” click the counter “failed” or “with a gap”, then the name of the item: its page says why the last read failed and since when nothing is read.
+4. After the cause is fixed, click “Read from <date>” to read everything from the beginning of the gap.
+5. All reads are in the “Read history” tab; filter them by state and by the period “From” — “To”. The “Not applied” tab shows values that were collected but not written to documents.
 
-![The “Sources” screen with the “Collection runs” block and its filters](img/admin-howto/a12-sources.webp)
+![The “Sources” screen: the counters and the list of what is read](img/admin-howto/a12-sources.webp)
 
 **Result:** you can see which runs succeeded, which failed and which values were not applied.
 

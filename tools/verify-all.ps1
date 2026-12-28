@@ -361,20 +361,38 @@ Step 'Тести .NET' {
 # префіксів (`~X` / `!~X`), тож тест не випадає й не дублюється; сторож `CiCoreShardsTests`.
 # 2026-12-28: not C, N or R beside A (run 52252423904, 20 tests red): the parts share a database, and those tests met an archived month 202601 and a failed
 # `archive-transfer` there. YearPressSkipsUnchangedMonthsTests was what made part 1 long: 1,013 s before its steps shared the graph cache, 223 s after.
+# Both parts with the tests of the jobs (queue, locks, recalculation, nightly check: most of the raw SQL) run on the collation of databases
+# created without COLLATE, as the stand is: there a statement may have another plan or none (8622). It is set here and not in ci.yml, so that a class
+# that moves to the other part keeps it. Guard: LiveCollationCoverageTests.
+$standCollation = 'SQL_Latin1_General_CP1_CI_AS'
+
+function Invoke-OnStandCollation {
+    param([scriptblock] $Tests)
+
+    $before = $env:ECR_TEST_COLLATION
+    $env:ECR_TEST_COLLATION = $standCollation
+    try { & $Tests }
+    finally { $env:ECR_TEST_COLLATION = $before }
+}
+
 Step 'Тести Infrastructure (Jobs 1)' {
     if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
 
-    & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
-        --logger 'console;verbosity=normal' `
-        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.S&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.A'
+    Invoke-OnStandCollation {
+        & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
+            --logger 'console;verbosity=normal' `
+            --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.S&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.A'
+    }
 }
 
 Step 'Тести Infrastructure (Jobs 2)' {
     if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
 
-    & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
-        --logger 'console;verbosity=normal' `
-        --filter '(FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.S|FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.A)'
+    Invoke-OnStandCollation {
+        & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
+            --logger 'console;verbosity=normal' `
+            --filter '(FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.S|FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.A)'
+    }
 }
 
 Step 'Тести Infrastructure (Reporting)' {

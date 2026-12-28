@@ -41,9 +41,11 @@ import {
   type ResultRow,
 } from '@/features/calcResults/model';
 import '@/features/calcResults/calcResults.css';
+import { periodNameOf } from '@/features/documents/documentPeriod';
 import { isYearLayout } from '@/features/documents/yearLayout';
 import { formatDate, formatDateTime } from '@/shared/format';
 import { t } from '@/shared/i18n';
+import { unitSymbolOf } from '@/features/units/unitFormat';
 import { localized } from '@/shared/i18n/localized';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { Banner } from '@/shared/ui/Banner';
@@ -60,12 +62,16 @@ const CellPanel = 'cell:';
 const SearchDelay = 300;
 
 /** Підписи рядків огляду мовою користувача. */
-function labelsOf(year: number): ResultLabels {
+function labelsOf(year: number, kind: string | null | undefined): ResultLabels {
   const monthNames = new Map<number, string>();
   const month = (m: number): string => {
     let name = monthNames.get(m);
     if (name === undefined) {
-      name = formatDate(new Date(Date.UTC(year, m - 1, 15)), { month: 'short', timeZone: 'UTC' });
+      // Twelve columns of months take the short names; a quarter or the year is called as everywhere else.
+      name =
+        kind == null || kind === 'Monthly'
+          ? formatDate(new Date(Date.UTC(year, m - 1, 15)), { month: 'short', timeZone: 'UTC' })
+          : periodNameOf(year * 100 + m, kind);
       monthNames.set(m, name);
     }
     return name;
@@ -84,6 +90,7 @@ function labelsOf(year: number): ResultLabels {
   };
   return {
     month,
+    period: (m) => (kind == null || kind === 'Monthly' ? `${month(m)} ${String(year)}` : month(m)),
     equipment,
     outputText,
     output: (row) => {
@@ -104,7 +111,7 @@ function labelsOf(year: number): ResultLabels {
         </>
       );
     },
-    unit: (row) => (row.unit === null ? '' : localized(row.unit.symbolL10n) || row.unit.code),
+    unit: (row) => (row.unit === null ? '' : unitSymbolOf(row.unit.code, localized(row.unit.symbolL10n))),
   };
 }
 
@@ -267,7 +274,7 @@ export function CalculationResultsPage(): JSX.Element {
 
   const yearLayout = isYearLayout(documentQuery.data?.templateLayout, documentQuery.data?.periodKind);
   const documentKey = documentQuery.data?.businessKey ?? `#${String(documentId)}`;
-  const labels = useMemo(() => labelsOf(year), [year]);
+  const labels = useMemo(() => labelsOf(year, data?.periodKind), [year, data?.periodKind]);
   const items = gridItems(tables, loaded, collapsed, open);
   const hasLateColumn = items.some((item) => item.kind === 'output' && monthsWithoutColumn(item.row).length > 0);
   const pickedMonth = data === undefined || !yearLayout ? null : (picked ?? latestRunMonth(data.months));
@@ -319,7 +326,7 @@ export function CalculationResultsPage(): JSX.Element {
     const month = Number(rest.slice(0, colon));
     const id = rest.slice(colon + 1);
     const row = allRows.find((r) => r.id === id);
-    return row === undefined || !Number.isInteger(month) || month < 1 || month > 12 ? null : { row, month };
+    return row === undefined || !Number.isInteger(month) || month < 1 || month > (data?.months.length ?? 0) ? null : { row, month };
   })();
 
   const counts = data === undefined ? null : runCounts(data.months);
@@ -362,7 +369,7 @@ export function CalculationResultsPage(): JSX.Element {
       {yearLayout && pickedMonth !== null && (
         <Banner
           title={t('calcResults.yearNoteTitle')}
-          text={t('calcResults.yearNote', { month: `${labels.month(pickedMonth)} ${String(year)}` })}
+          text={t('calcResults.yearNote', { month: labels.period(pickedMonth) })}
           testId="cr-year-note"
         />
       )}
@@ -492,7 +499,7 @@ function ValueDrawer({
   const methodology = row.methodology;
   const total = totalText(row);
   const without = monthsWithoutColumnText(row, labels);
-  const monthText = `${labels.month(month)} ${String(year)}`;
+  const monthText = labels.period(month);
 
   return (
     <DetailDrawer
@@ -533,7 +540,7 @@ function ValueDrawer({
               label: t('calcResults.drawer.yearTotal'),
               value:
                 row.unit?.additive === true && total !== null
-                  ? t('calcResults.drawer.yearTotalValue', { value: `${total} ${unit}`.trim(), n: row.monthsIncluded })
+                  ? t('calcResults.drawer.yearTotalValue', { value: `${total} ${unit}`.trim(), n: row.monthsIncluded, total: months.length })
                   : t('calcResults.drawer.notAdditive'),
               hint: without === null || row.unit?.additive !== true ? undefined : t('calcResults.totalWithoutHint', { months: without }),
             },

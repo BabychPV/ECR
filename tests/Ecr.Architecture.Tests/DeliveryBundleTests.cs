@@ -35,12 +35,41 @@ public sealed class DeliveryBundleTests
     private static string SqlDir => Path.Combine(SourceTree.Root, "src", "Ecr.Infrastructure", "Persistence", "Sql");
 
     /// <summary>Остання міграція дерева — те, що <c>-E06</c> шукає в <c>migration.sql</c>.</summary>
-    private static string LatestMigration() =>
-        Directory.EnumerateFiles(Path.Combine(SourceTree.Root, "src", "Ecr.Infrastructure", "Persistence", "Migrations"), "*.cs")
+    private static string LatestMigration() => MigrationIds()[^1];
+
+    /// <summary>The one place that names the last migration of the previous release.</summary>
+    private static string PreviousRelease() => File.ReadAllText(Path.Combine(Tools, "previous-release-migration.txt")).Trim();
+
+    private static string BackMigration(IEnumerable<string> ids) => BackStart.Value + string.Concat(ids.Select(id => $"DELETE FROM [dbo].[__EFMigrationsHistory]\nWHERE [MigrationId] = N'{id}';\nGO\n"));
+
+    /// <summary>The header and the check of the state, as the tool writes them.</summary>
+    private static readonly Lazy<string> BackStart = new(() =>
+    {
+        var migrations = Path.Combine(SourceTree.Root, "src", "Ecr.Infrastructure", "Persistence", "Migrations");
+        var start = new ProcessStartInfo(DeployScriptHarness.FindPowerShell()) { RedirectStandardOutput = true, UseShellExecute = false };
+        foreach (var a in new[]
+                 {
+                     "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+                     $". '{Path.Combine(Tools, "MigrationBack.Lib.ps1")}'; [Console]::Out.Write((Get-MigrationBackStart '{migrations}'))",
+                 })
+        {
+            start.ArgumentList.Add(a);
+        }
+
+        using var p = Process.Start(start) ?? throw new InvalidOperationException("PowerShell did not start");
+        var text = p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        Assert.StartsWith("-- ECR way back: from ", text, StringComparison.Ordinal);
+        return text;
+    });
+
+    private static string[] AfterPreviousRelease() => [.. MigrationIds().Where(id => string.CompareOrdinal(id, PreviousRelease()) > 0)];
+
+    private static string[] MigrationIds() =>
+        [.. Directory.EnumerateFiles(Path.Combine(SourceTree.Root, "src", "Ecr.Infrastructure", "Persistence", "Migrations"), "*.cs")
             .Select(Path.GetFileNameWithoutExtension)
             .Where(n => n is not null && n.Length > 15 && n[..14].All(char.IsDigit) && n[14] == '_' && !n.Contains('.', StringComparison.Ordinal))
-            .Order(StringComparer.Ordinal)
-            .Last()!;
+            .Order(StringComparer.Ordinal)!];
 
     private static string IdempotentMigration(string latest) => $"""
         IF OBJECT_ID(N'[dbo].[__EFMigrationsHistory]') IS NULL
@@ -73,6 +102,8 @@ public sealed class DeliveryBundleTests
             File.WriteAllText(Path.Combine(MsiDir, "Ecr.msi.sha256"), $"{Sha256(MsiBytes)}  Ecr.msi\n", Encoding.ASCII);
             Migration = Path.Combine(Dir, "migration.sql");
             File.WriteAllText(Migration, IdempotentMigration(LatestMigration()));
+            Back = Path.Combine(Dir, "migration-back.sql");
+            File.WriteAllText(Back, BackMigration(AfterPreviousRelease()));
         }
 
         public string Dir { get; }
@@ -82,6 +113,8 @@ public sealed class DeliveryBundleTests
         public string Out { get; }
 
         public string Migration { get; }
+
+        public string Back { get; }
 
         public byte[] MsiBytes { get; }
 
@@ -112,7 +145,7 @@ public sealed class DeliveryBundleTests
                          "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                          "-File", Path.Combine(Tools, "make-delivery-bundle.ps1"),
                          "-MsiDir", Path.Combine(Dir, "ecr-msi"), "-Version", Version,
-                         "-MigrationSql", Migration, "-Commit", "test-commit", "-OutDir", Out,
+                         "-MigrationSql", Migration, "-MigrationBackSql", Back, "-Commit", "test-commit", "-OutDir", Out,
                      }.Concat(more))
             {
                 start.ArgumentList.Add(a);
@@ -159,7 +192,7 @@ public sealed class DeliveryBundleTests
         // deploy-ecr.ps1 бачить sql\ і migration.sql ПОРУЧ із собою — лише тоді dotnet ef не потрібен.
         foreach (var required in new[]
                  {
-                     "Ecr.msi", "Ecr.msi.sha256", "deploy-ecr.ps1", "migration.sql", "verify-msi.ps1",
+                     "Ecr.msi", "Ecr.msi.sha256", "deploy-ecr.ps1", "migration.sql", "migration-back.sql", "verify-msi.ps1",
                      "QUICKSTART-FIRST-TEST.md", "docs/install-guide.md", "docs/TESTER-HANDOVER.md",
                      "BUNDLE-INFO.txt", "SHA256SUMS.txt",
                  })
@@ -197,6 +230,7 @@ public sealed class DeliveryBundleTests
             files.Keys.Where(k => k.StartsWith($"{Top}/{Contract}", StringComparison.Ordinal)).Select(k => k[(Top.Length + 1 + Contract.Length)..]).Order(StringComparer.Ordinal));
         Assert.Equal(PrivateArea, Encoding.UTF8.GetString(files[$"{Top}/{Contract}area.csv"]));
         Assert.Contains($"latest_migration={LatestMigration()}", info, StringComparison.Ordinal);
+        Assert.Contains($"back_to_migration={PreviousRelease()}", info, StringComparison.Ordinal);
 
         var zipSha = File.ReadAllText(c.Zip + ".sha256", Encoding.ASCII).Trim();
         Assert.Equal($"{Sha256(File.ReadAllBytes(c.Zip))}  {Top}.zip", zipSha);
@@ -217,7 +251,7 @@ public sealed class DeliveryBundleTests
         Assert.Contains("contract_data=none", info.ReadToEnd(), StringComparison.Ordinal);
     }
 
-    public static TheoryData<string> Відмови => ["E01", "E02", "E03", "E05", "E06", "E10"];
+    public static TheoryData<string> Відмови => ["E01", "E02", "E03", "E05", "E06", "E10", "E11", "E11 no check"];
 
     [Theory]
     [MemberData(nameof(Відмови))]
@@ -248,11 +282,17 @@ public sealed class DeliveryBundleTests
             case "E06": // ідемпотентний, але з попереднього коміту
                 File.WriteAllText(c.Migration, IdempotentMigration("20200101000000_Older"));
                 break;
+            case "E11 no check": // would run on a database in any state
+                File.WriteAllText(c.Back, File.ReadAllText(c.Back).Replace("SET NOEXEC ON;", string.Empty, StringComparison.Ordinal));
+                break;
+            case "E11": // goes one migration further than the previous release
+                File.WriteAllText(c.Back, BackMigration([.. AfterPreviousRelease(), PreviousRelease()]));
+                break;
         }
 
         var (exit, output) = c.Run();
         Assert.True(exit != 0, $"очікувалась відмова {code}, а скрипт завершився з 0\n{output}");
-        Assert.Contains($"[BUNDLE-{code}]", output, StringComparison.Ordinal);
+        Assert.Contains($"[BUNDLE-{code[..3]}]", output, StringComparison.Ordinal);
         Assert.False(File.Exists(c.Zip), "після відмови zip не має лишатися");
     }
 }

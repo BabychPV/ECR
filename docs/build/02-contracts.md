@@ -2506,6 +2506,10 @@ public interface IAuditReader
 Стеля вікна для однієї комірки — 13 місяців (396 днів) замість 92 днів;
 для журналу стеля не послаблена.
 
+The answer is `CellChangePage` (`items`, `nextCursor`, `totalCount`, `mayMissEntries`). `mayMissEntries = true`: some entries may be missing, because the
+moves of the project to other template versions leave it open to which column they belong. `items[].periodKind` is the kind of period of the project
+(`Monthly`, `Quarterly`, `Yearly`, `Custom`; `null` - not known): the reader names a quarter as a quarter by it.
+
 #### `IAuditWriter`
 
 Запис аудиту. Пакетний **навмисно**: окремий INSERT на кожну комірку не вкладається в бюджет збереження діапазону (300 мс на 100 комірок).
@@ -2734,8 +2738,11 @@ public interface IProjectMonthsRecalculationJob : IBackgroundJob;
 
 public sealed record DocumentMonths(long Document, IReadOnlyList<int> Months);
 
-public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyList<DocumentMonths> Documents, int Attempt = 0);
+public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyList<DocumentMonths> Documents, int Attempt = 0,
+    IReadOnlyList<int>? SourceMonths = null);
 ```
+
+`SourceMonths` (F217): the months of the pages a number was taken from; empty - none; `null` (left out of the payload) - not known, then the whole year is taken.
 
 #### `IUnarchiveProjectJob`
 
@@ -6098,7 +6105,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/documents/{id}/recall` | — | 3 |
 | `GET` | `/api/v1/documents/{id}/waiting-values` | `Document.View` (✎ fx-waiting-values-which-left: наступні 100 чисел одного зауваження `waitingValues` після `skip`; параметри `periodKey`, `stamp`, `left`, `skip`; комірка, погоджене, число джерела, назва джерела, для лишених — хто й коли (`leftBy`, `leftAt`); схованих таблиць і колонок немає, їх лише рахує `hiddenCount` зауваження; зауваження вже інше — 409 `ECR-DOC-0409` `waitingListChanged`) | 8 |
 | `POST` | `/api/v1/documents/{id}/waiting-values/decision` | те саме право, що повернення місяця в роботу (✎ fx-held-back-values: «Лишити погоджене» для чисел джерела, що чекають на погоджений місяць; тіло `{ sheetDefId, periodKey, stamp, left, sheetCopyId? }`, `stamp` — із `waitingValues` відповіді `GET …/calculation-issues`, `left: false` — скасувати рішення; чисел і станів не змінює, пише історію аркуша; → 204; побачене вже інше — 409 `ECR-DOC-0409` і що саме: `waitingSourceChanged`, `waitingApprovalChanged`, `waitingAlreadyDecided`, `waitingListChanged`) | 8 |
-| `GET` | `/api/v1/documents/{id}/retired-field-reads` | `Document.View` і видимість документа (розрахунки місяця `periodKey`, що читають виведене з ужитку поле довідника; `year=true` — непогоджені місяці його року; кожен пункт — назви формули, поля, довідника й коли виведено, без кодів; `canBringBack` — чи може читач повернути поле; нічого не змінює) | 8 |
+| `GET` | `/api/v1/documents/{id}/retired-field-reads` | `Document.View` і видимість документа (розрахунки місяця `periodKey`, що читають виведене з ужитку поле довідника; `year=true` — непогоджені місяці його року; кожен пункт — назви формули, поля, довідника й коли виведено, без кодів; `canBringBack` — чи може читач повернути поле; нічого не змінює). Панель Issues показує ці рядки й не рахує їх (`D-616`) | 8 |
 | `GET` | `/api/v1/documents/{id}/edit-assignments` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `DELETE` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
@@ -6122,6 +6129,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/me/table-discussion-mentions` | — (TC: лише непрочитані згадки самого викликача в таблицях, які він досі бачить; ✎ TC02: елемент несе `sheetCopyId` (`null` — чат оригінала)) | 8 |
 | `GET` | `/api/v1/me/approval-queue` | — (лише аркуші, які викликач може затвердити зараз; обробник) | 8 |
 | `GET` | `/api/v1/me/returned-sheets` | — (✎ D-449: лише аркуші, повернені на доопрацювання власнику документа, учаснику з наданням ≥ Write або останньому подавачу з правом писати; обробник) | 8 |
+| `GET` | `/api/v1/me/permit-tasks` | `Registry.View` + `Registry.EditData` (or a grant to write the type); only documents the caller sees (F295) | 8 |
 | `GET` | `/api/v1/me/project-tasks` | — (✎ project-window етап 6: лише завдання проєктів самого викликача, і лише ті, чию сторінку він відкриє: активація й аркуші архівації — `Period.Configure` + `Project.Manage` глобально, `Document.View` і `Project.Manage` у проєкті з грантом `Manage` (для активації — ще й отримувач переходу року з «Мої завдання»); джерело на рік — `Calculation.View` + `Integration.Manage` + `Calculation.ManageSourceBinding`, видимий проєкт; обробник) | 8 |
 | `GET` | `/api/v1/me/editor-sets` | — (лише власні набори) | 8 |
 | `POST` | `/api/v1/me/editor-sets` | — (лише власні набори) | 8 |
@@ -9334,6 +9342,8 @@ reopened, or a person leaves the approved one.
 
 - `GET .../calculation-issues`: `items[].kind = InputsByMonth` - instead of `MissingInputs` when the run lacked an input that the table keeps by month
   and the period has several months (a quarter, a year). `columns` are the month columns of the period, filled or not. Not stored; no command more.
+- ✎ 2026-12-28: it is stored as `MissingInputs`, so the Issues panel hides and counts it by the same rules (a submitted sheet, an empty required cell of
+  the row), as the list of documents does. What each kind adds to both numbers: `tests/Ecr.TestKit/Fixtures/issue-kinds.json`; a new kind is written there first.
 
 ## ✎ 2026-12-27 Ports of batch 23
 
@@ -9343,3 +9353,19 @@ reopened, or a person leaves the approved one.
   of the document has written something that is not committed yet; it waits for nobody.
 - `IThingNameStore`: names of the things a message knows by number (project, documents, source entity, data source). It only reads, one command a call;
   `ReadableNames` decides before the call whether the reader may see the name.
+
+## ✎ 2026-12-28 Permits to renew in "My tasks" (F295)
+
+- `GET /api/v1/me/permit-tasks?limit=` (1..200, 50 by default) → `PermitTasksDto { items: [{ id, number, typeCode, typeNameL10n, endsOn, endsInDays }], hasMore }`.
+- `endsOn` is the first day the permit is not in force, `endsInDays` counts to it: zero or less - it has ended. The earliest end first; 30 days ahead.
+- Asked by who opens permits (`Registry.View`) and may write them: `Registry.EditData`, or a grant to write the registry of the type. With a grant on
+  another registry the list is empty; without any it is `403`.
+- Used: the permit is the last word of a header field or of a live row in a document whose project is not archived and still has an open period that the
+  end concerns. Not used: a closed month, a row deleted or a permit cleared in a later month, a sheet left out of the document, a removed sheet, table,
+  column or field. A later row where no permit was chosen yet doesn't count against it.
+- Replacement: an active permit of the same type and number that lasts longer than the 30 days, or another permit that follows this one in the same
+  place of the document, also after a move that renamed the column. A draft, and a renewal that has ended or ends within the 30 days, is none.
+- A place the reader may not see (sheet, table, column, month, the registry in the project) doesn't name its permit: the rule of `GET /permits/{id}/usages`.
+- A template of the year layout keeps the permit of a row in the first month: it is the permit of the whole year, also after that month is closed. A copy
+  of a sheet counts by itself; a row added after an approval counts like the others.
+- `IPermitTaskStore`: the port of this question. It only reads, one command for any number of permits; no database object of its own.

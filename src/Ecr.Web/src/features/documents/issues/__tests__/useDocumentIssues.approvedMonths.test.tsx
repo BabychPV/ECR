@@ -9,7 +9,8 @@ import { useDocumentIssues } from '../useDocumentIssues';
 
 /**
  * F14: something an approved sheet reads has changed since the approval. The header and the month strip said so, the Issues panel and its
- * number did not. The state of the calculation already names the months, so the panel asks nothing more.
+ * number did not. The state of the calculation already names the months, so the panel asks nothing more. The number does not count them
+ * (D-616): the list of documents has its own mark for it.
  *
  * Mutations: count `closed` months too - the second test is red; `count: 1` - the first; keep the entry when the months are gone - the third.
  */
@@ -56,15 +57,16 @@ function mount(staleMonths: DocumentCalcStatus['staleMonths']) {
 }
 
 describe('F14: approved months whose inputs have changed are in Issues', () => {
-  it('one warning that names the months, and the counter counts them', () => {
+  it('one warning that names the months, and no counter counts them', () => {
     const { result } = mount([month(202601, 'approved'), month(202603, 'approved')]);
 
-    expect(result.current.items).toHaveLength(1);
-    const [item] = result.current.items;
+    expect(result.current.items).toHaveLength(0);
+    expect(result.current.noted).toHaveLength(1);
+    const item = result.current.noted?.[0];
     expect(item).toMatchObject({ severity: 'warning', count: 2, unit: 'months', periods: [202601, 202603], sheetKey: null });
     expect(item?.problem).toContain('calcStatus.approvedMonths');
     expect(item?.why).toContain('calcStatus.approvedMonthsHint');
-    expect(issueTotals(result.current, null)).toMatchObject({ document: 2, documentErrors: 0 });
+    expect(issueTotals(result.current, null)).toMatchObject({ document: 0, documentErrors: 0 });
   });
 
   // F12. Mutation: the cause not read in `approvedMonthIssues` - red.
@@ -77,29 +79,30 @@ describe('F14: approved months whose inputs have changed are in Issues', () => {
     ]);
 
     // Entries of one weight stand by their text, as in the whole panel.
-    expect(result.current.items.map((item) => item.periods)).toEqual([[202602], [202601, 202603]]);
-    expect(new Set(result.current.items.map((item) => item.id)).size).toBe(2);
-    expect(result.current.items[1]?.problem).toContain('calcStatus.approvedMonthsVersions');
-    expect(result.current.items[1]?.why).toMatch(/calcStatus\.approvedVersion \(.*name=Gas flaring/);
-    expect(result.current.items[0]?.problem).toContain('calcStatus.approvedMonthsData');
-    expect(issueTotals(result.current, null)).toMatchObject({ document: 3, documentErrors: 0 });
+    const noted = result.current.noted ?? [];
+    expect(noted.map((item) => item.periods)).toEqual([[202602], [202601, 202603]]);
+    expect(new Set(noted.map((item) => item.id)).size).toBe(2);
+    expect(noted[1]?.problem).toContain('calcStatus.approvedMonthsVersions');
+    expect(noted[1]?.why).toMatch(/calcStatus\.approvedVersion \(.*name=Gas flaring/);
+    expect(noted[0]?.problem).toContain('calcStatus.approvedMonthsData');
+    expect(issueTotals(result.current, null)).toMatchObject({ document: 0, documentErrors: 0 });
   });
 
   it('other stale months are not in it', () => {
     const { result } = mount([month(202601, null), month(202602, 'closed'), month(202603, 'notOpen')]);
 
-    expect(result.current.items).toHaveLength(0);
+    expect([...result.current.items, ...(result.current.noted ?? [])]).toHaveLength(0);
   });
 
   it('goes when the values are the old ones again, and asks the server nothing of its own', async () => {
     const { client, result } = mount([month(202603, 'approved')]);
-    expect(result.current.items).toHaveLength(1);
+    expect(result.current.noted).toHaveLength(1);
 
     act(() => {
       client.setQueryData(calcStatusKey(Doc, Period), status([]));
     });
 
-    await waitFor(() => expect(result.current.items).toHaveLength(0));
+    await waitFor(() => expect(result.current.noted).toHaveLength(0));
     expect(asked.filter((url) => url.includes('/calc-status'))).toHaveLength(0);
   });
 });

@@ -7,7 +7,7 @@
 доступів, шаблони, періоди, джерела) — у `docs/admin/admin-guide.md`.
 
 Кожне твердження звірено з кодом клієнта (`src/Ecr.Web`), серверу і сідом
-(`src/Ecr.Infrastructure/Persistence/Sql/09-seed.sql`). Написи кнопок і
+(`src/Ecr.Infrastructure/Persistence/Sql/seed/`). Написи кнопок і
 повідомлень наведено **англійською**, як у мові інтерфейсу за замовчуванням;
 російські й казахські відповідники головних кнопок — у додатку А. Посилання
 на кшталт **[Г-2]** — це ID сценаріїв у `docs/build/TESTER-GUIDE.md`, розділ 6:
@@ -60,7 +60,7 @@
 | **Not open yet** | вводити ще не можна: «Period {period} is not open yet: data entry starts when it opens.» |
 | **Open** | звичайна робота: введення, імпорт, подання |
 | **Grace period** | термін подання минув, але правки ще приймаються; документ дістає позначку **«Late edits»** у списку документів |
-| **Closed** | лише перегляд: «Period {period} is closed: its data can no longer be edited, imported, submitted or recalculated. Ask a period manager to reopen it.» |
+| **Locked** | лише перегляд: «{period} is locked: its data can no longer be edited, imported, submitted or recalculated. To edit it, reopen the period on Projects → Periods, or reopen it for this document if that action is offered to you.» |
 
 Архівний проєкт — лише перегляд: «This project is archived: its documents
 are read-only.»
@@ -157,7 +157,7 @@ changed after the last recalculation…»), а за правки довідни�
 перерахунок сама, і банер зникає за кілька секунд. Не зникає (правка довідника, дуже великий документ, автоперерахунок
 вимкнено) — **More → Recalculate** (або **F9**). Поки банер стоїть, **подання аркуша з прив'язаною
 методикою відхиляється**: «The sheet cannot be submitted: its results are out of date …
-Month to recalculate: 2026-03. Press Recalculate, wait until it ends, then submit again.»
+Period to recalculate: 2026-03. Press Recalculate, wait until it ends, then submit again.»
 (`ECR-SUB-4221`); аркуші без методики це не торкається.
 У RC10 очікується кнопка **«Recalculate»** просто в банері, бейдж застарілих результатів у
 переліку **«Documents»**, фільтр за ним і блок у **«My tasks»** — це *буде в RC10*, на
@@ -405,7 +405,7 @@ sheet: there is nothing to apply.»
 | «Cannot save: {count} required column(s) missing» | не заповнено обов'язкову колонку | заповніть колонки, позначені як обов'язкові |
 | «The chosen registry entry is not valid on {asOf}, the last day of the period…» | запис довідника не чинний у цьому періоді | оберіть інший запис |
 | «This sheet is being submitted right now. Your changes were not saved…» | хтось саме подає аркуш | зачекайте й повторіть |
-| «Period {period} is closed…» / «… is not open yet…» | період закритий або ще не відкритий | зверніться до адміністратора періодів |
+| «{period} is locked…» / «Period {period} is not open yet…» | період закритий або ще не відкритий | зверніться до адміністратора періодів |
 
 ### 6.2. Подання й погодження
 
@@ -413,7 +413,7 @@ sheet: there is nothing to apply.»
 |---|---|---|
 | «The sheet cannot be submitted: {messageCount} blocking validation error(s).» | є помилки рівня Error | **«Validate»** → **«Show in the table»** → виправте |
 | «Submit with warnings?» | є попередження | перегляньте й **«Submit anyway»** або виправте |
-| «… its results are out of date … Month to recalculate: … Press Recalculate …» | вхідні дані змінено після розрахунку методики | **«Recalculate»** (розділ 1.4), потім **«Submit»** |
+| «… its results are out of date … Period to recalculate: … Press Recalculate …» | вхідні дані змінено після розрахунку методики | **«Recalculate»** (розділ 1.4), потім **«Submit»** |
 | «… {rowCount} row(s) lost their registry entry.» | рядок посилається на нечинний запис довідника | розділ 3 |
 | «There are issues outside your visibility — submission is blocked. Contact the project owner.» | помилки в таблицях, яких ви не бачите | зверніться до власника проєкту |
 | «Only a draft or rejected sheet can be submitted; the sheet is {status}.» | аркуш уже подано або затверджено | оновіть сторінку; для правок потрібне повернення (розділ 2.5) |
@@ -473,7 +473,7 @@ sheet: there is nothing to apply.»
 | My tasks | Мои задачи | Менің тапсырмаларым |
 | My groups | Мои группы | Менің топтарым |
 | Draft / Submitted / Approved / Rejected | Черновик / Подан / Утверждён / Возвращён в работу | Нобай / Тапсырылған / Бекітілген / Жұмысқа қайтарылған |
-| Not open yet / Open / Grace period / Closed | Ещё не открыт / Открыт / Льготный период / Закрыт | Әлі ашылмаған / Ашық / Жеңілдік кезеңі / Жабық |
+| Not open yet / Open / Grace period / Locked | Ещё не открыт / Открыт / Льготный период / Заблокирован | Әлі ашылмаған / Ашық / Жеңілдік кезеңі / Бұғатталған |
 
 Тексти взято з сіду; адміністратор може змінити їх на екрані **«Interface
 texts»**, тоді у вашій системі написи можуть відрізнятися.

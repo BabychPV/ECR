@@ -9,6 +9,7 @@ import { pendingEditAssignmentCount } from '@/features/editAssignments/model';
 import { useApprovalQueue } from './useApprovalQueue';
 import { useReturnedSheets } from './useReturnedSheets';
 import { useProjectTasks } from './useProjectTasks';
+import { permitTaskItems, usePermitTasks } from './usePermitTasks';
 import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
@@ -55,7 +56,7 @@ const ProjectTasksSection = lazyPart(async () => ({
   default: (await import('./ProjectTasksSection')).ProjectTasksSection,
 }), PanelNotLoaded);
 
-// ✎ AC-22: expiring permissions are a separate chunk (the permission list model is needed only by an open drawer).
+// ✎ AC-22, F295: permits to renew are a separate chunk (the permit list model is needed only by an open drawer).
 const ExpiringPermitsSection = lazyPart(async () => ({
   default: (await import('./ExpiringPermitsSection')).ExpiringPermitsSection,
 }), PanelNotLoaded);
@@ -107,9 +108,16 @@ export function MyTasksLauncher(): JSX.Element {
   const returned = useReturnedSheets(opened);
   // ✎ project-window (stage 6): project tasks - the same "waiting for you" addend.
   const projectTasks = useProjectTasks(opened);
+  // F295: permits to renew - asked only for who may renew them.
+  const { query: permitTasks } = usePermitTasks(opened);
   const waiting =
-    pendingEdits + loadedItemCount(approvals.data) + loadedItemCount(returned.data) + loadedItemCount(projectTasks.data);
-  const waitingMore = approvals.hasNextPage || returned.hasNextPage || projectTasks.hasNextPage;
+    pendingEdits +
+    loadedItemCount(approvals.data) +
+    loadedItemCount(returned.data) +
+    loadedItemCount(projectTasks.data) +
+    permitTaskItems(permitTasks.data).length;
+  const waitingMore =
+    approvals.hasNextPage || returned.hasNextPage || projectTasks.hasNextPage || permitTasks.data?.hasMore === true;
   const waitingText = `${String(waiting)}${waitingMore ? '+' : ''}`;
 
   const label = t('jobs.myTasks');

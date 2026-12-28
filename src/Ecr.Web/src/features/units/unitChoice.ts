@@ -19,6 +19,20 @@ export function unitNames(units: readonly UnitRef[]): (unit: UnitRef) => string 
   };
 }
 
+const namesById = new WeakMap<readonly UnitRef[], ReadonlyMap<number, string>>();
+
+/** `unitNames` by id, worked out once for a list; `undefined` - the unit is not in it. */
+export function unitNameById(units: readonly UnitRef[], id: number): string | undefined {
+  let names = namesById.get(units);
+  if (names === undefined) {
+    const nameOf = unitNames(units);
+    names = new Map(units.map((unit) => [unit.id, nameOf(unit)]));
+    namesById.set(units, names);
+  }
+
+  return names.get(id);
+}
+
 /** The unit catalogue as choices of a field: name and dimension, by id. */
 export function unitChoices(units: readonly UnitRef[]): UnitChoice[] {
   const nameOf = unitNames(units);

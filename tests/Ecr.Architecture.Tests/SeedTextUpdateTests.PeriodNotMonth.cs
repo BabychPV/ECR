@@ -67,12 +67,9 @@ public sealed partial class SeedTextUpdateTests
             "err.ECR-INT-0409.legacyMapVersionSplit", "err.ECR-SCHM-0422.migrateFromMonthDisabled", "err.ECR-SCHM-0422.migrateFromMonthRequired",
             "err.ECR-SCHM-0422.migrateWholeProjectMultiVersion",
         ],
-        ["the twelve months of a year"] =
+        ["the months of one year in a sheet of the year"] =
         [
-            "calcResults.allMonths", "calcResults.allMonthsHint", "calcResults.drawer.*", "calcResults.exportIntro", "calcResults.exportLongHint",
-            "calcResults.exportPivot", "calcResults.gridLabel", "calcResults.legend.picked", "calcResults.notAdditive", "calcResults.subtitle",
-            "calcResults.totalOf", "document.strip.label", "documents.months", "documents.strip.legend", "documents.yearOnlyNote",
-            "documents.yearStripLabel", "health.facts.hse400Source.approvedMonths",
+            "calcResults.legend.picked",
         ],
     };
 

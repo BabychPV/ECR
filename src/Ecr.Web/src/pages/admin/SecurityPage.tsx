@@ -25,6 +25,7 @@ import { UserAdminActions } from '@/features/security/UserAdminActions';
 import { useOpenerFocusReturn } from '@/features/projects/useOpenerFocusReturn';
 import { can, useSession } from '@/shared/session/useSession';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { joinedError } from '@/shared/ui/failedRead';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { showApiError } from '@/shared/ui/notify';
@@ -315,7 +316,7 @@ export function SecurityPage(): JSX.Element {
             // ⛔ Role rights are roles × the rights catalog: without the catalog there is only
             // a list of roles with empty groups. So a failure of ANY of the
             // two requests is a failure of the tab, not "draw what arrived".
-            error={roles.error ?? permissionCatalog.error}
+            error={joinedError(roles, permissionCatalog)}
             data={roles.data}
             isEmpty={(all) => all.length === 0}
             emptyTitle={t('security.noRoles')}

@@ -683,7 +683,8 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-DOC-4091.otherMonthBusy",
-                ["month"] = string.Create(CultureInfo.InvariantCulture, $"{sheet.PeriodKey % 100:00}.{sheet.PeriodKey / 100}"),
+                ["month"] = sheet.PeriodKey.ToString(CultureInfo.InvariantCulture),
+                ["documentId"] = documentId.ToString(CultureInfo.InvariantCulture),
                 ["sheetDefId"] = sheet.SheetDefId.ToString(CultureInfo.InvariantCulture),
                 ["periodKey"] = sheet.PeriodKey.ToString(CultureInfo.InvariantCulture),
             });

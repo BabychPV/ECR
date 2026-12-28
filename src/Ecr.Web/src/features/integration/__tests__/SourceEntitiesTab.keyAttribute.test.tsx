@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { SourceEntitiesTab } from '@/features/integration/SourceEntitiesTab';
+import { SetupTab } from './SetupTab';
 import type { DataSource } from '@/features/integration/dataSourceApi';
 import { testTheme } from '@/test/render';
 import { MemoryRouter } from 'react-router-dom';
@@ -82,7 +82,7 @@ function show(readOnly = false): void {
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <MemoryRouter>
-          <SourceEntitiesTab source={Source} readOnly={readOnly} />
+          <SetupTab source={Source} readOnly={readOnly} />
         </MemoryRouter>
       </QueryClientProvider>
     </MantineProvider>,

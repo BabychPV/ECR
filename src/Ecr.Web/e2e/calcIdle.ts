@@ -51,9 +51,14 @@ export async function submitWhenRecalcDone(
   data: unknown,
   timeout = 90_000,
 ): Promise<APIResponse> {
+  return postWhenRecalcDone(request, `/api/v1/documents/${String(documentId)}/submit`, data, timeout);
+}
+
+/** The same for any decision on a sheet: a refusal that only waits for a recalculation is sent again, every other answer comes back as it is. */
+export async function postWhenRecalcDone(request: APIRequestContext, url: string, data: unknown, timeout = 90_000): Promise<APIResponse> {
   const deadline = Date.now() + timeout;
   for (;;) {
-    const response = await request.post(`/api/v1/documents/${String(documentId)}/submit`, { data });
+    const response = await request.post(url, { data });
     if (response.status() !== 422 || Date.now() > deadline) return response;
     if (!waitsForRecalculation(await response.text())) return response;
     await new Promise((resolve) => setTimeout(resolve, 2_000));

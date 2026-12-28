@@ -11,6 +11,7 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 using Xunit.Abstractions;
@@ -18,8 +19,9 @@ using Xunit.Abstractions;
 namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
-/// perf-issue-tile: what the counter «With issues» above the list costs for 1,000 documents of one year: about 165 pages for a document with
-/// twelve checked months, 85 for a clean one and 175 for one with formula errors, whatever the number of documents (SQL Server 2025). With the first 4,000
+/// perf-issue-tile: what the counter «With issues» above the list costs for 1,000 documents of one year: about 140 pages for a document with
+/// twelve checked months, 62 for a clean one and 152 for one with formula errors, whatever the number of documents (SQL Server 2025). A call for no document reads 5; as a command
+/// it was 5,600 (the table variables were made and dropped each time). With the first 4,000
 /// characters of each check kept in a table variable it was 315 and 325: each of them filled a page of its own.
 /// </summary>
 /// <remarks>It is the same command as the number in the row of the list, so that the counter and the rows cannot say different things.</remarks>
@@ -31,6 +33,15 @@ public sealed class DocumentIssueTileCostTests(ITestOutputHelper output)
     private const int Documents = 1_000;
     private const int First = 203001;
     private const int PagesOfOne = 200;
+
+    /// <summary>One document by the plan made for a thousand: 714 pages on SQL Server 2025, 882 on 2019.</summary>
+    private const int PagesOfOneByTheSharedPlan = 940;
+
+    /// <summary>
+    /// A document of a thousand by the plan made for none or for one: 247 pages instead of 118. Such a plan looks every row up by itself, so it reads
+    /// twice as much, but it still follows the documents.
+    /// </summary>
+    private const int PagesOfOneByAPlanForFew = 300;
     private static readonly DateTime T0 = new(2026, 12, 2, 8, 0, 0, DateTimeKind.Utc);
 
     [Fact]
@@ -112,13 +123,37 @@ public sealed class DocumentIssueTileCostTests(ITestOutputHelper output)
 
             var all = await MeasureAsync(own, ids, "all");
             Assert.Equal(750, all.Found);
+
+            // One document by the plan made for a thousand. Nothing is read for the others.
+            var one = await MeasureAsync(own, [ids[^2]], "one with formula errors");
+            var check = await MeasureAsync(own, [ids[^3]], "one with findings");
+            var none = await MeasureAsync(own, [long.MaxValue], "none");
             var clean = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 0)], "clean");
             var found = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 1)], "findings");
             var errors = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 2)], "formula errors");
             var late = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 3)], "late rows");
             Group[] groups = [all, clean, found, errors, late];
-            output.WriteLine(string.Join('\n', groups.Select(g => g.ToString())));
+            output.WriteLine(string.Join('\n', groups.Append(none).Append(one).Append(check).Select(g => g.ToString())));
             Assert.True(Array.TrueForAll(groups, g => g.Pages <= g.Documents * PagesOfOne), string.Join('\n', groups.Select(g => g.ToString())));
+
+            if (one.Found != 1 || one.Pages > PagesOfOneByTheSharedPlan)
+            {
+                Assert.Fail($"{one}\n{none}\n{await ReadsAsync(own, ids[^2])}");
+            }
+
+            // The plan is kept with the procedure, whoever asked first: made for no document or for one, it serves a thousand, and back.
+            foreach (var first in new[] { ("none", new List<long> { long.MaxValue }), ("one", [ids[^2]]) })
+            {
+                await db.Database.ExecuteSqlRawAsync($"EXEC sys.sp_recompile N'{DocumentIssueCounts.Procedure}'");
+                _ = await MeasureAsync(own, first.Item2, first.Item1);
+                var quarter = await MeasureAsync(own, ids[..(Documents / 4)], $"a quarter by the plan made for {first.Item1}");
+                var many = await MeasureAsync(own, ids, $"all by the plan made for {first.Item1}");
+                output.WriteLine($"{quarter}\n{many}");
+                Assert.True(many.Found == 750 && many.Pages <= many.Documents * PagesOfOneByAPlanForFew, many.ToString());
+
+                // Twice the pages, but no more of them for a document when there are four times as many documents.
+                Assert.True(many.Pages <= quarter.Pages * 4 * 1.1, $"{quarter}\n{many}");
+            }
 
             // A thousand together cost no more than their four kinds apart: nothing is read for each pair of documents.
             var apart = clean.Pages + found.Pages + errors.Pages + late.Pages;
@@ -175,6 +210,31 @@ public sealed class DocumentIssueTileCostTests(ITestOutputHelper output)
         return new Group(
             name, ids.Count, JsonSerializer.Deserialize<List<long>>(json)!.Count, after.Pages - before.Pages,
             string.Join('\n', statements.Select(s => $"{s.Pages,8} pages {s.Cpu,5} ms  {s.Text}")));
+    }
+
+    /// <summary>What the server says it read for one document, statement by statement, with its work tables; and the plan of the dearest statement.</summary>
+    private static async Task<string> ReadsAsync(SqlServerFixture own, long id)
+    {
+        await using var db = own.CreateContext();
+        await db.Database.OpenConnectionAsync();
+        var said = new List<string>();
+        ((SqlConnection)db.Database.GetDbConnection()).InfoMessage += (_, e) => said.AddRange(
+            e.Message.Split('\n').Where(l => !l.Contains("logical reads 0,", StringComparison.Ordinal)));
+        await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO ON;");
+        _ = await DocumentIssueCounts.WithIssuesJsonAsync(db, new NoRule(), null, [], [id], IssueMonths.Year(First / 100), CancellationToken.None);
+        await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO OFF;");
+        var plan = await db.Database.SqlQueryRaw<string>("""
+            SET NOCOUNT ON;
+            DECLARE @dearest TABLE (h varbinary(64), a int, z int);
+            INSERT @dearest
+            SELECT TOP (1) q.plan_handle, q.statement_start_offset, q.statement_end_offset
+              FROM sys.dm_exec_procedure_stats AS s
+              JOIN sys.dm_exec_query_stats AS q ON q.plan_handle = s.plan_handle
+             WHERE s.database_id = DB_ID() AND s.object_id = OBJECT_ID({0})
+             ORDER BY q.last_logical_reads DESC;
+            SELECT CAST(p.query_plan AS nvarchar(max)) AS Value FROM @dearest AS d CROSS APPLY sys.dm_exec_text_query_plan(d.h, d.a, d.z) AS p
+            """, DocumentIssueCounts.Procedure).ToListAsync();
+        return string.Join('\n', said.Concat(plan));
     }
 
     private static Task<Session> SessionAsync(EcrDbContext db)

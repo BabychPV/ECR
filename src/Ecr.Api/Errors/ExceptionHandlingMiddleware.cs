@@ -252,7 +252,6 @@ public sealed partial class ExceptionHandlingMiddleware(
     {
         [ProjectIdDetail] = MessageNames.ProjectName,
         [DocumentIdDetail] = MessageNames.DocumentKey,
-        [UiStringResolver.PeriodKeyParameter] = UiStringResolver.PeriodKindDetail,
     };
 
     /// <summary>
@@ -269,9 +268,17 @@ public sealed partial class ExceptionHandlingMiddleware(
             return details;
         }
 
-        var numbers = UiStringResolver.Parameters(details)
+        var parameters = UiStringResolver.Parameters(details);
+        var numbers = parameters
             .Where(p => Named.TryGetValue(p.Key, out var name) && !details.ContainsKey(name))
             .ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+
+        // Whatever the sentence calls it (period, periods, month): a key of a period needs the kind of the periods.
+        if (!details.ContainsKey(UiStringResolver.PeriodKindDetail) && UiStringResolver.PeriodKeyIn(parameters) is { } periodKey)
+        {
+            numbers[UiStringResolver.PeriodKeyParameter] = periodKey;
+        }
+
         if (!numbers.ContainsKey(ProjectIdDetail) && !numbers.ContainsKey(DocumentIdDetail))
         {
             return details;

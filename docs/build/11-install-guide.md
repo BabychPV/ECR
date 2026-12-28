@@ -58,16 +58,16 @@
   > запуститься і рік-два працюватиме, а потім почне мовчки псувати дані.
   > Ланцюг перевірено в коді:
   >
-  > 1. `src/Ecr.Infrastructure/Persistence/Sql/02-partitions.sql:24-32` —
-  >    межі `pf_ByPeriodKey` виписані наперед рівно до `202712`
-  >    (`RANGE RIGHT FOR VALUES (202601 … 202712)`);
+  > 1. `src/Ecr.Infrastructure/Persistence/Sql/02-partitions.sql` рахує межі
+  >    `pf_ByPeriodKey` під час розгортання: від `202601` до січня року
+  >    розгортання + 2 (не раніше `202801`);
   > 2. рухає межі вперед лише `arc.usp_EnsurePartitions`
-  >    (`04-partition-maintenance.sql:15`), і єдиний її викликач у всьому
+  >    (`04-partition-maintenance.sql`), і єдиний її викликач у всьому
   >    репозиторії — завдання SQL Server Agent `ECR: Partitions ahead`
-  >    (`14-agent-jobs.sql:61,69`; перевірено `git grep usp_EnsurePartitions`
+  >    (`14-agent-jobs.sql`; перевірено `git grep usp_EnsurePartitions`
   >    по `src/`, `tools/`, `installer/` — третього викликача немає);
-  > 3. SQL Server Express **не має Agent взагалі**, тож із січня 2028 усі
-  >    періоди лягають в останню партицію — без помилки, без запису в журнал.
+  > 3. SQL Server Express **не має Agent взагалі**, тож із січня року
+  >    розгортання + 2 усі періоди лягають в останню партицію — без помилки, без запису в журнал.
   >
   > ⛔ Сторож, який мав би це зупинити, не спрацює:
   > `14-agent-jobs.sql:29-30` перевіряє `IF DB_ID('msdb') IS NULL`, а `msdb`
@@ -184,7 +184,7 @@ setup\`) + `Ecr.msi` (з `artifacts\msi\en-US\`) — усі три в ОДНУ �
 
 **Набір для першого тестування** (A1-08, ✎ 2026-10-05) — zip без .exe майстра, той
 самий пакований розклад, що й payload `build-installer.ps1`: `Ecr.msi` + `.sha256`,
-`deploy-ecr.ps1`, ідемпотентний `migration.sql`, `sql\*.sql`, `verify-msi.ps1`,
+`deploy-ecr.ps1`, ідемпотентний `migration.sql`, `migration-back.sql`, `sql\*.sql`, `verify-msi.ps1`,
 `QUICKSTART-FIRST-TEST.md` і документи. Збирається з розпакованого артефакту CI `ecr-msi`:
 
 ```powershell
@@ -196,6 +196,14 @@ setup\`) + `Ecr.msi` (з `artifacts\msi\en-US\`) — усі три в ОДНУ �
 `migration.sql` не ідемпотентний чи не містить останньої міграції дерева, або бракує
 SQL-скрипта чи документа. На сервері — розділ 2.2, запуск `.\deploy-ecr.ps1` з кореня
 розпакованого набору (`sql\` і `migration.sql` поруч — SDK не потрібен).
+
+**Повернення на попередню версію.** Обидва скрипти збірки кладуть у пакет `migration-back.sql`: він прибирає з бази
+рівно ті міграції, яких попередня видана версія не має (коли й як його виконувати -
+[operations-runbook.md](../admin/operations-runbook.md), п. 9.1). `build-installer.ps1` лишає його ще й поруч з `.exe`:
+покладіть цей файл до копії бази. Останню міграцію попередньої версії названо в одному місці,
+`tools/previous-release-migration.txt`. Версію видано - запишіть туди її останню міграцію, перш ніж збирати наступну.
+Забули - пакет не збереться (`[BUNDLE-E11]`): кожну міграцію після названої має називати найновіша нотатка `docs/release-notes/batch-<n>.md`. Одразу після видачі нічого
+не червоніє; червоніє перша гілка з новою міграцією або з нотаткою наступної пачки.
 
 Прапорці `-SkipPublish`/`-SkipWeb`, якщо потрібні лише частково —
 дивись `build-msi.ps1`/`rebuild-and-package-msi.ps1` напряму;
@@ -459,10 +467,11 @@ Invoke-WebRequest 'https://<ім''я з сертифіката HTTPS>/health/liv
 10. `04-partition-maintenance.sql`
 11. `05-rpt-views.sql`
 12. `17-rpt-datasets.sql`
-13. `15-cell-tvp.sql`
-14. `10-triggers.sql`
-15. `06-rcsi.sql`
-16. `14-agent-jobs.sql` — лише з `-FirstDeployment` (одноразово, завдання SQL Agent у `msdb`)
+13. `18-document-issue-counts.sql`
+14. `15-cell-tvp.sql`
+15. `10-triggers.sql`
+16. `06-rcsi.sql`
+17. `14-agent-jobs.sql` — лише з `-FirstDeployment` (одноразово, завдання SQL Agent у `msdb`)
 
 Сід (`Sql/seed/**`) у цей перелік не входить: його виконує сам застосунок при першому старті.
 <!-- /generated:sql-order -->
@@ -556,6 +565,7 @@ GRANT EXECUTE ON OBJECT::rpt.usp_GenerateHeaderViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_DescribeDatasetJoin TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_CheckDatasetJoin TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_ArchiveDataset TO [<SERVICE_ACCOUNT>];
+GRANT EXECUTE ON OBJECT::doc.usp_DocumentIssueCounts TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateCalcSubjectViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::doc.fn_VersionOf TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::doc.fn_TemplateVersionOf TO [<SERVICE_ACCOUNT>];

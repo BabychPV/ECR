@@ -12,7 +12,8 @@ import { Banner } from '@/shared/ui/Banner';
 import { KeyValue } from '@/shared/ui/KeyValue';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { PageHeader } from '@/shared/ui/PageHeader';
-import { StatusBadge } from '@/shared/ui/StatusBadge';
+import { StatusBadge, statusKey } from '@/shared/ui/StatusBadge';
+import { readTime } from '@/shared/ui/NotReadAgain';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { hasText, t } from '@/shared/i18n';
 import { formatNumber } from '@/shared/format/number';
@@ -250,6 +251,8 @@ export function HealthPage(): JSX.Element {
   const report = withDbDescription(ready.data?.report, db.data);
   const problems = report === undefined ? [] : problemsOf(report.checks);
   const problem = problems[0];
+  // F322: the poll failed, so the states are those of the last answer and must not look like the present ones.
+  const oldSince = ready.error === null ? null : ready.dataUpdatedAt;
   const checkedAt = ready.dataUpdatedAt > 0 ? new Date(ready.dataUpdatedAt).toISOString() : null;
   const dbCheck = report?.checks.find((check) => check.name === 'db');
 
@@ -263,7 +266,7 @@ export function HealthPage(): JSX.Element {
            painted by this page's own `badgeColor` — the fifth of five
            divergent copies of such a decision (list — in the header
            `StatusBadge.tsx`). */
-        badge={report === undefined ? null : <StatusBadge kind="health" state={report.status} />}
+        badge={report === undefined ? null : <CheckState state={report.status} since={oldSince} />}
         primary={{ label: t('health.checkNow'), onClick: () => void checkNow(), disabled: checking }}
         secondary={[
           {
@@ -322,6 +325,7 @@ export function HealthPage(): JSX.Element {
           id="db"
           title={dbCheck === undefined ? t('health.database') : checkLabel('db')}
           check={dbCheck}
+          oldSince={oldSince}
           extra={
             <Group>
               <Button variant="default" size="xs" onClick={() => void copyPartitionScript()}>
@@ -417,6 +421,7 @@ export function HealthPage(): JSX.Element {
                       id={check.name}
                       title={checkLabel(check.name)}
                       check={check}
+                      oldSince={oldSince}
                       extra={ScheduledCards.has(check.name) ? <JobWindowsLink /> : undefined}
                     >
                       {check.name === 'sources' && <ProblemSources data={check.data} />}
@@ -486,6 +491,8 @@ interface HealthSectionProps {
   readonly id: string;
   readonly title: string;
   readonly check: HealthCheck | undefined;
+  /** When the answer with this check was read, if it is not the present one. */
+  readonly oldSince: number | null;
   readonly children?: ReactNode;
   readonly extra?: ReactNode;
 }
@@ -513,7 +520,22 @@ function JobWindowsLink(): JSX.Element {
   );
 }
 
-function HealthSection({ id, title, check, children, extra }: HealthSectionProps): JSX.Element {
+/** A state of now is a badge; one of a former answer (`since`) is a muted text with its time: an old «healthy» must not be green. */
+function CheckState({ state, since, quiet }: {
+  readonly state: string;
+  readonly since: number | null;
+  readonly quiet?: boolean | undefined;
+}): JSX.Element {
+  if (since === null) return <StatusBadge kind="health" state={state} quiet={quiet} />;
+
+  return (
+    <Text span size="sm" c="dimmed" data-old-state={state}>
+      {t('health.stateAsOf', { state: t(statusKey('health', state)), time: readTime(since) })}
+    </Text>
+  );
+}
+
+function HealthSection({ id, title, check, oldSince, children, extra }: HealthSectionProps): JSX.Element {
   const headingId = `health-${id}-h`;
 
   return (
@@ -526,7 +548,7 @@ function HealthSection({ id, title, check, children, extra }: HealthSectionProps
             {title}
           </Title>
           {check !== undefined && (
-            <StatusBadge kind="health" state={check.status} quiet={check.status === 'Healthy'} />
+            <CheckState state={check.status} since={oldSince} quiet={check.status === 'Healthy'} />
           )}
           {check !== undefined && check.durationMs > 0 && (
             <Text size="xs" c="dimmed" ff="monospace" ml="auto">

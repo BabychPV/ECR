@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
-import { projectsQuery } from './allProjects';
+import { noteProject, projectsQuery } from './allProjects';
 
 /**
  * ✎ UAT 08.11 (c): deleting a project — `DELETE /api/v1/projects/{id}`. The server allows only a DRAFT without documents
@@ -21,9 +21,11 @@ export function useDeleteProject(onDeleted?: () => void): UseMutationResult<void
     mutationFn: deleteProject,
     // L9-01: the refusal (409 ECR-PRD-0409) is shown by the consumer itself (`ProjectLifecycleTab`, `showApiError`).
     meta: { handled: true },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey });
+    // F318: the dialog closes on the answer; the list without the project is not waited for.
+    onSuccess: (_answer, projectId) => {
       onDeleted?.();
+      noteProject(queryClient, projectId, null);
+      void queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey });
     },
   });
 }

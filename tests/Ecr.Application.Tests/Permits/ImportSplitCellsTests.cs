@@ -105,6 +105,41 @@ public sealed class ImportSplitCellsTests
         Assert.Empty(_headers.ReceivedCalls());
     }
 
+    /// <summary>
+    /// F313: a number over a calculated one goes in whole, as it does on the page; over an entered number the parts are asked for. One rule, whatever
+    /// the number of cells.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "F313")]
+    [InlineData(true, 1, 0)]
+    [InlineData(true, 1_000, 0)]
+    [InlineData(false, 1, 1)]
+    public async Task A_number_over_a_calculated_one_is_not_set_aside(bool calculated, int rows, int expected)
+    {
+        Shares(copy: null, "R0", new DateOnly(2026, 9, 15));
+        var writes = Enumerable.Range(0, rows).ToDictionary(i => new ImportCellAddress(TableId, null, $"R{i}", 9), _ => true);
+
+        var found = await FindAsync(writes, storedOf: _ => new CellValueData { ValueNumeric = 12m, IsCalculated = calculated }).ConfigureAwait(true);
+
+        Assert.Equal(expected, found.Count);
+    }
+
+    /// <summary>A divided number is set aside whoever gave it: one number would take its parts away unseen.</summary>
+    [Fact]
+    [Trait("Requirement", "F313")]
+    public async Task A_number_with_parts_of_its_own_is_set_aside_also_over_a_formula()
+    {
+        Shares(copy: null, "R1", new DateOnly(2026, 9, 15));
+        _history.PartsAsync(Arg.Any<long>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(
+            [Part("R1", 202609, 1, 5m), Part("R1", 202609, 2, 7m)]);
+
+        var found = await FindAsync(
+            new Dictionary<ImportCellAddress, bool> { [new(TableId, null, "R1", 9)] = true },
+            storedOf: _ => new CellValueData { ValueNumeric = 12m }).ConfigureAwait(true);
+
+        Assert.Single(found);
+    }
+
     /// <summary>Who may not see the permit column gets the address of the cell and nothing about the permits.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage2)]
@@ -235,9 +270,10 @@ public sealed class ImportSplitCellsTests
         new DateOnly(2026, 9, no == 1 ? 1 : 15), new DateOnly(2026, 9, no == 1 ? 14 : 30), value);
 
     private Task<IReadOnlyDictionary<ImportCellAddress, IReadOnlyList<ImportSplitPart>?>> FindAsync(
-        Dictionary<ImportCellAddress, bool> writes, Func<int, bool>? canRead = null)
+        Dictionary<ImportCellAddress, bool> writes, Func<int, bool>? canRead = null, Func<ImportCellAddress, CellValueData?>? storedOf = null)
         => new ImportSplitCells(_history, _registries, Substitute.For<ICurrentUser>(), _periods, _targets, _headers)
-            .FindAsync(DocumentId, new PeriodKey(202601), Snapshot(), [Table()], writes, _ => PermitA, canRead ?? (_ => true), CancellationToken.None);
+            .FindAsync(DocumentId, new PeriodKey(202601), Snapshot(), [Table()], writes, _ => PermitA, canRead ?? (_ => true), CancellationToken.None,
+                storedOf);
 
     private static TemplateVersionSnapshot Snapshot()
     {

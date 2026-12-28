@@ -969,7 +969,7 @@ public sealed partial class CrossPeriodRoutedSqlTests(SqlServerFixture sql, Xuni
             new PatchRow("R4ONE", null, [new PatchCell("M11", 1m)]), new PatchRow("R4TWO", null, [new PatchCell("M11", 2m)])));
 
         Assert.Equal("err.ECR-ACCS-0403.addRowsMonthApproved", refused.Details!["messageKey"]);
-        Assert.Equal($"{ViewMonth:00}.{Period(ViewMonth) / 100}", refused.Details["month"]);
+        Assert.Equal(Period(ViewMonth).ToString(CultureInfo.InvariantCulture), refused.Details["month"]); // named by the answer
         Assert.Equal("R4ONE, R4TWO", refused.Details["rowKeys"]);
         Assert.Equal("2", refused.Details["count"]);
         Assert.Empty(await RowPeriodsAsync(world, "R4ONE"));

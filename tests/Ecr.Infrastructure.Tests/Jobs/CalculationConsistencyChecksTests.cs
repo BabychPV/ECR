@@ -20,8 +20,8 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// стан (знахідки немає) на власних рядках тесту.
 /// </summary>
 /// <remarks>
-/// ⚠ Спільна тестова база: інші тести лишають методології, прогони й прив'язки, тож кожна перевірка — лише за
-/// ідентифікаторами власних сутностей, а не загальною кількістю.
+/// The class has a database of its own: a rule stops at its limit of findings, and in a shared database those of other tests can take the whole of it.
+/// Within the class each check names its own entities.
 /// <para>
 /// Мутації (звіт lane integ-consistency-checks): R1 — <c>effective?.Id != version.Id</c> → <c>false</c>; R3 — фільтр
 /// <c>Engine: Formulas</c> → <c>Script</c>; R4 — пропуск рядка з проблемою прибрано / умову «усі входи» → «жоден»;
@@ -30,10 +30,10 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// відповідний тест.
 /// </para>
 /// </remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "ФВ-7.7")]
-public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
+public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>
 {
     private static readonly DateTime Now = new(2026, 11, 24, 12, 0, 0, DateTimeKind.Utc);
 

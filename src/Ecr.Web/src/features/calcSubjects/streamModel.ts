@@ -1,3 +1,6 @@
+import type { UnitRef } from '@/api/types';
+import { unitNameById } from '@/features/units/unitChoice';
+import { humanizeUnitCode } from '@/features/units/unitFormat';
 import { EcrApiError } from '@/api/client';
 import type { PipelineStepState } from '@/features/pipeline/pipelineSteps';
 import { t } from '@/shared/i18n';
@@ -167,8 +170,12 @@ export function chainOf(
 }
 
 /** Result unit for display: the dimensionless «one» is not a label («0,00000193 one») but the absence of a unit. */
-export function displayUnit(unitCode: string | undefined | null): string {
-  return unitCode === undefined || unitCode === null || unitCode === 'one' ? '' : unitCode;
+export function displayUnit(unitCode: string | undefined | null, units: readonly UnitRef[] = []): string {
+  if (unitCode === undefined || unitCode === null || unitCode === 'one') return '';
+  const unit = units.find(({ code }) => code === unitCode);
+
+  // The name a unit has on every page; without the catalogue - the readable code.
+  return (unit === undefined ? undefined : unitNameById(units, unit.id)) ?? humanizeUnitCode(unitCode);
 }
 
 /** One row of the «input | calculated | permit» table: results grouped by the source row key. */

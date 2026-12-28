@@ -62,7 +62,7 @@ public sealed class RunCalculationHandler(
 
         // ⚠ Старий виклик (без переліку): «рахувати нічого» лишається відмовою 4221, як і до UAT-recalc-ux.
         return outcome.JobId
-            ?? throw RecalculationWritePolicy.Reject(RecalculationWriteDenial.SheetsSubmitted, periodKey ?? 0);
+            ?? throw RecalculationWritePolicy.Reject(RecalculationWriteDenial.SheetsSubmitted, periodKey ?? 0, projectId: projectId);
     }
 
     /// <summary>
@@ -126,7 +126,7 @@ public sealed class RunCalculationHandler(
         // відмовляє — тут швидка відмова для людини, а не другий гейт).
         if (await periods.IsProjectArchivedOrArchivingAsync(projectId, ct).ConfigureAwait(false))
         {
-            throw RecalculationWritePolicy.Reject(RecalculationWriteDenial.ProjectArchived, periodKey ?? 0);
+            throw RecalculationWritePolicy.Reject(RecalculationWriteDenial.ProjectArchived, periodKey ?? 0, projectId: projectId);
         }
 
         // ⛔ ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): період, закритий для вводу, перераховується,
@@ -157,7 +157,7 @@ public sealed class RunCalculationHandler(
                 continue;
             }
 
-            throw RecalculationWritePolicy.Reject(denial, period.PeriodKey);
+            throw RecalculationWritePolicy.Reject(denial, period.PeriodKey, projectId: projectId);
         }
 
         var (skipped, truncated) = await SkippedAsync(profile, projectId, periodKey, excluded, ct).ConfigureAwait(false);

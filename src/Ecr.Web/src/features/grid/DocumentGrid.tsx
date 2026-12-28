@@ -59,7 +59,7 @@ import { lateColumnMark } from './lateColumn';
 import { entriesOfLevel, sharedLookupLevel } from './lookupLevel';
 import { unlistedIdsOf, unlistedLabelsOf, useUnlistedLookupDetails } from './unlistedLookupEntries';
 import { boolCellDisplay, createBoolCellEditor } from './BoolCellEditor';
-import { createUnitCellEditor, unitCellDisplay, unitSymbolDisplay } from './UnitCellEditor';
+import { createUnitCellEditor, unitCellDisplay } from './UnitCellEditor';
 import { createDateCellEditor } from './DateCellEditor';
 import type { RoundedCell } from './rounding';
 import { attachLater } from './attachLater';
@@ -1772,9 +1772,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     enabled: rowUnits || totalUnits,
     staleTime: 60 * 60 * 1000,
   });
-  // The unit of a whole column needs no list: its name came with the table.
+  // The unit of a whole column needs no list: its symbol came with the table. With the list here, two units with one symbol are told apart.
   const unitName = useCallback(
-    (unitId: number) => baseView?.columns.find((column) => column.unitId === unitId)?.unitSymbol ?? unitSymbolDisplay(unitId, units.data),
+    (unitId: number) =>
+      (units.data === undefined ? baseView?.columns.find((column) => column.unitId === unitId)?.unitSymbol : null) ?? unitCellDisplay(unitId, units.data),
     [baseView, units.data],
   );
 
@@ -4870,7 +4871,7 @@ export function gridColumns(
               // E06: a column whose rows have different units has a total for each, so the total itself says its unit.
               const unit = isTotalsRow(props.model) ? unitOfTotal(totalOfModel(totals.get(column.code), props.model)) : null;
 
-              return unit === null ? display(props.value) : `${display(props.value)} ${unitSymbolDisplay(unit, units)}`;
+              return unit === null ? display(props.value) : `${display(props.value)} ${unitCellDisplay(unit, units)}`;
             },
           }),
 
@@ -4892,8 +4893,8 @@ export function gridColumns(
           }
         : {}),
 
-      // ⛔ `R-01`: a unit is a unit list with a code, not a number in a text
-      // field, and displaying the code (`kg`), not the identifier.
+      // ⛔ `R-01`: a unit is a list of units, not a number in a text
+      // field, and the cell shows the name (`kg`), not the identifier.
       ...(column.dataType === 'Unit'
         ? {
             editor: createUnitCellEditor(units),

@@ -108,7 +108,16 @@ function renderDrawer(): { unmount: () => void } {
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[`/admin/sources?panel=${Code}`]}>
-          <DataSourcePage source={Source} onBack={() => undefined} />
+          <DataSourcePage
+            source={Source}
+            reads={{ data: [], error: null, isPending: false, dataUpdatedAt: 0, refetch: () => undefined }}
+            context={{ connectionNames: new Map(), schedules: new Map() }}
+            mayCollect={false}
+            collectingId={null}
+            onCollect={() => undefined}
+            onOpenItem={() => undefined}
+            onDeleted={() => undefined}
+          />
         </MemoryRouter>
       </QueryClientProvider>
     </MantineProvider>,

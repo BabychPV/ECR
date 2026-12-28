@@ -1,24 +1,4 @@
--- SRC:panel ── ux-sources-panel (людина 16.12): сторінка з'єднання на всю ширину; колонка «Feeds» (розрахунок, що читає сутність) ──
-INSERT INTO #UiEn ([Key], Lang, Val, Scope)
-SELECT v.[Key], v.Lang, v.Val, v.Scope
-  FROM (VALUES
-    (N'sources.panel.colFeeds', N'en', N'Feeds', 1),
-    (N'sources.panel.colFeedsHint', N'en', N'The external calculation that reads this entity, and its methodology. The link opens the calculation card.', 1)
-       ) AS v ([Key], Lang, Val, Scope)
-OPTION (RECOMPILE);
-GO
-
-INSERT INTO #I18N ([Key], Lang, Val)
-SELECT v.[Key], v.Lang, v.Val
-  FROM (VALUES
-    (N'sources.panel.colFeeds', N'ru', N'Питает расчёт'),
-    (N'sources.panel.colFeeds', N'kz', N'Есепті толтырады'),
-    (N'sources.panel.colFeedsHint', N'ru', N'Внешний расчёт, который читает эту сущность, и его методология. Ссылка открывает карточку расчёта.'),
-    (N'sources.panel.colFeedsHint', N'kz', N'Осы нысанды оқитын сыртқы есеп және оның әдістемесі. Сілтеме есеп карточкасын ашады.')
-       ) AS v ([Key], Lang, Val)
-OPTION (RECOMPILE);
-GO
-
+-- SRC:panel ── ux-sources-panel (людина 16.12): сторінка з'єднання на всю ширину ──
 -- SRC:panel ── змінені тексти наявних ключів (нове значення стоїть і в джерелі MERGE, PIFLOW-catalog.sql; епілог оновлює, лише поки в базі старе) ──
 INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
 SELECT v.[Key], v.Lang, v.OldVal, v.NewVal

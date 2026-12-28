@@ -19,7 +19,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { EcrApiError } from '@/api/client';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 import {
@@ -129,16 +129,17 @@ export function SmtpSettingsPanel(): JSX.Element {
     </Title>
   );
 
-  if (settings.error !== null) {
+  const { lost, notice } = keptRead(settings);
+  if (lost !== null) {
     return (
       <Stack gap="sm">
         {title}
-        <ErrorAlert error={settings.error} onRetry={() => void settings.refetch()} />
+        {lost}
       </Stack>
     );
   }
 
-  if (settings.isPending) {
+  if (settings.data === undefined) {
     return (
       <Stack gap="sm">
         {title}
@@ -160,6 +161,7 @@ export function SmtpSettingsPanel(): JSX.Element {
   return (
     <Stack gap="sm">
       {title}
+      {notice}
       <Text size="sm" c="dimmed">
         {t('smtp.hint')}
       </Text>
@@ -290,7 +292,8 @@ export function SmtpSettingsPanel(): JSX.Element {
       <Group justify="flex-end">
         <Button
           loading={saveLoading}
-          disabled={draft === null || !portOk}
+          // F322: the server keeps no version of it, so what is shown could be written over a newer edit unseen.
+          disabled={draft === null || !portOk || notice !== null}
           onClick={() => {
             // ⚠ Until the `usePendingLoading` threshold the button is still active: a second click does not send a second PUT.
             if (save.isPending) return;

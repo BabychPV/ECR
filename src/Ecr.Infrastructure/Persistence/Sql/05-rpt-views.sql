@@ -618,23 +618,57 @@ CREATE OR ALTER FUNCTION rpt.fn_ColumnsAddedLater (@TableDefId int)
 RETURNS TABLE
 AS
 RETURN
-SELECT cd.Id AS ColumnDefId, cd.Code
+SELECT c.ColumnDefId, c.Code
   FROM cfg.TableDef AS td
   JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
   JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.WorkflowMode <> 1
-  JOIN cfg.ColumnDef AS cd ON cd.TableDefId = td.Id AND cd.IsDeleted = 0 AND cd.IsMonthColumn = 0
   CROSS APPLY (SELECT COUNT(*) AS N FROM cfg.TemplateVersion AS e WHERE e.TemplateId = tv.TemplateId AND e.Id <> tv.Id AND e.Status IN (1, 2)) AS o
-  LEFT JOIN (SELECT me.Id AS TableDefId, ec.Code, COUNT(DISTINCT e.Id) AS N
-               FROM cfg.TableDef AS me
-               JOIN cfg.SheetDef AS ms ON ms.Id = me.SheetDefId
-               JOIN cfg.TemplateVersion AS mv ON mv.Id = ms.TemplateVersionId
-               JOIN cfg.TemplateVersion AS e ON e.TemplateId = mv.TemplateId AND e.Id <> mv.Id AND e.Status IN (1, 2)
-               JOIN cfg.SheetDef AS es ON es.TemplateVersionId = e.Id AND es.Code = ms.Code AND es.IsDeleted = 0
-               JOIN cfg.TableDef AS et ON et.SheetDefId = es.Id AND et.Code = me.Code AND et.IsDeleted = 0
-               JOIN cfg.ColumnDef AS ec ON ec.TableDefId = et.Id AND ec.IsDeleted = 0
-              WHERE me.Id = @TableDefId
-              GROUP BY me.Id, ec.Code) AS h ON h.TableDefId = td.Id AND h.Code = cd.Code
- WHERE td.Id = @TableDefId AND COALESCE(h.N, 0) < o.N;
+  CROSS APPLY (SELECT cd.Id AS ColumnDefId, cd.Code
+                 FROM cfg.ColumnDef AS cd
+                 -- TOP: counted for the one table. Without it the server may count the columns of all tables first, for each table asked about.
+                 LEFT JOIN (SELECT TOP (2147483647) ec.Code, COUNT(*) AS N
+                              FROM cfg.TemplateVersion AS e
+                              JOIN cfg.SheetDef AS es ON es.TemplateVersionId = e.Id AND es.Code = sd.Code AND es.IsDeleted = 0
+                              JOIN cfg.TableDef AS et ON et.SheetDefId = es.Id AND et.Code = td.Code AND et.IsDeleted = 0
+                              JOIN cfg.ColumnDef AS ec ON ec.TableDefId = et.Id AND ec.IsDeleted = 0
+                             WHERE e.TemplateId = tv.TemplateId AND e.Id <> tv.Id AND e.Status IN (1, 2)
+                             GROUP BY ec.Code) AS h ON h.Code = cd.Code
+                WHERE cd.TableDefId = td.Id AND cd.IsDeleted = 0 AND cd.IsMonthColumn = 0 AND COALESCE(h.N, 0) < o.N) AS c
+ WHERE td.Id = @TableDefId AND o.N > 0;
+GO
+
+-- The same rule for all tables of a template at once (NULL - of all templates). Who goes through many tables asks here: every column is read once,
+-- while the function above reads the table in all versions for each table asked about. On a base with 26 published versions that was a minute a pass.
+-- A code stands once in a table, a table once in a sheet, a sheet once in a version (unique keys), so rows are versions. Read it once into a
+-- table: joined to other tables the server may ask it again for each of their rows.
+CREATE OR ALTER FUNCTION rpt.fn_ColumnsAddedLaterOf (@TemplateId int)
+RETURNS @late TABLE (
+    TemplateVersionId int NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL, Code nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL,
+    INDEX IX_ColumnsAddedLater UNIQUE CLUSTERED (TemplateVersionId, ColumnDefId))   -- its own name, see rpt.fn_HiddenRows
+AS
+BEGIN
+    INSERT INTO @late (TemplateVersionId, TableDefId, ColumnDefId, Code)
+    SELECT me.Id, td.Id, cd.Id, cd.Code
+      FROM cfg.TemplateVersion AS me
+      JOIN (SELECT e.TemplateId, COUNT(*) AS N FROM cfg.TemplateVersion AS e WHERE e.Status IN (1, 2) GROUP BY e.TemplateId) AS o ON o.TemplateId = me.TemplateId
+      JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = me.Id
+      JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id
+      JOIN cfg.ColumnDef AS cd ON cd.TableDefId = td.Id AND cd.IsDeleted = 0 AND cd.IsMonthColumn = 0
+      LEFT JOIN (SELECT e.TemplateId, es.Code AS SheetCode, et.Code AS TableCode, ec.Code, COUNT(*) AS N
+                   FROM cfg.TemplateVersion AS e
+                   JOIN cfg.SheetDef AS es ON es.TemplateVersionId = e.Id AND es.IsDeleted = 0
+                   JOIN cfg.TableDef AS et ON et.SheetDefId = es.Id AND et.IsDeleted = 0
+                   JOIN cfg.ColumnDef AS ec ON ec.TableDefId = et.Id AND ec.IsDeleted = 0
+                  WHERE e.Status IN (1, 2) AND (@TemplateId IS NULL OR e.TemplateId = @TemplateId)
+                  GROUP BY e.TemplateId, es.Code, et.Code, ec.Code) AS h
+             ON h.TemplateId = me.TemplateId AND h.SheetCode = sd.Code AND h.TableCode = td.Code AND h.Code = cd.Code
+     WHERE me.WorkflowMode <> 1 AND (@TemplateId IS NULL OR me.TemplateId = @TemplateId)
+       -- Both without the version itself.
+       AND COALESCE(h.N, 0) - CASE WHEN me.Status IN (1, 2) AND sd.IsDeleted = 0 AND td.IsDeleted = 0 THEN 1 ELSE 0 END
+           < o.N - CASE WHEN me.Status IN (1, 2) THEN 1 ELSE 0 END
+    OPTION (RECOMPILE);
+    RETURN;
+END;
 GO
 
 -- F60: the other published versions of the template with a column, not of one month, that this version does not have.
@@ -1087,7 +1121,7 @@ BEGIN
             -- ✎ D-573: генератор вʼюх «місяць - рядок» (_m) теж входить: зміна його тексту => перегенерація.
             N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateMonthView')), N''),
             -- ✎ P5: джерела гарячої й архівної гілок.
-            N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_YearTables')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ColumnsAddedLater')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LateColumnSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_RowColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NameColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NamesLeftOut')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NamesLeftOutLine')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LinkNameSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewRowBytes')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockPack')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockRefs')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockLists')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_BlockViewName')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
+            N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_YearTables')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ColumnsAddedLater')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ColumnsAddedLaterOf')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LateColumnSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_RowColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NameColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NamesLeftOut')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NamesLeftOutLine')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LinkNameSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewRowBytes')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockPack')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockRefs')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockLists')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_BlockViewName')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
         -- D-474: розкладка версії (Layout = 1 - маршрутизація місяців лише для неї) входить у відбиток: зміна => перегенерація.
         -- B138: режим погодження версії (_WorkflowMode - літерал у тексті вʼюх) теж входить у відбиток.
         N';lg=', CAST((SELECT l.Language AS c, l.Ordinal AS o, l.IsActive AS a, l.DefaultLanguage AS d FROM rpt.fn_Languages() AS l ORDER BY l.Language FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),   -- F170: the names in every language
@@ -1146,19 +1180,24 @@ GO
 -- conservatively for all); the version part is its template (code, version, layout, workflow mode), sheets, tables, columns
 -- and tables with an active predicate binding (live or of an archived period snapshot); the template part is the parts of all its
 -- published/obsolete versions. Drafts are excluded. Read-only; called by the generators (EXECUTE AS OWNER).
+-- A function with a body: as one query the server worked the versions out twice, for 'V' and for 'S', and the late columns again for each version.
+-- A database that already has it as one query loses it first, CREATE OR ALTER cannot change the kind of a function.
+IF OBJECT_ID(N'rpt.fn_ViewsFingerprintOf', N'IF') IS NOT NULL
+    DROP FUNCTION rpt.fn_ViewsFingerprintOf;
+GO
 CREATE OR ALTER FUNCTION rpt.fn_ViewsFingerprintOf (@MonthRouting bit)
-RETURNS TABLE
+RETURNS @fingerprints TABLE (Kind char(1) COLLATE DATABASE_DEFAULT NOT NULL, Id int NOT NULL, Fingerprint varchar(64) COLLATE DATABASE_DEFAULT NOT NULL,
+                            INDEX IX_ViewsFingerprint UNIQUE CLUSTERED (Kind, Id))   -- its own name, see rpt.fn_HiddenRows
 AS
-RETURN
-WITH g AS (
-    SELECT CONCAT(
+BEGIN
+    DECLARE @g varchar(max) = CONCAT(
         N'mr=', CAST(COALESCE(@MonthRouting, 0) AS int),
         N';defs=', CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT(
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateTemplateViews')), N''), N'|',
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateStableViews')), N''), N'|',
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewsFingerprintOf')), N''), N'|',
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateMonthView')), N''), N'|',
-            COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_YearTables')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ColumnsAddedLater')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LateColumnSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_RowColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NameColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NamesLeftOut')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NamesLeftOutLine')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LinkNameSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewRowBytes')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockPack')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockRefs')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockLists')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_BlockViewName')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
+            COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_YearTables')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ColumnsAddedLater')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ColumnsAddedLaterOf')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LateColumnSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_RowColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NameColumnsSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NamesLeftOut')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_NamesLeftOutLine')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_LinkNameSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewRowBytes')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockPack')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockRefs')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockLists')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_BlockViewName')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
         N';lg=', CONVERT(varchar(64), HASHBYTES('SHA2_256', CAST((SELECT l.Language AS c, l.Ordinal AS o, l.IsActive AS a, l.DefaultLanguage AS d FROM rpt.fn_Languages() AS l ORDER BY l.Language FOR XML RAW(N'r'), TYPE) AS nvarchar(max))), 2),
         N';rn=', CONVERT(varchar(64), HASHBYTES('SHA2_256', CAST((SELECT r.FromColumnDefId AS f, r.ToColumnDefId AS t, r.IsLegacyGlobal AS g
                                                                      FROM cfg.ColumnRename AS r ORDER BY r.FromColumnDefId, r.ToColumnDefId
@@ -1166,16 +1205,21 @@ WITH g AS (
         N';rp=', CONVERT(varchar(64), HASHBYTES('SHA2_256', CAST((SELECT b.FromColumnDefId AS f, b.ToColumnDefId AS t, b.ProjectId AS p
                                                                      FROM cfg.ColumnRenameProject AS b JOIN doc.Project AS pr ON pr.Id = b.ProjectId
                                                                     ORDER BY b.FromColumnDefId, b.ToColumnDefId, b.ProjectId
-                                                                      FOR XML RAW(N'r'), TYPE) AS nvarchar(max))), 2)) AS G),
-v AS (
+                                                                      FOR XML RAW(N'r'), TYPE) AS nvarchar(max))), 2));
+    DECLARE @late TABLE (TemplateVersionId int NOT NULL, ColumnDefId int NOT NULL, TableDefId int NOT NULL, PRIMARY KEY (TemplateVersionId, ColumnDefId));
+    INSERT INTO @late (TemplateVersionId, ColumnDefId, TableDefId) SELECT n.TemplateVersionId, n.ColumnDefId, n.TableDefId FROM rpt.fn_ColumnsAddedLaterOf(NULL) AS n;
+    DECLARE @v TABLE (Id int NOT NULL PRIMARY KEY, TemplateId int NOT NULL, H varchar(64) COLLATE DATABASE_DEFAULT NOT NULL);
+    INSERT INTO @v (Id, TemplateId, H)
     SELECT tv.Id, tv.TemplateId,
            CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT(
                N'tpl=', CAST((SELECT t.Id AS i, t.Code AS c, tv.Id AS v, tv.[Version] AS n, tv.Layout AS l, tv.WorkflowMode AS w
                                 FROM cfg.Template AS t WHERE t.Id = tv.TemplateId FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
                -- F60: the columns another version does not have (rpt.fn_ColumnsAddedLater); a new version that has them all changes nothing here.
                N';ev=', CAST((SELECT n.ColumnDefId AS i
-                                FROM cfg.SheetDef AS sd JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id CROSS APPLY rpt.fn_ColumnsAddedLater(td.Id) AS n
-                               WHERE sd.TemplateVersionId = tv.Id AND sd.IsDeleted = 0 AND td.IsDeleted = 0
+                                FROM @late AS n
+                                JOIN cfg.TableDef AS td ON td.Id = n.TableDefId AND td.IsDeleted = 0
+                                JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId AND sd.IsDeleted = 0
+                               WHERE n.TemplateVersionId = tv.Id
                                ORDER BY n.ColumnDefId FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
                N';sh=', CAST((SELECT sd.Id AS i, sd.Code AS c, sd.NameL10n AS e
                                 FROM cfg.SheetDef AS sd WHERE sd.TemplateVersionId = tv.Id AND sd.IsDeleted = 0
@@ -1187,8 +1231,9 @@ v AS (
                                ORDER BY td.Id FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
                N';co=', CAST((SELECT cd.Id AS i, cd.TableDefId AS t, cd.Code AS c, cd.DataType AS d, cd.IsMonthColumn AS m, cd.MonthNumber AS n,
                                      cd.HeaderGroupId AS g, cd.Ordinal AS o, cd.UnitId AS u
-                                FROM cfg.ColumnDef AS cd JOIN cfg.TableDef AS td ON td.Id = cd.TableDefId
-                                JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+                                -- By the table: else the server reads the columns of all versions for each version.
+                                FROM cfg.SheetDef AS sd JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id
+                                JOIN cfg.ColumnDef AS cd WITH (FORCESEEK (UQ_ColumnDef_ForFk (TableDefId))) ON cd.TableDefId = td.Id
                                WHERE sd.TemplateVersionId = tv.Id AND sd.IsDeleted = 0 AND td.IsDeleted = 0 AND cd.IsDeleted = 0
                                ORDER BY cd.Id FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
                N';la=', CAST((SELECT td.Id AS t, SUM(CAST(BINARY_CHECKSUM(l.RowKey, l.LabelL10n) AS bigint)) AS w
@@ -1214,15 +1259,17 @@ v AS (
                                                   WHERE f.TableDefId = td.Id AND REPLACE(f.MatchJson, CHAR(32), N'') <> N'{}'))
                                ORDER BY td.Id FOR XML RAW(N'r'), TYPE) AS nvarchar(max)))), 2) AS H
       FROM cfg.TemplateVersion AS tv
-     WHERE tv.Status IN (1, 2))
-SELECT CAST('V' AS char(1)) AS Kind, v.Id, CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT(g.G, N';v=', v.H)), 2) AS Fingerprint
-  FROM v CROSS JOIN g
-UNION ALL
-SELECT CAST('S' AS char(1)), t.TemplateId,
-       CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT(g.G, N';t=',
-           (SELECT N',' + v2.H FROM v AS v2 WHERE v2.TemplateId = t.TemplateId ORDER BY v2.Id
-               FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'))), 2)
-  FROM (SELECT DISTINCT TemplateId FROM v) AS t CROSS JOIN g;
+     WHERE tv.Status IN (1, 2);
+    INSERT INTO @fingerprints (Kind, Id, Fingerprint)
+    SELECT 'V', v.Id, CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT(@g, N';v=', v.H)), 2) FROM @v AS v
+    UNION ALL
+    SELECT 'S', t.TemplateId,
+           CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT(@g, N';t=',
+               (SELECT N',' + v2.H FROM @v AS v2 WHERE v2.TemplateId = t.TemplateId ORDER BY v2.Id
+                   FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'))), 2)
+      FROM (SELECT DISTINCT TemplateId FROM @v) AS t;
+    RETURN;
+END;
 GO
 
 -- rpt-month-rows-by-field: the ONE rule which value a month column of a table belongs to and under which name "a month is a row" gives it.
@@ -2050,6 +2097,9 @@ BEGIN
             @rvHead nvarchar(max), @rvTail nvarchar(100), @rvSlot nvarchar(500), @orvTail nvarchar(100), @orvEnd nvarchar(100);
 
     DECLARE @tvId int;
+    -- F60: read once for the whole run, after the fingerprints: a version published meanwhile makes the next run generate again.
+    DECLARE @added TABLE (TableDefId int NOT NULL, ColumnDefId int NOT NULL PRIMARY KEY, Code nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL);
+    INSERT INTO @added (TableDefId, ColumnDefId, Code) SELECT n.TableDefId, n.ColumnDefId, n.Code FROM rpt.fn_ColumnsAddedLaterOf((SELECT v.TemplateId FROM cfg.TemplateVersion AS v WHERE v.Id = @TemplateVersionId)) AS n;
     DECLARE cur_views CURSOR LOCAL FAST_FORWARD FOR
         SELECT TableDefId, SheetDefId, Header, ViewName, TemplateVersionId FROM @tables ORDER BY TableDefId;
     OPEN cur_views;
@@ -2250,7 +2300,7 @@ LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.Per
         END
         -- F60: a column that an earlier version does not have is empty in a month approved without it (rpt.fn_LateColumns).
         DELETE FROM @late;
-        INSERT INTO @late (Seq, Ids) SELECT f.Seq, f.I FROM @cf AS f JOIN rpt.fn_ColumnsAddedLater(@id) AS n ON n.ColumnDefId = f.ColId;
+        INSERT INTO @late (Seq, Ids) SELECT f.Seq, f.I FROM @cf AS f JOIN @added AS n ON n.ColumnDefId = f.ColId;
         SET @lateJoin = N'';
         IF EXISTS (SELECT 1 FROM @late)
         BEGIN
@@ -3510,6 +3560,9 @@ BEGIN
         COMMIT TRANSACTION;
     END
 
+    -- F60: read once for the whole run, after the fingerprints: a version published meanwhile makes the next run generate again.
+    DECLARE @added TABLE (TableDefId int NOT NULL, ColumnDefId int NOT NULL PRIMARY KEY, Code nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL);
+    INSERT INTO @added (TableDefId, ColumnDefId, Code) SELECT n.TableDefId, n.ColumnDefId, n.Code FROM rpt.fn_ColumnsAddedLaterOf(@tid) AS n;
     DECLARE cur_views CURSOR LOCAL STATIC FOR   -- a rollback closes any other kind
         SELECT GroupId, Header, ViewName FROM @groups ORDER BY GroupId;
     OPEN cur_views;
@@ -3928,7 +3981,7 @@ LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.Per
         SELECT c.Seq, STUFF((SELECT CONCAT(N', ', i.ColId) AS [text()] FROM @ci AS i WHERE i.Code = c.Code ORDER BY i.ColId
                                FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'')
           FROM @cols AS c
-         WHERE c.Code IN (SELECT n.Code FROM @gx AS x CROSS APPLY rpt.fn_ColumnsAddedLater(x.TableDefId) AS n);
+         WHERE c.Code IN (SELECT n.Code FROM @gx AS x JOIN @added AS n ON n.TableDefId = x.TableDefId);
         SET @lateJoin = N'';
         IF EXISTS (SELECT 1 FROM @late)
         BEGIN
@@ -5984,6 +6037,115 @@ SELECT ofr.PeriodKey, ofr.PeriodStart, ofr.PeriodEnd
   JOIN doc.Period AS ofr ON ofr.ProjectId = @ProjectId AND ofr.PeriodKey = @PeriodKey / 100 * 100 + mu.MonthNumber
  WHERE @YearLayoutKind = 3 AND @PeriodKind = 0 AND @SheetCopyId IS NULL
    AND mr.TableDefId = @TableDefId AND mr.RowKey = @RowKey AND mr.IsDeleted = 0;
+GO
+
+-- F309: the tables a stable view of a table reads: those of its code in all versions and, as in rpt.usp_GenerateStableViews (R-2), those a move gave
+-- another code, by the renames of the project (ProjectId 0: for every project) and as far as they lead. YearLayoutKind: the layout in a year template.
+-- A table filled once per query, on purpose, as rpt.fn_PermitColumnsNow. ⚠ A version where a new table took the old code has two tables here: the one
+-- that has the code goes first (IsNamed), for the view does not say which of them a row is of.
+CREATE OR ALTER FUNCTION rpt.fn_TablesOfName (@TemplateCode nvarchar(100), @SheetCode nvarchar(100), @TableCode nvarchar(100))
+RETURNS @table TABLE (ProjectId int NOT NULL, TemplateVersionId int NOT NULL, TableDefId int NOT NULL, TemplateVersion nvarchar(20) NOT NULL,
+                      SheetCode nvarchar(64) NOT NULL, TableCode nvarchar(64) NOT NULL, YearLayoutKind tinyint NULL, IsNamed bit NOT NULL,
+                      INDEX IX_TablesOfName UNIQUE CLUSTERED (ProjectId, TemplateVersionId, TableDefId))
+AS
+BEGIN
+    DECLARE @name TABLE (ProjectId int NOT NULL, SheetCode nvarchar(64) NOT NULL, TableCode nvarchar(64) NOT NULL, PRIMARY KEY (ProjectId, SheetCode, TableCode));
+    INSERT INTO @name (ProjectId, SheetCode, TableCode) VALUES (0, @SheetCode, @TableCode);
+
+    -- The renames that gave a table of this template another code, each both ways.
+    DECLARE @pair TABLE (ProjectId int NOT NULL, OneSheet nvarchar(64) NOT NULL, OneTable nvarchar(64) NOT NULL, OtherSheet nvarchar(64) NOT NULL,
+                         OtherTable nvarchar(64) NOT NULL);
+    IF EXISTS (SELECT 1 FROM cfg.ColumnRename)
+        INSERT INTO @pair (ProjectId, OneSheet, OneTable, OtherSheet, OtherTable)
+        SELECT DISTINCT o.ProjectId, y.OneSheet, y.OneTable, y.OtherSheet, y.OtherTable
+          FROM cfg.Template AS t
+          JOIN cfg.TemplateVersion AS vf ON vf.TemplateId = t.Id AND vf.[Status] IN (1, 2)
+          JOIN cfg.SheetDef AS sf ON sf.TemplateVersionId = vf.Id AND sf.IsDeleted = 0
+          JOIN cfg.TableDef AS tf ON tf.SheetDefId = sf.Id AND tf.IsDeleted = 0
+          JOIN cfg.ColumnDef AS cf ON cf.TableDefId = tf.Id
+          JOIN cfg.ColumnRename AS r ON r.FromColumnDefId = cf.Id
+          JOIN cfg.ColumnDef AS ct ON ct.Id = r.ToColumnDefId
+          JOIN cfg.TableDef AS tt ON tt.Id = ct.TableDefId AND tt.IsDeleted = 0
+          JOIN cfg.SheetDef AS st ON st.Id = tt.SheetDefId AND st.IsDeleted = 0
+          JOIN cfg.TemplateVersion AS vt ON vt.Id = st.TemplateVersionId AND vt.TemplateId = t.Id AND vt.[Status] IN (1, 2)
+         CROSS APPLY (SELECT 0 AS ProjectId WHERE r.IsLegacyGlobal = 1
+                      UNION ALL
+                      SELECT b.ProjectId FROM cfg.ColumnRenameProject AS b
+                       WHERE r.IsLegacyGlobal = 0 AND b.FromColumnDefId = r.FromColumnDefId AND b.ToColumnDefId = r.ToColumnDefId) AS o
+         CROSS APPLY (VALUES (sf.Code, tf.Code, st.Code, tt.Code), (st.Code, tt.Code, sf.Code, tf.Code)) AS y (OneSheet, OneTable, OtherSheet, OtherTable)
+         WHERE t.Code = @TemplateCode AND (sf.Code <> st.Code OR tf.Code <> tt.Code);
+    -- A project goes on from the names for everybody, with its own renames and with those.
+    DECLARE @found int = CASE WHEN EXISTS (SELECT 1 FROM @pair) THEN 1 ELSE 0 END;
+    WHILE @found > 0
+    BEGIN
+        INSERT INTO @name (ProjectId, SheetCode, TableCode)
+        SELECT DISTINCT w.ProjectId, q.OtherSheet, q.OtherTable
+          FROM (SELECT 0 AS ProjectId UNION SELECT x.ProjectId FROM @pair AS x) AS w
+          JOIN @name AS n ON n.ProjectId IN (0, w.ProjectId)
+          JOIN @pair AS q ON q.ProjectId IN (0, w.ProjectId) AND q.OneSheet = n.SheetCode AND q.OneTable = n.TableCode
+         WHERE NOT EXISTS (SELECT 1 FROM @name AS z WHERE z.ProjectId IN (0, w.ProjectId) AND z.SheetCode = q.OtherSheet AND z.TableCode = q.OtherTable);
+        SET @found = @@ROWCOUNT;
+    END
+
+    INSERT INTO @table (ProjectId, TemplateVersionId, TableDefId, TemplateVersion, SheetCode, TableCode, YearLayoutKind, IsNamed)
+    SELECT n.ProjectId, tv.Id, td.Id, tv.[Version], sd.Code, td.Code, CASE WHEN tv.Layout = 1 THEN td.LayoutKind END,
+           CASE WHEN n.SheetCode = @SheetCode AND n.TableCode = @TableCode THEN 1 ELSE 0 END
+      FROM @name AS n
+      JOIN cfg.Template AS t ON t.Code = @TemplateCode
+      JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.[Status] IN (1, 2)
+      JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = n.SheetCode AND sd.IsDeleted = 0
+      JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = n.TableCode AND td.IsDeleted = 0;
+    RETURN;
+END;
+GO
+-- F309: the two rules above for a reader that knows its table by codes, not by keys: a data set (17-rpt-datasets.sql). @TemplateVersion - that of the
+-- row, NULL when the row does not say it (then that of today).
+-- The end of the month of a row in a year sheet with its months in rows; no line: the row has no such month.
+CREATE OR ALTER FUNCTION rpt.fn_MonthOfRowByCode (
+    @ProjectId int, @TemplateCode nvarchar(100), @TemplateVersion nvarchar(20), @SheetCode nvarchar(100), @TableCode nvarchar(100),
+    @RowKey nvarchar(100), @SheetCopyOrdinal smallint, @PeriodKey int)
+RETURNS TABLE
+AS
+RETURN
+SELECT TOP (1) m.PeriodEnd
+  FROM doc.Project AS p
+  JOIN cfg.Template AS t ON t.Code = @TemplateCode
+  LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = p.Id AND pt.TemplateId = t.Id
+  JOIN rpt.fn_TablesOfName(@TemplateCode, @SheetCode, @TableCode) AS o
+    ON o.ProjectId IN (0, @ProjectId)
+   AND (o.TemplateVersion = @TemplateVersion OR (@TemplateVersion IS NULL AND o.TemplateVersionId = COALESCE(pt.CurrentTemplateVersionId, p.TemplateVersionId)))
+ CROSS APPLY rpt.fn_MonthOfRow(o.YearLayoutKind, p.PeriodKind, CASE WHEN @SheetCopyOrdinal > 1 THEN CAST(@SheetCopyOrdinal AS bigint) END, @ProjectId, o.TableDefId, @RowKey, @PeriodKey) AS m
+ WHERE p.Id = @ProjectId
+ ORDER BY o.IsNamed DESC, o.TableDefId;
+GO
+-- The permit a change of the row gave it by a day; no line: there is no change up to that day, the permit written in the row counts. The view has the
+-- column under every code it ever had, whatever the code of the table, so the code is looked for in all these tables: as the version of the row means
+-- it first, then that of today, then the others.
+-- The changes are found first and the names asked only for them (that is what the condition on s inside the apply is for): most rows have none.
+CREATE OR ALTER FUNCTION rpt.fn_PermitChangeByCode (
+    @ProjectId int, @DocumentId bigint, @TemplateCode nvarchar(100), @TemplateVersion nvarchar(20), @SheetCode nvarchar(100), @TableCode nvarchar(100),
+    @ColumnCode nvarchar(128), @RowKey nvarchar(100), @SheetCopyOrdinal smallint, @AsOf date)
+RETURNS TABLE
+AS
+RETURN
+SELECT TOP (1) s.RegistryEntryId
+  FROM doc.PermitSegment AS s
+ CROSS APPLY (SELECT TOP (1) nc.TableDefId, nc.Id AS ColumnDefId
+          FROM doc.Project AS p
+          JOIN cfg.Template AS t ON t.Code = @TemplateCode
+          LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = p.Id AND pt.TemplateId = t.Id
+         CROSS APPLY (SELECT COALESCE(pt.CurrentTemplateVersionId, p.TemplateVersionId) AS VersionId) AS n
+          JOIN rpt.fn_TablesOfName(@TemplateCode, @SheetCode, @TableCode) AS o ON o.ProjectId IN (0, @ProjectId)
+          JOIN cfg.ColumnDef AS pc ON pc.TableDefId = o.TableDefId AND pc.Code = @ColumnCode AND pc.DataType = 5 AND pc.IsDeleted = 0
+         CROSS APPLY rpt.fn_TableNow(n.VersionId, o.TemplateVersionId, o.TableDefId, o.SheetCode, o.TableCode) AS nt
+         CROSS APPLY rpt.fn_PermitColumnNow(p.Id, o.TableDefId, nt.TableDefId, pc.Id, pc.Code) AS nc
+         WHERE p.Id = @ProjectId AND s.ColumnDefId IS NOT NULL
+         ORDER BY CASE WHEN o.TemplateVersion = @TemplateVersion THEN 0 WHEN o.TemplateVersionId = n.VersionId THEN 1 WHEN nc.Id IS NOT NULL THEN 2 ELSE 3 END,
+                  o.IsNamed DESC, o.TemplateVersionId DESC, o.TableDefId) AS o
+  LEFT JOIN doc.DocumentSheet AS ds ON ds.Id = s.SheetCopyId
+ WHERE s.DocumentId = @DocumentId AND s.RowKey = @RowKey AND s.TableDefId = o.TableDefId AND s.ColumnDefId = o.ColumnDefId
+   AND s.ValidFrom <= @AsOf AND COALESCE(ds.CopyOrdinal, 1) = @SheetCopyOrdinal
+ ORDER BY s.ValidFrom DESC;
 GO
 
 -- F171: the permit a result of a row belongs to: the one in force on the last day of the period, by the rule of rpt.v_DocumentNumbersByPermit for a

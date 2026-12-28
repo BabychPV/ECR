@@ -153,7 +153,7 @@ document key or an action…». Без запиту палітра показу�
 
 - **Вибір періоду**: **‹** / **›** — сусідні періоди, клік по назві
   («September 2026») відкриває сітку місяців року зі значком стану кожного
-  (Open, Grace period, Not open yet, Closed — назва в підказці); період можна
+  (Open, Grace period, Not open yet, Locked — назва в підказці); період можна
   й набрати цифрами `РРРРММ`. Поруч — «Open · closes in N days · дата».
   Покроково — `quick/02-documents.md`, розділ 2.1.
 - Кнопка **«New document»** — лише за наявності права `Document.Create`
@@ -404,7 +404,7 @@ is closed until it is reopened.» Щоб знову редагувати — п�
 
 ⚠ **Подання блокується:** аркуш, у якому є таблиця з прив'язаною методикою (або таблиця, від
 якої залежать її формули), не подається, поки результати застарілі — відповідь «The sheet
-cannot be submitted: its results are out of date … Month to recalculate: 2026-03. Press
+cannot be submitted: its results are out of date … Period to recalculate: 2026-03. Press
 Recalculate, wait until it ends, then submit again.» (`ECR-SUB-4221`). Аркуші без методики
 цим не блокуються. **Затвердження** застарілість окремо не перевіряє, тож погоджувач
 звіряє банер сам (`role-guide.md`, розділ 2.3). Бейдж і фільтр у «Documents» (RC10) лише

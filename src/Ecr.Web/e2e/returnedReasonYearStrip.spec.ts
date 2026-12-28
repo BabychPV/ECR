@@ -143,9 +143,13 @@ async function cutHeaders(page: Page): Promise<string[]> {
         const line = parseFloat(getComputedStyle(part).lineHeight);
         const overhang = Math.max(0, (text.height - (Number.isFinite(line) ? line : text.height)) / 2) + 0.75;
         for (let box: HTMLElement | null = part; box !== null; box = box === cell ? null : box.parentElement) {
-          if (box !== cell && getComputedStyle(box).overflow === 'visible') continue;
+          // Each side by its own: a box with `clip visible` cuts at the sides only.
+          const style = getComputedStyle(box);
+          const cutsAcross = box === cell || style.overflowX !== 'visible';
+          const cutsDown = box === cell || style.overflowY !== 'visible';
           const edge = box.getBoundingClientRect();
-          if (text.top < edge.top - overhang || text.bottom > edge.bottom + overhang || text.left < edge.left - 0.75 || text.right > edge.right + 0.75) {
+          if ((cutsDown && (text.top < edge.top - overhang || text.bottom > edge.bottom + overhang))
+            || (cutsAcross && (text.left < edge.left - 0.75 || text.right > edge.right + 0.75))) {
             found.push(`${who}: the ${what} is cut by ${box.className.slice(0, 40)}`);
           }
         }

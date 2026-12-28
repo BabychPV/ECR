@@ -25,7 +25,6 @@ told|src/Ecr.Application/Templates/PublishChecks.cs|Take(UnitConflictSample)|1|d
 told|src/Ecr.Infrastructure/Jobs/MigrateDocumentVersionJob.cs|break at JobProgressMessageCodec.MaxEncodedLength|1|the message gives the number of all columns and says where the full list is
 told|src/Ecr.Application/Calculations/ApprovedBindingNumbers.cs|Take(Examples)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Calculations/BindingOverview.cs|Take(MaxNames)|2|codes named in a line of the summary; the full counts stand next to them and the page says "and N more"
-bounded|src/Ecr.Application/Documents/CalculationYear/CalculationYearViewBuilder.cs|loop<12|1|months of one year
 told|src/Ecr.Application/Documents/Waiting/WaitingIssues.cs|Take(ShownValues)|1|the answer has the total; the screen says "The first 100 of 250" and that a decision is about all of them
 told|src/Ecr.Application/Templates/MixedUnitFormulas.cs|Take(TemplateConnectionPlan.MaxNames)|1|formulas named in a line; the line has their full number and the page says "and N more"
 told|src/Ecr.Application/Templates/TemplateConnectionPlan.cs|Take(MaxNames)|1|columns named in a line; the line has their full number and the page says "and N more"
@@ -186,6 +185,7 @@ told|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(8)|1|names of t
 bounded|src/Ecr.Infrastructure/Persistence/CalculationResultStore.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order of the locks
 bounded|src/Ecr.Infrastructure/Persistence/DocumentSheetCopyStore.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order of the locks
 bounded|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(9223372036854775807)|1|the largest number there is: it cuts nothing, it only keeps the month before its results
+bounded|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(2147483647)|1|the largest int: cuts nothing, it only keeps the count to the one table
 told|src/Ecr.Infrastructure/Persistence/Sql/17-rpt-datasets.sql|TOP(500)|1|value counts of a preview; the procedure is a preview only
 told|src/Ecr.Infrastructure/Persistence/ThingNameStore.cs|Take(MessageNames.MaxListed)|2|names for a list that was made with this limit; the number of the rest is named
 told|src/Ecr.Infrastructure/Persistence/TemplateVersionStore.cs|Take(MaxDuplicateDocuments)|2|examples in a refusal; the whole step is refused

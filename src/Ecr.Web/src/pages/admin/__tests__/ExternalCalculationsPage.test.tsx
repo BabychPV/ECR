@@ -234,6 +234,8 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     const cell = await within(rows).findByText('ROW-1');
     const tr = cell.closest('tr')!;
     expect(tr.querySelectorAll('[data-output]').length).toBe(2);
+    // F310: a unit is named by the catalogue, as on every page. Mutation: `displayUnit` without the units.
+    await waitFor(() => expect(tr.querySelector('[data-output="POWER"]')?.textContent).toMatch(/1[.,]5 kW as named$/));
     expect(within(rows).getByTestId('extcalc-rows-datasets').getAttribute('href')).toBe(`/admin/report-datasets?calcSubject=${Subject.code}`);
   });
 

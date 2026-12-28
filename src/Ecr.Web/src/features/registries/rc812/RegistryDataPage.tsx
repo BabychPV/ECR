@@ -6,6 +6,7 @@ import { Link, useParams } from 'react-router-dom';
 import { EcrApiError } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import { isExternalRegistry, isGasCompositionRegistryCode } from '@/features/registries/externalRegistry';
+import { unitTextsOf } from '@/features/grid/pastedIdentifier';
 import { useSaveWithReaders } from '@/features/registries/readers/useSaveWithReaders';
 import { useSystemRegistryCodes } from '@/features/registries/systemRegistryCodes';
 import { RegistryExportButton } from '@/features/registries/export/RegistryExportButton';
@@ -15,6 +16,7 @@ import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { joinedError } from '@/shared/ui/failedRead';
 import { Banner } from '@/shared/ui/Banner';
 import { listPartText, type ListPart } from '@/shared/ui/listPart';
 import { showApiError } from '@/shared/ui/notify';
@@ -255,7 +257,9 @@ export function RegistryDataPage(): JSX.Element {
         else if ('part' in hit) cuts.push({ text: cell.text.trim(), part: hit.part });
         else onEdit(rowKey, field.code, hit.id, hit.display);
       } else if (field.dataType === 'Unit') {
-        const unit = units.data?.find((u) => u.code.toLowerCase() === cell.text.toLowerCase());
+        // The same reading as in a document: `Mg` is not taken for `mg`, nor one of two units that differ in case alone.
+        const found = units.data === undefined ? [] : unitTextsOf(units.data).find(cell.text.trim());
+        const unit = found.length === 1 ? units.data?.find((u) => u.id === found[0]) : undefined;
         if (unit === undefined) misses += 1;
         else onEdit(rowKey, field.code, String(unit.id), unit.code);
       } else if (field.dataType === 'Bool') {
@@ -489,7 +493,7 @@ export function RegistryDataPage(): JSX.Element {
 
           <AsyncBoundary
             isPending={definition.isPending || rows.isPending}
-            error={systemCodes.error ?? definition.error ?? rows.error}
+            error={joinedError(systemCodes, definition, rows)}
             data={gridRows}
             isEmpty={(data) => data.length === 0}
             emptyTitle={debouncedSearch !== '' ? t('registries.searchNoMatches') : t('registries.data.emptyTitle')}
@@ -503,9 +507,10 @@ export function RegistryDataPage(): JSX.Element {
             }
             skeleton="table"
             // ⛔ Description refusal: it is exactly the description that must be retried — otherwise "retry" is dead.
-            onRetry={() =>
-              void (systemCodes.error !== null ? systemCodes.refetch() : definition.error !== null ? definition.refetch() : rows.refetch())
-            }
+            onRetry={() => {
+              const failed = [systemCodes, definition, rows].filter((read) => read.error !== null);
+              for (const read of failed) void read.refetch();
+            }}
           >
             {() => (
               <>

@@ -576,41 +576,45 @@ internal sealed partial class StaleResultsMapCache(
         var log = logger;
         var max = maxDocuments;
 
-        _ = Task.Run(async () =>
+        // Without the execution context of the reader: neither its trace nor its other AsyncLocal values belong to the refresh.
+        using (ExecutionContext.SuppressFlow())
         {
-            try
+            _ = Task.Run(async () =>
             {
-                await using var scope = factory.CreateAsyncScope();
-                var backgroundDb = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
-                var loader = new StaleResultsMapCache(backgroundDb, null, null, null, log, max);
-                var runs = await loader.LoadRunsAsync(periodKey, CancellationToken.None).ConfigureAwait(false);
-                var (map, byUser) = await loader
-                    .LoadSnapshotAsync(authors, periodKey, CancellationToken.None).ConfigureAwait(false);
-
-                // Не затирати запис новішої епохи, що встиг покласти синхронний читач. Запис із новішим номером
-                // позначок затирається безпечно: його номер лишається старим, наступний читач полікує дельту.
-                var entry = new Entry(map, byUser, epochValue, fingerprint, time.UtcNow + Ttl, window, dirtySeq, runs);
-                if (!(memory.TryGetValue(key, out Entry? current) && current is not null && current.Epoch > epochValue))
+                try
                 {
-                    memory.Set(key, entry, Ttl + window);
-                }
+                    await using var scope = factory.CreateAsyncScope();
+                    var backgroundDb = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
+                    var loader = new StaleResultsMapCache(backgroundDb, null, null, null, log, max);
+                    var runs = await loader.LoadRunsAsync(periodKey, CancellationToken.None).ConfigureAwait(false);
+                    var (map, byUser) = await loader
+                        .LoadSnapshotAsync(authors, periodKey, CancellationToken.None).ConfigureAwait(false);
 
-                mine.TrySetResult(entry);
-            }
-            catch (Exception ex)
-            {
-                mine.TrySetException(ex);
-                _ = mine.Task.Exception;
-                if (log is not null)
-                {
-                    LogRefreshFailed(log, ex, periodKey);
+                    // Не затирати запис новішої епохи, що встиг покласти синхронний читач. Запис із новішим номером
+                    // позначок затирається безпечно: його номер лишається старим, наступний читач полікує дельту.
+                    var entry = new Entry(map, byUser, epochValue, fingerprint, time.UtcNow + Ttl, window, dirtySeq, runs);
+                    if (!(memory.TryGetValue(key, out Entry? current) && current is not null && current.Epoch > epochValue))
+                    {
+                        memory.Set(key, entry, Ttl + window);
+                    }
+
+                    mine.TrySetResult(entry);
                 }
-            }
-            finally
-            {
-                inFlight.TryRemove(flightKey, out _);
-            }
-        });
+                catch (Exception ex)
+                {
+                    mine.TrySetException(ex);
+                    _ = mine.Task.Exception;
+                    if (log is not null)
+                    {
+                        LogRefreshFailed(log, ex, periodKey);
+                    }
+                }
+                finally
+                {
+                    inFlight.TryRemove(flightKey, out _);
+                }
+            });
+        }
     }
 
     [LoggerMessage(

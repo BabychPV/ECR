@@ -835,6 +835,7 @@ public sealed partial class DocumentCellsByPermitViewTests(SqlServerFixture sql)
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;   // the plan of the long views is made on a busy machine for more than thirty seconds
         command.CommandText = text;
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())

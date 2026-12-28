@@ -22,9 +22,17 @@ public sealed class ListSourceEntitiesResponseShapeTests
         "kind", "ownerEntityId",
         // PI-FLOW-C2 (AC-8): атрибут бізнес-ключа — назва атрибута PI, не секрет; потрібен вкладці Entities.
         "keyAttribute",
+        // F294: the gap is older than the look-back; where the entity writes (names only with the right to see them).
+        "gapOverDays", "target",
+        // F294: two yes/no words about that gap: a mass deletion waits for a person; the schedule is off.
+        "removalBlocked", "scheduleOff",
     ];
 
-    private static readonly string[] AllowedLastRun = ["finishedAt", "status", "pointsRetrieved"];
+    // F294: the reason of a failed read is the one the run details give under the same right (an envelope of the run log, without
+    // the text of the transport - `CollectionRunnerRefusalEventSqlTests`).
+    private static readonly string[] AllowedLastRun = ["finishedAt", "status", "pointsRetrieved", "errorMessage"];
+
+    private static readonly string[] AllowedTarget = ["kind", "id", "code", "nameL10n", "methodologyId", "methodologyCode"];
 
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
@@ -39,6 +47,10 @@ public sealed class ListSourceEntitiesResponseShapeTests
         var runNames = typeof(CollectionRunStatus).GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Select(p => JsonNamingPolicy.CamelCase.ConvertName(p.Name));
         Assert.Equal(AllowedLastRun.Order(StringComparer.Ordinal), runNames.Order(StringComparer.Ordinal));
+
+        var targetNames = typeof(SourceEntityTarget).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(p => JsonNamingPolicy.CamelCase.ConvertName(p.Name));
+        Assert.Equal(AllowedTarget.Order(StringComparer.Ordinal), targetNames.Order(StringComparer.Ordinal));
     }
 
     [Fact]

@@ -15,6 +15,7 @@ import type {
 import { dataTypeLabel } from '@/features/templates/enumLabels';
 import { localized } from '@/shared/i18n/localized';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { LocalizedInput, hasAnyText, type LocalizedValue } from '@/shared/ui/LocalizedInput';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { problemText } from '@/shared/ui/problemText';
@@ -187,16 +188,16 @@ function ExistingEntry({
     gcTime: 0,
   });
 
-  if (detail.error !== null) {
-    return <ErrorAlert error={detail.error} onRetry={() => void detail.refetch()} />;
-  }
+  const { lost, notice } = keptRead(detail);
+  if (lost !== null) return lost;
 
-  if (detail.isPending) {
+  if (detail.data === undefined) {
     return <Skeleton height={160} radius="sm" data-registry-entry="pending" />;
   }
 
   return (
     <>
+      {notice}
       {/* D01: the parent as it is now, not the one of the list the dialog was opened from: the save writes it. */}
       <EntryForm
         registry={registry}

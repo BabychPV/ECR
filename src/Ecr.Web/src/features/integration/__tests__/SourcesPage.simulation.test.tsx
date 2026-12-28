@@ -86,7 +86,13 @@ function show(): void {
 }
 
 async function openEntities(): Promise<void> {
-  fireEvent.click(await screen.findByRole('tab', { name: '⟦sources.tabEntities⟧' }));
+  fireEvent.click(
+    await waitFor(() => {
+      const setup = document.querySelector<HTMLElement>('[data-columns="setup"]');
+      expect(setup).not.toBeNull();
+      return setup as HTMLElement;
+    }),
+  );
   await waitFor(() => expect(document.querySelector('[data-entity-row="FLARE-1"]')).not.toBeNull());
 }
 

@@ -1,7 +1,11 @@
 using Ecr.Application.Ports;
 using Ecr.Application.Projects.Archive;
 using Ecr.Application.Projects.Rollover;
+using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using NSubstitute;
@@ -409,5 +413,84 @@ public sealed class ArchiveReadinessMailNotifierTests
 
             return Task.CompletedTask;
         }
+    }
+
+    /// <summary>F314: the period is named by the kind of the project, in the language of the reader.</summary>
+    [Theory]
+    [Trait("Finding", "F314")]
+    [InlineData(PeriodKind.Monthly, "February 2026")]
+    [InlineData(PeriodKind.Quarterly, "Q2 2026")]
+    [InlineData(PeriodKind.Custom, "Period 2 of 2026")]
+    public async Task The_mail_names_a_period_by_the_kind_of_the_project(PeriodKind kind, string expected)
+    {
+        _catalog.Add("en", "periods.monthOf", "{month} {year}").Add("en", "periods.month.2", "February")
+            .Add("en", "periods.quarterOf", "Q{quarter} {year}").Add("en", "periods.customOf", "Period {sequence} of {year}");
+
+        await Notifier().NotReadyAsync(
+            ProjectId, "P", Readiness([Sheet(0, periodKey: 202602)]) with { PeriodKind = kind }, CancellationToken.None);
+
+        Assert.Contains($"- DOC-1 / F1 ({expected}): returned", Assert.Single(_queued).Body, StringComparison.Ordinal);
+    }
+
+    /// <summary>M6: each person is told of the sheets that person sees on the page, and of their number.</summary>
+    [Fact]
+    [Trait("Finding", "M6")]
+    public async Task Without_an_owner_each_person_is_told_of_the_sheets_that_person_sees()
+    {
+        const int Manager = 11;
+        const int WithoutSheet = 12;
+        const int WithoutDocument = 13;
+        foreach (var user in new[] { Manager, WithoutSheet, WithoutDocument })
+        {
+            _mailboxes.MailboxesAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.Contains(user)), Arg.Any<CancellationToken>())
+                .Returns(call => call.ArgAt<IReadOnlyCollection<int>>(0).Select(id => new SheetMailbox(id, $"u{id}@example.test", "en")).ToList());
+        }
+
+        _projects.OwnerAsync(ProjectId, Arg.Any<CancellationToken>()).Returns((int?)null);
+        _projects.RolesWithPermissionAsync(ProjectRolloverRecipientResolver.ManagePermission, Arg.Any<CancellationToken>()).Returns([40]);
+        _projects.RoleHoldersAsync(Arg.Any<IReadOnlyCollection<int>>(), ProjectId, Arg.Any<CancellationToken>())
+            .Returns([Manager, WithoutSheet, WithoutDocument]);
+        var access = Substitute.For<IAccessDecisionService>();
+        access.BuildProfileAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var profile = new AccessBuilder { UserId = call.Arg<int>() }.Grant(ResourceKind.Project, ProjectId, GrantLevel.Manage);
+                return (call.Arg<int>() == WithoutSheet ? profile.Deny(ResourceKind.Sheet, 902) : profile).Build();
+            });
+        access.CanReadDocumentsAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyCollection<long>>().ToDictionary(
+                id => id,
+                id => call.Arg<AccessProfile>().UserId == WithoutDocument && id == 1 ? EditDecision.Deny(EditDenyReason.NoGrant) : EditDecision.Allow()));
+        access.ReadScopesAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyCollection<long>>().ToDictionary(
+                id => id, _ => DocumentReadScope.For(call.Arg<AccessProfile>(), ProjectId, TwoSheets())));
+        var notifier = new ArchiveReadinessMailNotifier(
+            new ProjectRolloverRecipientResolver(_projects, access), _projects, _mailboxes, _catalog, _outbox, _notices, _clock);
+
+        await notifier.NotReadyAsync(
+            ProjectId, "P", Readiness([Sheet(0, 1, 100), Sheet(0, 2, 200) with { SheetCode = "F2" }]), CancellationToken.None);
+
+        string BodyOf(int user) => Assert.Single(_queued, q => q.To!.Split(',').Contains($"u{user}@example.test")).Body;
+        Assert.Contains("Sheets (2):\n- DOC-1 / F1 (202601)", BodyOf(Manager), StringComparison.Ordinal);
+        Assert.Contains("- DOC-2 / F2 (202601)", BodyOf(Manager), StringComparison.Ordinal);
+        Assert.Contains("Sheets (1):\n- DOC-1 / F1 (202601)", BodyOf(WithoutSheet), StringComparison.Ordinal);
+        Assert.DoesNotContain("F2", BodyOf(WithoutSheet), StringComparison.Ordinal);
+        Assert.Contains("Sheets (1):\n- DOC-2 / F2 (202601)", BodyOf(WithoutDocument), StringComparison.Ordinal);
+        Assert.DoesNotContain("DOC-1", BodyOf(WithoutDocument), StringComparison.Ordinal);
+        Assert.Single(_notices.Rows);
+    }
+
+    private static TemplateVersionSnapshot TwoSheets()
+    {
+        static SheetDef Of(string code, int id)
+        {
+            var sheet = new SheetDef(1, EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = code }), id);
+            typeof(Entity<int>).GetProperty("Id")!.SetValue(sheet, id);
+            return sheet;
+        }
+
+        return new TemplateVersionSnapshot(
+            1, PresentationRevision: 1, Sheets: [Of("F1", 901), Of("F2", 902)],
+            ColumnsById: new Dictionary<int, ColumnDef>(), RowsByKey: new Dictionary<(int, string), RowDef>());
     }
 }

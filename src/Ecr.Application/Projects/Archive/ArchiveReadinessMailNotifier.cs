@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Application.Projects.Rollover;
 using Ecr.Domain.Abstractions;
@@ -172,50 +173,90 @@ public sealed class ArchiveReadinessMailNotifier(
 
         // ⚠ Подані-непогоджені — першими: їх закриває погоджувач однією дією.
         var sheets = readiness.SubmittedNotApproved.Concat(readiness.Returned).ToList();
-        var listed = sheets.Take(ProjectArchiving.MaxListedSheets).ToList();
         var blockers = readiness.Blockers(ArchiveMode.Automatic);
-
-        var queued = await EnqueueAsync(
-            NotReadyEventCode, NotReadySubjectKey, NotReadyBodyKey, projectId,
-            strings =>
-            {
-                string Text(string key) => strings.GetValueOrDefault(key, key);
-                var lines = listed.Select(s => Text(SheetLineKey)
-                    .Replace("{document}", s.DocumentName, StringComparison.Ordinal)
-                    .Replace("{sheet}", SheetLabel(s), StringComparison.Ordinal)
-                    .Replace("{period}", s.PeriodKey.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
-                    .Replace(
-                        "{status}",
-                        Text(s.IsSubmittedNotApproved ? StatusSubmittedKey : StatusReturnedKey),
-                        StringComparison.Ordinal)
-                    .Replace("{link}", mailboxes.SheetLink(s.DocumentId, new PeriodKey(s.PeriodKey), s.SheetCode), StringComparison.Ordinal));
-                var more = sheets.Count - listed.Count;
-
-                // ⚠ Шаблон — один рядок; переноси навколо переліку (лист — простий текст) додає код.
-                var list = "\n" + string.Join('\n', lines);
-                if (more > 0)
-                {
-                    list += '\n' + Text(MoreSheetsKey).Replace("{count}", Count(more), StringComparison.Ordinal);
-                }
-
-                list += "\n";
-
-                return new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["code"] = projectCode,
-                    ["reasons"] = string.Join("; ", blockers.Select(b => Text(ReasonKey(b)))),
-                    ["count"] = Count(sheets.Count),
-                    ["sheets"] = list,
-                    ["link"] = projects.ProjectLink(projectId),
-                };
-            },
-            ct).ConfigureAwait(false);
+        var recipients = await resolver.ResolveOwnerOrManagersAsync(projectId, ct).ConfigureAwait(false);
+        var queued = 0;
+        foreach (var (users, seen) in await BySheetsSeenAsync(recipients, sheets, ct).ConfigureAwait(false))
+        {
+            queued += await ProjectMailQueue
+                .EnqueueAsync(
+                    mailboxes, catalog, outbox, NotReadyEventCode, NotReadySubjectKey, NotReadyBodyKey, users,
+                    texts => NotReadyArgs(texts, projectId, projectCode, readiness, blockers, seen), ct)
+                .ConfigureAwait(false);
+        }
 
         // ⚠ Адресата з поштою немає — відбиток не пишеться: щойно пошту вкажуть, лист піде наступним прогоном.
         if (queued > 0)
         {
             await notices.SaveAsync(projectId, ArchiveNoticeKind.NotReady, new ArchiveNotice(hash, now), ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// People with the same list of sheets get one mail. The mail follows the visibility rule of the page: a person is told of the sheets that
+    /// person sees, and their number is the number of these. The owner named in the project is told of all of them, as of the project itself.
+    /// </summary>
+    private async Task<IReadOnlyList<(List<int> Users, IReadOnlyList<SheetPeriodStatus> Sheets)>> BySheetsSeenAsync(
+        ProjectRolloverRecipients recipients, IReadOnlyList<SheetPeriodStatus> sheets, CancellationToken ct)
+    {
+        var users = recipients.Users.Where(u => u.Email).Select(u => u.UserId).ToList();
+        if (recipients.Source == ProjectRolloverRecipientSource.Owner)
+        {
+            return [(users, sheets)];
+        }
+
+        var groups = new List<(List<int> Users, IReadOnlyList<SheetPeriodStatus> Sheets)>();
+        foreach (var user in users)
+        {
+            var seen = await resolver.SheetsSeenAsync(user, sheets, ct).ConfigureAwait(false);
+            var same = groups.FindIndex(g => g.Sheets.SequenceEqual(seen));
+            if (same < 0)
+            {
+                groups.Add(([user], seen));
+            }
+            else
+            {
+                groups[same].Users.Add(user);
+            }
+        }
+
+        return groups;
+    }
+
+    private Dictionary<string, string> NotReadyArgs(
+        UiStringCatalog texts, int projectId, string projectCode, ArchiveReadiness readiness, IReadOnlyList<ArchiveBlocker> blockers,
+        IReadOnlyList<SheetPeriodStatus> sheets)
+    {
+        string Text(string key) => texts.Strings.GetValueOrDefault(key, key);
+        var listed = sheets.Take(ProjectArchiving.MaxListedSheets).ToList();
+        var lines = listed.Select(s => Text(SheetLineKey)
+            .Replace("{document}", s.DocumentName, StringComparison.Ordinal)
+            .Replace("{sheet}", SheetLabel(s), StringComparison.Ordinal)
+            .Replace("{period}", PeriodName(texts, readiness, s.PeriodKey), StringComparison.Ordinal)
+            .Replace(
+                "{status}",
+                Text(s.IsSubmittedNotApproved ? StatusSubmittedKey : StatusReturnedKey),
+                StringComparison.Ordinal)
+            .Replace("{link}", mailboxes.SheetLink(s.DocumentId, new PeriodKey(s.PeriodKey), s.SheetCode), StringComparison.Ordinal));
+        var more = sheets.Count - listed.Count;
+
+        // ⚠ Шаблон — один рядок; переноси навколо переліку (лист — простий текст) додає код.
+        var list = "\n" + string.Join('\n', lines);
+        if (more > 0)
+        {
+            list += '\n' + Text(MoreSheetsKey).Replace("{count}", Count(more), StringComparison.Ordinal);
+        }
+
+        list += "\n";
+
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["code"] = projectCode,
+            ["reasons"] = string.Join("; ", blockers.Select(b => Text(ReasonKey(b)))),
+            ["count"] = Count(sheets.Count),
+            ["sheets"] = list,
+            ["link"] = projects.ProjectLink(projectId),
+        };
     }
 
     /// <inheritdoc />
@@ -312,6 +353,12 @@ public sealed class ArchiveReadinessMailNotifier(
 
     private static string Count(int value) => value.ToString(CultureInfo.InvariantCulture);
 
+    private static string PeriodName(UiStringCatalog texts, ArchiveReadiness readiness, int periodKey)
+    {
+        var key = periodKey.ToString(CultureInfo.InvariantCulture);
+        return UiStringResolver.PeriodName(texts, readiness.PeriodKind.ToString(), key) ?? key;
+    }
+
     private static string SheetLabel(SheetPeriodStatus sheet)
         => sheet.CopyOrdinal > 1
             ? string.Create(CultureInfo.InvariantCulture, $"{sheet.SheetCode} #{sheet.CopyOrdinal}")
@@ -319,7 +366,7 @@ public sealed class ArchiveReadinessMailNotifier(
 
     private async Task<int> EnqueueAsync(
         string eventCode, string subjectKey, string bodyKey, int projectId,
-        Func<IReadOnlyDictionary<string, string>, Dictionary<string, string>> args, CancellationToken ct)
+        Func<UiStringCatalog, Dictionary<string, string>> args, CancellationToken ct)
     {
         var recipients = await resolver.ResolveOwnerOrManagersAsync(projectId, ct).ConfigureAwait(false);
         var mailUsers = recipients.Users.Where(u => u.Email).Select(u => u.UserId).ToList();

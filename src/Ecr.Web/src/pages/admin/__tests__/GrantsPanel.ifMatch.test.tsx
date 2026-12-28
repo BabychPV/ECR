@@ -7,6 +7,7 @@ import { loadCatalog } from '@/shared/i18n';
 import { GrantsPanel } from '@/pages/admin/GrantsPanel';
 import type { ResourceGrantDto, RoleView } from '@/api/types';
 import { withTestDefaults } from '@/test/render';
+import { formatTime } from '@/shared/format';
 
 /**
  * Role grants: the set version — `ETag` on `GET`, `If-Match` on `PUT`.
@@ -51,6 +52,7 @@ const Strings: Record<string, string> = {
   'common.save': 'Save',
   'common.cancel': 'Cancel',
   'common.loading': 'Loading',
+  'common.notReadAgain': 'Not read again, as of {time}',
 };
 
 const Roles: RoleView[] = [
@@ -71,6 +73,7 @@ interface Put {
 let server: { grants: ResourceGrantDto[]; version: number };
 let puts: Put[];
 let grantGets: number;
+let readsFail: boolean;
 
 function tag(): string {
   return `"v${server.version}"`;
@@ -111,6 +114,7 @@ beforeEach(() => {
   server = { grants: [], version: 1 };
   puts = [];
   grantGets = 0;
+  readsFail = false;
 
   vi.stubGlobal(
     'fetch',
@@ -121,6 +125,7 @@ beforeEach(() => {
       if (url.includes('/roles/10/grants')) {
         if (init?.method === 'PUT') return put(init);
         grantGets += 1;
+        if (readsFail) return json({ title: 'Down', status: 503, errorCode: 'ECR-SYS-0503', correlationId: `c${String(grantGets)}` }, { status: 503 });
         return json(server.grants, { headers: { ETag: tag() } });
       }
       if (url.includes('/api/v1/security/projects')) return json(GrantableProjects);
@@ -232,6 +237,30 @@ describe('GrantsPanel: If-Match на заміні грантів ролі', () =
     await screen.findByText('Someone else changed these grants');
     expect(puts[0]).toMatchObject({ ifMatch: '"v1"', status: 409 });
     expect(server.grants).toEqual([expect.objectContaining({ resourceId: 41, level: 'Manage' })]);
+  });
+
+  it('F322: a failed re-read keeps the draft and says since when the set is; saving it over a newer set is refused, not written', async () => {
+    const client = await renderPanel();
+    await choose('Role', 'Auditor');
+    await screen.findByText('Empty');
+    await addProject(1, 'Bravo field (PRJ-B)');
+    const readAt = client.getQueryState(['grants', 10])?.dataUpdatedAt ?? 0;
+
+    const others: ResourceGrantDto[] = [{ resourceKind: 'Project', resourceId: 41, level: 'Manage', isDeny: false, resourceName: 'PRJ-A' }];
+    someoneElseSaves(others);
+    readsFail = true;
+    await client.invalidateQueries({ queryKey: ['grants', 10] });
+
+    await screen.findByText(`Not read again, as of ${formatTime(new Date(readAt))}`);
+    expect(screen.getByText('PRJ-B')).not.toBeNull();
+    expect(screen.getByTestId('grants-unsaved')).not.toBeNull();
+
+    readsFail = false;
+    save();
+    await screen.findByText('Someone else changed these grants');
+    expect(puts).toEqual([expect.objectContaining({ ifMatch: '"v1"', status: 409 })]);
+    expect(server.grants).toEqual(others);
+    expect(screen.getByText('PRJ-B')).not.toBeNull();
   });
 
   it('409 → «Discard changes» показує набір, який тепер на сервері', async () => {

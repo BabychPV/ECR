@@ -1,8 +1,10 @@
-import type { JSX } from 'react';
+import { useMemo, type JSX } from 'react';
 import { Group, Text, UnstyledButton } from '@mantine/core';
 import { useDocumentListSummary } from '@/features/documents/api';
 import { type DocumentStateFilter } from '@/features/documents/documentListApi';
-import { formatNumber, formatPeriodKey } from '@/shared/format';
+import { periodNameOf, type PeriodName } from '@/features/documents/documentPeriod';
+import { useProjectsPeriodName } from '@/features/projects/projectPeriodName';
+import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { Hint } from '@/shared/ui/Hint';
 import { FilterInline } from '@/shared/ui/FilterBar';
@@ -66,9 +68,14 @@ interface Counter {
  * ✎ UAT-p3 №3: the caption of the counters scope — year ("Year 2026") or month ("March 2026") and projects (chosen or all
  * visible). The year takes precedence — by the same rule as the `useDocumentListSummary` query.
  */
-export function summaryScopeLabel(periodKey: number | null, year: number | null, projectId: number | null): string {
+export function summaryScopeLabel(
+  periodKey: number | null,
+  year: number | null,
+  projectId: number | null,
+  periodName: PeriodName = periodNameOf,
+): string {
   const period =
-    year !== null ? t('documents.summaryScopeYear', { year: String(year) }) : formatPeriodKey(periodKey ?? 0) || String(periodKey);
+    year !== null ? t('documents.summaryScopeYear', { year: String(year) }) : periodName(periodKey ?? 0);
   const projects = projectId === null ? t('documents.summaryScopeAllProjects') : t('documents.summaryScopeOneProject');
 
   return t('documents.summaryScope', { period, projects });
@@ -81,7 +88,10 @@ export function DocumentListSummaryStrip({
 }: DocumentListSummaryStripProps): JSX.Element | null {
   // ⛔ Y7-02: counters for the same project as the list under the strip.
   // ✎ Period clarity: under "All months" — by year, by the same rule as the state filter by year.
-  const summary = useDocumentListSummary(periodKey, undefined, filters.projectId ?? null, year);
+  const projectId = filters.projectId ?? null;
+  const summary = useDocumentListSummary(periodKey, undefined, projectId, year);
+  const counted = useMemo(() => (projectId === null ? null : [projectId]), [projectId]);
+  const periodName = useProjectsPeriodName(counted, periodKey !== null && year === null);
 
   if ((periodKey === null && year === null) || summary.data === undefined) {
     return null;
@@ -168,7 +178,7 @@ export function DocumentListSummaryStrip({
     >
       {/* ✎ UAT-p3 №3: for which period and which projects it was counted — otherwise the numbers "contradict" the campaign overview. */}
       <Text span size="xs" c="dimmed" data-summary-scope="">
-        {summaryScopeLabel(periodKey, year, filters.projectId ?? null)}
+        {summaryScopeLabel(periodKey, year, projectId, periodName)}
       </Text>
       {counters.map((counter) => {
         const pressed = counter.state !== null && counter.state === active;

@@ -16989,6 +16989,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/permit-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Permits that documents use and nothing follows, ended or ending within 30 days, the most urgent first. Rights: `Registry.View`
+         *     and `Registry.EditData` (or a grant to write the type); only documents that the caller sees count. Computed on the fly: the row is
+         *     gone as soon as the replacement is active.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Rows at most, 1..200 (50 by default). */
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PermitTasksDto"];
+                        "text/json": components["schemas"]["PermitTasksDto"];
+                        "text/plain": components["schemas"]["PermitTasksDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/preferences": {
         parameters: {
             query?: never;
@@ -44951,7 +45007,7 @@ export interface components {
             nameL10n: components["schemas"]["LocalizedText"];
             version: string;
         };
-        /** @description Місяць року. */
+        /** @description Період року (місяць, квартал або рік - за проєктом). */
         CalculationYearMonthDto: {
             /**
              * Format: date-time
@@ -44960,7 +45016,7 @@ export interface components {
             calculatedAt: null | string;
             /**
              * Format: int32
-             * @description 1…12.
+             * @description Number of the period in the year, from 1.
              */
             month: number;
             /**
@@ -44999,13 +45055,13 @@ export interface components {
             methodology: null | number;
             /**
              * Format: int32
-             * @description Скільки місяців увійшло в суму (з 12).
+             * @description Скільки періодів року увійшло в суму.
              */
             monthsIncluded: number;
             /** @description Код виходу методології або код колонки формули. */
             outputCode: string;
             /**
-             * @description 12 літер: `v` — значення є; `a` — у місяці є прогін, а цього числа немає (рядка не було, вхід
+             * @description Літера на період року: `v` — значення є; `a` — у місяці є прогін, а цього числа немає (рядка не було, вхід
              *     порожній або методологія не дала виходу); `n` — у місяці немає прогону або місяць не відкрито;
              *     `l` - the month was approved before the column was added, so it has no number and the total does without it.
              */
@@ -45020,7 +45076,7 @@ export interface components {
              * @description Індекс одиниці; `null` — одиниця невідома (сума не рахується).
              */
             unit: null | number;
-            /** @description 12 значень; `null` — числа немає. */
+            /** @description Значення за періодами року; `null` — числа немає. */
             values: unknown[];
             /**
              * Format: decimal
@@ -45086,8 +45142,10 @@ export interface components {
             matchedRows: number;
             /** @description Методології для фільтра (код, назва). */
             methodologies: components["schemas"]["CalculationYearOptionDto"][];
-            /** @description Рівно 12 місяців, січень першим. */
+            /** @description Periods the project has in the year, the first one first: 12 months, 4 quarters or the year itself. */
             months: components["schemas"]["CalculationYearMonthDto"][];
+            /** @description `PeriodKind` of the project: what a period of the year is called. */
+            periodKind?: null | string;
             /**
              * Format: int32
              * @description Із них — «проблемних» (bool CalculationYearFilter.IsProblem(IReadOnlyList&lt;CalculationYearMonthDto&gt; months, CalculationYearRowDto row)).
@@ -46612,6 +46670,11 @@ export interface components {
         /** @description Підсумок прогону збору. */
         CollectionRunStatus: {
             /**
+             * @description F294: why the run did not succeed, as the run log keeps it (an envelope of a key and parameters); `null` - it did. The same right and
+             *     the same text as in the details of the run.
+             */
+            errorMessage?: null | string;
+            /**
              * Format: date-time
              * @description Коли завершився; `null` — ще виконується.
              */
@@ -47592,6 +47655,11 @@ export interface components {
              * @description Період; `null` — не записано або подія синку довідника (довідник не живе за періодами).
              */
             periodKey: null | number;
+            /**
+             * @description `PeriodKind` of the projects the entity gives values to, for the name of int? CoverageEventView.PeriodKey: 202602 is February in one of them
+             *             and the second quarter in another. Empty - no project has the period.
+             */
+            periodKinds?: string[];
             /** @description Код сутності. */
             sourceEntityCode: string;
             /**
@@ -48480,6 +48548,11 @@ export interface components {
              * @description Місяць `yyyymm`.
              */
             periodKey: number;
+            /**
+             * @description `PeriodKind` of the projects that have the template of the source, for the name of int DatasetOutOfRangeRows.PeriodKey. Empty - the source is
+             *             one of months (its months are columns, or it is an external calculation).
+             */
+            periodKinds?: string[];
             /**
              * Format: int64
              * @description Кількість рядків із даними.
@@ -56157,6 +56230,39 @@ export interface components {
             /** @description Головний числовий стовпець (перший обов'язковий `Decimal` за порядком); `null` - такого немає. */
             totalColumnCode: null | string;
         };
+        /** @description A permit that documents use and nothing follows. */
+        PermitTaskItemDto: {
+            /**
+             * Format: int32
+             * @description Days until then; zero or less - it has ended.
+             */
+            endsInDays: number;
+            /**
+             * Format: date
+             * @description The first day it is not in force.
+             */
+            endsOn: string;
+            /**
+             * Format: int64
+             * @description The permit.
+             */
+            id: number;
+            /** @description Its number. */
+            number: string;
+            /** @description Code of its type. */
+            typeCode: string;
+            /** @description Name of its type. */
+            typeNameL10n: {
+                [key: string]: string;
+            };
+        };
+        /** @description F295: the permits the caller has to replace, the most urgent first. */
+        PermitTasksDto: {
+            /** @description There are more than Items. */
+            hasMore: boolean;
+            /** @description The permits: the ended ones first, then by the day of the end. */
+            items: components["schemas"]["PermitTaskItemDto"][];
+        };
         /** @description Стовпець таблиці типу дозволу (і поле шапки) — у запиті й у відповіді (Permits, PM-03). */
         PermitTypeColumnDto: {
             /** @description Значення списку `TypeOnly`, по одному підпису. */
@@ -56589,6 +56695,8 @@ export interface components {
             fromUtc: string;
             /** Format: int32 */
             periodKey: number;
+            /** @description Kinds of the projects that have the period: 202602 is February in one of them and the second quarter in another. */
+            periodKinds?: string[];
             state: string;
             /** Format: date-time */
             toUtc: string;
@@ -56623,6 +56731,8 @@ export interface components {
             documentKey: string;
             /** Format: int32 */
             periodKey: number;
+            /** @description Kind of the periods of the document's project. */
+            periodKind?: null | string;
             rowKey: string;
             /** Format: int64 */
             tableInstanceId: number;
@@ -59183,6 +59293,11 @@ export interface components {
             periodKey: number;
             /** @description `Open` або `Grace`. */
             periodState: string;
+            /**
+             * Format: int32
+             * @description Project of the document: its kind tells what the period is.
+             */
+            projectId?: number;
             /** @description What reads the registry, sorted: `methodology:&lt;code&gt;`, or `formula:&lt;sheet&gt;.&lt;table&gt;` for a formula of the template. */
             via: string[];
         };
@@ -63123,6 +63238,12 @@ export interface components {
             entityPath: null | string;
             /**
              * Format: int32
+             * @description F294: the gap is older than the days looked back, so OldestGap is only the edge of the look-back and not the day the
+             *     reading stopped; `null` - the date is the real one.
+             */
+            gapOverDays?: null | number;
+            /**
+             * Format: int32
              * @description Ідентифікатор сутності.
              */
             id: number;
@@ -63135,7 +63256,8 @@ export interface components {
             lastRun: null | components["schemas"]["CollectionRunStatus"];
             /**
              * Format: date-time
-             * @description Початок найстарішої непокритої прогалини; `null` — покриття суцільне.
+             * @description Початок найстарішої непокритої прогалини; `null` — покриття суцільне. ⚠ F294: the time since the last read is no gap while the next
+             *     read of the schedule is not due yet, or when the entity never had a schedule (it is read by hand) and the last read succeeded; an entity never read, and one not read as points (registry, view, event template) has no gap.
              */
             oldestGap: null | string;
             /** @description Політика синку: зникнення елемента в джерелі (`D-212`). */
@@ -63150,6 +63272,18 @@ export interface components {
              * @description Довідник, до якого прив'язана сутність; `null` — не прив'язана.
              */
             registryDefId?: null | number;
+            /**
+             * @description F294: there is no gap in the reading; OldestGap is the moment when a mass deletion of events was stopped by the limit
+             *     and waits for a person.
+             * @default false
+             */
+            removalBlocked: boolean;
+            /**
+             * @description F294: the entity has a schedule, and it is switched off: nothing is read by itself any more, so the time since the last read is a gap.
+             * @default false
+             */
+            scheduleOff: boolean;
+            target?: null | components["schemas"]["SourceEntityTarget"];
             /** @description Транспорт джерела (ФВ-11.2). */
             transport: string;
             /** @description Атрибут початку чинності; `null` — не синхронізується. */
@@ -63159,6 +63293,31 @@ export interface components {
             /** @description Кінець у джерелі — останній чинний день. */
             validToInclusive: boolean;
         };
+        /** @description Where a collection entity writes (F294). */
+        SourceEntityTarget: {
+            /** @description Its code; `null` - no right. */
+            code: null | string;
+            /**
+             * Format: int32
+             * @description Identifier of the calculation or of the registry; `null` - the reader has no right to see it.
+             */
+            id: null | number;
+            /** @description External calculation or registry. */
+            kind: components["schemas"]["SourceEntityTargetKind"];
+            /** @description Code of this methodology. */
+            methodologyCode?: null | string;
+            /**
+             * Format: int32
+             * @description Methodology of the calculation.
+             */
+            methodologyId?: null | number;
+            nameL10n?: null | components["schemas"]["LocalizedText"];
+        };
+        /**
+         * @description What a collection entity writes to.
+         * @enum {unknown}
+         */
+        SourceEntityTargetKind: "Calculation" | "Registry";
         /** @description Подія джерела — нейтральне поняття ядра (V-16); у PI AF це Event Frame. */
         SourceEvent: {
             /** @description Атрибути в порядку, у якому їх повернуло джерело. */
@@ -63474,6 +63633,8 @@ export interface components {
              * @description Період рядка; `null` — рядка немає.
              */
             periodKey: null | number;
+            /** @description `PeriodKind` of the project of the document: what int? SourceEventRowDto.PeriodKey is called. */
+            periodKind?: null | string;
             /** @description Первинний елемент події (Location/Equipment) у ключовому вигляді — верхній регістр; `null` — не зберігся. */
             primaryElement: null | string;
             /** @description Ключ рядка (`EF-…`). */

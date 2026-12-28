@@ -34,6 +34,11 @@ async function changeCaseName(text = 'Renamed', at = '0:1'): Promise<void> {
   const input = await within(cell).findByRole('textbox');
   fireEvent.change(input, { target: { value: text } });
   fireEvent.keyDown(input, { key: 'Enter' });
+  // Enter moves the focus to the row below in the next frame. A frame that comes later takes the focus from whatever is opened next: a cell being
+  // edited closes with its old value, and the change is lost.
+  const [row, column] = at.split(':');
+  const below = document.querySelector(`[data-cell="${String(Number(row) + 1)}:${String(column)}"]`);
+  await waitFor(() => expect(document.activeElement).toBe(below));
 }
 
 beforeEach(async () => {
@@ -88,6 +93,7 @@ describe('Registry data: who reads a changed value', () => {
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
     const saveAnyway = await screen.findByRole('button', { name: 'Save anyway' });
     await changeCaseName('not a number', '0:2');
+    expect(document.querySelector('[data-cell="0:2"]')?.textContent).toContain('not a number');
     fireEvent.click(saveAnyway);
 
     await waitFor(() => expect(document.querySelector('[data-value-readers]')).toBeNull());
@@ -101,9 +107,6 @@ describe('Registry data: who reads a changed value', () => {
     await screen.findByRole('grid');
 
     await changeCaseName();
-    const cell = document.querySelector<HTMLElement>('[data-cell="1:1"]')!;
-    // Enter moves the focus to the row below in the next frame: before that frame it would come after the question and take the focus from it.
-    await waitFor(() => expect(document.activeElement).toBe(cell));
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
 
     const keepEditing = await screen.findByRole('button', { name: 'Keep editing' });

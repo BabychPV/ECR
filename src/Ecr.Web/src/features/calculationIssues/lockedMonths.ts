@@ -10,6 +10,12 @@ export const lockedMonthKey = (tableDefId: number, periodKey: number): string =>
 
 export const lockedMonthNumberKey = (tableDefId: number, monthNumber: number): string => `${String(tableDefId)}|m${String(monthNumber)}`;
 
+/**
+ * The kinds of a missing input. An input kept by month in a longer period is one of them: the server stores it as `MissingInputs` and names it
+ * when it is read, so the list of documents cannot tell them apart and leaves out both.
+ */
+const MissingInputKinds: ReadonlySet<string> = new Set(['MissingInputs', 'InputsByMonth']);
+
 /** A "missing inputs" issue of a month locked by the workflow. */
 export function isLockedMissingInput(
   issue: { readonly kind: string; readonly monthNumber?: number | null },
@@ -17,7 +23,7 @@ export function isLockedMissingInput(
   periodKey: number | null,
   locked: ReadonlySet<string>,
 ): boolean {
-  if (issue.kind !== 'MissingInputs' || tableDefId === undefined || locked.size === 0) return false;
+  if (!MissingInputKinds.has(issue.kind) || tableDefId === undefined || locked.size === 0) return false;
   if (periodKey !== null && locked.has(lockedMonthKey(tableDefId, periodKey))) return true;
 
   return issue.monthNumber != null && locked.has(lockedMonthNumberKey(tableDefId, issue.monthNumber));

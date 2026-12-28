@@ -55,7 +55,10 @@ public sealed class ExcelExporter(
     IPeriodStore? periods = null,
 
     // Which columns are kept in the rows of another period: their values are noted in the map. `null` - none.
-    IMonthColumnRouter? monthRouter = null) : IExcelExporter
+    IMonthColumnRouter? monthRouter = null,
+
+    // What the page says about its numbers. `null` (tests that construct the exporter by hand) - only the numbers typed over a formula.
+    Ecr.Application.Documents.ExportMarksReader? marks = null) : IExcelExporter
 {
     /// <summary>Row where the first block of a sheet starts.</summary>
     private const int FirstRow = 1;
@@ -188,6 +191,13 @@ public sealed class ExcelExporter(
             .ContentAsync(rowStore, Ecr.Application.Security.LateRowsOf.Page, periodKey, rowIdsBatch, slicesBatch, ct, snapshot)
             .ConfigureAwait(false);
         (rowIdsBatch, slicesBatch) = (content.RowIds, content.Cells);
+        var stored = new Ecr.Application.Documents.ExportContent(documentId, periodKey, snapshot, instances, rowIdsBatch, slicesBatch)
+        {
+            HiddenColumns = options.HiddenColumnDefIds ?? [], TellsOutOfDate = options.TellsOutOfDate, Language = options.Language,
+        };
+        var found = marks is null
+            ? new Ecr.Application.Documents.ExportMarks { Typed = Ecr.Application.Documents.ExportMarksReader.TypedOverFormula(stored) }
+            : await marks.ReadAsync(stored, ct).ConfigureAwait(false);
         var approvedWithout = (options.NamedMonths ?? Ecr.Application.Security.NamedMonths.None).Of(content.Late);
         var lateColumnNote = approvedWithout.Count == 0
             ? string.Empty
@@ -315,8 +325,10 @@ public sealed class ExcelExporter(
                     .ListFormulaDependenciesAsync(snapshot.TemplateVersionId, ct)
                     .ConfigureAwait(false);
 
-            WriteFormulas(workbook, snapshot, blocks, graph);
+            WriteFormulas(workbook, snapshot, blocks, graph, found.Typed);
         }
+
+        ExportNotes.Write(workbook, blocks, found);
 
         // A2-12 / ✎ D-477 (audit 2026-11 X-2): header fields - a separate VISIBLE sheet, as the FIRST and active tab
         // (like "2. Contract" in Land). Written AFTER the data sheets (their names take priority in `usedNames`: the data
@@ -1303,7 +1315,7 @@ public sealed class ExcelExporter(
     /// a VALUE, without a formula. Excel does not show <c>#REF!</c> where the system has
     /// a number, and import takes nothing from a calculated cell anyway. Likewise
     /// for a cell claimed by TWO formulas (column and row): which of them is
-    /// right is decided by the recalculation, not the workbook.
+    /// right is decided by the recalculation, not the workbook. And for a cell with a number typed over its formula.
     ///
     /// ⚠ A row formula WITHOUT a column ("all columns of the row") is not written to the workbook:
     /// it would land in both text columns and dates.
@@ -1312,7 +1324,8 @@ public sealed class ExcelExporter(
         XLWorkbook workbook,
         TemplateVersionSnapshot snapshot,
         IReadOnlyList<ExcelTableBlock> blocks,
-        IReadOnlyList<FormulaDependency> graph)
+        IReadOnlyList<FormulaDependency> graph,
+        IReadOnlySet<Ecr.Application.Documents.ExportCell> typed)
     {
         // ⛔ RS: formula references address the TABLES OF THEIR OWN "view" - a copy reads the tables of its copy, other sheets read the
         // originals (like the recalculation: `CopyScope`). The coordinate map is built once per copy (`0` - the originals).
@@ -1402,7 +1415,9 @@ public sealed class ExcelExporter(
             {
                 var column = block.Columns.FirstOrDefault(c => c.ColumnDefId == columnDefId);
 
-                if (column is null || formulas.Count != 1)
+                // A typed number stays a number: as a formula it would show another one than the page, and pass it on to the cells that read it.
+                if (column is null || formulas.Count != 1
+                    || typed.Contains(new Ecr.Application.Documents.ExportCell(block.TableInstanceId, rowKey, columnDefId)))
                 {
                     continue;
                 }

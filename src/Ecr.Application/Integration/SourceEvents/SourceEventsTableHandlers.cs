@@ -63,7 +63,11 @@ public sealed record SourceEventRowDto(
     IReadOnlyList<SourceEventUnmappedItem> Unmapped,
     DateTime FirstSeenAt,
     DateTime LastSeenAt,
-    DateTime LastSyncAt);
+    DateTime LastSyncAt)
+{
+    /// <summary><c>PeriodKind</c> of the project of the document: what <see cref="PeriodKey"/> is called.</summary>
+    public string? PeriodKind { get; init; }
+}
 
 /// <summary>Фільтри таблиці подій.</summary>
 /// <param name="SourceEntityId">Сутність-шаблон подій.</param>
@@ -256,7 +260,10 @@ public sealed class ListSourceEventsHandler(
             Parse<SourceEventUnmappedItem>(link.UnmappedJson),
             link.FirstSeenAt,
             link.LastSeenAt,
-            link.LastSyncAt);
+            link.LastSyncAt)
+        {
+            PeriodKind = row.PeriodKind?.ToString(),
+        };
     }
 
     private static DateTimeOffset Local(DateTime utc, TimeZoneInfo tz)

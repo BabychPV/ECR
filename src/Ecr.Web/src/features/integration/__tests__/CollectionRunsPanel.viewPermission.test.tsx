@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router-dom';
@@ -115,7 +115,7 @@ function visitSources(me: CurrentUserDto): void {
         ],
       },
     ],
-    { initialEntries: ['/admin/sources'] },
+    { initialEntries: ['/admin/sources?tab=runs'] },
   );
 
   render(
@@ -136,7 +136,7 @@ describe('Журнал прогонів на /admin/sources — той сами�
     respond(meWith(['Integration.View']));
     visitSources(meWith(['Integration.View']));
 
-    expect(await screen.findByText('⟦collectionRuns.title⟧')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('[data-collection-runs-panel]')).not.toBeNull());
     expect(screen.queryByRole('alert', { name: /Integration/i })).toBeNull();
   });
 
@@ -144,7 +144,7 @@ describe('Журнал прогонів на /admin/sources — той сами�
     respond(meWith(['Integration.Manage']));
     visitSources(meWith(['Integration.Manage']));
 
-    expect(await screen.findByText('⟦collectionRuns.title⟧')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('[data-collection-runs-panel]')).not.toBeNull());
   });
 
   it('ні того, ні того — маршрут відмовляє РАНІШЕ, ніж журнал устигає щось запитати', async () => {
@@ -152,6 +152,6 @@ describe('Журнал прогонів на /admin/sources — той сами�
     visitSources(meWith(['Template.Edit']));
 
     expect(await screen.findByRole('alert')).toBeTruthy();
-    expect(screen.queryByText('⟦collectionRuns.title⟧')).toBeNull();
+    expect(document.querySelector('[data-collection-runs-panel]')).toBeNull();
   });
 });

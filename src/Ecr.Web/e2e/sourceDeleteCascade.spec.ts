@@ -29,6 +29,8 @@ async function signIn(page: Page): Promise<void> {
 
 async function deleteThroughDialog(page: Page, code: string, shot?: string): Promise<void> {
   await page.goto(`/admin/sources?panel=${code}`);
+  // F294: видалення — у меню «More actions».
+  await page.locator('[data-connection-more]').click({ timeout: 30_000 });
   const button = page.locator('[data-delete-connection]');
   await expect(button, 'кнопка видалення на сторінці з\'єднання').toBeEnabled({ timeout: 30_000 });
   await button.click();
@@ -79,6 +81,9 @@ test.describe('Sources: видалення з\'єднання — кошик і 
     await deleteThroughDialog(page, code, 'dialog-1366.png');
 
     // Повернулись до переліку: з'єднання немає серед активних, є в кошику з «Restore».
+    await expect(page.locator('[data-all-connections]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(`[data-nav-connection="${code}"]`)).toHaveCount(0);
+    await page.locator('[data-nav-trash]').click();
     const trashRow = page.locator(`[data-deleted-source="${code}"]`);
     await expect(trashRow, 'рядок у кошику').toBeVisible({ timeout: 30_000 });
     await trashRow.scrollIntoViewIfNeeded();

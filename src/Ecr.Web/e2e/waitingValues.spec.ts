@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type APIRequestContext, type APIResponse, type Locator, type Page } from '@playwright/test';
 import { axeViolations } from './axeRule';
+import { postWhenRecalcDone } from './calcIdle';
 
 /**
  * fx-held-back-values: a number of a source that waits for an approved month is an issue of the document with two answers: reopen the
@@ -52,14 +53,9 @@ async function ok<T>(response: APIResponse, what: string): Promise<T> {
   return (body.length > 0 ? JSON.parse(body) : {}) as T;
 }
 
-/** A submission waits for the recalculation of what was just typed. */
+/** A decision waits for the recalculation of what was just typed. */
 async function post(request: APIRequestContext, url: string, data: unknown, what: string): Promise<void> {
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    const response = await request.post(url, { data });
-    if (response.status() !== 422 || !(await response.text()).includes('recalculated')) return void (await ok(response, what));
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-  }
-  throw new Error(`${what}: still being recalculated`);
+  await ok(await postWhenRecalcDone(request, url, data, 120_000), what);
 }
 
 function column(ordinal: number, header: string, month: number | null): Record<string, unknown> {

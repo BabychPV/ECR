@@ -155,7 +155,8 @@ export function ImportPanel({
       // would decide the changes are already in the document. The result is in «My tasks».
       if (isQueued(result)) {
         setPreview(null);
-        await queryClient.invalidateQueries({ queryKey: ['jobs'] });
+        // F318: neither the message nor the following of the job waits for the list of jobs.
+        void queryClient.invalidateQueries({ queryKey: ['jobs'] });
         showDone(t('import.queued'));
 
         // ⛔ `G1-07`: when the job finishes, the document slices are re-read —
@@ -888,6 +889,8 @@ function rejectionText(rejection: ImportRejection): string {
     // ⛔ F-06: a type rejection — in the review, not a 422 on Apply.
     case 'err.ECR-CELL-0422.importExpectsNumber':
       return t('err.ECR-CELL-0422.importExpectsNumber');
+    case 'err.ECR-CELL-0422.importRequiredEmptied':
+      return t('err.ECR-CELL-0422.importRequiredEmptied');
     case 'err.ECR-CELL-0422.importExpectsInteger':
       return t('err.ECR-CELL-0422.importExpectsInteger');
     case 'err.ECR-CELL-0422.importExpectsBoolean':

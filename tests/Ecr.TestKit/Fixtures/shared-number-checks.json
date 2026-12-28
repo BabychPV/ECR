@@ -1,0 +1,18 @@
+{
+  "about": "A number shared by the year is judged by the check of every month and is one number in the year. The last check decides, with nothing found too; of checks at one time the one with the most such numbers, then the later month. Out are a month whose sheet is submitted ('submitted') and one without tables of the sheet ('noTables'). Read by GetValidationResultHandlerTests (the Issues panel) and by DocumentListYearIssuesTests.Shared.cs (the list of documents): one file, so the two rules cannot drift apart. The checks stand in the order they are saved; 'at' is the hour of the check; 'expected' is [errors, warnings] of the year.",
+  "cases": [
+    {"name": "one time, the later month is saved first", "checks": [{"month": 2, "at": 1, "R1": "Error"}, {"month": 1, "at": 1, "R1": "Warning"}], "expected": [1, 0]},
+    {"name": "one time, the later month is saved last", "checks": [{"month": 1, "at": 1, "R1": "Error"}, {"month": 2, "at": 1, "R1": "Warning"}], "expected": [0, 1]},
+    {"name": "the last check is saved first", "checks": [{"month": 1, "at": 2, "R1": "Warning"}, {"month": 2, "at": 1, "R1": "Error"}], "expected": [0, 1]},
+    {"name": "corrected in one month, checked again in the other: gone", "checks": [{"month": 1, "at": 1, "R1": "Error"}, {"month": 2, "at": 2}], "expected": [0, 0]},
+    {"name": "corrected, the month that found it checked again: gone", "checks": [{"month": 2, "at": 1, "R1": "Error"}, {"month": 1, "at": 1, "R1": "Error"}, {"month": 1, "at": 2}], "expected": [0, 0]},
+    {"name": "wrong again after a clean check", "checks": [{"month": 1, "at": 2, "R1": "Error"}, {"month": 2, "at": 1}], "expected": [1, 0]},
+    {"name": "one time, a clean check does not take it away", "checks": [{"month": 1, "at": 1, "R1": "Error"}, {"month": 2, "at": 1}], "expected": [1, 0]},
+    {"name": "the last check is of a submitted month", "checks": [{"month": 1, "at": 1, "R1": "Error"}, {"month": 2, "at": 2, "submitted": true}], "expected": [1, 0]},
+    {"name": "the last check is of a month without the tables", "checks": [{"month": 1, "at": 1, "R1": "Error"}, {"month": 2, "at": 2, "noTables": true}], "expected": [1, 0]},
+    {"name": "the older check has more", "checks": [{"month": 1, "at": 1, "R1": "Error", "R2": "Error"}, {"month": 2, "at": 2, "R1": "Warning"}], "expected": [0, 1]},
+    {"name": "one time, the earlier month has more", "checks": [{"month": 1, "at": 1, "R1": "Error", "R2": "Error"}, {"month": 2, "at": 1, "R1": "Warning"}], "expected": [2, 0]},
+    {"name": "each check has another number", "checks": [{"month": 1, "at": 1, "R1": "Error"}, {"month": 2, "at": 2, "R2": "Warning"}], "expected": [0, 1]},
+    {"name": "two checks of one month at one time: the one saved last", "checks": [{"month": 1, "at": 1, "R1": "Error"}, {"month": 1, "at": 1, "R1": "Warning"}], "expected": [0, 1]}
+  ]
+}

@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
 import { axeViolations } from './axeRule';
+import { postWhenRecalcDone } from './calcIdle';
 
 /**
  * fx-source-changed-cells-in-grid: on a submitted sheet the cells whose value isn't the submitted one any more have a frame; the line
@@ -26,14 +27,9 @@ async function ok<T>(response: APIResponse, what: string): Promise<T> {
   return (body.length > 0 ? JSON.parse(body) : {}) as T;
 }
 
-/** A decision waits for the recalculation of what was just typed: the server's refusal is known by its key (`ownRecalculationPending`), not by its words. */
+/** A decision waits for the recalculation of what was just typed. */
 async function post(request: APIRequestContext, url: string, data: unknown, what: string): Promise<void> {
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    const response = await request.post(url, { data });
-    if (response.status() !== 422 || !(await response.text()).includes('RecalculationPending')) return void (await ok(response, what));
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-  }
-  throw new Error(`${what}: still being recalculated`);
+  await ok(await postWhenRecalcDone(request, url, data, 120_000), what);
 }
 
 function column(ordinal: number, header: string, month: number): Record<string, unknown> {
@@ -271,16 +267,27 @@ test('changed cells of a submitted sheet: frame, submitted value, next, and noth
       });
       expect.soft(overlap, `${where}: the state and the tools overlap`).toBeLessThanOrEqual(1);
       if (width !== 1190) continue;
-      // The check sees a cut month: with the empty space of the actions kept it is cut even without the name of the sheet (read before the row is measured again).
+      // The check sees a cut month: the longest month that still fits without the empty space of the actions is cut with it, even without the
+      // name of the sheet (read before the row is measured again). The month of the document alone is too short here since the tools are icons.
       const cut = await month.evaluate((element) => {
+        const longer = document.createTextNode('');
+        element.append(longer);
         const style = document.createElement('style');
         style.textContent = '.ecr-doc-right, .ecr-doc-right > .ecr-doc-actions { min-width: 22rem !important }';
         document.head.append(style);
         const part = element.closest('.ecr-doc-left') as HTMLElement;
         const level = part.dataset['fit'];
         part.dataset['fit'] = '6';
-        const missing = element.scrollWidth - element.clientWidth;
+        style.disabled = true;
+        const fits = (): boolean => element.scrollWidth <= element.clientWidth;
+        const whole = fits();
+        while (fits() && longer.data.length < 200) longer.data += '0';
+        longer.data = longer.data.slice(1);
+        const least = fits();
+        style.disabled = false;
+        const missing = whole && least ? element.scrollWidth - element.clientWidth : -1;
         style.remove();
+        longer.remove();
         part.dataset['fit'] = level;
 
         return missing;

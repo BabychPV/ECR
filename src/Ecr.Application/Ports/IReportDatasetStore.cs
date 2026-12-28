@@ -176,7 +176,14 @@ public sealed record DatasetViewState(string ViewName, int PublishedRevision, in
 /// <param name="ViewName">Стабільна вʼюха джерела.</param>
 /// <param name="PeriodKey">Місяць <c>yyyymm</c>.</param>
 /// <param name="Rows">Кількість рядків із даними.</param>
-public sealed record DatasetOutOfRangeRows(int SourceOrdinal, string ViewName, int PeriodKey, long Rows);
+public sealed record DatasetOutOfRangeRows(int SourceOrdinal, string ViewName, int PeriodKey, long Rows)
+{
+    /// <summary>
+    /// <c>PeriodKind</c> of the projects that have the template of the source, for the name of <see cref="PeriodKey"/>. Empty - the source is
+    /// one of months (its months are columns, or it is an external calculation).
+    /// </summary>
+    public IReadOnlyList<string> PeriodKinds { get; init; } = [];
+}
 
 /// <summary>Підсумок останньої нічної перевірки «рядки поза межею» для одного набору.</summary>
 /// <param name="CheckedAt">Коли завершилась нічна перевірка (UTC); <c>null</c> — набір ще не перевірявся.</param>

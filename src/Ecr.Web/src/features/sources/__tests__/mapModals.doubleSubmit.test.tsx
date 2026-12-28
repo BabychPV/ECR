@@ -48,7 +48,7 @@ function read(url: string): unknown {
   if (url === '/api/v1/row-window-maps') return [Window];
   if (url === '/api/v1/documents/100/tables') return Tables;
   if (url === '/api/v1/documents/100/tables/300/compact') return Columns;
-  if (url === '/api/v1/units') return [{ id: 9, code: 'Sm3' }, { id: 8, code: 'kg' }];
+  if (url === '/api/v1/units') return [{ id: 9, code: 'Sm3', dimensionCode: 'StdVolume' }, { id: 8, code: 'kg', dimensionCode: 'Mass' }];
   if (url === '/api/v1/data-sources/7/event-templates') return [{ templateName: 'FLARE_EVENTS', attributes: [] }];
 
   return [];
@@ -85,6 +85,9 @@ describe('B149: діалоги мапінгу джерел — один запи
     await waitFor(() => {
       expect(save.hasAttribute('disabled')).toBe(false);
     });
+
+    // F310: the unit is named as on every other page, not by its code.
+    await waitFor(() => expect(form.querySelector<HTMLInputElement>('[data-row-window-unit]')?.value).toMatch(/^Sm³ \(/));
 
     fireEvent.click(save);
     await waitFor(() => {

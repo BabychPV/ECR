@@ -97,7 +97,7 @@ public sealed partial class PermitBindingService
         var firstInstanceId = fresh.Count == 0 ? null : await FirstMonthForNewRowsAsync(documentId, year, known, ct).ConfigureAwait(false);
         if (fresh.Count > 0 && firstInstanceId is null)
         {
-            warnings.Add(FirstMonthHeld(fresh.Count, year.First));
+            warnings.Add(FirstMonthHeld(fresh.Count, year.First, await PeriodKindAsync(documentId, ct).ConfigureAwait(false)));
             return await InsertRowsAsync(
                     documentId, periodKey, instanceId, view, plan, OfTheMonth(known), warnings, changed, ct, author)
                 .ConfigureAwait(false);
@@ -243,9 +243,16 @@ public sealed partial class PermitBindingService
         public string RowKey { get; set; } = string.Empty;
     }
 
-    private static PermitBindingIssue FirstMonthHeld(int count, PeriodKey first)
+    /// <summary>Kind of the periods of the project, which names them; read only for a warning.</summary>
+    private Task<Domain.Enums.PeriodKind> PeriodKindAsync(long documentId, CancellationToken ct)
+        => db.Documents.AsNoTracking()
+            .Where(d => d.Id == documentId)
+            .Join(db.Projects.AsNoTracking(), d => d.ProjectId, p => p.Id, (_, p) => p.PeriodKind)
+            .FirstOrDefaultAsync(ct);
+
+    private static PermitBindingIssue FirstMonthHeld(int count, PeriodKey first, Domain.Enums.PeriodKind kind)
     {
-        var month = PermitMonthCoverage.DescribePeriods([first.Value]);
+        var month = PermitMonthCoverage.DescribePeriods([first.Value], kind);
         return new PermitBindingIssue(
             "binding.warning.firstMonthHeld",
             new Dictionary<string, string>

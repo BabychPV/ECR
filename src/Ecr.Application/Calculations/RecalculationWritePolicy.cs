@@ -209,12 +209,14 @@ public static class RecalculationWritePolicy
     /// <param name="denial">Причина відмови (не <see cref="RecalculationWriteDenial.None"/>).</param>
     /// <param name="periodKey">Період, якого стосується відмова.</param>
     /// <param name="documentId">Документ, якщо маршрут про нього знає.</param>
+    /// <param name="projectId">Project, when the route knows no document.</param>
     /// <remarks>
     /// Сирі <c>periodKey</c> (число) і <c>denial</c> лишаються для клієнта без змін;
-    /// резолвер підставляє лише рядки, тому для тексту — окреме поле <c>period</c>.
+    /// резолвер підставляє лише рядки, тому для тексту — окреме поле <c>period</c>. The document or the project beside it says whether the
+    /// key is a month, a quarter or a year (<c>ReadableNames</c>).
     /// </remarks>
     public static Errors.BusinessRuleException Reject(
-        RecalculationWriteDenial denial, int periodKey, object? documentId = null)
+        RecalculationWriteDenial denial, int periodKey, object? documentId = null, int? projectId = null)
     {
         var details = new Dictionary<string, object?>
         {
@@ -227,6 +229,11 @@ public static class RecalculationWritePolicy
         if (documentId is not null)
         {
             details["documentId"] = documentId;
+        }
+
+        if (projectId is { } project)
+        {
+            details["projectId"] = project.ToString(CultureInfo.InvariantCulture);
         }
 
         return new Errors.BusinessRuleException(ErrorCode, Explain(denial, periodKey), details);

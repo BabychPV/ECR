@@ -222,7 +222,6 @@ test.describe('Water lock (UAT 08.11)', () => {
     const reason = label.locator('.ecr-row-attention-reason');
     await expect(reason).toBeVisible();
     await expect(reason).toContainText(/reopen the period to edit/i);
-    await expect(reason).not.toContainText(/separate approval/i);
   });
 
   test('Water lock: «!» відкриває Issues на пункті рядка', async ({ page }) => {

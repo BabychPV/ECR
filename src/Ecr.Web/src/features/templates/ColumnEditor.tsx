@@ -11,6 +11,7 @@ import { hasTotal } from '@/features/grid/totalTypes';
 import { t } from '@/shared/i18n';
 import { DialogFooter } from '@/shared/ui/FormModal';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { LocalizedInput } from '@/shared/ui/LocalizedInput';
 import {
   type ColumnBlocker,
@@ -152,6 +153,9 @@ export function ColumnEditor({
     // this effect on EVERY form field change (including those filled by the style
     // preview itself), not only on the style list load.
   }, [existingStyle]);
+
+  const unitsRead = keptRead(units);
+  const registriesRead = keptRead(registries);
 
   return (
     <Stack gap="sm">
@@ -295,15 +299,13 @@ export function ColumnEditor({
         </Group>
       )}
 
-      {takesUnit && units.error !== null && (
-        <ErrorAlert error={units.error} onRetry={() => void units.refetch()} />
-      )}
+      {takesUnit && (unitsRead.lost ?? unitsRead.notice)}
 
-      {takesUnit && units.error === null && units.isPending && (
+      {takesUnit && unitsRead.lost === null && units.data === undefined && (
         <Skeleton height={60} radius="sm" data-unit-select="pending" />
       )}
 
-      {takesUnit && units.error === null && !units.isPending && (
+      {takesUnit && unitsRead.lost === null && units.data !== undefined && (
         <Select
           label={t('columns.unit')}
           description={t('columns.unitHint')}
@@ -331,9 +333,7 @@ export function ColumnEditor({
         `error` → `isPending` → data. An element with no data is not
         drawn at all (`D15-06`).
       */}
-      {isLookup && registries.error !== null && (
-        <ErrorAlert error={registries.error} onRetry={() => void registries.refetch()} />
-      )}
+      {isLookup && (registriesRead.lost ?? registriesRead.notice)}
 
       {/*
         ⚠ "Still loading" is not "empty" either: before this fix a list in flight
@@ -341,11 +341,11 @@ export function ColumnEditor({
         registry — and could tempt one to open the dropdown before
         the options arrived.
       */}
-      {isLookup && registries.error === null && registries.isPending && (
+      {isLookup && registriesRead.lost === null && registries.data === undefined && (
         <Skeleton height={60} radius="sm" data-registry-select="pending" />
       )}
 
-      {isLookup && registries.error === null && !registries.isPending && (
+      {isLookup && registriesRead.lost === null && registries.data !== undefined && (
         <LookupTargetSelect
           label={t('columns.lookupRegistryDefId')}
           description={t('columns.lookupRegistryDefIdHint')}

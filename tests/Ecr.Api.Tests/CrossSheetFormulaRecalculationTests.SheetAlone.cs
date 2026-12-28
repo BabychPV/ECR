@@ -154,6 +154,8 @@ public sealed partial class CrossSheetFormulaRecalculationTests
             Assert.Equal(61m, stored);
         }
 
+        // The mark is written before the job ends, and while it is open the submission is refused.
+        await DocumentRecalculationWait.UntilSettledAsync(app, s.Document.DocumentId, s.PeriodKey).ConfigureAwait(true);
         var (status, body) = await SubmitAsync(client, s, c.SheetDefId).ConfigureAwait(true);
         Assert.True(status == HttpStatusCode.NoContent, $"The submission: {(int)status} {body}\n{app.ErrorsText}");
         await ExpectNumberAsync(app, s, c.ColumnDefId, 61m).ConfigureAwait(true);

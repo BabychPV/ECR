@@ -1,22 +1,30 @@
 import { Suspense, useState, type JSX } from 'react';
-import { Alert, Anchor, Badge, Button, Group, Loader, Stack, Tabs, Text, Title } from '@mantine/core';
-import { useQuery } from '@tanstack/react-query';
-import { apiFetch, EcrApiError } from '@/api/client';
+import { ActionIcon, Button, Loader, Menu } from '@mantine/core';
 import type { SourceEntityStatus } from '@/api/types';
+import { EcrApiError } from '@/api/client';
 import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { KeyValue, type KeyValueItem } from '@/shared/ui/KeyValue';
-import { useUrlState } from '@/shared/ui/useUrlState';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { DataSourceFormModal, DataSourceScheduleTab, SourceEntitiesTab, SourceEventsTab } from './lazyDataSourceForm';
-import { CredentialsStateBadge, credentialsStateKeyOf } from './CredentialsStateBadge';
-import { runSourceTest, useSourceTestRunning } from './sourceTest';
+import { AddSourceEntityModal } from './AddSourceEntityModal';
+import { connectionTabs, type ConnectionTab } from './connectionPageModel';
+import { credentialsStateKeyOf } from './credentialsState';
 import { testDataSource, type DataSource } from './dataSourceApi';
 import { dataSourceName } from './dataSourceName';
-import { connectionTabs, ownEntities, resolveConnectionTab, type ConnectionTab } from './connectionPageModel';
-import { SourceEntitiesQueryKey } from './sourceEntityApi';
+import { ElementIdsModal } from './ElementIdsModal';
+import { DataSourceFormModal, DataSourceScheduleTab, SourceEventsTab } from './lazyDataSourceForm';
+import { LazyPiSourceWizard, supportsPiWizard } from './piWizard/LazyPiSourceWizard';
+import { ReclassifyEntitiesModal } from './ReclassifyEntitiesModal';
 import { SourceDeleteDialog } from './SourceDeleteDialog';
+import { NotAppliedPane, RunsPane } from './sourcesPage/lazyPanes';
+import { transportLabel, type ReadListContext } from './sourcesPage/model';
+import { MoreGlyph, Notice, PaneHeading, Tag } from './sourcesPage/parts';
+import { PaneTabs } from './sourcesPage/PaneTabs';
+import { ReadsPane } from './sourcesPage/ReadsPane';
+import { ReadsState } from './sourcesPage/ReadsState';
+import type { ReadsQuery } from './sourcesPage/ReadsState';
+import { runSourceTest, useSourceTestRunning } from './sourceTest';
 
 /** The connection name is in `dataSourceName.ts` (`D-132`); re-exported so existing imports and tests do not change. */
 export { dataSourceName };
@@ -50,7 +58,7 @@ export function freshVersionOf(error: unknown): string | null {
  */
 function connectionItems(source: DataSource): KeyValueItem[] {
   return [
-    { label: t('sources.transport'), value: source.transport },
+    { label: t('sources.transport'), value: transportLabel(source.transport) },
     { label: t('sources.endpoint'), value: source.endpoint, mono: true },
     { label: t('sources.secondaryEndpoint'), value: source.secondaryEndpoint, mono: true },
     { label: t('sources.catalog'), value: source.catalog, mono: true },
@@ -69,12 +77,15 @@ function connectionItems(source: DataSource): KeyValueItem[] {
   ];
 }
 
-
 /** Tab label by its key. */
 function tabLabel(tab: ConnectionTab): string {
   switch (tab) {
     case 'entities':
-      return t('sources.tabEntities');
+      return t('sources.page.whatIsRead');
+    case 'runs':
+      return t('sources.page.history');
+    case 'notApplied':
+      return t('sources.page.notApplied');
     case 'connection':
       return t('sources.connection');
     case 'schedule':
@@ -84,28 +95,38 @@ function tabLabel(tab: ConnectionTab): string {
   }
 }
 
+type Dialog = 'edit' | 'delete' | 'add' | 'wizard' | 'reclassify' | 'elementIds';
+
 /**
- * The connection page (directive №15 §3 `UI-09`; ux-sources-panel, human 16.12: "this window … is not convenient").
+ * One connection (F294, mock-up `sources-2812`): what is read from it, its history, schedule, events and settings. The address is the one
+ * it always had, `?panel=<code>`; the tab is in `?tab=`.
  *
- * ⚠ It used to be a right-hand 520 px drawer over a dimmed page: the entity table was squeezed, "not bound" took
- * five lines in every row, the "State" and "If the element disappears in PI" columns needed horizontal
- * scrolling. Now it is a full-width page at the SAME address `?panel=<code>` (like the entity page `?entity=`):
- * links to the connection stay valid, "← Sources" returns to the list. The tab is in `?tab=`.
- *
- * ⛔ The multi-step "Check configuration" of the layout is not here: the server does not return those steps, and an element without data is not
- * drawn.
+ * ⛔ The multi-step "Check configuration" of the layout is not here: the server does not return those steps.
  */
 export function DataSourcePage({
   source,
-  onBack,
+  reads,
+  context,
+  mayCollect,
+  collectingId,
+  onCollect,
+  onOpenItem,
+  onDeleted,
 }: {
   readonly source: DataSource;
-  /** Back to the connection list (and after deletion). */
-  readonly onBack: () => void;
+  /** All items, as the page has them; the connection takes its own. */
+  readonly reads: ReadsQuery;
+  readonly context: ReadListContext;
+  readonly mayCollect: boolean;
+  readonly collectingId: number | null;
+  readonly onCollect: (id: number) => void;
+  /** The wizard has made an item: its page. */
+  readonly onOpenItem: (id: number) => void;
+  readonly onDeleted: () => void;
 }): JSX.Element {
   const session = useSession();
-  // ⛔ `Integration.Manage`: entities and events are read with this right; management — only outside simulation (L9-18:
-  // the server rejects EVERY non-GET, and `can()` sees the rights of the TARGET).
+  // ⛔ `Integration.Manage`: items and events are read with this right; changes - only outside simulation (L9-18: the server rejects EVERY
+  // non-GET, and `can()` sees the rights of the TARGET).
   const canView = can(session.data, 'Integration.Manage');
   const simulated = session.data?.isSimulation === true;
   const canManage = canView && !simulated;
@@ -113,67 +134,83 @@ export function DataSourcePage({
   const canSchedule = can(session.data, 'Integration.EditSchedule');
   const canEditSchedule = canSchedule && !simulated;
 
-  const tabs = connectionTabs({ canView, canSchedule });
-  const [tabParam, setTabParam] = useUrlState('tab');
-  const tab = resolveConnectionTab(tabParam, tabs);
-
-  // The counter in the tab — from the same cache as the entity table (no second request).
-  const entities = useQuery({
-    queryKey: SourceEntitiesQueryKey,
-    queryFn: () => apiFetch<SourceEntityStatus[]>('/api/v1/sources'),
-    enabled: canView,
-  });
-  const entityCount = entities.data === undefined ? null : ownEntities(entities.data, source.id).length;
-
-  // ⛔ The check — without a dialog (source-test-hang): the "running" state is in the `sourceTest` module, not here, so a closed page
-  // loses neither the request nor the notification with the result. The button in the loading state — only for THIS connection.
+  const own: readonly SourceEntityStatus[] = (reads.data ?? []).filter((entity) => entity.dataSourceId === source.id);
+  // ⛔ The check - without a dialog (source-test-hang): the "running" state is in the `sourceTest` module, not here, so a closed page loses
+  // neither the request nor the notification with the result. The button waits only for THIS connection.
   const testing = useSourceTestRunning(source.code);
   const testLoading = usePendingLoading(testing);
-  const [editing, setEditing] = useState(false);
-  // ✎ integ-source-delete-cascade: deletion — a consequences dialog (trash + block), not "forbidden if there are entities".
-  const [deleting, setDeleting] = useState(false);
-  return (
-    <Stack gap="md" data-panel={source.code} data-connection-page={source.code}>
-      <Text size="sm" c="dimmed">
-        <Anchor component="button" type="button" size="sm" onClick={onBack} data-connection-back="">
-          {`← ${t('sources.title')}`}
-        </Anchor>
-      </Text>
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const close = (): void => setDialog(null);
+  const piWizard = supportsPiWizard(source.transport);
+  const endpoint = source.catalog === null ? source.endpoint : `${source.endpoint} · ${source.catalog}`;
 
-      <Group justify="space-between" wrap="nowrap" align="flex-start" gap="md">
-        <Group gap="xs" wrap="wrap" miw={0} align="baseline">
-          <Title order={1} size="h3" fw={600}>
-            {dataSourceName(source)}
-          </Title>
-          <Text size="xs" c="dimmed" ff="monospace">
-            {source.code}
-          </Text>
-          <Badge variant="light" color="gray" tt="none">
-            {source.transport}
-          </Badge>
-          {source.isActive ? (
-            <Badge variant="light" color="statusSuccess" tt="none">
-              {t('sources.active')}
-            </Badge>
-          ) : (
-            <Badge variant="outline" color="gray" tt="none">
-              {t('sources.inactive')}
-            </Badge>
-          )}
-          <CredentialsStateBadge source={source} />
-          <Text size="xs" c="dimmed" ff="monospace" truncate="end" maw={420} title={source.endpoint}>
-            {source.catalog === null ? source.endpoint : `${source.endpoint} · ${source.catalog}`}
-          </Text>
-        </Group>
+  const render = (tab: ConnectionTab): JSX.Element => {
+    const scope = { connection: { id: source.id, code: source.code }, entityId: null };
+    switch (tab) {
+      case 'entities':
+        return (
+          <ReadsState
+            query={reads}
+            empty={own.length === 0}
+            emptyTitle={t('sources.page.connectionEmpty')}
+            emptyHint={t('sources.page.connectionEmptyHint')}
+          >
+            <ReadsPane
+              rows={own}
+              source={source}
+              context={context}
+              canSchedule={canSchedule}
+              setup={canManage ? 'edit' : 'view'}
+              mayCollect={mayCollect}
+              collectingId={collectingId}
+              onCollect={onCollect}
+            />
+          </ReadsState>
+        );
+      case 'runs':
+        return <RunsPane scope={scope} />;
+      case 'notApplied':
+        return <NotAppliedPane scope={scope} />;
+      case 'connection':
+        return (
+          <div style={{ maxWidth: 760 }}>
+            <KeyValue items={connectionItems(source)} />
+          </div>
+        );
+      case 'schedule':
+        return (
+          <Suspense fallback={<Loader size="sm" />}>
+            <DataSourceScheduleTab source={source} readOnly={!canEditSchedule} />
+          </Suspense>
+        );
+      case 'events':
+        return (
+          <Suspense fallback={<Loader size="sm" />}>
+            <SourceEventsTab source={source} canManage={canManage} canEditSchedule={canEditSchedule} />
+          </Suspense>
+        );
+    }
+  };
+
+  return (
+    <section data-panel={source.code} data-connection-page={source.code}>
+      <div className="ecr-src-head">
+        <div className="ecr-src-head-text">
+          <div className="ecr-src-title">
+            <PaneHeading>{dataSourceName(source)}</PaneHeading>
+            <span className="ecr-src-endpoint">{source.code}</span>
+            <Tag>{transportLabel(source.transport)}</Tag>
+            {source.isActive ? <Tag>{t('sources.active')}</Tag> : <Tag tone="muted">{t('sources.inactive')}</Tag>}
+            {source.credentialsState === 'Rejected' && <Tag tone="danger">{t('sources.credentialsRejectedBadge')}</Tag>}
+            {source.credentialsState === 'Unreadable' && <Tag tone="danger">{t('sources.credentialsUnreadableBadge')}</Tag>}
+          </div>
+          <div className="ecr-src-endpoint" title={endpoint} data-connection-endpoint="">
+            {endpoint}
+          </div>
+        </div>
 
         {canManage && (
-          <Group gap="xs" wrap="nowrap">
-            <Button variant="subtle" color="statusError" onClick={() => setDeleting(true)} data-delete-connection="">
-              {t('sources.deleteConnection')}
-            </Button>
-            <Button variant="default" onClick={() => setEditing(true)} data-edit-connection="">
-              {t('sources.editConnection')}
-            </Button>
+          <div className="ecr-src-actions">
             <Button
               variant="default"
               disabled={testing}
@@ -183,100 +220,116 @@ export function DataSourcePage({
                   code: source.code,
                   name: dataSourceName(source),
                   request: (signal) => testDataSource(source.id, signal),
-                  onEnterPassword: () => setEditing(true),
+                  onEnterPassword: () => setDialog('edit'),
                 });
               }}
               data-test-connection=""
             >
               {t('sources.testConnection')}
             </Button>
-          </Group>
-        )}
-      </Group>
-
-      {/* L9-18: under simulation the server rejects every change — management is hidden, the reason is visible (as in the connection list). */}
-      {canView && simulated && (
-        <Alert color="statusWarning" data-sources-simulation-read-only="">
-          {t('deny.SimulationReadOnly')}
-        </Alert>
-      )}
-
-      {credentialsStateKeyOf(source) !== null && (
-        <Alert color="statusError" data-credentials-state={source.credentialsState}>
-          <Stack gap="xs" align="flex-start">
-            <Text size="sm">{t(source.credentialsState === 'Rejected' ? 'sources.credentialsRejected' : 'sources.credentialsUnreadable')}</Text>
-            {canManage && (
-              <Button variant="default" size="xs" onClick={() => setEditing(true)} data-enter-password="">
-                {t('sources.changePassword')}
+            <Button variant="default" onClick={() => setDialog('edit')} data-edit-connection="">
+              {t('sources.editConnection')}
+            </Button>
+            {piWizard ? (
+              <Button onClick={() => setDialog('wizard')} data-add-pi-data={source.code}>
+                {t('piWizard.addPiData')}
+              </Button>
+            ) : (
+              <Button onClick={() => setDialog('add')} data-add-entity-open="">
+                {t('sources.addEntity')}
               </Button>
             )}
-          </Stack>
-        </Alert>
+            <Menu position="bottom-end" withinPortal returnFocus>
+              <Menu.Target>
+                <ActionIcon variant="default" aria-label={t('sources.page.moreActions')} data-connection-more="">
+                  <MoreGlyph />
+                </ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                {own.length > 0 && (
+                  <>
+                    <Menu.Item onClick={() => setDialog('reclassify')} title={t('piflow.reclassifyHint')} data-reclassify-open="">
+                      {t('piflow.reclassifyButton')}
+                    </Menu.Item>
+                    <Menu.Item onClick={() => setDialog('elementIds')} title={t('piflow.elementIdsHint')} data-element-ids-open="">
+                      {t('sources.page.findElementIds')}
+                    </Menu.Item>
+                  </>
+                )}
+                <Menu.Item color="statusError" onClick={() => setDialog('delete')} data-delete-connection="">
+                  {`${t('sources.deleteConnection')}…`}
+                </Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
+          </div>
+        )}
+      </div>
+
+      {/* L9-18: under simulation the server rejects every change - the buttons are hidden, the reason is visible. */}
+      {canView && simulated && <Notice data-sources-simulation-read-only="">{t('deny.SimulationReadOnly')}</Notice>}
+
+      {credentialsStateKeyOf(source) !== null && (
+        <Notice
+          tone="danger"
+          data-credentials-state={source.credentialsState}
+          action={
+            canManage ? (
+              <Button variant="default" size="xs" onClick={() => setDialog('edit')} data-enter-password="">
+                {t('sources.changePassword')}
+              </Button>
+            ) : undefined
+          }
+        >
+          {t(source.credentialsState === 'Rejected' ? 'sources.credentialsRejected' : 'sources.credentialsUnreadable')}
+        </Notice>
       )}
 
-      {/* ⚠ `keepMounted={false}`: schedules and events are not read until the tab is opened. */}
-      <Tabs value={tab} onChange={(value) => setTabParam(value === tabs[0] ? null : value)} keepMounted={false}>
-        <Tabs.List>
-          {tabs.map((value) => (
-            <Tabs.Tab key={value} value={value} data-connection-tab={value}>
-              {tabLabel(value)}
-              {value === 'entities' && entityCount !== null && (
-                // The counter is visual only: the tab name for the screen reader stays "Entities" (as in tests and e2e).
-                <Text span size="sm" c="dimmed" aria-hidden data-connection-entity-count="">{` · ${formatNumber(entityCount)}`}</Text>
-              )}
-            </Tabs.Tab>
-          ))}
-        </Tabs.List>
+      <PaneTabs
+        label={dataSourceName(source)}
+        tabs={connectionTabs({ canView, canSchedule }).map((tab) => ({
+          value: tab,
+          label: tabLabel(tab),
+          count: tab === 'entities' && reads.data !== undefined ? own.length : null,
+          render: () => render(tab),
+        }))}
+      />
 
-        {canView && (
-          <Tabs.Panel value="entities" pt="sm">
-            <Suspense fallback={<Loader size="sm" />}>
-              <SourceEntitiesTab source={source} readOnly={!canManage} />
-            </Suspense>
-          </Tabs.Panel>
-        )}
-
-        <Tabs.Panel value="connection" pt="sm" maw={760}>
-          <KeyValue items={connectionItems(source)} />
-        </Tabs.Panel>
-
-        {canSchedule && (
-          <Tabs.Panel value="schedule" pt="sm">
-            <Suspense fallback={<Loader size="sm" />}>
-              <DataSourceScheduleTab source={source} readOnly={!canEditSchedule} />
-            </Suspense>
-          </Tabs.Panel>
-        )}
-
-        {canView && (
-          <Tabs.Panel value="events" pt="sm">
-            <Suspense fallback={<Loader size="sm" />}>
-              <SourceEventsTab source={source} canManage={canManage} canEditSchedule={canEditSchedule} />
-            </Suspense>
-          </Tabs.Panel>
-        )}
-      </Tabs>
-
-      {canManage && (
-        <>
-          {editing && (
-            <Suspense fallback={null}>
-              <DataSourceFormModal opened source={source} onClose={() => setEditing(false)} />
-            </Suspense>
-          )}
-
-          {deleting && (
-            <SourceDeleteDialog
-              kind="DataSource"
-              id={source.id}
-              name={source.code}
-              opened
-              onClose={() => setDeleting(false)}
-              onDeleted={onBack}
-              onDeactivate={() => setEditing(true)}
-            />
-          )}        </>
+      {canManage && dialog === 'edit' && (
+        <Suspense fallback={null}>
+          <DataSourceFormModal opened source={source} onClose={close} />
+        </Suspense>
       )}
-    </Stack>
+      {canManage && dialog === 'delete' && (
+        <SourceDeleteDialog
+          kind="DataSource"
+          id={source.id}
+          name={source.code}
+          opened
+          onClose={close}
+          onDeleted={onDeleted}
+          onDeactivate={() => setDialog('edit')}
+        />
+      )}
+      {canManage && !piWizard && (
+        <AddSourceEntityModal
+          dataSourceId={source.id}
+          sourceName={source.code}
+          existing={own}
+          opened={dialog === 'add'}
+          onClose={close}
+        />
+      )}
+      {canManage && dialog === 'wizard' && (
+        <LazyPiSourceWizard
+          dataSourceId={source.id}
+          dataSourceCode={source.code}
+          existing={own}
+          onClose={close}
+          onCreated={onOpenItem}
+        />
+      )}
+      {canManage && dialog === 'reclassify' && <ReclassifyEntitiesModal dataSourceId={source.id} onClose={close} />}
+      {canManage && dialog === 'elementIds' && <ElementIdsModal dataSourceId={source.id} onClose={close} />}
+    </section>
   );
 }

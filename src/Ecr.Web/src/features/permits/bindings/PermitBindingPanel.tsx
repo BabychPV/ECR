@@ -6,7 +6,7 @@ import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import '@/features/permits/table/permitDefTable.css';
 import './bindings.css';
@@ -91,8 +91,9 @@ export function PermitBindingPanel({ templateVersionId, table, canEdit }: Permit
     },
   });
 
-  if (list.isPending) return <Skeleton height={120} radius="sm" />;
-  if (list.error !== null) return <ErrorAlert error={list.error} onRetry={() => void list.refetch()} />;
+  const { lost, notice } = keptRead(list);
+  if (lost !== null) return lost;
+  if (list.data === undefined) return <Skeleton height={120} radius="sm" />;
 
   const permitTable = type.data?.tables.find((entry) => entry.code === binding?.permitTableCode);
   const permitColumnName = (code: string): string => {
@@ -108,6 +109,7 @@ export function PermitBindingPanel({ templateVersionId, table, canEdit }: Permit
 
   return (
     <div data-testid="permit-binding-panel">
+      {notice}
       {frozen && canEdit ? <Banner tone="warning" text={t('permits.sheetBinding.frozen')} testId="binding-frozen" /> : null}
 
       {binding === undefined ? (

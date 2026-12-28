@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { Badge, Button, Skeleton, Table, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { listValidationRules, validationRulesKey } from './validationRuleApi';
 
 /**
@@ -35,23 +35,27 @@ export function ValidationRuleList({
     queryFn: () => listValidationRules(templateVersionId, tableDefId),
   });
 
-  if (rules.error !== null) {
-    return <ErrorAlert error={rules.error} onRetry={() => void rules.refetch()} />;
-  }
+  const { lost, notice } = keptRead(rules);
+  if (lost !== null) return lost;
 
-  if (rules.isPending) {
+  if (rules.data === undefined) {
     return <Skeleton height={80} radius="sm" data-validation-rules="pending" />;
   }
 
   if (rules.data.length === 0) {
     return (
-      <Text size="sm" c="dimmed" data-validation-rules="empty">
-        {t('validationRules.empty')}
-      </Text>
+      <>
+        {notice}
+        <Text size="sm" c="dimmed" data-validation-rules="empty">
+          {t('validationRules.empty')}
+        </Text>
+      </>
     );
   }
 
   return (
+    <>
+    {notice}
     <Table striped withTableBorder data-validation-rules="list">
       <Table.Thead>
         <Table.Tr>
@@ -93,5 +97,6 @@ export function ValidationRuleList({
         ))}
       </Table.Tbody>
     </Table>
+    </>
   );
 }

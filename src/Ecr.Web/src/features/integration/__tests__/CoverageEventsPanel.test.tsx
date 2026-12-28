@@ -91,7 +91,7 @@ describe('CoverageEventsPanel', () => {
     const scoped = within(row as HTMLElement);
 
     expect(scoped.getByText('PI-MAIN')).toBeTruthy();
-    expect(scoped.getByText('202609')).toBeTruthy();
+    expect(scoped.getByText('September 2026')).toBeTruthy();
     expect(scoped.getByText('Field TOTAL: 120000 points, ceiling 100000.')).toBeTruthy();
 
     // ⛔ Статус — бейдж набору з тоном, а не сирий код сервера.
@@ -328,7 +328,8 @@ describe('CoverageEventsPanel', () => {
     const seen = respond(() => ({ items: [], nextCursor: null, totalCount: null }));
     show('/admin/sources?coverageStatus=RegistrySourceMissing');
 
-    await screen.findByText('⟦coverageEvents.empty⟧');
+    // A filter that finds nothing says so, not «the log is empty».
+    await screen.findByText('⟦sources.page.nothingMatches⟧');
 
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.every((params) => params.get('status') === 'RegistrySourceMissing')).toBe(true);
@@ -338,7 +339,8 @@ describe('CoverageEventsPanel', () => {
     const seen = respond(() => ({ items: [], nextCursor: null, totalCount: null }));
     show('/admin/sources?coverageStatus=SkippedWriteConflict');
 
-    await screen.findByText('⟦coverageEvents.empty⟧');
+    // A filter that finds nothing says so, not «the log is empty».
+    await screen.findByText('⟦sources.page.nothingMatches⟧');
 
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.every((params) => params.get('status') === 'SkippedWriteConflict')).toBe(true);

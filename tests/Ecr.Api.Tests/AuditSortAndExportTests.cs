@@ -170,21 +170,25 @@ public sealed class AuditSortAndExportTests(SqlServerFixture sql)
         Assert.Equal(JsonValueKind.Null, items[1].GetProperty("entityLabel").ValueKind);
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(0, "2026-01")]
+    [InlineData(1, "Q1 2026")]
+    [InlineData(2, "2026")]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Структура_підписує_виняток_місяця_номером_документа_і_місяцем()
+    public async Task Структура_підписує_виняток_місяця_номером_документа_і_місяцем(int periodKind, string period)
     {
         using var app = new EcrApiFactory(sql);
         var client = await LoginAsync(app, ["Security.ViewAudit"]);
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(ct: CancellationToken.None);
         var author = await CreateUserAsync("Reopener");
+        await ScalarStringAsync($"UPDATE doc.Project SET PeriodKind = {periodKind} WHERE Id = {doc.ProjectId}; SELECT N'';");
 
         var (reopenId, businessKey) = await WriteReopenAsync(doc.DocumentId, 202601, author);
         await WriteStructureAsync("DocumentPeriodReopen", reopenId, Base, author);
 
         var items = await ItemsAsync(client, $"/api/v1/audit/structure?{Window()}&changedByUserId={author}&sort=ChangedAtAsc");
-        Assert.Equal($"{businessKey} · 2026-01", items[0].GetProperty("entityLabel").GetString());
+        Assert.Equal($"{businessKey} · {period}", items[0].GetProperty("entityLabel").GetString());
     }
 
     /// <remarks>

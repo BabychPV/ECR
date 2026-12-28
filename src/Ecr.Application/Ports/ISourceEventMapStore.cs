@@ -44,8 +44,9 @@ public sealed record SourceEventHiddenMonths(IReadOnlyList<int> MapIds, int From
 /// <param name="DocumentKey">Бізнес-ключ документа.</param>
 /// <param name="ProjectId">Проєкт документа.</param>
 /// <param name="TimeZoneId">Пояс проєкту.</param>
+/// <param name="PeriodKind">Kind of the project's periods: what the period of the row is called.</param>
 public sealed record SourceEventLinkRow(
-    SourceEventLink Link, long DocumentId, string DocumentKey, int ProjectId, string TimeZoneId);
+    SourceEventLink Link, long DocumentId, string DocumentKey, int ProjectId, string TimeZoneId, PeriodKind? PeriodKind = null);
 
 /// <summary>Сторінка таблиці подій.</summary>
 /// <param name="Rows">Рядки (на один більше за ліміт, якщо є наступна сторінка).</param>

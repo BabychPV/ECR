@@ -2,6 +2,10 @@ import { useMemo, useState, type JSX } from 'react';
 import { Anchor, Group, Stack, Text, TextInput } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import { useDebouncedValue } from '@mantine/hooks';
+import { useQuery } from '@tanstack/react-query';
+import { apiFetch } from '@/api/client';
+import { queryKeys } from '@/api/queryKeys';
+import type { UnitRef } from '@/api/types';
 import { formatDecimal } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
@@ -35,6 +39,7 @@ export function CalcSubjectRows({ results, isPending, error, onRetry, caption, r
     [results],
   );
   const [limit, setLimit] = useState(PageSize);
+  const units = useQuery({ queryKey: queryKeys.units.all(), queryFn: () => apiFetch<UnitRef[]>('/api/v1/units') }).data;
   const shown = useMemo(
     () =>
       groups?.filter(
@@ -59,21 +64,25 @@ export function CalcSubjectRows({ results, isPending, error, onRetry, caption, r
         sortable: false,
         render: (g) => (
           <Stack gap="xs">
-            {g.outputs.map((o) => (
-              <Text key={o.outputCode} size="sm" data-output={o.outputCode}>
-                <Text span ff="monospace" size="sm">
-                  {o.outputCode}
+            {g.outputs.map((o) => {
+              const unit = displayUnit(o.unitCode, units ?? []);
+
+              return (
+                <Text key={o.outputCode} size="sm" data-output={o.outputCode}>
+                  <Text span ff="monospace" size="sm">
+                    {o.outputCode}
+                  </Text>
+                  {': '}
+                  {formatDecimal(o.value) ?? '—'}
+                  {unit === '' ? '' : ` ${unit}`}
                 </Text>
-                {': '}
-                {formatDecimal(o.value) ?? '—'}
-                {displayUnit(o.unitCode) === '' ? '' : ` ${displayUnit(o.unitCode)}`}
-              </Text>
-            ))}
+              );
+            })}
           </Stack>
         ),
       },
     ],
-    [],
+    [units],
   );
 
   return (

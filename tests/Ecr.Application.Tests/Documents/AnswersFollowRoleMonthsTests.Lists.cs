@@ -103,7 +103,7 @@ public sealed partial class AnswersFollowRoleMonthsTests
         var asked = new List<int>();
         store.ListCurrentTemplateVersionsAsync(
                 Arg.Do<IReadOnlyCollection<UnapprovedMonth>>(months => asked.AddRange(months.Select(m => m.PeriodKey))), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<int, IReadOnlyList<int>>());
+            .Returns(new Dictionary<int, IReadOnlyList<KindedPeriod>>());
         var drafts = Substitute.For<IMethodologyDraftStore>();
         var readers = new RegistryFieldReaders(
             store, new ScriptSourceCompiler(drafts, Substitute.For<IMethodologyStore>()), Substitute.For<IFormulaEngine>(),
