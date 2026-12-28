@@ -176,8 +176,9 @@ public sealed partial class MyPermitTasksApiTests(SqlServerFixture sql)
         var kit = await Kit.CreateAsync(sql).ConfigureAwait(true);
         if (finished == "month before")
         {
-            // Used in the month before only, and it ended after that month.
+            // Used in the month before only, it ended after that month, and the current month is finished.
             await kit.UseInRowBeforeAsync(await kit.PermitAsync("PAST", 0, from: -900).ConfigureAwait(true)).ConfigureAwait(true);
+            await kit.CloseCurrentMonthAsync().ConfigureAwait(true);
             var (tasksBefore, _) = await kit.TasksAsync(kit.Editor).ConfigureAwait(true);
             Assert.Equal(Today.Day == 1 ? [("PAST", 0)] : [], tasksBefore);
             return;
@@ -246,7 +247,7 @@ public sealed partial class MyPermitTasksApiTests(SqlServerFixture sql)
     }
 
     /// <summary>A published permit type, a document of the current month with rows for the permits, and the month before.</summary>
-    internal sealed class Kit
+    internal sealed partial class Kit
     {
         private readonly SqlServerFixture _sql;
         private readonly List<string> _keys;
@@ -449,7 +450,7 @@ public sealed partial class MyPermitTasksApiTests(SqlServerFixture sql)
         {
             await using var db = _sql.CreateContext();
             db.PermitSegments.Add(PermitSegment.ForRow(
-                Document.DocumentId, Document.TableDefId, null, row, _ids.Column, Today.AddDays(from), permit, 1, DateTime.UtcNow));
+                Document.DocumentId, _moved?.Table ?? Document.TableDefId, null, row, _moved?.Column ?? _ids.Column, Today.AddDays(from), permit, 1, DateTime.UtcNow));
             await db.SaveChangesAsync().ConfigureAwait(false);
         }
 
@@ -461,7 +462,8 @@ public sealed partial class MyPermitTasksApiTests(SqlServerFixture sql)
             await db.SaveChangesAsync().ConfigureAwait(false);
         }
 
-        public async Task<string> UserAsync(string[] permissions, bool project, GrantLevel? registry = null, bool deny = false)
+        public async Task<string> UserAsync(
+            string[] permissions, bool project, GrantLevel? registry = null, bool deny = false, int? registryId = null)
         {
             await using var db = _sql.CreateContext();
             var name = $"mt_{Guid.NewGuid():N}"[..20];
@@ -480,7 +482,7 @@ public sealed partial class MyPermitTasksApiTests(SqlServerFixture sql)
 
             if (registry is { } level)
             {
-                db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Registry, _ids.Registry, level, isDeny: deny));
+                db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Registry, registryId ?? _ids.Registry, level, isDeny: deny));
             }
 
             await db.SaveChangesAsync().ConfigureAwait(false);
@@ -521,11 +523,12 @@ public sealed partial class MyPermitTasksApiTests(SqlServerFixture sql)
         private async Task<string> CellAsync(int period, long instance, long permit, string? row, bool deleted)
         {
             var key = row ?? _keys[_row++];
+            var moved = instance == Document.TableInstanceId ? _moved : null;
             await using var db = _sql.CreateContext();
             var target = await db.TableRows
                 .SingleAsync(r => r.PeriodKeyValue == period && r.TableInstanceId == instance && r.RowKeyValue == key).ConfigureAwait(false);
             db.CellValues.Add(new CellValue(
-                new CellAddress(new PeriodKey(period), target.Id, _ids.Column), Document.TableDefId, new CellValueData { ValueRegistryEntryId = permit }));
+                new CellAddress(new PeriodKey(period), target.Id, moved?.Column ?? _ids.Column), moved?.Table ?? Document.TableDefId, new CellValueData { ValueRegistryEntryId = permit }));
             if (deleted)
             {
                 target.SoftDelete(DateTime.UtcNow);

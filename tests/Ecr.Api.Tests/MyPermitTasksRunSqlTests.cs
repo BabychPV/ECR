@@ -45,6 +45,25 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
         Assert.True(tenPages - onePages < 9 * 200, $"One permit read {onePages} pages, ten read {tenPages}.");
     }
 
+    /// <summary>The header asks this on every page: neither the versions of a template nor the documents of a project may multiply the pages.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F295")]
+    public async Task Fifty_template_versions_and_eight_thousand_documents_are_read_once()
+    {
+        var kit = await MyPermitTasksApiTests.Kit.CreateAsync(sql).ConfigureAwait(true);
+        await kit.UsedAsync("IN-ROW", 3).ConfigureAwait(true);
+        await kit.UseInHeaderAsync(await kit.PermitAsync("IN-HEADER", 4).ConfigureAwait(true)).ConfigureAwait(true);
+        var (few, _) = await CostAsync(kit, 2).ConfigureAwait(true);
+
+        await kit.GrowAsync(versions: 50, documents: 8_000).ConfigureAwait(true);
+        var clock = Stopwatch.StartNew();
+        var (many, pages) = await CostAsync(kit, 2).ConfigureAwait(true);
+        output.WriteLine($"{many.Count} commands, {pages} pages, {clock.ElapsedMilliseconds} ms with two requests and two readings");
+
+        Assert.Equal(few, many);
+        Assert.True(pages is > 0 and < 30_000, $"Two permits read {pages} pages.");
+    }
     /// <summary>The commands of the second request of a person (the first one reads the profile), and the pages of the batch.</summary>
     private async Task<(List<string> Commands, long Pages)> CostAsync(MyPermitTasksApiTests.Kit kit, int expected)
     {

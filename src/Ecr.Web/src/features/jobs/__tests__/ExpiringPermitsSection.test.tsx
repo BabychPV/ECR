@@ -12,11 +12,11 @@ import { ExpiringPermitsSection } from '@/features/jobs/ExpiringPermitsSection';
  * ended ones named as ended.
  */
 
-const session = { permissions: [] as string[], isSimulation: false };
+const session = { permissions: [] as string[], grants: {} as Record<string, string>, isSimulation: false };
 
 vi.mock('@/shared/session/useSession', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/session/useSession')>()),
-  useSession: () => ({ data: { permissions: session.permissions, isSimulation: session.isSimulation } }),
+  useSession: () => ({ data: { ...session } }),
 }));
 
 const calls: string[] = [];
@@ -61,6 +61,7 @@ const block = (): Element | null => document.querySelector('[data-testid="my-tas
 
 beforeEach(() => {
   session.permissions = ['Registry.View', 'Registry.EditData'];
+  session.grants = {};
   session.isSimulation = false;
   calls.length = 0;
 });
@@ -92,13 +93,44 @@ describe('ExpiringPermitsSection (F295)', () => {
     expect(calls).toEqual(['/api/v1/me/permit-tasks?limit=50']);
     const cards = [...document.querySelectorAll('[data-expiring-permit]')].map((card) => card.textContent);
     expect(cards[0]).toContain('KZ-ENDED');
-    expect(cards[0]).toContain('⟦myTasks.permits.ended (days=12)⟧');
+    expect(cards[0]).toContain('⟦myTasks.permits.ended.other (count=12)⟧');
     expect(cards[1]).toContain('⟦myTasks.permits.endedToday⟧');
-    expect(cards[2]).toContain('⟦permits.list.endsIn (days=10)⟧');
+    expect(cards[2]).toContain('⟦myTasks.permits.endsIn.other (count=10)⟧');
     expect(cards[2]).toContain('Air emissions');
     expect(document.querySelectorAll('[data-permit-ended]')).toHaveLength(2);
     expect(block()?.querySelector('[data-section-count]')?.textContent).toBe('3');
     expect(block()?.querySelector('[data-list-part]')).toBeNull();
+  });
+
+  it('counts one day in the singular', async () => {
+    show({ items: [task(1, 'KZ-A', -1), task(2, 'KZ-B', 1)], hasMore: false });
+
+    await waitFor(() => expect(document.querySelectorAll('[data-expiring-permit]')).toHaveLength(2));
+    const cards = [...document.querySelectorAll('[data-expiring-permit]')].map((card) => card.textContent);
+    expect(cards[0]).toContain('⟦myTasks.permits.ended.one (count=1)⟧');
+    expect(cards[1]).toContain('⟦myTasks.permits.endsIn.one (count=1)⟧');
+  });
+
+  it.each([
+    ['a grant to write a registry', { 'Registry:7': 'Write' }, false, true],
+    ['a wider grant on a registry', { 'Registry:7': 'Manage' }, false, true],
+    ['a grant to read a registry', { 'Registry:7': 'Read' }, false, false],
+    ['a grant to write a project', { 'Project:7': 'Write' }, false, false],
+    ['a grant to write a registry, seen by a simulation', { 'Registry:7': 'Write' }, true, false],
+  ])('without the right for all permits, but with %s', async (_, grants, isSimulation, asked) => {
+    session.permissions = ['Registry.View'];
+    session.grants = grants;
+    session.isSimulation = isSimulation;
+    show({ items: due, hasMore: false });
+
+    if (asked) {
+      await waitFor(() => expect(block()).not.toBeNull());
+      expect(calls).toHaveLength(1);
+    } else {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(calls).toHaveLength(0);
+      expect(block()).toBeNull();
+    }
   });
 
   it('leads to the permit and closes the drawer', async () => {
@@ -131,7 +163,7 @@ describe('ExpiringPermitsSection (F295)', () => {
     cleanup();
 
     show({ title: 'failed' }, { status: 500 });
-    await waitFor(() => expect(document.querySelector('[data-testid="my-tasks-permits-error"]')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-testid="my-tasks-permits-error"][role="alert"]')).not.toBeNull());
   });
 
   it('leaves the mark of the Permits page at 120 days', () => {
