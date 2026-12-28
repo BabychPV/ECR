@@ -63147,7 +63147,7 @@ export interface components {
             /**
              * Format: date-time
              * @description Початок найстарішої непокритої прогалини; `null` — покриття суцільне. ⚠ F294: the time since the last read is no gap while the next
-             *     read of the schedule is not due yet, or when there is no enabled schedule and the last read succeeded; an entity never read, and one not read as points (registry, view, event template) has no gap.
+             *     read of the schedule is not due yet, or when the entity never had a schedule (it is read by hand) and the last read succeeded; an entity never read, and one not read as points (registry, view, event template) has no gap.
              */
             oldestGap: null | string;
             /** @description Політика синку: зникнення елемента в джерелі (`D-212`). */
@@ -63168,6 +63168,11 @@ export interface components {
              * @default false
              */
             removalBlocked: boolean;
+            /**
+             * @description F294: the entity has a schedule, and it is switched off: nothing is read by itself any more, so the time since the last read is a gap.
+             * @default false
+             */
+            scheduleOff: boolean;
             target?: null | components["schemas"]["SourceEntityTarget"];
             /** @description Транспорт джерела (ФВ-11.2). */
             transport: string;

@@ -60,7 +60,8 @@ public sealed class CollectionStoreSourcesPageTests(SqlServerFixture sql)
     [InlineData("Succeeded", false)]
     [InlineData("Failed", true)]
     [InlineData("Degraded", true)]
-    public async Task Without_an_enabled_schedule_the_time_since_the_last_read_is_a_gap_only_when_that_read_did_not_succeed(string status, bool gap)
+    public async Task Read_by_hand_the_time_since_the_last_read_is_a_gap_only_when_that_read_did_not_succeed_and_with_a_switched_off_schedule_always(
+        string status, bool gap)
     {
         await using var db = sql.CreateContext();
         var byHand = await ArrangeAsync(db);
@@ -77,8 +78,29 @@ public sealed class CollectionStoreSourcesPageTests(SqlServerFixture sql)
         var rows = await store.ListSourceEntitiesAsync(CancellationToken.None);
 
         Assert.Equal(gap ? last : null, Single(rows, byHand).OldestGap);
-        Assert.Equal(gap ? last : null, Single(rows, paused).OldestGap);
+        Assert.False(Single(rows, byHand).ScheduleOff);
+        Assert.Equal((last, true), (Single(rows, paused).OldestGap, Single(rows, paused).ScheduleOff));
         Assert.Null(Single(rows, byHand).GapOverDays);
+    }
+
+    /// <summary>Health takes the same list: after somebody switched a schedule off it must not say that everything is collected.</summary>
+    [Fact]
+    public async Task What_is_not_read_as_points_stops_at_its_last_read_when_the_schedule_is_switched_off()
+    {
+        await using var db = sql.CreateContext();
+        var byHand = await ArrangeAsync(db, kind: SourceEntityKind.TemplateView);
+        var paused = await ArrangeAsync(db, cron: "0 0 * * * ?", enabled: false, kind: SourceEntityKind.TemplateView);
+        var store = new CollectionStore(db, new TestClock(Now));
+        foreach (var id in new[] { byHand, paused })
+        {
+            await store.FinishRunAsync(await Run(store, id), "Succeeded", 5, null, CancellationToken.None);
+        }
+
+        var rows = await store.ListSourceEntitiesAsync(CancellationToken.None);
+
+        Assert.Null(Single(rows, byHand).OldestGap);
+        Assert.NotNull(Single(rows, paused).LastRun?.FinishedAt);
+        Assert.Equal((Single(rows, paused).LastRun?.FinishedAt, true), (Single(rows, paused).OldestGap, Single(rows, paused).ScheduleOff));
     }
 
     [Fact]

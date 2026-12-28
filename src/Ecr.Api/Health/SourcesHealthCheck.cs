@@ -117,8 +117,8 @@ public sealed class SourcesHealthCheck(
             var gapsText = await Text(
                 "health.sources.gapsCount",
                 "Collection entities never read or with a gap in the collected data: {count}. Documents and calculations may miss "
-                + "their values. Open the item in Sources: the Read history tab shows what was read, and "
-                + "the button “Read from …” closes the gap; check the schedule.",
+                + "their values. Open the item in Sources: its page says what is wrong and "
+                + "what to do; check the schedule.",
                 Param("count", gaps.ToString(CultureInfo.InvariantCulture)), cancellationToken)
                 .ConfigureAwait(false);
             return HealthCheckResult.Degraded(gapsText + negotiateSuffix, data: Data(active.Count, 0, gaps, named));

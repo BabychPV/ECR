@@ -95,7 +95,7 @@ export function CoverageEventsPanel({ scope = Everything }: { readonly scope?: R
                 {
                   key: 'entity',
                   label: t('sources.page.whatWasRead'),
-                  minWidth: 180,
+                  minWidth: 160,
                   sortValue: (row: CoverageEventView) => row.sourceEntityName ?? row.sourceEntityCode,
                   render: (row: CoverageEventView) => (
                     <>
@@ -113,21 +113,21 @@ export function CoverageEventsPanel({ scope = Everything }: { readonly scope?: R
           {
             key: 'status',
             label: t('coverageEvents.status'),
-            render: (row) => <StatusBadge kind="coverage" state={row.status} />,
-          },
-          {
-            key: 'details',
-            label: t('coverageEvents.details'),
-            sortable: false,
             minWidth: 260,
+            // One column, the explanation under the reason: a reason is never cut, and in Kazakh it takes up to half of the table at 1366 px.
             // ⚠ The same technique as `errorMessage` in `CollectionRunDetailDrawer`:
             // the envelope (`SourceDataRefused` — key, interval and the nested adapter
             // reason) is resolved in the interface language, the rest — the server text as
             // is, without stacks (FR-6.11).
             render: (row) => (
-              <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
-                {row.details == null ? '—' : collectionRunErrorText(row.details)}
-              </Text>
+              <>
+                <StatusBadge kind="coverage" state={row.status} />
+                {row.details != null && (
+                  <Text size="sm" mt="xs" className="ecr-src-wrap" style={{ whiteSpace: 'pre-wrap' }}>
+                    {collectionRunErrorText(row.details)}
+                  </Text>
+                )}
+              </>
             ),
           },
           {

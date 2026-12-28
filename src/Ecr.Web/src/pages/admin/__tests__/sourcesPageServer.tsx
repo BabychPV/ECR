@@ -54,6 +54,7 @@ export function item(id: number, source: Record<string, unknown>, over: Record<s
     onMissingInSource: 'MarkOrphaned',
     registryDefId: null,
     removalBlocked: false,
+    scheduleOff: false,
     target: null,
     transport: source['transport'],
     validFromAttribute: null,

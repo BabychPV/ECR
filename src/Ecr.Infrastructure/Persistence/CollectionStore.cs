@@ -1052,12 +1052,12 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 .ConfigureAwait(false))
             .ToDictionary(x => x.Id, x => x.At);
 
-        // F294: enabled schedules; one the scheduler refused has no expression here: its reads are promised and never come.
+        // F294: a schedule that is switched off or refused by the scheduler has no expression here: its reads are promised and never come.
         var scheduled = await db.CollectionSchedules
             .AsNoTracking()
-            .Where(s => ids.Contains(s.SourceEntityId) && s.IsEnabled)
-            .Select(s => new { s.SourceEntityId, Cron = s.LastError == null ? s.CronExpression : null })
-            .ToDictionaryAsync(s => s.SourceEntityId, s => s.Cron, ct)
+            .Where(s => ids.Contains(s.SourceEntityId))
+            .Select(s => new { s.SourceEntityId, s.IsEnabled, Cron = s.IsEnabled && s.LastError == null ? s.CronExpression : null })
+            .ToDictionaryAsync(s => s.SourceEntityId, s => (s.IsEnabled, s.Cron), ct)
             .ConfigureAwait(false);
 
         var transportById = transports.ToDictionary(s => s.Id, s => s.Transport.ToString());
@@ -1078,14 +1078,19 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 : Ecr.Application.Integration.GapFinder.Find(covered, gapWindowFrom, now);
 
             // ⛔ F294: from the last read to this moment there is always something not read, so every entity had a "gap" and the list
-            // could not show which one needs a person. While the next read of the schedule is not due, that time is no gap; without an
-            // enabled schedule nobody promised a read, so it is a gap only when the last read did not succeed.
+            // could not show which one needs a person. While the next read of the schedule is not due, that time is no gap; of an entity
+            // that never had a schedule nobody promised a read, so it is a gap only when the last read did not succeed. A schedule somebody
+            // switched off is a gap: otherwise Health says that everything is collected while nothing is read any more.
             var sinceLastRead = gaps.Count > 0 && gaps[0].To == now;
-            var expected = scheduled.TryGetValue(entity.Id, out var cron)
-                ? !(sinceLastRead && IsWaitingForSchedule(gaps[0], cron, now))
+            var expected = scheduled.TryGetValue(entity.Id, out var schedule)
+                ? !(sinceLastRead && IsWaitingForSchedule(gaps[0], schedule.Cron, now))
                 : run?.Status is "Failed" or "Degraded";
             var first = gaps.Count == 0 || (sinceLastRead && !expected) ? (DateTime?)null : gaps[0].From;
             DateTime? blockedAt = removalBlocked.TryGetValue(entity.Id, out var at) ? at : null;
+            // What is not read as points writes no coverage: with its schedule off the reading stopped at the last read. A deletion on hold
+            // is the nearer thing to do and is named first.
+            var off = run is not null && scheduled.ContainsKey(entity.Id) && !schedule.IsEnabled;
+            first ??= off && blockedAt is null ? run?.FinishedAt : null;
 
             return new SourceEntityStatus(
                 entity.Id,
@@ -1108,7 +1113,8 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 entity.OwnerEntityId,
                 entity.KeyAttribute,
                 first == gapWindowFrom ? GapLookbackDays : null,
-                RemovalBlocked: first is null && blockedAt is not null);
+                RemovalBlocked: first is null && blockedAt is not null,
+                ScheduleOff: off && (first ?? blockedAt) is not null);
         });
     }
 

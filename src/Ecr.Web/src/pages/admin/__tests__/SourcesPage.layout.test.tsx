@@ -136,6 +136,23 @@ describe('Sources: opening', () => {
     expect(document.querySelector('[data-read-from]')).toBeNull();
   });
 
+  it('says that the schedule is switched off, in the list and on the item; the button to read stays', async () => {
+    const Good = { ...Failed, errorMessage: null, status: 'Succeeded' };
+    serve({
+      connections: [A],
+      items: [item(1, A, { oldestGap: DayAgo(1), lastRun: Good, scheduleOff: true }), item(2, A, { oldestGap: DayAgo(1), lastRun: Good })],
+    });
+    openSources();
+    await ready();
+    expect(link('[data-connection-entity="ITEM_1"]').querySelector('[data-schedule-off]')?.textContent).toContain('sources.page.scheduleOff');
+    expect(link('[data-connection-entity="ITEM_2"]').querySelector('[data-schedule-off]')).toBeNull();
+
+    cleanup();
+    openSources('?entity=1');
+    await waitFor(() => expect(document.querySelector('[data-source-entity-problem="gap"] [data-schedule-off]')).not.toBeNull(), { timeout: 10_000 });
+    expect(document.querySelector('[data-read-from]')).not.toBeNull();
+  });
+
   it('a gap at the edge of the look-back is "over 45 days", not a date; 0 points of a successful read are marked', async () => {
     serve({
       connections: [A],

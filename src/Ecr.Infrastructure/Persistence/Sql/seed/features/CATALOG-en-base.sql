@@ -3232,7 +3232,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'health.sources.notRegistered',         N'en', N'The collection store is not registered in the container.', 1),
     (N'health.sources.noneActive',              N'en', N'No active collection sources.', 1),
     (N'health.sources.failedCount',             N'en', N'Collection entities with a failed last run: {count}.', 1),
-    (N'health.sources.gapsCount',                N'en', N'Collection entities never read or with a gap in the collected data: {count}. Documents and calculations may miss their values. Open the item in Sources: the Read history tab shows what was read, and the button “Read from …” closes the gap; check the schedule.', 1),
+    (N'health.sources.gapsCount',                N'en', N'Collection entities never read or with a gap in the collected data: {count}. Documents and calculations may miss their values. Open the item in Sources: its page says what is wrong and what to do; check the schedule.', 1),
     (N'health.sources.allCollectedNoGaps',      N'en', N'All active sources are collected with no gaps.', 1),
 
     -- /admin/jobs (lane6 медіум-аудиту, `Q-325` → `Q-326`): жоден тип фонової

@@ -374,6 +374,7 @@ function Problem({
               : over === null
                 ? t('sources.page.nothingSince', { at: formatDateTime(gap) })
                 : formatCount(over, 'sources.page.nothingFor')}
+            {entity.scheduleOff === true && <span data-schedule-off="">{` ${t('sources.page.scheduleOffText')}`}</span>}
           </span>
         )}
       </Notice>

@@ -177,7 +177,8 @@ function refusals({ connections, items }: World): Row[] {
     sourceEntityCode: entry['code'],
     sourceEntityId: entry['id'],
     sourceEntityName: entry['displayName'],
-    status: ['Skipped', 'SourceDataRefused'][index % 2],
+    // The longest reasons of the three languages among them.
+    status: ['RegistryExternalKeyRelinked', 'SourceDataRefused', 'RegistryConflictKeptManual', 'RegistryElementUnlinked'][index % 4],
   }));
 }
 
@@ -317,6 +318,10 @@ test.describe('sourcesPageGeometry: the Sources page as drawn', () => {
             await whole(page.locator('[data-run-open] *'), where);
             if (place === 'runs' || place === 'notApplied') await tableFits(page, where);
             if (place === 'item') await chainIsEven(page, where);
+            if (place === 'notApplied') {
+              mkdirSync(ReportDir, { recursive: true });
+              await page.screenshot({ path: path.join(ReportDir, `sources-notApplied-${String(width)}-${language}.png`) });
+            }
           }
         }
       }

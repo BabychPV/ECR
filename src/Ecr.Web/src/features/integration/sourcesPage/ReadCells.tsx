@@ -91,14 +91,20 @@ export function GapText({ entity }: { readonly entity: SourceEntityStatus }): JS
       </span>
     );
   }
+  const off = entity.scheduleOff === true ? <span className="ecr-src-two" data-schedule-off="">{t('sources.page.scheduleOff')}</span> : null;
   if (entity.gapOverDays != null) {
-    return <span className="ecr-src-warning ecr-src-nowrap" data-gap="over">{formatCount(entity.gapOverDays, 'sources.page.gapOverDays')}</span>;
+    return (
+      <span data-gap="over">
+        <span className="ecr-src-warning ecr-src-nowrap">{formatCount(entity.gapOverDays, 'sources.page.gapOverDays')}</span>
+        {off}
+      </span>
+    );
   }
 
   return (
     <time dateTime={gap} title={formatDateTime(gap)} data-gap="since">
       <span className="ecr-src-warning ecr-src-nowrap">{t('sources.page.gapSince', { date: gapDay(gap) })}</span>
-      <span className="ecr-src-two">{formatTime(gap)}</span>
+      {off ?? <span className="ecr-src-two">{formatTime(gap)}</span>}
     </time>
   );
 }
