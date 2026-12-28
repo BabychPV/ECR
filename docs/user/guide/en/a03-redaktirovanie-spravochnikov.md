@@ -57,7 +57,7 @@ The buttons: “Check a conversion” and “New unit”. An extra indicator: �
 Streams, their calculation cases and versions of the gas composition. The calculation takes the version that is valid in its period.
 
 - The “New stream” button.
-- Indicators: the number of streams (523 in the example), streams with a sum that is not 100 %, with a sum below 90 %, and without a composition.
+- Indicators: the number of streams (523 in the example), streams with a sum that is not 100 %, with a sum below the limit of the sum rule (90 % if the rule does not set another), and without a composition.
 - Filters: “Search” (name, number or Id), “Location”, “Gas type”.
 - Columns: “Number”, “Name” (with the location and gas type under it), “Cases”, “Versions”, “Latest version from”, “Σ check” (“OK” or the warning “NOT 100 %”).
 

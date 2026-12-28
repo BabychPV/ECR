@@ -52,7 +52,7 @@ Example: the HSE400 owner corrected the gas composition for November.
    - months that cannot be written to.
 4. The banner “These results are out of date” appears above the results table. While it is there, you cannot submit a sheet with a methodology.
 
-If you edit or approve a sheet that is itself a source for other documents, the system first shows the window “You are editing a sheet that is a data source for other documents”. It lists the dependent documents and periods and says which of them will be recalculated and which will not. There are similar windows for the actions “Approve” and “Reject” (“Impact of approval on dependent documents”, “Impact of returning to work on dependent documents”). The buttons in the windows: “Continue editing”, “Approve anyway”, “Return anyway”. If the link policy forbids the action while dependent periods are approved, the system offers to return them to work first.
+If you edit or approve a sheet that is itself a source for other documents, the system first shows the window “You are editing a sheet that is a data source for other documents”. It lists the dependent documents and periods and says which of them will be recalculated and which will not. There are similar windows for the actions “Approve” and “Return for edits” (“Impact of approval on dependent documents”, “Impact of returning to work on dependent documents”). The buttons in the windows: “Continue editing”, “Approve anyway”, “Return anyway”. If the link policy forbids the action while dependent periods are approved, the system offers to return them to work first.
 
 If a dependent document must be recalculated for the whole year, the window explains why (for example, the source formula turns a month into a yearly value).
 
@@ -66,7 +66,7 @@ Editing a registry entry also makes results out of date. Under the banner “The
 |---|---|---|
 | The methodology results are out of date | The banner “These results are out of date”. The submission is rejected | Select “Recalculate” (section 4.10) |
 | The source month is not approved (with the admission “Approved only”) | A message that the month cannot be sent or approved until the HSE400 source month is approved | Ask the HSE400 owner to approve the month |
-| There is no HSE400 document in the project | In “Issues”: “There is no HSE400 in the project” | Contact the project owner |
+| There is no HSE400 document in the project | In “Issues”: “No source document in this project for …” | Contact the project owner |
 | Recalculation is running after a source change | “The sheet cannot be submitted or approved: recalculation is running after a source change (HSE400)” | Wait a minute and try again |
 | A reconciliation error in a link of the Check kind with the Block severity | An error in “Issues” | Correct the data in one of the reconciled tables |
 
@@ -75,15 +75,15 @@ Approval does not check for out-of-date results by itself. So whoever approves l
 ## 9.6. How to see where a value came from
 
 1. Open the document and select the number of issues in the status line (“0 on this sheet · 49 in the document”). The “Inspector” panel opens on the right with the tabs “Issues”, “History” and “Info”.
-2. On the “Issues” tab, the “This sheet” / “Whole document” switch changes the scope. Issues about links are collected in the blocks “Source data (HSE400)” and “Calculation”.
-3. An issue about HSE400 says what is missing: for example, “No gas composition and heating value for November 2026”, which source document it is and which months it concerns. The “Go to” button leads to the problem cell, “Open HSE400” opens the source document (if you have access to it), “Show cells” and “Where exactly” list the affected cells, and “Details” expands the explanation.
+2. On the “Issues” tab, the “This sheet” / “Whole document” switch changes the scope. Issues about links are collected in the blocks “Source data” and “Calculation”.
+3. An issue about the source document (in these examples it is HSE400) says what is missing: for example, “No data in the source document for November 2026”, which source document it is and which months it concerns. The “Go to” button leads to the problem cell, “Open source document” opens the source document (if you have access to it), “Show cells” and “Where exactly” list the affected cells, and “Details” expands the explanation.
 
 ![Inspector: issues about the HSE400 source document in a Land document](img/user/issues-panel.webp)
 
 4. Typical issues about the link with HSE400:
-   - “HSE400 for … is not approved” — the HSE400 owner must approve the month;
-   - “HSE400 data for … changed after this month was approved” — the month’s numbers may be out of date: return the month to work and recalculate;
-   - “Only zeros are entered in HSE400 for this month” — the gas emissions will be zero or wrong, so ask the HSE400 owner to enter the composition.
+   - “The source document for … is not approved” — its owner must approve the period;
+   - “The source data for … changed after this period was approved” — the numbers of the period may be out of date: return the period to work and recalculate;
+   - “The source document has only zeros for this period, so the results that use it are zero or wrong.” — ask the owner of the source document to enter the data.
 5. The “Calculation results” page (the address `/documents/<number>/results`) shows all calculated values of the document side by side by month. Open it from the document. The rows are grouped “Sheet › table › equipment › methodology › output”. A row has a unit, and each month has a number. There are filters by sheets, methodologies and substances, the “Problems only” button, collapsing of groups and the “Excel export” button. The color of a cell and the caption above the table show what is out of date, where there is no value or no calculation, and which month is currently open on the sheet. If you select a number, a card opens on the right with the methodology, the version, the calculation time and the yearly total.
 
 ![The “Calculation results” page: months side by side, groups by tables and methodologies](img/user/document-results.webp)

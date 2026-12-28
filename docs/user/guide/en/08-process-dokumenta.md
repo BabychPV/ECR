@@ -55,21 +55,21 @@ Open the “More” menu on the document screen and choose “Edit access”. A 
 
 ![The “More” menu with the “Edit access” item](img/user/document-more-menu.webp)
 
-At the top of the panel it says “Owner: …” and there is the “Transfer ownership” link. Below are two tabs: “Months” (who has which month) and “People” (what access each person has).
+At the top of the panel it says “Owner: …” and there is the “Transfer ownership” link. Below are two tabs: “Periods” (who has which month) and “People” (what access each person has).
 
-![The “Edit access” panel, the “Months” tab](img/user/edit-access-drawer.webp)
+![The “Edit access” panel, the “Periods” tab](img/user/edit-access-drawer.webp)
 
-### Hand a month over to an executor
+### Hand a period over to an executor
 
-1. Select “Assign month…”.
-2. The “What” step: choose one or several months (“Months to hand over”). You can leave the “Only sheet (optional)” field empty: then the month is handed over on all sheets. Select “Next”.
+1. Select “Assign period…”.
+2. The “What” step: choose one or several periods (“Periods to hand over”; in a monthly project a period is a month). You can leave the “Only sheet (optional)” field empty: then the period is handed over on all sheets. Select “Next”.
 
-![The “Assign month” window, the “What” step](img/user/edit-access-handoff-month.webp)
+![The “Assign period” window, the “What” step](img/user/edit-access-handoff-month.webp)
 
 3. The “To whom” step: type at least two characters of the name in the “Find people” field and choose a person from the “Found people” list. You can choose several. The chosen people are shown in the “Chosen executors” list. If you often hand work to the same group, select “Save as set” and name the set. Later you can choose it in the “Saved set of executors” field.
 4. The “Note for executors (optional)” field is text that the executor will see in the document.
-5. The “Also allow others by role” switch decides what happens to everyone else. Off: others cannot edit these cells until the month is checked or taken back. On: others who have the right to edit by role can edit them too.
-6. Check the summary (“Check the assignment before applying”) and select “Assign”. If the month is already handed over, the summary warns that the set of executors will be replaced. The message “Months assigned: N” appears.
+5. The “Also allow others by role” switch decides what happens to everyone else. Off: others cannot edit these cells until the period is checked or taken back. On: others who have the right to edit by role can edit them too.
+6. Check the summary (“Check the hand-over before applying”) and select “Assign”. If the period is already handed over, the summary warns that the set of executors will be replaced. The message “Assigned periods: N” appears.
 
 If a person cannot see the document or the sheet, “(cannot see the document)” is written next to their name: the handover does not work for them. Ask the administrator to give them a role that opens the project, or add them as a document participant (the next subsection).
 
@@ -97,7 +97,7 @@ The “People” tab collects all participants with their level and scope.
 
 ### What you can do with a handed-over month
 
-In a list row, on the right, there is a “…” menu with the actions: “Edit”, “Remove” (“Take … back from the executors?” — the values entered stay in the document), “Repeat for next month”.
+In a list row, on the right, there is a “…” menu with the actions: “Edit”, “Remove” (“Take … back from the executors?” — the values entered stay in the document), “Repeat for next period”.
 
 ![The row actions menu](img/user/edit-access-row-menu.webp)
 
@@ -115,7 +115,7 @@ Who: the executor.
 
 ![The executor’s “My tasks” panel](img/user/worker-my-tasks.webp)
 
-2. Open the document. You see only the part that was handed over to you. Above the table there is a blue banner “Months assigned to you in this document: N” with the “Details” link. It opens the “Messages” panel on the right: it lists the handed-over months and tables, the “Owner’s note” (if there is one) and the “Send to owner” button for each month.
+2. Open the document. You see only the part that was handed over to you. Above the table there is a blue banner “Periods assigned to you on this document: N” with the “Details” link. It opens the “Messages” panel on the right: it lists the handed-over periods and tables, the “Owner’s note” (if there is one) and the “Send to owner” button for each period.
 
 ![The document as the executor sees it](img/user/worker-document.webp)
 
@@ -150,7 +150,7 @@ Who: the owner, or an executor with the level “Fill in and submit”.
 3. Select “Submit”. The system asks “Submit December 2026?” and reminds you: the sheet for this month will be sent for approval, so check that this is the right month. If there are only warnings, there will be a “Submit anyway” button.
 ![The “Submit” dialog](img/user/submit-dialog.webp)
 
-4. After submission, the sheet gets the state “Submitted” and is closed for edits. The status line shows who submitted it and when. Until the first approver signs, you can recall the submission with the “Recall” button (section 5.4).
+4. After submission, the sheet gets the state “Submitted” and is closed for edits. The status line shows who submitted it and when. Until the first approver signs, you can recall the submission with the “Recall submission” button (section 5.4).
 
 The detailed conditions for submitting and the reasons for refusal are in section 5.3.
 
@@ -166,7 +166,7 @@ There are two modes.
 
 Route rules: until the first step is signed, the submission can be recalled; the same role cannot approve two steps in a row; there are no more steps than the limit shown by the editor. A document participant with the level “Fill in, submit and approve” can also approve, but only if the role of the current step suits them.
 
-![The “Reject”, “More” and “Approve” buttons in the document header](img/user/document.webp)
+![The “Return for edits”, “More” and “Approve” buttons in the document header](img/user/document.webp)
 
 Administrator only: where to set up the route. Open “Projects”, choose a project and go to the “Templates” tab. Above the table it says “Approval route for all templates: …” and there is the “Edit approval route…” button. For each template, the “Approval” column shows where the route comes from (“From the project”, “From the template”, “Own route”), and there is the “Edit exception” button (a separate route for one template). More in section A8.
 
@@ -188,15 +188,15 @@ Who: the approver.
 
 ![The “Approve” dialog](img/user/approve-dialog.webp)
 
-5. To return, select “Reject”. The dialog has a required field: write what needs to be fixed. The author sees only this text. After you confirm, the sheet gets the state “Rejected”.
+5. To return, select “Return for edits”. The dialog has a required field: write what needs to be fixed. The author sees only this text. After you confirm, the sheet gets the state “Rejected”.
 
-![The “Reject” dialog](img/user/reject-dialog.webp)
+![The “Return for edits” dialog](img/user/reject-dialog.webp)
 
 6. You can open an already approved sheet for edits again: the “Return for edits” button. The reason is required and stays in the log forever.
 
 If the period is closed, it must be reopened (by an administrator) before the return, otherwise the author cannot correct the data and send it again.
 
-If the sheet is a source for other documents, before “Approve” and “Reject” the system shows a window about the impact on dependent documents (section 9.4).
+If the sheet is a source for other documents, before “Approve” and “Return for edits” the system shows a window about the impact on dependent documents (section 9.4).
 
 ## 8.9. All together: a table of steps
 
@@ -208,7 +208,7 @@ If the sheet is a source for other documents, before “Approve” and “Reject
 | 4. Check | Owner | The access panel, “Approve” or “Return…” | → “Approved” or “Returned” |
 | 5. Submit | Owner | The “Submit” button | “Draft” → “Submitted” |
 | 6. Pass along the route | Approvers, step by step | “Approve” on their own step | step → “Step approved” |
-| 7. Approve or return | The last approver | “Approve” / “Reject” | “Submitted” → “Approved” or “Rejected” |
+| 7. Approve or return | The last approver | “Approve” / “Return for edits” | “Submitted” → “Approved” or “Rejected” |
 | 8. Reopen | Approver | “Return for edits” | “Approved” → can be edited again |
 
 At any moment you can see the progress in “More” → “History”: it shows every submission, return and approval with the author, the time and the reason.

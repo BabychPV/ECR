@@ -78,7 +78,7 @@ Goal: make the chosen month the current one for everyone in the project, even if
 
 1. Open the project card and the “General” tab.
 2. In the “Current period” block, click “Pin current period…”.
-3. In the dialog, choose “Month to pin” and enter a “Reason”. Both fields are required.
+3. In the dialog, choose “Period to pin” and enter a “Reason”. Both fields are required.
 4. Click “Make current”.
 
 ![The “General” tab of the project card with the “Current period” block and the “Pin current period…” button](img/admin-howto/a09-project-general.webp)
@@ -181,7 +181,7 @@ Goal: see how report submission is going for a month across all projects.
 5. To see whom to chase, set “Group by” to “Who must act”.
 6. Select “Open document” in a row. “No access” means that you can see the document in the campaign but have no access to the project.
 
-![The reporting campaign: documents by state and the “Holding up the campaign” block](img/admin-howto/a09-campaign.webp)
+![The reporting campaign: documents by state and the list of documents that need attention](img/admin-howto/a09-campaign.webp)
 
 **Result:** the summary covers all projects of the period, not only the ones you have access to.
 
@@ -220,7 +220,7 @@ Goal: let the documents of one template take late edits differently from the res
 2. In the row of the template, click “Change rule” (the “Rule” column).
 3. Choose the rule: “As in the project”, “Monthly” (then choose the “Period policy”), “Whole window: year data” or “Whole window: all data”.
 4. If needed, set the “Template window”: an own number of days from 0 to the project window.
-5. If needed, choose what to do with “Closed months after the year ends”: “As in the system”, “Reopen automatically” or “Keep closed”.
+5. If needed, choose what to do with “Closed periods after the year ends”: “As in the system”, “Reopen automatically” or “Keep closed”.
 6. Save.
 
 **Result:** the rule applies to this template in this project only. The “Rule” column shows the rule and the end of the template window.

@@ -27,7 +27,7 @@ How the state of months changes by the calendar (the period policy): in the stan
 
 ## A1.2. Reporting campaign
 
-![Reporting campaign: documents by state and the “Holding up the campaign” list](img/admin/admin_campaign.webp)
+![Reporting campaign: documents by state and the list of documents that need attention](img/admin/admin_campaign.webp)
 
 The screen shows how report submission is going for the selected month across all projects. The count covers all projects of the period, not only those you have access to.
 

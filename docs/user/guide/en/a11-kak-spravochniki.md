@@ -283,7 +283,7 @@ Goal: find streams where the sum of components is not 100 %.
 **Who can:** a role with the permission to view gas composition.
 
 1. Open “Gas composition”.
-2. Look at the counters above the table: “Σ not 100 %”, “Σ below 90 %” and “No composition”.
+2. Look at the counters above the table: “Σ not 100 %”, “Σ below 90 %” and “No composition”. The limit 90 comes from the sum rule of the registry: the field “Probably incomplete below” on its “Rules” tab. If the field is empty, 90 is used.
 3. Click a counter to show only those streams.
 4. Open a stream to correct the composition or add a version.
 

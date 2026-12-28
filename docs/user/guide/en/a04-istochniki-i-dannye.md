@@ -84,7 +84,7 @@ The links are drawn as a diagram. Each column is a calculation level, each box i
 - “Level 1 · calculated first” — templates that do not read data from other documents.
 - “Level 2 · after level 1” and further — calculated after the documents of the previous levels.
 - A source box has the mark “Source”, its admission (“Any data” or “Approved only”) and “Auto-recalculation” or “No auto-recalculation”.
-- A consumer box shows how it reads the source: “whole year” or “same month”, “formulas” (template formulas), “methodologies”. A solid arrow means template formulas, a dashed one means methodologies only.
+- A consumer box shows how it reads the source: “whole year” or “same period”, “formulas” (template formulas), “methodologies”. A solid arrow means template formulas, a dashed one means methodologies only.
 - Point at a box to highlight its whole path: all its sources and all documents that depend on it.
 - Click a box or an arrow (or press Tab to reach a box and Enter) to open the details on the right: “Source of direct references” with its consumers, “Reads source data”, the expandable block “What proves it”, and for a source the switches “Any data” / “Approved only” and “Recalculate dependent documents automatically” (A8.1). Esc closes the details.
 - “Find a template” highlights boxes by name or code. Templates that read nothing and are read by nobody are listed compactly in the “Without links” group; the “Only with links” switch hides it.

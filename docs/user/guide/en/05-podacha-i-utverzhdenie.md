@@ -3,7 +3,7 @@
 
 This section describes how to submit a sheet for approval, and how to approve, return or recall it. The whole path of a document from creation to approval, with executors involved, is collected in section 8.
 
-![Action buttons in the document header: the month selector, “Reject”, “More”, “Approve”](img/user/document.webp)
+![Action buttons in the document header: the month selector, “Return for edits”, “More”, “Approve”](img/user/document.webp)
 
 ## 5.1. How states work
 
@@ -38,12 +38,13 @@ Submitting is blocked if:
 
 - the sheet with an attached methodology has out-of-date results — first select “Recalculate” (section 4.10);
 - a row has a registry entry that is no longer valid — choose a valid entry in the row or contact the registry administrator;
+- you typed a number in place of a calculated one and the permit changed in that period — select the cell, press “Divide between permits” on the “Info” tab and enter the part of each permit; together they must give the number exactly. A number that the formula calculated itself does not stop the submission;
 - there are errors in tables that you cannot see — contact the project owner;
 - your access level is not enough — ask the administrator to raise it.
 
 ## 5.4. How to recall a submission
 
-If you need to cancel a submission, select “Recall”. The sheet becomes a draft again. The conditions: you submitted this sheet yourself, you have the same rights as for submitting, and approval has not started yet. You must give a reason.
+If you need to cancel a submission, select “Recall submission”. The sheet becomes a draft again. The conditions: you submitted this sheet yourself, you have the same rights as for submitting, and approval has not started yet. You must give a reason.
 
 ## 5.5. A sheet was returned
 
@@ -75,9 +76,9 @@ You can both approve and reject a submission that you made yourself: there is no
 
 If a multi-step approval route is set for the project, the sheet goes through the steps in turn, and only the role of the current step can approve.
 
-## 5.9. Reject and return for edits
+## 5.9. Return for edits and reopen
 
-- “Reject” — for a submitted sheet. The reason is required: the author will see exactly this text.
+- “Return for edits” — for a submitted sheet. The reason is required: the author will see exactly this text.
 - “Return for edits” — for a submitted or an already approved sheet. A special right is needed. In a project where work goes “via the owner”, the document owner can also do it, and while the owner is away, the owner’s deputy. The reason is required and stays in the log forever.
 - A closed period must first be reopened by an administrator.
 - A calculated value that is the same for the whole year (a column without a month) does not change while any month of the year is approved. The Issues list names the column and the approved months. After you reopen these months, it is calculated again by itself. Totals for the year made by formulas are different: they follow the open months and may change.

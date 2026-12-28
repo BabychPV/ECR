@@ -20,7 +20,7 @@ The list shows the reports of your projects for the selected year. One document 
    - “Owner” — for example, “Everyone’s documents”.
 3. Switches:
    - “Has late edits” — documents that were edited after the submission deadline;
-   - “Reopened months”;
+   - “Reopened periods”;
    - the counter button “Needs recalculation” — the number of documents that need recalculation.
 4. The row of counters: “Draft”, “Partly submitted”, “Submitted”, “Approved”, “With issues” (in the example: 1 document partly submitted and 1 with issues).
 5. At the right above the table — the switch between “Table” and “Board”.

@@ -14,11 +14,11 @@ The “Dependency graph” screen (the “Configure” group) shows the links an
    - “Approved only”: consumers read only the approved months of the source.
 2. The switch “Recalculate dependent documents automatically”. The label: “Emergency switch: editing a source stops queueing recalculation of consumers”. When it is off, dependent documents become out of date until they are recalculated by hand.
 
-Every change is confirmed with the window “Change source …?”. It says what will happen (for example, “Consumers will read only approved months of the source; dependent documents will be recalculated”). The change is written to the security log. A special right to manage the source is needed.
+Every change is confirmed with the window “Change source …?”. It says what will happen (for example, “Consumers will read only the approved periods of the source; dependent documents will be recalculated.”). The change is written to the security log. A special right to manage the source is needed.
 
-How to change the admission safely: while the source months are not approved and the admission is “Approved only”, consumers have no source data for these months. First approve the months in HSE400, then switch the admission. If this is not so, the “Health” screen shows the warning “Not every month of the HSE400 source for Land is approved”.
+How to change the admission safely: while the source periods are not approved and the admission is “Approved only”, consumers have no source data for these periods. First approve them in the source document, then switch the admission. If this is not so, the “Health” screen shows the warning “Not every period of source template … is approved”.
 
-The details of a consumer (“Reads source data”; click its box or the arrow that leads to it) say that it reads the document directly. The labels: “Whole year”, “Same month” or “Months: …” — for which months; “Via template formulas” and “Via methodologies” — in which way. The “What proves it” block lists the grounds of the link: a template formula, a column that refers to a registry, a methodology that reads a registry or the results of another methodology.
+The details of a consumer (“Reads source data”; click its box or the arrow that leads to it) say that it reads the document directly. The labels: “Whole year”, “Same period” or “Periods: …” — for which periods; “Via template formulas” and “Via methodologies” — in which way. The “What proves it” block lists the grounds of the link: a template formula, a column that refers to a registry, a methodology that reads a registry or the results of another methodology.
 
 ![The “What proves it” block: template formulas that read HSE400](img/admin/dependency-graph-proof.webp)
 
@@ -131,7 +131,7 @@ The “General” tab, the “Project window” block, shows the project year, �
 
 “Change owner…” sets the person responsible for the project. To choose another person you need the user management permission; without it you can assign yourself or clear the owner.
 
-“System default…” is shown to those who have the “Manage projects” permission in general. It sets the default number of days (0 to 3660) for all projects set to “As in the system” whose year has not ended yet. Projects whose year has already ended keep their window: the preview lists them, and their current number becomes their own. A reason is required. The same dialog has the switch “Reopen closed months automatically after the year ends” (on by default). On: after the year ends, closed months reopen for late edits until the window ends. Off: closed months stay closed, and input is possible only after a manual reopening (not later than the end of the window); a template rule can override the switch. Recalculation does not depend on the switch.
+“System default…” is shown to those who have the “Manage projects” permission in general. It sets the default number of days (0 to 3660) for all projects set to “As in the system” whose year has not ended yet. Projects whose year has already ended keep their window: the preview lists them, and their current number becomes their own. A reason is required. The same dialog has the switch “Reopen closed periods automatically after the year ends” (on by default). On: after the year ends, closed periods reopen for late edits until the window ends. Off: closed periods stay closed, and input is possible only after a manual reopening (not later than the end of the window); a template rule can override the switch. Recalculation does not depend on the switch.
 
 ### Template rules in a project
 
@@ -142,7 +142,7 @@ On the “Templates” tab each template has a rule that belongs to the pair “
 - “Whole window: year data” — year data of the template can be edited until the window of the template ends, whatever the state of the months; monthly data follows the policy of the project.
 - “Whole window: all data” — all data of the template can be edited until the window of the template ends.
 
-The rule also has “Template window” (“As in the project” or an own number of days from 0 to the project window; never wider than the project) and “Closed months after the year ends” (“As in the system”, “Reopen automatically”, “Keep closed”). The same editor opens from the template lane of the policy calendar (“Manage period policies…”). The rights are the same as for the window of the project; in an archived project the rules are read-only. The switch “Default rule in a project” on the template card sets which rule a project gets when the template is attached.
+The rule also has “Template window” (“As in the project” or an own number of days from 0 to the project window; never wider than the project) and “Closed periods after the year ends” (“As in the system”, “Reopen automatically”, “Keep closed”). The same editor opens from the template lane of the policy calendar (“Manage period policies…”). The rights are the same as for the window of the project; in an archived project the rules are read-only. The switch “Default rule in a project” on the template card sets which rule a project gets when the template is attached.
 
 ### Recalculation within the window
 
@@ -163,6 +163,7 @@ While the project window is open, recalculation works in any month of the projec
 - **At night.** At 03:45 a banner announces “Archive transfer scheduled” for everyone; from 04:00 the banner says “Archive transfer in progress”, background calculations and data collection are paused, and saving may wait for a while.
 - **After the transfer nothing changes for readers.** Sheets, the year overview, exports, report views and datasets read the archived year as before (marked “in archive”). Writing to an archived year is refused.
 - **Return from archive.** On the “Lifecycle” tab of an archived project, “Return from archive…” (the permission “Return a project from the archive to work”, given to no role by default): enter a reason and the new last day of the window, at least 7 days from today. If the year has not been moved yet, the project is in work at once. Otherwise “Return scheduled for tonight” is shown and the data comes back at night; the archive copy of the year is removed, and this affects all projects of that year (the others stay archived).
+  If an earlier return of this year did not finish, the return can take several minutes. The page shows “The project is being returned from the archive” and how much is done; the project stays closed until the end, and you may leave the page. “Stop the return” is there for whoever started it and for those who manage background jobs: the project then stays in the archive, and nothing in it changes. If the return fails, the page says why: remove the reason and press “Return from archive…” again.
 
 ### PI data under the project window
 
