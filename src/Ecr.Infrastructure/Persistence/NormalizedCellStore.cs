@@ -1351,6 +1351,49 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         }
     }
 
+    /// <summary>The write of <see cref="UpsertAsync"/>; the reasons for its shape stand there.</summary>
+    internal const string UpsertSql = $"""
+        MERGE doc.CellValue WITH (HOLDLOCK) AS target
+        USING @cells AS source
+        ON  target.PeriodKey   = source.PeriodKey
+        AND target.TableRowId  = source.TableRowId
+        AND target.ColumnDefId = source.ColumnDefId
+        WHEN MATCHED AND EXISTS (
+                SELECT target.TableDefId,
+                       target.ValueString COLLATE {ExactCollation}, DATALENGTH(target.ValueString),
+                       target.ValueNumeric, target.ValueDate, target.ValueBool,
+                       target.ValueRegistryEntryId, target.ValueUnitId,
+                       target.IsCalculated, target.IsEmpty
+                EXCEPT
+                SELECT source.TableDefId,
+                       source.ValueString COLLATE {ExactCollation}, DATALENGTH(source.ValueString),
+                       source.ValueNumeric, source.ValueDate, source.ValueBool,
+                       source.ValueRegistryEntryId, source.ValueUnitId,
+                       source.IsCalculated, source.IsEmpty)
+            AND (source.IsCalculated = 0 OR NOT EXISTS (
+                SELECT 1 FROM doc.CellFormulaOverride AS o WITH (READUNCOMMITTED)
+                 WHERE o.PeriodKey = target.PeriodKey
+                   AND o.TableRowId = target.TableRowId
+                   AND o.ColumnDefId = target.ColumnDefId))
+        THEN UPDATE SET
+            TableDefId = source.TableDefId,
+            ValueString = source.ValueString,
+            ValueNumeric = source.ValueNumeric,
+            ValueDate = source.ValueDate,
+            ValueBool = source.ValueBool,
+            ValueRegistryEntryId = source.ValueRegistryEntryId,
+            ValueUnitId = source.ValueUnitId,
+            IsCalculated = source.IsCalculated,
+            IsEmpty = source.IsEmpty
+        WHEN NOT MATCHED THEN INSERT
+            (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric,
+             ValueDate, ValueBool, ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
+            VALUES (source.PeriodKey, source.TableRowId, source.ColumnDefId, source.TableDefId,
+                    source.ValueString, source.ValueNumeric, source.ValueDate, source.ValueBool,
+                    source.ValueRegistryEntryId, source.ValueUnitId, source.IsCalculated, source.IsEmpty)
+        OPTION (LOOP JOIN, MAXDOP 1);
+        """;
+
     /// <summary>Вставляє нові комірки і оновлює наявні ОДНИМ <c>MERGE</c>.</summary>
     /// <returns>Скільки рядків <c>doc.CellValue</c> запис реально змінив.</returns>
     /// <remarks>
@@ -1439,47 +1482,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             cells.TypeName = CellTvpTypeName;
             cells.Value = ToCellRecords(chunk);
 
-            command.CommandText = $"""
-                    MERGE doc.CellValue WITH (HOLDLOCK) AS target
-                    USING @cells AS source
-                    ON  target.PeriodKey   = source.PeriodKey
-                    AND target.TableRowId  = source.TableRowId
-                    AND target.ColumnDefId = source.ColumnDefId
-                    WHEN MATCHED AND EXISTS (
-                            SELECT target.TableDefId,
-                                   target.ValueString COLLATE {ExactCollation}, DATALENGTH(target.ValueString),
-                                   target.ValueNumeric, target.ValueDate, target.ValueBool,
-                                   target.ValueRegistryEntryId, target.ValueUnitId,
-                                   target.IsCalculated, target.IsEmpty
-                            EXCEPT
-                            SELECT source.TableDefId,
-                                   source.ValueString COLLATE {ExactCollation}, DATALENGTH(source.ValueString),
-                                   source.ValueNumeric, source.ValueDate, source.ValueBool,
-                                   source.ValueRegistryEntryId, source.ValueUnitId,
-                                   source.IsCalculated, source.IsEmpty)
-                        AND (source.IsCalculated = 0 OR NOT EXISTS (
-                            SELECT 1 FROM doc.CellFormulaOverride AS o WITH (READUNCOMMITTED)
-                             WHERE o.PeriodKey = target.PeriodKey
-                               AND o.TableRowId = target.TableRowId
-                               AND o.ColumnDefId = target.ColumnDefId))
-                    THEN UPDATE SET
-                        TableDefId = source.TableDefId,
-                        ValueString = source.ValueString,
-                        ValueNumeric = source.ValueNumeric,
-                        ValueDate = source.ValueDate,
-                        ValueBool = source.ValueBool,
-                        ValueRegistryEntryId = source.ValueRegistryEntryId,
-                        ValueUnitId = source.ValueUnitId,
-                        IsCalculated = source.IsCalculated,
-                        IsEmpty = source.IsEmpty
-                    WHEN NOT MATCHED THEN INSERT
-                        (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric,
-                         ValueDate, ValueBool, ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
-                        VALUES (source.PeriodKey, source.TableRowId, source.ColumnDefId, source.TableDefId,
-                                source.ValueString, source.ValueNumeric, source.ValueDate, source.ValueBool,
-                                source.ValueRegistryEntryId, source.ValueUnitId, source.IsCalculated, source.IsEmpty)
-                    OPTION (LOOP JOIN, MAXDOP 1);
-                    """;
+            command.CommandText = UpsertSql;
 
             hold?.Attach(command);
             affected += await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -1550,7 +1553,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     /// кидати в середині: виняток застане команду напіввідправленою.
     /// Обчислень тут і немає — лише перекладання полів.
     /// </remarks>
-    private static IEnumerable<SqlDataRecord> ToCellRecords(IReadOnlyList<CellRecord> upserts)
+    internal static IEnumerable<SqlDataRecord> ToCellRecords(IReadOnlyList<CellRecord> upserts)
     {
         var row = new SqlDataRecord(CellTvpShape);
 

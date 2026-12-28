@@ -2745,7 +2745,8 @@ public sealed class DocumentStore(
         var documents = string.Empty;
         if (distinct && few is not null)
         {
-            documents = $"JOIN OPENJSON({{{args.Length}}}) WITH (Id bigint '$') AS i ON i.Id = c.DocumentId";
+            var list = args.Length == 0 ? "{0}" : "{1}";
+            documents = $"JOIN OPENJSON({list}) WITH (Id bigint '$') AS i ON i.Id = c.DocumentId";
             args = [.. args, JsonSerializer.Serialize(few)];
         }
 

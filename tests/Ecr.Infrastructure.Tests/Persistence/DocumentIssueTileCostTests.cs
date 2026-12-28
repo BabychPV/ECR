@@ -147,10 +147,24 @@ public sealed class DocumentIssueTileCostTests
         var before = await SessionAsync(db);
         var json = await DocumentIssueCounts.WithIssuesJsonAsync(db, rule, null, [], ids, IssueMonths.Year(First / 100), CancellationToken.None);
         var after = await SessionAsync(db);
+
+        // Only the plans of this database are opened: the server is shared, and another one may be gone by then.
         var statements = await db.Database.SqlQueryRaw<Statement>("""
+            SET NOCOUNT ON;
+            DECLARE @own TABLE (plan_handle varbinary(64) PRIMARY KEY);
+            INSERT @own
+            SELECT cp.plan_handle
+              FROM sys.dm_exec_cached_plans AS cp
+             CROSS APPLY sys.dm_exec_plan_attributes(cp.plan_handle) AS a
+             WHERE a.attribute = N'dbid' AND TRY_CONVERT(int, a.value) = DB_ID();
+            DECLARE @stats TABLE (sql_handle varbinary(64), statement_start_offset int, last_logical_reads bigint, last_worker_time bigint, last_execution_time datetime);
+            INSERT @stats
+            SELECT s.sql_handle, s.statement_start_offset, s.last_logical_reads, s.last_worker_time, s.last_execution_time
+              FROM sys.dm_exec_query_stats AS s
+              JOIN @own AS o ON o.plan_handle = s.plan_handle;
             SELECT TOP (12) qs.last_logical_reads AS Pages, qs.last_worker_time / 1000 AS Cpu,
                    REPLACE(REPLACE(SUBSTRING(t.text, qs.statement_start_offset / 2 + 1, 90), NCHAR(13), N' '), NCHAR(10), N' ') AS Text
-              FROM sys.dm_exec_query_stats AS qs
+              FROM @stats AS qs
              CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) AS t
              WHERE t.text LIKE N'%@issueDocuments%' AND t.text NOT LIKE N'%dm_exec_query_stats%' AND qs.last_execution_time > DATEADD(SECOND, -20, GETDATE())
              ORDER BY qs.last_logical_reads DESC
