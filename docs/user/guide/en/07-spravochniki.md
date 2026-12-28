@@ -54,6 +54,7 @@ Methodologies describe how emissions are calculated: formulas, constants and the
 Units are grouped by dimension. Each unit converts to the base unit of its dimension, so values from different sources can be compared.
 
 - Indicators: the number of units, dimensions, and units with an offset (temperature).
+- Tables, lists and registries show a unit by its symbol, for example “m³”. If two units have the same symbol, the code stands after it: “t [tonne_uk]”. You can search for a unit and paste it by its code too.
 - Filters: “Search” and “Dimension”.
 - Columns: “Unit”, “Dimension”, “Base unit”, “Factor to base”, “Offset to base”.
 - The “Check a conversion” button lets you check a conversion between units.

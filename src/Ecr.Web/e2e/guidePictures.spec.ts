@@ -4,8 +4,10 @@ import path from 'node:path';
 import { expect, test, type APIRequestContext, type APIResponse, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { waitsForRecalculation } from './calcIdle';
 import { openDocumentMore } from './documentMore';
+import { GuideGraphPanel, serveGuideGraph, serveUnitsOfEditor } from './graphGuideWorld';
 import { openNoticeDetails } from './notices';
 import { overSeen, type SeenRow } from './seenCell';
+import { serveGuideSources } from './sourcesGuideWorld';
 
 /**
  * The pictures of the guide (`docs/user/guide/<language>/img/**`) that show documents, permits, people or the journal: taken from the stand,
@@ -493,6 +495,59 @@ for (const language of Languages) {
         await page.goto('/admin/security');
         await page.getByRole('tab', { name: t('security.users'), exact: true }).click({ timeout: 60_000 });
         await expect(page.locator('table tbody tr').first()).toBeVisible({ timeout: 60_000 });
+      });
+    } finally {
+      await setLanguage(context, null);
+      await context.close();
+    }
+  });
+
+  test(`guide pictures: the Sources page (${language})`, async ({ browser }) => {
+    const context = await signedIn(browser, Admin);
+    const page = await context.newPage();
+    try {
+      await setLanguage(context, language);
+      await serveGuideSources(page, language);
+      const take = (picture: string, address: string, rows: number): Promise<void> =>
+        view(page, language, picture, async () => {
+          await page.goto(address);
+          await expect(page.locator('[data-connection-entity]')).toHaveCount(rows, { timeout: 60_000 });
+          await page.waitForLoadState('networkidle');
+        });
+      await take('admin/admin_sources', '/admin/sources', 7);
+      await take('admin-howto/a12-sources', '/admin/sources?panel=PI_MAIN', 4);
+    } finally {
+      await setLanguage(context, null);
+      await context.close();
+    }
+  });
+
+  test(`guide pictures: the dependency graph and the units (${language})`, async ({ browser }) => {
+    const context = await signedIn(browser, Admin);
+    const page = await context.newPage();
+    try {
+      await setLanguage(context, language);
+      await serveGuideGraph(page);
+      await view(page, language, ['admin/dependency-graph', 'admin-howto/a12-dependency-graph'], async () => {
+        await page.goto('/admin/dependency-graph');
+        await expect(page.locator('[data-template-id]')).toHaveCount(4, { timeout: 60_000 });
+      });
+      await view(page, language, 'admin/dependency-graph-proof', async () => {
+        await page.goto(`/admin/dependency-graph?panel=${GuideGraphPanel}`);
+        await expect(page.locator('details')).toBeVisible({ timeout: 60_000 });
+        if (!(await page.locator('details li').first().isVisible())) await page.locator('details summary').click();
+        await expect(page.locator('details li')).toHaveCount(3);
+      });
+      const units = async (): Promise<void> => {
+        await page.goto('/admin/units');
+        await expect(page.locator('table tbody tr').nth(5)).toBeVisible({ timeout: 60_000 });
+      };
+      await view(page, language, 'user/admin_units', units);
+      await serveUnitsOfEditor(page);
+      await view(page, language, 'admin/admin_units', async () => {
+        await units();
+        // The columns of a reader are five.
+        await expect(page.locator('table thead th')).toHaveCount(6);
       });
     } finally {
       await setLanguage(context, null);

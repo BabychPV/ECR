@@ -20,7 +20,7 @@ From top to bottom:
    - the result of the last calculation (“Calculated with issues” and the time);
    - who submitted the month and when (“Sent Dec 1, 2026, land-owner · March 2026”);
    - the summary by month (“Submitted: March–November. Approved: February. Draft: January, December”).
-4. On the right — the month selector (“Month: March 2026 — Submitted”) and the action buttons. Which buttons you see depends on the sheet state and your rights. In the example: “Reject”, “More”, “Approve”. Submitting and approving are described in section 5.
+4. On the right — the month selector (“Month: March 2026 — Submitted”) and the action buttons. Which buttons you see depends on the sheet state and your rights. In the example: “Return for edits”, “More”, “Approve”. Submitting and approving are described in section 5.
 5. The “Document header” block. It is collapsed and shows the main header fields: work area, contractor, region. Select it to expand it and edit.
 6. On the right in the same row: the number of issues (“0 on this sheet · 49 in the document”), the “Discussion” button and the clock icon (history).
 7. At the bottom of the screen — the sheet tabs, each with a state label (“Partly submitted”, “Draft”). The arrow buttons on the left scroll the tabs.
@@ -29,9 +29,11 @@ From top to bottom:
 
 - To the left of the table there is a narrow column with the numbers of the tables on the sheet. The “>” arrow expands the list of tables. The button to the left of the table name hides and shows it.
 - Above the table — the table name and a hint: “Arrow keys — move · Enter or F2 — edit · Ctrl+V — paste from Excel”. Next to it are the links “Cell markers”, “Keyboard shortcuts” and “All months”, and the buttons “Refresh” and “expand to full screen”.
-- The toolbar: “Undo”, “Redo”, the mode selector (“Selection”), “Fill”, “Text color”, the “View” menu and the buttons “Add row” and “Delete row”.
+- The toolbar: “Undo”, “Redo”, the choice of what the color applies to (“Colour: selection”), “Fill”, “Text color”, the “View” menu and the buttons “Add row” and “Delete row”.
 - Above the grid — the line of the selected cell. While nothing is selected, it says: “Select a cell to see what is in it”.
 - You change the column width with the mouse — drag the edge of the heading. The width is remembered for you for this table. The reset-widths button brings back the template widths.
+- Totals stand under the columns. If the rows of a column have different units, each unit has a total of its own, with the unit beside the number. Rows without a unit have a total without a name. Numbers are not converted from one unit to another. The sum of cells that you select works the same way.
+- In a table with the months of a year side by side, a row added after the first period of the year was approved is not in the sums yet; the hint on its number says so. To count it, return that period to work and approve it again.
 - Columns that must be filled in are marked with an asterisk (for example, “Equipment type *”). The template sets the cell colors (for example, a red fill by value). You cannot change these rules from the document.
 - The unit of measure is shown only in the column heading (“Heading, unit”). The system does not convert units: you enter the value in the unit given in the heading.
 
@@ -128,7 +130,7 @@ You need the right to import. Only an .xlsx file is accepted.
 2. The “Review the import” window appears: what will change, what conflicts, which rows are rejected.
 3. Select “Apply”. The button works only if the check is clean.
 
-Import does not create new rows and does not change calculated cells. First add a new row in the document itself with the “Add row” button, then export the file again. If there is even one conflict or one rejected cell, the system says that the file cannot be applied as it is: correct the file and upload it again. The “Header” sheet in the file is ignored during import: the header is edited in the document. A large file is applied in the background, and you can see the progress in “My tasks”.
+Import does not create new rows and does not change calculated cells. First add a new row in the document itself with the “Add row” button, then export the file again. If there is even one conflict or one rejected cell, the system says that the file cannot be applied as it is: correct the file and upload it again. The “Document header” sheet in the file is ignored during import: the header is edited in the document. A large file is applied in the background, and you can see the progress in “My tasks”.
 
 ## 4.15. The “More” menu
 
@@ -159,7 +161,7 @@ The “Discussion” button in the row under the header opens the “Discussion�
 - The “Discussion” button shows unread messages, and if you were mentioned, the label changes to “Discussion — you were mentioned”.
 - Close the panel with the cross or Esc.
 
-The discussion is stored in the system together with the document and does not replace submitting and returning a sheet: the reason for a return is written in the “Reject” dialog.
+The discussion is stored in the system together with the document and does not replace submitting and returning a sheet: the reason for a return is written in the “Return for edits” dialog.
 
 ## 4.17. Compare versions
 
