@@ -32,6 +32,8 @@ public sealed partial class DocumentCellsByPermitViewTests
     [InlineData("T", "T", "PERMIT", ReportDatasetSourceShape.MonthRows)]
     [InlineData("T2", "T", "PERMIT", ReportDatasetSourceShape.Wide)]
     [InlineData("T2", "T2", "PERMIT2", ReportDatasetSourceShape.Wide)]
+    [InlineData("T2", "T", "PERMIT2", ReportDatasetSourceShape.Wide)]
+    [InlineData("T2", "T2", "PERMIT", ReportDatasetSourceShape.Wide)]
     [InlineData("T2", "T2", "PERMIT2", ReportDatasetSourceShape.MonthRows)]
     public async Task A_data_set_finds_the_permit_changes_a_move_took_to_another_name(string tableNow, string table, string column, ReportDatasetSourceShape shape)
     {
@@ -123,6 +125,40 @@ public sealed partial class DocumentCellsByPermitViewTests
     }
 
     /// <summary>
+    /// The same after the whole document moved to version 2, a year sheet where the table is T2 and has the months; in version 1 its rows have none.
+    /// A data set that names the table as version 1 does finds the months of version 2.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F309")]
+    [InlineData("T", "PERMIT")]
+    [InlineData("T2", "PERMIT2")]
+    public async Task A_data_set_finds_the_month_of_the_row_under_the_old_name_of_the_table(string table, string column)
+    {
+        var kit = await CalculatedAsync();
+        await MoveAsync(kit, "T2");
+        var moved = Convert.ToInt32(Assert.Single(await QueryAsync($"SELECT DISTINCT TableDefId FROM doc.PermitSegment WHERE DocumentId = {kit.DocumentId} AND TableDefId IS NOT NULL"))[0], CultureInfo.InvariantCulture);
+        await YearRowsAsync(kit, moved);
+        await QueryAsync($"""
+            SET XACT_ABORT ON; BEGIN TRANSACTION;
+            UPDATE x SET TemplateVersionId = (SELECT s.TemplateVersionId FROM cfg.SheetDef AS s JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id WHERE t.Id = {moved})
+              FROM doc.ProjectTemplateVersion AS x JOIN doc.Document AS d ON d.ProjectId = x.ProjectId WHERE d.Id = {kit.DocumentId} AND x.FromPeriodKey = {Period};
+            UPDATE doc.TableInstance SET TableDefId = {moved} WHERE PeriodKey = {Period} AND Id = {instances[kit.T]};
+            UPDATE v SET TableDefId = {moved}, ColumnDefId = c2.Id
+              FROM doc.CellValue AS v JOIN doc.TableRow AS r ON r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
+              JOIN cfg.ColumnDef AS c ON c.Id = v.ColumnDefId
+              JOIN cfg.ColumnDef AS c2 ON c2.TableDefId = {moved} AND c2.Code = CASE WHEN c.Code = N'PERMIT' THEN N'PERMIT2' ELSE c.Code END
+             WHERE r.PeriodKey = {Period} AND r.TableInstanceId = {instances[kit.T]};
+            COMMIT;
+            """);
+        string[] expected = [$"R1|{kit.B}", $"R2|{kit.A}", $"R3|{kit.B}"];
+
+        Assert.Equal(expected, await LinesAsync($"SELECT RowKey, PermitId FROM rpt.v_DocumentNumbersByPermit WHERE DocumentId = {kit.DocumentId} AND ColumnCode = N'CALC' ORDER BY RowKey"));
+        Assert.Equal(expected, await DatasetPermitsAsync(kit, table, $"{column}_Id", null, ReportDatasetSourceShape.Wide, string.Empty));
+    }
+
+    /// <summary>
     /// The price of the key does not follow the number of rows more than the search of one change does: 2,000 rows, 400 of them with a change, in a
     /// template of months, after a move that renamed the column, and in a year sheet with its months in rows.
     /// </summary>
@@ -131,9 +167,9 @@ public sealed partial class DocumentCellsByPermitViewTests
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "F309")]
     [Trait("AC", "AC-P")]
-    [InlineData("months", 401, 25)]       // measured 20; 26 when the permit and the day were looked for twice
-    [InlineData("moved", 401, 30)]        // measured 22
-    [InlineData("year rows", 402, 35)]    // measured 27
+    [InlineData("months", 401, 40)]       // measured 20 on SQL Server 2025, 30 on 2019; a scan of the changes for each row adds 16 and more
+    [InlineData("moved", 401, 40)]        // 20 and 35
+    [InlineData("year rows", 402, 40)]    // 24 on 2025
     public async Task The_permit_of_a_period_costs_a_few_pages_a_row(string template, int withChange, int pagesOfRow)
     {
         var kit = await CalculatedAsync();
@@ -211,17 +247,17 @@ public sealed partial class DocumentCellsByPermitViewTests
             """);
 
     /// <summary>The template becomes one of a year with its months in rows: R1 - March, R2 - none, R3 - February.</summary>
-    private Task<List<object?[]>> YearRowsAsync(Kit kit)
+    private Task<List<object?[]>> YearRowsAsync(Kit kit, int? tableOfYear = null)
         => QueryAsync($"""
             DECLARE @project int = (SELECT ProjectId FROM doc.Document WHERE Id = {kit.DocumentId});
             INSERT INTO doc.Period (ProjectId, PeriodKey, Sequence, PeriodStart, PeriodEnd, State, ComputedOpenAt, ComputedGraceAt, ComputedCloseAt, StateChangedAt)
             SELECT p.ProjectId, m.PeriodKey, m.No, m.F, m.T, p.State, p.ComputedOpenAt, p.ComputedGraceAt, p.ComputedCloseAt, p.StateChangedAt
               FROM doc.Period AS p CROSS JOIN (VALUES ({Period + 1}, 2, '20260201', '20260228'), ({Period + 2}, 3, '20260301', '20260331')) AS m (PeriodKey, No, F, T)
              WHERE p.ProjectId = @project AND p.PeriodKey = {Period};
-            DECLARE @version int = (SELECT s.TemplateVersionId FROM cfg.SheetDef AS s JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id WHERE t.Id = {kit.T});
+            DECLARE @version int = (SELECT s.TemplateVersionId FROM cfg.SheetDef AS s JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id WHERE t.Id = {tableOfYear ?? kit.T});
             UPDATE cfg.TemplateVersion SET Layout = 1, Status = 0 WHERE Id = @version;  -- a published version takes no new rows
             INSERT INTO cfg.RowDef (TableDefId, RowKey, Ordinal, LabelL10n, RowKind, MonthNumber)
-            VALUES ({kit.T}, N'R1', 1, N'{"{}"}', 1, 3), ({kit.T}, N'R2', 2, N'{"{}"}', 1, NULL), ({kit.T}, N'R3', 3, N'{"{}"}', 1, 2);
+            VALUES ({tableOfYear ?? kit.T}, N'R1', 1, N'{"{}"}', 1, 3), ({tableOfYear ?? kit.T}, N'R2', 2, N'{"{}"}', 1, NULL), ({tableOfYear ?? kit.T}, N'R3', 3, N'{"{}"}', 1, 2);
             UPDATE cfg.TemplateVersion SET Status = 1 WHERE Id = @version;
             """);
 
@@ -250,6 +286,7 @@ public sealed partial class DocumentCellsByPermitViewTests
 
         var generator = new ReportDatasetViewGenerator(db);
         await generator.GenerateRegistryViewsAsync(null, default);
+        await generator.GenerateHeaderViewsAsync(null, default);
 
         var code = "Pk" + Guid.NewGuid().ToString("N")[..10];
         var source = new DatasetSourceSpec(
