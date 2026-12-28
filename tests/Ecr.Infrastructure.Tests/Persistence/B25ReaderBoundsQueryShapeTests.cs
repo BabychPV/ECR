@@ -238,7 +238,7 @@ public sealed class B25ReaderBoundsQueryShapeTests(SqlServerFixture sql)
 
         var summaries = recorder.Texts.Where(t => t.Contains("SheetsTotal", StringComparison.Ordinal)).ToList();
         Assert.Equal(2, summaries.Count);
-        int[] tables = [3, 6];   // The list, the hidden sheets and the versions; for a year also the projects and two for the sheets by version.
+        int[] tables = [4, 6];   // The list, the hidden sheets, the projects and the versions; for a year also two for the sheets by version.
         Assert.Equal(tables, summaries.Select(t => t.Split(" TABLE (", StringSplitOptions.None).Length - 1));
         Assert.All(summaries, t =>
         {

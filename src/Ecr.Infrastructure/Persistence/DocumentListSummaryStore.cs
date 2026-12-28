@@ -32,7 +32,7 @@ public sealed class DocumentListSummaryStore(
     private static FormattableString WithSheetRule(FormattableString query)
     {
         var format = query.Format
-            .Replace("@@PSS_VER_MONTH@@", PeriodSheetScope.SqlMonthVersionTable("@pssPeriod"), StringComparison.Ordinal)
+            .Replace("@@PSS_VER_MONTH@@", PeriodSheetScope.SqlMonthVersionTableOfProjects("@pssPeriod", "@pssProjects"), StringComparison.Ordinal)
             .Replace("@@PSS_VER_YEAR@@", PeriodSheetScope.SqlYearVersionTable("@pssFrom", "@pssTo", "@pssProjects"), StringComparison.Ordinal)
             .Replace("@@PSS_STATE_MONTH@@", PeriodSheetScope.SqlStateSheetDefIdMonthTable("s", "d"), StringComparison.Ordinal)
             .Replace("@@PSS_STATE_YEAR@@", PeriodSheetScope.SqlStateSheetDefIdYearTable("s", "d", "p.PeriodKey"), StringComparison.Ordinal);
@@ -72,7 +72,7 @@ public sealed class DocumentListSummaryStore(
         IReadOnlyCollection<int>? issueProjects = allowed is null
             ? null
             : [.. allowed.Union((restrictions?.OwnedProjects ?? []).Where(id => projectId is null || id == projectId))];
-        var lists = Lists(allowed, restrictions);
+        var (lists, limited) = Lists(allowed, restrictions);
 
         // ✎ D-444 (AN-131): документи учасника — ДОДАТКОВО до проєктів (поза забороненими й у межах фільтра проєкту),
         // кожен зі СВОЇМИ схованими аркушами. Без учасника — порожні масиви: та сама кількість запитів.
@@ -105,8 +105,6 @@ public sealed class DocumentListSummaryStore(
                 -- (виконавець із 200 документами — 11 с на смугу).
                 SET NOCOUNT ON;
                 DECLARE @pssPeriod int = {periodKey};   -- B2 L1: період для правила аркуша версії періоду (PeriodSheetScope)
-                -- perf-live-doc96: версія періоду — раз на пару (проєкт, шаблон), а не функцією на кожну пару «рядок складу × аркуш».
-                @@PSS_VER_MONTH@@
                 -- F330: everything the reader's limits are made of, in one table with a key, k as in `Lists`. A table variable for each list was
                 -- twelve of them, and most of the time of the strip went into making them. JSON is never read in the condition of a row.
                 -- A look-up names the whole key, unused parts too: only then the server knows that at most one row answers.
@@ -121,6 +119,15 @@ public sealed class DocumentListSummaryStore(
                 -- expects nearly no sheet to be left, and then goes through all approvals for each cell.
                 DECLARE @hidden TABLE (k tinyint NOT NULL, a bigint NOT NULL, b int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (k, a, b, c));
                 INSERT INTO @hidden (k, a, b, c) SELECT k, a, b, c FROM @list WHERE k IN (10, 11);
+                -- F330: only the projects the documents below can be of, as for a year: a small project does not pay for the others.
+                DECLARE @pssProjects TABLE (v int NOT NULL PRIMARY KEY);
+                INSERT INTO @pssProjects (v)
+                SELECT CAST(a AS int) FROM @list WHERE k = 1
+                UNION SELECT CAST(a AS int) FROM @list WHERE k = 2
+                UNION SELECT dp.ProjectId FROM @list pdp JOIN doc.Document dp ON dp.Id = pdp.a WHERE pdp.k = 6
+                UNION SELECT pra.Id FROM doc.Project pra WHERE {restrict} = 0;
+                -- perf-live-doc96: версія періоду — раз на пару (проєкт, шаблон), а не функцією на кожну пару «рядок складу × аркуш».
+                @@PSS_VER_MONTH@@
                 SELECT
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 AND x.Rejected = 0 AND x.Submitted = 0 AND x.Approved = 0 THEN 1 ELSE 0 END), 0) AS Draft,
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 AND x.Rejected = 0 AND x.Draft > 0 AND x.Submitted + x.Approved > 0 THEN 1 ELSE 0 END), 0) AS PartlySubmitted,
@@ -140,13 +147,13 @@ public sealed class DocumentListSummaryStore(
                            COALESCE(SUM(CASE WHEN a.Status = 2 THEN 1 ELSE 0 END), 0) AS Approved,
                            COALESCE(SUM(CASE WHEN a.Status = 3 THEN 1 ELSE 0 END), 0) AS Rejected,
                            CASE WHEN d.Id IN (SELECT a FROM @list WHERE k = 8 AND b = 0 AND m = 0 AND c = N'')
-                              AND ((d.Id NOT IN (SELECT a FROM @list WHERE k = 6 AND b = 0 AND m = 0 AND c = N'')
-                                    AND NOT EXISTS (SELECT 1 FROM @list n WHERE n.k = 9 AND n.a = d.ProjectId AND n.b = ISNULL(d.TemplateId, -1) AND n.m = 0 AND n.c = N'')
+                              AND ((d.Id NOT IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 6 AND b = 0 AND m = 0 AND c = N'')
+                                    AND NOT EXISTS (SELECT 1 FROM @list n WHERE {limited} = 1 AND n.k = 9 AND n.a = d.ProjectId AND n.b = ISNULL(d.TemplateId, -1) AND n.m = 0 AND n.c = N'')
                                     AND ({restrict} = 0
                                          OR d.ProjectId IN (SELECT a FROM @list WHERE k = 1 AND b = 0 AND m = 0 AND c = N'')
                                          OR (d.CreatedByUserId = {ownedReader}
                                              AND d.ProjectId IN (SELECT a FROM @list WHERE k = 2 AND b = 0 AND m = 0 AND c = N''))))
-                                   OR (d.Id IN (SELECT a FROM @list WHERE k = 7 AND b = 0 AND m = 0 AND c = N'')
+                                   OR (d.Id IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 7 AND b = 0 AND m = 0 AND c = N'')
                                        AND NOT EXISTS (SELECT 1
                                                        FROM doc.DocumentSheet si
                                                        JOIN cfg.SheetDef sdi ON sdi.Id = si.SheetDefId
@@ -154,7 +161,8 @@ public sealed class DocumentListSummaryStore(
                                                          ON hi.k = 11 AND hi.a = d.Id AND hi.b = 0 AND hi.c = sdi.Code COLLATE DATABASE_DEFAULT
                                                        WHERE si.DocumentId = d.Id AND si.IsIncluded = 1)))
                                 THEN 1 ELSE 0 END AS HasIssues
-                    FROM doc.Document d
+                    FROM @pssProjects pj   -- from the asked projects, not from all documents: the OR below is no way into an index
+                    JOIN doc.Document d ON d.ProjectId = pj.v
                     LEFT JOIN OPENJSON({noneJson}) WITH (p int '$.p', t int '$.t') nk   -- B147: документ без погодження (ключі — лише цього періоду)
                       ON nk.p = d.ProjectId
                      AND (nk.t = d.TemplateId OR (nk.t IS NULL AND d.TemplateId IS NULL))
@@ -178,13 +186,13 @@ public sealed class DocumentListSummaryStore(
                        OR d.ProjectId IN (SELECT a FROM @list WHERE k = 1 AND b = 0 AND m = 0 AND c = N'')
                        OR (d.CreatedByUserId = {ownedReader}
                            AND d.ProjectId IN (SELECT a FROM @list WHERE k = 2 AND b = 0 AND m = 0 AND c = N''))
-                       OR (d.Id IN (SELECT a FROM @list WHERE k = 6 AND b = 0 AND m = 0 AND c = N'')
+                       OR (d.Id IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 6 AND b = 0 AND m = 0 AND c = N'')
                            AND ({participantProject} = 0 OR d.ProjectId = {participantProject})
-                           AND d.ProjectId NOT IN (SELECT a FROM @list WHERE k = 3 AND b = 0 AND m = 0 AND c = N'')))
+                           AND d.ProjectId NOT IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 3 AND b = 0 AND m = 0 AND c = N'')))
                       -- ✎ P-1201-LIMITS (R3): чужий документ проєкту звуженої ролі — лише з аркушем області в складі (`DocumentRoleScopeQuery`).
-                      AND (d.ProjectId NOT IN (SELECT a FROM @list WHERE k = 4 AND b = 0 AND m = 0 AND c = N'')
-                           OR (d.CreatedByUserId = {rsReader} AND d.ProjectId IN (SELECT a FROM @list WHERE k = 5 AND b = 0 AND m = 0 AND c = N''))
-                           OR d.Id IN (SELECT a FROM @list WHERE k = 6 AND b = 0 AND m = 0 AND c = N'')
+                      AND (d.ProjectId NOT IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 4 AND b = 0 AND m = 0 AND c = N'')
+                           OR (d.CreatedByUserId = {rsReader} AND d.ProjectId IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 5 AND b = 0 AND m = 0 AND c = N''))
+                           OR d.Id IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 6 AND b = 0 AND m = 0 AND c = N'')
                            OR EXISTS (SELECT 1
                                       FROM doc.DocumentSheet rs
                                       JOIN cfg.SheetDef rsd ON rsd.Id = rs.SheetDefId AND rsd.IsDeleted = 0
@@ -368,7 +376,7 @@ public sealed class DocumentListSummaryStore(
         IReadOnlyCollection<int>? issueProjects = allowed is null
             ? null
             : [.. allowed.Union((restrictions?.OwnedProjects ?? []).Where(id => projectId is null || id == projectId))];
-        var lists = Lists(allowed, restrictions);
+        var (lists, limited) = Lists(allowed, restrictions);
 
         var participants = restrictions?.Participants;
         var participantProject = projectId ?? 0;
@@ -452,13 +460,13 @@ public sealed class DocumentListSummaryStore(
                            COALESCE(SUM(CASE WHEN a.Status = 2 THEN 1 ELSE 0 END), 0) AS Approved,
                            COALESCE(SUM(CASE WHEN a.Status = 3 THEN 1 ELSE 0 END), 0) AS Rejected,
                            CASE WHEN d.Id IN (SELECT a FROM @list WHERE k = 8 AND b = 0 AND m = 0 AND c = N'')
-                                 AND ((d.Id NOT IN (SELECT a FROM @list WHERE k = 6 AND b = 0 AND m = 0 AND c = N'')
-                                       AND NOT EXISTS (SELECT 1 FROM @list n WHERE n.k = 9 AND n.a = d.ProjectId AND n.b = ISNULL(d.TemplateId, -1) AND n.m = 0 AND n.c = N'')
+                                 AND ((d.Id NOT IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 6 AND b = 0 AND m = 0 AND c = N'')
+                                       AND NOT EXISTS (SELECT 1 FROM @list n WHERE {limited} = 1 AND n.k = 9 AND n.a = d.ProjectId AND n.b = ISNULL(d.TemplateId, -1) AND n.m = 0 AND n.c = N'')
                                        AND ({restrict} = 0
                                             OR d.ProjectId IN (SELECT a FROM @list WHERE k = 1 AND b = 0 AND m = 0 AND c = N'')
                                          OR (d.CreatedByUserId = {ownedReader}
                                              AND d.ProjectId IN (SELECT a FROM @list WHERE k = 2 AND b = 0 AND m = 0 AND c = N''))))
-                                      OR (d.Id IN (SELECT a FROM @list WHERE k = 7 AND b = 0 AND m = 0 AND c = N'')
+                                      OR (d.Id IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 7 AND b = 0 AND m = 0 AND c = N'')
                                           AND NOT EXISTS (SELECT 1
                                                           FROM doc.DocumentSheet si
                                                           JOIN cfg.SheetDef sdi ON sdi.Id = si.SheetDefId
@@ -497,17 +505,17 @@ public sealed class DocumentListSummaryStore(
                        OR d.ProjectId IN (SELECT a FROM @list WHERE k = 1 AND b = 0 AND m = 0 AND c = N'')
                        OR (d.CreatedByUserId = {ownedReader}
                            AND d.ProjectId IN (SELECT a FROM @list WHERE k = 2 AND b = 0 AND m = 0 AND c = N''))
-                       OR (d.Id IN (SELECT a FROM @list WHERE k = 6 AND b = 0 AND m = 0 AND c = N'')
+                       OR (d.Id IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 6 AND b = 0 AND m = 0 AND c = N'')
                            AND ({participantProject} = 0 OR d.ProjectId = {participantProject})
-                           AND d.ProjectId NOT IN (SELECT a FROM @list WHERE k = 3 AND b = 0 AND m = 0 AND c = N'')))
+                           AND d.ProjectId NOT IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 3 AND b = 0 AND m = 0 AND c = N'')))
                       -- ✎ g2 (макет 08.11): рік — лише документи проєктів із періодом у цьому році (та сама межа, що
                       -- в переліку, `DocumentStore.WhereProjectYear`); раніше рік без проєктів рахував чужі документи Draft.
                       AND EXISTS (SELECT 1 FROM doc.Period py
                                   WHERE py.ProjectId = d.ProjectId AND py.PeriodKey > {from} AND py.PeriodKey < {to})
                       -- ✎ P-1201-LIMITS (R3): чужий документ проєкту звуженої ролі — лише з аркушем області в складі (`DocumentRoleScopeQuery`).
-                      AND (d.ProjectId NOT IN (SELECT a FROM @list WHERE k = 4 AND b = 0 AND m = 0 AND c = N'')
-                           OR (d.CreatedByUserId = {rsReader} AND d.ProjectId IN (SELECT a FROM @list WHERE k = 5 AND b = 0 AND m = 0 AND c = N''))
-                           OR d.Id IN (SELECT a FROM @list WHERE k = 6 AND b = 0 AND m = 0 AND c = N'')
+                      AND (d.ProjectId NOT IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 4 AND b = 0 AND m = 0 AND c = N'')
+                           OR (d.CreatedByUserId = {rsReader} AND d.ProjectId IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 5 AND b = 0 AND m = 0 AND c = N''))
+                           OR d.Id IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 6 AND b = 0 AND m = 0 AND c = N'')
                            OR EXISTS (SELECT 1
                                       FROM doc.DocumentSheet rs
                                       JOIN cfg.SheetDef rsd ON rsd.Id = rs.SheetDefId AND rsd.IsDeleted = 0
@@ -580,12 +588,13 @@ public sealed class DocumentListSummaryStore(
     /// document, 12 sheet of a narrowed role (<c>b = 1</c>: every sheet). The query adds 8, a document with issues, and for a year 13, a month
     /// without approval (<c>m</c>).
     /// <c>a</c> is the project or the document, <c>b</c> the template (<c>-1</c>: none), <c>c</c> the code of the sheet.
+    /// <c>Limited</c> is 0 when there is nothing of the kinds 3 to 9: most readers, and then their look-ups are left out for every document.
     /// </summary>
-    private static string Lists(IEnumerable<int>? allowed, SummaryRestrictions? restrictions)
+    private static (string Json, int Limited) Lists(IEnumerable<int>? allowed, SummaryRestrictions? restrictions)
     {
         var participants = restrictions?.Participants;
         var role = restrictions?.RoleScope;
-        IEnumerable<ListRow> rows =
+        List<ListRow> rows =
         [
             .. (allowed ?? []).Select(p => new ListRow(1, p)),
             .. (restrictions?.OwnedProjects ?? []).Select(p => new ListRow(2, p)),
@@ -599,7 +608,7 @@ public sealed class DocumentListSummaryStore(
             .. (participants?.HiddenSheets ?? []).Select(h => new ListRow(11, h.DocumentId, 0, h.SheetCode)),
             .. (role?.Sheets ?? []).Select(s => new ListRow(12, s.ProjectId, s.SheetCode is null ? 1 : 0, s.SheetCode)),
         ];
-        return JsonSerializer.Serialize(rows, ListOptions);
+        return (JsonSerializer.Serialize(rows, ListOptions), rows.Exists(r => r.K is >= 3 and <= 9) ? 1 : 0);
     }
 
     private static readonly JsonSerializerOptions ListOptions = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault };
