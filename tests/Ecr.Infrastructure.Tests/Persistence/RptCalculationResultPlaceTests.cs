@@ -12,6 +12,7 @@ using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
 
@@ -27,7 +28,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait("Requirement", "F169")]
-public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
+public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const int LivePeriod = 202601;
 
@@ -242,6 +243,7 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
             {
                 // A row key wrapped in a function inside the join is not caught here: the server answers it with a hash or merge join.
                 var less = smaller.Values.Sum();
+                output.WriteLine($"{size} -> {rows} results, renamed {renamed}: {(read - less) / (rows - size)} rows read for each added result; the limit is {limit}");
                 Assert.True(
                     read - less <= (long)limit * (rows - size),
                     $"{size} results: {less} rows read, {rows} results: {read}. {Grown(smaller, steps, rows - size)}{Environment.NewLine}Read most for {size}: {Most(smaller)}");
