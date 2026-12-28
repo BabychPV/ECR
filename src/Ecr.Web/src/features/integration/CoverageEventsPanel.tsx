@@ -14,6 +14,7 @@ import { listDataSources } from './dataSourceApi';
 import { dataSourceName } from './dataSourceName';
 import { DataSourcesQueryKey } from './dataSourcesKey';
 import { Everything, type ReadScope } from './sourcesPage/scope';
+import { periodNameOfKinds } from '@/features/documents/documentPeriod';
 import { DataTable } from '@/shared/ui/DataTable';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
@@ -34,9 +35,8 @@ import { t } from '@/shared/i18n';
  * same page `state` already belongs to the run log (`CollectionRunsPanel`),
  * and a shared name would narrow both sections with one choice.
  *
- * ⚠ The period is shown as a key (`YYYYMM`), as the address carries it (`?periodKey=`):
- * there is no shared period key formatter in `shared/`, and a label "ver. 2026"
- * would depend on the period granularity, which the event does not carry.
+ * ⚠ The period is shown by its name in the projects the entity gives values to: an event has only the key, and the same key is
+ * a month in one project and a quarter in another (`periodKinds`).
  */
 const StatusParam = 'coverageStatus';
 
@@ -108,7 +108,7 @@ export function CoverageEventsPanel({ scope = Everything }: { readonly scope?: R
           {
             key: 'periodKey',
             label: t('coverageEvents.period'),
-            render: (row) => <Text ff="monospace">{row.periodKey ?? '—'}</Text>,
+            render: (row) => <Text size="sm">{row.periodKey == null ? '—' : periodNameOfKinds(row.periodKey, row.periodKinds)}</Text>,
           },
           {
             key: 'status',
@@ -124,7 +124,7 @@ export function CoverageEventsPanel({ scope = Everything }: { readonly scope?: R
                 <StatusBadge kind="coverage" state={row.status} />
                 {row.details != null && (
                   <Text size="sm" mt="xs" className="ecr-src-wrap" style={{ whiteSpace: 'pre-wrap' }}>
-                    {collectionRunErrorText(row.details)}
+                    {collectionRunErrorText(row.details, row.periodKinds)}
                   </Text>
                 )}
               </>

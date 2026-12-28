@@ -148,7 +148,7 @@ public sealed class PreviewPermitBindingHandler(
 
             var periodKey = query.PeriodKey ?? throw PermitBindingErrors.PreviewPeriodRequired();
             var bounds = await periods.FindPeriodBoundsAsync(documentId, periodKey, ct).ConfigureAwait(false)
-                ?? throw PermitBindingErrors.PreviewPeriodUnknown(periodKey);
+                ?? throw PermitBindingErrors.PreviewPeriodUnknown(documentId, periodKey);
             periodEnd ??= bounds.PeriodEnd;
 
             // ✎ B2 L2 (знахідка 5): порівняння з версією ПЕРІОДУ документа, а не з чинною — старий період після переносу

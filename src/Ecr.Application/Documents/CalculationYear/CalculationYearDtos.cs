@@ -15,7 +15,7 @@ namespace Ecr.Application.Documents.CalculationYear;
 /// </remarks>
 /// <param name="DocumentId">Документ.</param>
 /// <param name="Year">Рік.</param>
-/// <param name="Months">Рівно 12 місяців, січень першим.</param>
+/// <param name="Months">Periods the project has in the year, the first one first: 12 months, 4 quarters or the year itself.</param>
 /// <param name="Tables">Таблиці (з аркушем), на які посилаються рядки.</param>
 /// <param name="Equipment">Рядки документа (обладнання), на які посилаються виходи.</param>
 /// <param name="Methodologies">Методології (версія — останнього місяця з числом).</param>
@@ -38,10 +38,14 @@ public sealed record CalculationYearViewDto(
     IReadOnlyList<CalculationYearUnitDto> Units,
     IReadOnlyList<CalculationYearColumnDto> Columns,
     IReadOnlyList<CalculationYearRowDto> Rows,
-    bool FreshnessHidden);
+    bool FreshnessHidden)
+{
+    /// <summary><c>PeriodKind</c> of the project: what a period of the year is called.</summary>
+    public string? PeriodKind { get; init; }
+}
 
-/// <summary>Місяць року.</summary>
-/// <param name="Month">1…12.</param>
+/// <summary>Період року (місяць, квартал або рік - за проєктом).</summary>
+/// <param name="Month">Number of the period in the year, from 1.</param>
 /// <param name="PeriodKey">Ключ періоду (<c>YYYYMM</c>).</param>
 /// <param name="PeriodState"><c>open</c> | <c>closed</c> | <c>notOpened</c>.</param>
 /// <param name="RunState">
@@ -105,14 +109,14 @@ public sealed record CalculationYearColumnDto(int ColumnDefId, string Code, Loca
 /// <param name="Column">Індекс колонки формули; <c>null</c> — вихід методології.</param>
 /// <param name="Substance">Індекс речовини; <c>null</c> — без речовини.</param>
 /// <param name="Unit">Індекс одиниці; <c>null</c> — одиниця невідома (сума не рахується).</param>
-/// <param name="Values">12 значень; <c>null</c> — числа немає.</param>
+/// <param name="Values">Значення за періодами року; <c>null</c> — числа немає.</param>
 /// <param name="States">
-/// 12 літер: <c>v</c> — значення є; <c>a</c> — у місяці є прогін, а цього числа немає (рядка не було, вхід
+/// Літера на період року: <c>v</c> — значення є; <c>a</c> — у місяці є прогін, а цього числа немає (рядка не було, вхід
 /// порожній або методологія не дала виходу); <c>n</c> — у місяці немає прогону або місяць не відкрито;
 /// <c>l</c> - the month was approved before the column was added, so it has no number and the total does without it.
 /// </param>
 /// <param name="YearTotal">Сума за рік — лише для адитивної одиниці; інакше <c>null</c>.</param>
-/// <param name="MonthsIncluded">Скільки місяців увійшло в суму (з 12).</param>
+/// <param name="MonthsIncluded">Скільки періодів року увійшло в суму.</param>
 public sealed record CalculationYearRowDto(
     string Id,
     int Equipment,

@@ -826,9 +826,9 @@ public sealed partial class PeriodStateJob(
 
         try
         {
-            var strings = (await catalog
+            var texts = await catalog
                 .GetAsync(Application.Localization.UiStringResolver.DefaultLanguage, ct)
-                .ConfigureAwait(false)).Strings;
+                .ConfigureAwait(false);
 
             foreach (var period in periods)
             {
@@ -836,10 +836,19 @@ public sealed partial class PeriodStateJob(
                     CultureInfo.InvariantCulture,
                     $"{period.PeriodKeyValue} ({period.PeriodStart:yyyy-MM-dd} – {period.PeriodEnd:yyyy-MM-dd})");
 
+                // The channel names the period once more, in the language of each reader.
+                var args = new Dictionary<string, string>
+                {
+                    ["project"] = project.Code,
+                    ["period"] = label,
+                    [Application.Localization.UiStringResolver.PeriodKindDetail] = project.PeriodKind.ToString(),
+                };
+                var named = Application.Localization.UiStringResolver.WithLocalizedPeriods(texts, args)["period"];
+
                 string Fill(string key)
-                    => strings.GetValueOrDefault(key, key)
+                    => texts.Strings.GetValueOrDefault(key, key)
                         .Replace("{project}", project.Code, StringComparison.Ordinal)
-                        .Replace("{period}", label, StringComparison.Ordinal);
+                        .Replace("{period}", named, StringComparison.Ordinal);
 
                 await notifications
                     .DispatchAsync(
@@ -849,10 +858,7 @@ public sealed partial class PeriodStateJob(
                             string.Create(CultureInfo.InvariantCulture, $"{keyPrefix}:{project.Code}:{period.PeriodKeyValue}"),
                             Fill(subjectKey),
                             Fill(bodyKey),
-                            new NotificationText(
-                                subjectKey,
-                                bodyKey,
-                                new Dictionary<string, string> { ["project"] = project.Code, ["period"] = label })),
+                            new NotificationText(subjectKey, bodyKey, args)),
                         ct)
                     .ConfigureAwait(false);
             }

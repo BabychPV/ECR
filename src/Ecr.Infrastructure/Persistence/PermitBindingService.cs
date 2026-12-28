@@ -716,7 +716,7 @@ public sealed partial class PermitBindingService(
 
         if (ofApprovedMonth > 0)
         {
-            var months = Application.Security.DependentMonthsRule.Describe(approvedMonths);
+            var months = Application.Security.DependentMonthsRule.Describe(approvedMonths, await PeriodKindAsync(documentId, ct).ConfigureAwait(false));
             warnings.Add(new PermitBindingIssue(
                 "binding.warning.approvedMonths",
                 new Dictionary<string, string>
@@ -729,7 +729,7 @@ public sealed partial class PermitBindingService(
 
         if (ofClosedMonth.Count > 0)
         {
-            warnings.Add(FirstMonthHeld(ofClosedMonth.Count, year!.First));
+            warnings.Add(FirstMonthHeld(ofClosedMonth.Count, year!.First, await PeriodKindAsync(documentId, ct).ConfigureAwait(false)));
         }
 
         if (audits.Count == 0)

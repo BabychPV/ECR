@@ -45007,7 +45007,7 @@ export interface components {
             nameL10n: components["schemas"]["LocalizedText"];
             version: string;
         };
-        /** @description Місяць року. */
+        /** @description Період року (місяць, квартал або рік - за проєктом). */
         CalculationYearMonthDto: {
             /**
              * Format: date-time
@@ -45016,7 +45016,7 @@ export interface components {
             calculatedAt: null | string;
             /**
              * Format: int32
-             * @description 1…12.
+             * @description Number of the period in the year, from 1.
              */
             month: number;
             /**
@@ -45055,13 +45055,13 @@ export interface components {
             methodology: null | number;
             /**
              * Format: int32
-             * @description Скільки місяців увійшло в суму (з 12).
+             * @description Скільки періодів року увійшло в суму.
              */
             monthsIncluded: number;
             /** @description Код виходу методології або код колонки формули. */
             outputCode: string;
             /**
-             * @description 12 літер: `v` — значення є; `a` — у місяці є прогін, а цього числа немає (рядка не було, вхід
+             * @description Літера на період року: `v` — значення є; `a` — у місяці є прогін, а цього числа немає (рядка не було, вхід
              *     порожній або методологія не дала виходу); `n` — у місяці немає прогону або місяць не відкрито;
              *     `l` - the month was approved before the column was added, so it has no number and the total does without it.
              */
@@ -45076,7 +45076,7 @@ export interface components {
              * @description Індекс одиниці; `null` — одиниця невідома (сума не рахується).
              */
             unit: null | number;
-            /** @description 12 значень; `null` — числа немає. */
+            /** @description Значення за періодами року; `null` — числа немає. */
             values: unknown[];
             /**
              * Format: decimal
@@ -45142,8 +45142,10 @@ export interface components {
             matchedRows: number;
             /** @description Методології для фільтра (код, назва). */
             methodologies: components["schemas"]["CalculationYearOptionDto"][];
-            /** @description Рівно 12 місяців, січень першим. */
+            /** @description Periods the project has in the year, the first one first: 12 months, 4 quarters or the year itself. */
             months: components["schemas"]["CalculationYearMonthDto"][];
+            /** @description `PeriodKind` of the project: what a period of the year is called. */
+            periodKind?: null | string;
             /**
              * Format: int32
              * @description Із них — «проблемних» (bool CalculationYearFilter.IsProblem(IReadOnlyList&lt;CalculationYearMonthDto&gt; months, CalculationYearRowDto row)).
@@ -47653,6 +47655,11 @@ export interface components {
              * @description Період; `null` — не записано або подія синку довідника (довідник не живе за періодами).
              */
             periodKey: null | number;
+            /**
+             * @description `PeriodKind` of the projects the entity gives values to, for the name of int? CoverageEventView.PeriodKey: 202602 is February in one of them
+             *             and the second quarter in another. Empty - no project has the period.
+             */
+            periodKinds?: string[];
             /** @description Код сутності. */
             sourceEntityCode: string;
             /**
@@ -48541,6 +48548,11 @@ export interface components {
              * @description Місяць `yyyymm`.
              */
             periodKey: number;
+            /**
+             * @description `PeriodKind` of the projects that have the template of the source, for the name of int DatasetOutOfRangeRows.PeriodKey. Empty - the source is
+             *             one of months (its months are columns, or it is an external calculation).
+             */
+            periodKinds?: string[];
             /**
              * Format: int64
              * @description Кількість рядків із даними.
@@ -56683,6 +56695,8 @@ export interface components {
             fromUtc: string;
             /** Format: int32 */
             periodKey: number;
+            /** @description Kinds of the projects that have the period: 202602 is February in one of them and the second quarter in another. */
+            periodKinds?: string[];
             state: string;
             /** Format: date-time */
             toUtc: string;
@@ -56717,6 +56731,8 @@ export interface components {
             documentKey: string;
             /** Format: int32 */
             periodKey: number;
+            /** @description Kind of the periods of the document's project. */
+            periodKind?: null | string;
             rowKey: string;
             /** Format: int64 */
             tableInstanceId: number;
@@ -59277,6 +59293,11 @@ export interface components {
             periodKey: number;
             /** @description `Open` або `Grace`. */
             periodState: string;
+            /**
+             * Format: int32
+             * @description Project of the document: its kind tells what the period is.
+             */
+            projectId?: number;
             /** @description What reads the registry, sorted: `methodology:&lt;code&gt;`, or `formula:&lt;sheet&gt;.&lt;table&gt;` for a formula of the template. */
             via: string[];
         };
@@ -63612,6 +63633,8 @@ export interface components {
              * @description Період рядка; `null` — рядка немає.
              */
             periodKey: null | number;
+            /** @description `PeriodKind` of the project of the document: what int? SourceEventRowDto.PeriodKey is called. */
+            periodKind?: null | string;
             /** @description Первинний елемент події (Location/Equipment) у ключовому вигляді — верхній регістр; `null` — не зберігся. */
             primaryElement: null | string;
             /** @description Ключ рядка (`EF-…`). */

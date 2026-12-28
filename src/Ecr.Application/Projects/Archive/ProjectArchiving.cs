@@ -206,7 +206,7 @@ public static class ProjectArchiving
             if (ports.Readiness is not null)
             {
                 var data = await ports.Readiness.ReadAsync(projectId, now, innerCt).ConfigureAwait(false);
-                readiness = ArchiveReadinessRule.Evaluate(new ArchiveReadinessFacts(now, window.EndsAtUtc, [], data));
+                readiness = ArchiveReadinessRule.Evaluate(new ArchiveReadinessFacts(now, window.EndsAtUtc, [], data)) with { PeriodKind = project.PeriodKind };
                 if (mode == ArchiveMode.Automatic)
                 {
                     if (!readiness.IsReady)

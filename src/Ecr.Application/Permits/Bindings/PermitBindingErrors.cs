@@ -109,14 +109,16 @@ internal static class PermitBindingErrors
             new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.bindingPreviewPeriodRequired" });
 
     /// <summary><c>422 ECR-PRM-0422 bindingPreviewPeriodUnknown</c>: у проєкті документа немає такого періоду.</summary>
+    /// <param name="documentId">Document: the kind of its project tells what the period is.</param>
     /// <param name="periodKey">Період із запиту.</param>
-    internal static BusinessRuleException PreviewPeriodUnknown(int periodKey)
+    internal static BusinessRuleException PreviewPeriodUnknown(long documentId, int periodKey)
         => new(
             ErrorCodes.PermitTypeInvalid,
             $"У проєкті документа немає періоду {periodKey}.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-PRM-0422.bindingPreviewPeriodUnknown",
+                ["documentId"] = documentId,
                 ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
             });
 

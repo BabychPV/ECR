@@ -117,13 +117,22 @@ public sealed class ExportCalculationYearHandler(
     }
 }
 
-/// <summary>Книга огляду року: аркуш значень (місяці колонками або довгий перелік) і аркуш місяців.</summary>
+/// <summary>Книга огляду року: аркуш значень (періоди колонками або довгий перелік) і аркуш періодів.</summary>
 public static class CalculationYearWorkbook
 {
     private const string ApprovedBefore = "Approved before the column was added";
 
     private static readonly string[] MonthNames =
         ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+    /// <summary>A period of the project as the book writes it: "2026-02", "Q2 2026", "2026".</summary>
+    private static string PeriodText(CalculationYearViewDto view, int periodKey) => HeaderSheetLayout.PeriodLabel(periodKey, view.PeriodKind);
+
+    /// <summary>Whether the periods of the year are months; without a kind - as before, months.</summary>
+    private static bool OfMonths(CalculationYearViewDto view) => view.PeriodKind is null or nameof(PeriodKind.Monthly);
+
+    /// <summary>What the book calls a period: a project of months keeps its word.</summary>
+    private static string PeriodWord(CalculationYearViewDto view) => OfMonths(view) ? "Month" : "Period";
 
     /// <summary>Аркуші книги з огляду.</summary>
     /// <param name="view">Огляд (уже в межах читання замовника).</param>
@@ -163,6 +172,7 @@ public static class CalculationYearWorkbook
             ];
         }
 
+        var word = PeriodWord(view);
         string[] head = ["Sheet", "Table", "Equipment", "ID code", "Methodology", "Version", "Output", "Substance", "Unit"];
         var text = head.Select(h => new RegistryWorkbookColumn(h, CellDataType.String)).ToList();
         static string? N(decimal? v) => v?.ToString(CultureInfo.InvariantCulture);
@@ -171,13 +181,13 @@ public static class CalculationYearWorkbook
         if (spec.Layout == ExportCalculationYearHandler.Long)
         {
             var columns = text.Concat([
-                new RegistryWorkbookColumn("Month", CellDataType.String),
-                new RegistryWorkbookColumn("Month state", CellDataType.String),
+                new RegistryWorkbookColumn(word, CellDataType.String),
+                new RegistryWorkbookColumn($"{word} state", CellDataType.String),
                 new RegistryWorkbookColumn("Value", CellDataType.Decimal)]).ToList();
 
             // A month approved before the column was added has a line too, or nobody would see that the year lacks it.
             static bool WithoutColumn(CalculationYearRowDto r, int m) => r.States[m] == CalculationYearViewBuilder.WithoutColumn;
-            var names = rows.Exists(r => Enumerable.Range(0, 12).Any(m => WithoutColumn(r, m)));
+            var names = rows.Exists(r => Enumerable.Range(0, view.Months.Count).Any(m => WithoutColumn(r, m)));
             if (names)
             {
                 columns.Add(new RegistryWorkbookColumn("Note", CellDataType.String));
@@ -187,13 +197,13 @@ public static class CalculationYearWorkbook
             foreach (var r in rows)
             {
                 var d = Describe(r);
-                for (var m = 0; m < 12; m++)
+                for (var m = 0; m < view.Months.Count; m++)
                 {
                     var without = WithoutColumn(r, m);
                     if (without || r.Values[m] is not null)
                     {
                         lines.Add([
-                            .. d, $"{view.Year}-{m + 1:00}", view.Months[m].RunState, without ? null : N(r.Values[m]),
+                            .. d, PeriodText(view, view.Months[m].PeriodKey), view.Months[m].RunState, without ? null : N(r.Values[m]),
                             .. names ? new[] { without ? ApprovedBefore : null } : []]);
                     }
                 }
@@ -206,17 +216,17 @@ public static class CalculationYearWorkbook
             // Months approved before the column was added: the sum is not that of the whole year, and the book says so next to it.
             string? Without(CalculationYearRowDto r)
             {
-                var late = Enumerable.Range(0, 12).Where(m => r.States[m] == CalculationYearViewBuilder.WithoutColumn).ToList();
-                return late.Count == 0 ? null : string.Join(", ", late.Select(m => $"{view.Year}-{m + 1:00}"));
+                var late = Enumerable.Range(0, view.Months.Count).Where(m => r.States[m] == CalculationYearViewBuilder.WithoutColumn).ToList();
+                return late.Count == 0 ? null : string.Join(", ", late.Select(m => PeriodText(view, view.Months[m].PeriodKey)));
             }
 
             var names = rows.Exists(r => Without(r) is not null);
             var columns = text
-                .Concat(MonthNames.Select((n, m) => new RegistryWorkbookColumn(
-                    $"{n} {view.Year}" + (view.Months[m].RunState == "outOfDate" ? " (out of date)" : ""), CellDataType.Decimal)))
+                .Concat(view.Months.Select(m => new RegistryWorkbookColumn(
+                    (OfMonths(view) ? $"{MonthNames[m.Month - 1]} {view.Year}" : PeriodText(view, m.PeriodKey)) + (m.RunState == "outOfDate" ? " (out of date)" : ""), CellDataType.Decimal)))
                 .Concat([
                     new RegistryWorkbookColumn("Year total", CellDataType.Decimal),
-                    new RegistryWorkbookColumn("Months included", CellDataType.Int)])
+                    new RegistryWorkbookColumn($"{word}s included", CellDataType.Int)])
                 .ToList();
             if (names)
             {
@@ -233,15 +243,15 @@ public static class CalculationYearWorkbook
         }
 
         var months = new RegistryWorkbook(
-            "Months",
+            $"{word}s",
             [
-                new RegistryWorkbookColumn("Month", CellDataType.String),
+                new RegistryWorkbookColumn(word, CellDataType.String),
                 new RegistryWorkbookColumn("Period state", CellDataType.String),
                 new RegistryWorkbookColumn("Run state", CellDataType.String),
                 new RegistryWorkbookColumn("Calculated at (UTC)", CellDataType.String),
             ],
             [.. view.Months.Select(m => (IReadOnlyList<string?>)[
-                $"{view.Year}-{m.Month:00}", m.PeriodState, m.RunState,
+                PeriodText(view, m.PeriodKey), m.PeriodState, m.RunState,
                 m.CalculatedAt?.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)])]);
 
         return statusLines is null ? [values, months] : [values, months, StatusSheet(view, statusLines, language, spec.Filter, Narrow())];
@@ -305,7 +315,7 @@ public static class CalculationYearWorkbook
                 eq is null ? "" : eq.Name ?? (eq.LabelL10n is null ? "" : L(eq.LabelL10n)),
                 eq?.IdCode ?? "",
                 first.RowKey,
-                $"{first.PeriodKey / 100}-{first.PeriodKey % 100:00}",
+                PeriodText(view, first.PeriodKey),
                 Ecr.Domain.Entities.Calculations.RowCalculationStatusRule.Label(status),
                 string.Join(", ", row.Where(l => l.Reason == Ecr.Domain.Entities.Calculations.RowCalculationReason.Counted)
                     .Select(l => l.MethodologyCode).Distinct(StringComparer.Ordinal)),
@@ -316,7 +326,7 @@ public static class CalculationYearWorkbook
             ]);
         }
 
-        string[] head = ["Sheet", "Table", "Equipment", "ID code", "Row key", "Month", "Calculation status", "Counted by", "Not counted by"];
+        string[] head = ["Sheet", "Table", "Equipment", "ID code", "Row key", PeriodWord(view), "Calculation status", "Counted by", "Not counted by"];
         return new RegistryWorkbook(
             "Calculation status",
             [.. head.Select(h => new RegistryWorkbookColumn(h, CellDataType.String))],

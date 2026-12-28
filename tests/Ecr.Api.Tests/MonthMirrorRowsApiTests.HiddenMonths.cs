@@ -39,7 +39,7 @@ public sealed partial class MonthMirrorRowsApiTests
                         client, row.GetProperty("rowKey").GetString()!, row.GetProperty("rowVersion").GetString(), ("M11", "5")))
                 .ConfigureAwait(true);
 
-            Assert.DoesNotContain("11.2026", body, StringComparison.Ordinal);
+            Assert.All(["11.2026", "202611", "November"], name => Assert.DoesNotContain(name, body, StringComparison.Ordinal));
             Assert.Equal(nameof(EditDenyReason.NoGrant), ReasonOf(body));
             Assert.Empty(await LiveRowsAsync(s, "TYPED").ConfigureAwait(true));
         });

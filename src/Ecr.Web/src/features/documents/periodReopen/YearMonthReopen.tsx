@@ -2,8 +2,8 @@ import { Suspense, useState, type JSX } from 'react';
 import { Button, Menu, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import type { components } from '@/api/schema';
-import { formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
+import { usePeriodName } from '../documentPeriod';
 import { getDocumentPeriodReopen, periodReopenKey } from './api';
 import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
@@ -37,6 +37,7 @@ export interface YearMonthReopenProps {
  * and only when the year has a closed month.
  */
 export function YearMonthReopen({ documentId, months, timeZoneId, reopened = [] }: YearMonthReopenProps): JSX.Element {
+  const periodName = usePeriodName();
   const [target, setTarget] = useState<number | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
 
@@ -69,7 +70,7 @@ export function YearMonthReopen({ documentId, months, timeZoneId, reopened = [] 
                 setDialogOpen(true);
               }}
             >
-              {formatPeriodKey(month.periodKey)}
+              {periodName(month.periodKey)}
             </Menu.Item>
           ))}
         </Menu.Dropdown>

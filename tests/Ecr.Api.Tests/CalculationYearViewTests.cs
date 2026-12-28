@@ -499,6 +499,35 @@ public sealed class CalculationYearViewTests(SqlServerFixture sql)
             ? decimal.Parse(value.GetString()!, NumberStyles.Number, CultureInfo.InvariantCulture)
             : value.GetDecimal();
 
+    /// <summary>F314: the year has as many periods as the project: a quarter is not one of twelve months.</summary>
+    [Theory]
+    [InlineData(PeriodKind.Monthly, 12)]
+    [InlineData(PeriodKind.Quarterly, 4)]
+    [InlineData(PeriodKind.Yearly, 1)]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F314")]
+    public async Task The_year_has_the_periods_of_the_project(PeriodKind kind, int periods)
+    {
+        var s = await ArrangeAsync(how: "none").ConfigureAwait(true);
+        await using (var db = Context())
+        {
+            await db.Projects.Where(p => db.Documents.Any(d => d.Id == s.DocumentId && d.ProjectId == p.Id))
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.PeriodKind, kind)).ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        var year = await YearAsync(client, s.DocumentId, 2026).ConfigureAwait(true);
+
+        Assert.True(year.Status == HttpStatusCode.OK, $"{year.Status}: {year.Body}\n{app.ErrorsText}");
+        Assert.Equal(kind.ToString(), year.Summary.GetProperty("periodKind").GetString());
+        Assert.Equal(periods, year.Summary.GetProperty("months").GetArrayLength());
+        Assert.All(
+            year.Pages.SelectMany(p => p.Page.GetProperty("rows").EnumerateArray()),
+            row => Assert.Equal(periods, row.GetProperty("states").GetString()!.Length));
+    }
+
     private static async Task<YearResponse> YearAsync(HttpClient client, long documentId, int year)
     {
         var root = $"/api/v1/documents/{documentId.ToString(CultureInfo.InvariantCulture)}/calculation-results/year";

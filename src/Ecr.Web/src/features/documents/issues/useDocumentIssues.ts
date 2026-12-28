@@ -127,8 +127,8 @@ export function useDocumentIssues({
     [original, activeCopy, copies],
   );
   const compositions = useMemo(
-    () => compositionIssues(distinctCompositions([original, activeCopy, ...copies]), yearLayout),
-    [original, activeCopy, copies, yearLayout],
+    () => compositionIssues(distinctCompositions([original, activeCopy, ...copies]), yearLayout, periodName),
+    [original, activeCopy, copies, yearLayout, periodName],
   );
 
   const edited = useMemo(() => {
@@ -148,7 +148,7 @@ export function useDocumentIssues({
     queryFn: () => getRetiredFieldReads(documentId, periodKey, yearLayout),
     retry: false,
   }).data;
-  const retired = useMemo(() => retiredReadIssues(retiredReads, yearLayout), [retiredReads, yearLayout]);
+  const retired = useMemo(() => retiredReadIssues(retiredReads, yearLayout, periodName), [retiredReads, yearLayout, periodName]);
 
   // Read by the header already: nothing is asked here.
   const approvedMonths = useMemo(() => approvedMonthIssues(calcStatus, periodName), [calcStatus, periodName]);

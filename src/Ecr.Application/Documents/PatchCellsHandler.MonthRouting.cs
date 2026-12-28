@@ -358,35 +358,40 @@ public sealed partial class PatchCellsHandler
         RequestContext context, (SortedSet<int> Months, List<string> RowKeys) valuesOf)
     {
         var count = valuesOf.RowKeys.Count;
-        var months = string.Join(", ", valuesOf.Months.Select(p => MonthText(new PeriodKey(p))));
+        var months = string.Join(", ", valuesOf.Months.Select(PeriodText));
         return new AccessDeniedException(
             "ECR-ACCS-0403",
-            $"New rows have values of approved months ({months}).",
+            $"New rows have values of approved periods ({months}).",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-ACCS-0403.newRowApprovedMonthValues",
                 ["months"] = months,
+                ["documentId"] = DocumentText(context),
                 ["count"] = count.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["rowKeys"] = string.Join(", ", valuesOf.RowKeys.Take(MaxConflictDetails)),
             });
     }
 
-    private static string MonthText(PeriodKey period)
-        => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{period.Sequence:00}.{period.Year}");
+    /// <summary>The key: with the document beside it the answer names the month, the quarter or the year (<c>ReadableNames</c>).</summary>
+    private static string PeriodText(int periodKey) => periodKey.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string DocumentText(RequestContext context)
+        => context.Instance.DocumentId.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <remarks>
     /// No <c>reason</c>: with it the grid shows its own short text for the cell, without the month and the ways out.
     /// </remarks>
     private static AccessDeniedException NewRowsOfApprovedMonth(RequestContext context)
     {
-        var month = MonthText(context.PeriodKey);
+        var month = PeriodText(context.PeriodKey.Value);
         return new AccessDeniedException(
             "ECR-ACCS-0403",
-            $"No rows can be added while {month} is shown: the sheet is approved for that month.",
+            $"No rows can be added while period {month} is shown: the sheet is approved for it.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-ACCS-0403.addRowsMonthApproved",
                 ["month"] = month,
+                ["documentId"] = DocumentText(context),
                 ["count"] = RowsToCreate(context).Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["rowKeys"] = string.Join(", ", RowsToCreate(context).Take(MaxConflictDetails).Select(r => r.RowKey)),
             });

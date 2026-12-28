@@ -16,6 +16,7 @@ import {
 import { useDebouncedValue } from '@mantine/hooks';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { periodNameOf, periodNameOfKinds } from '@/features/documents/documentPeriod';
 import { SourceEventStatuses, statusColor, statusExplanation, statusLabel } from '@/features/sources/sourceEventStatus';
 import { documentHref } from '@/features/sources/sourceEventsData';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
@@ -373,7 +374,7 @@ function EventRowLink({ row }: { readonly row: PiEventView }): JSX.Element {
           {row.row.documentKey}
         </Anchor>
         <Text size="xs" c="dimmed" ff="monospace">
-          {row.row.rowKey} · {row.row.periodKey}
+          {row.row.rowKey} · {periodNameOf(row.row.periodKey, row.row.periodKind)}
         </Text>
       </Stack>
     );
@@ -422,7 +423,7 @@ function CoverageSection({
             onChange={(value) => setPeriod(value === null ? null : Number(value))}
             data={maps.periods.map((item) => ({
               value: String(item.periodKey),
-              label: String(item.periodKey),
+              label: periodNameOfKinds(item.periodKey, item.periodKinds),
             }))}
           />
         )}
@@ -490,7 +491,7 @@ function Removals({ entityId, window }: { readonly entityId: number; readonly wi
                         {row.row.documentKey}
                       </Anchor>
                       <Text size="xs" c="dimmed" ff="monospace">
-                        {row.row.rowKey} · {row.row.periodKey}
+                        {row.row.rowKey} · {periodNameOf(row.row.periodKey, row.row.periodKind)}
                       </Text>
                     </Stack>
                   ) : (

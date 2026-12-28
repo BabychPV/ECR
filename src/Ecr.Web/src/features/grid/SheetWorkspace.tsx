@@ -2,6 +2,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { useMediaQuery } from '@mantine/hooks';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTableStatus } from '@/features/documents/api';
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { headSlotRef } from '@/features/documents/header/headSlots';
 import { countByTable, issuesOfSheet } from '@/features/calculationIssues/calculationIssuesModel';
 import { useLockedMonths } from '@/features/calculationIssues/useLockedMonths';
@@ -108,6 +109,7 @@ export function SheetWorkspace({
   const [tableKey, setTableKey] = useUrlState('table');
   const [fullParam, setFullParam] = useUrlState(FullParam);
   const status = useTableStatus(documentId, periodKey);
+  const periodName = usePeriodName();
   // LIVE-REFRESH B2/B3: "Refresh" (Shift+F5) and the polite banner about other users' changes on this sheet.
   const live = useSheetLiveRefresh({ documentId, periodKey, tables });
 
@@ -389,7 +391,6 @@ export function SheetWorkspace({
   );
 
   const sheetName = localized(selected?.sheetNameL10n ?? tables[0]?.sheetNameL10n ?? { values: {} });
-  const periodText = `${String(periodKey).slice(0, 4)}-${String(periodKey).slice(4)}`;
 
   return (
     <div ref={split} className="ecr-doc-split">
@@ -456,7 +457,7 @@ export function SheetWorkspace({
                 {full && <span ref={headSlotRef.changesFull} style={{ display: 'contents' }} />}
                 {full && (
                   <span className="ecr-full-context" data-testid="sheet-full-context">
-                    {sheetName} · {periodText}
+                    {sheetName} · {periodName(periodKey)}
                   </span>
                 )}
                 <GridKeyHint readOnly={readOnly} />

@@ -3,6 +3,7 @@ import { Anchor, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { can, useSession } from '@/shared/session/useSession';
 import { t } from '@/shared/i18n';
 import {
@@ -45,6 +46,7 @@ export function CellSourceModal({
   readonly onClose: () => void;
 }): JSX.Element {
   const me = useSession();
+  const periodName = usePeriodName();
   const canRange = can(me.data, 'Integration.View') || can(me.data, 'Integration.Manage');
   const [range, setRange] = useState<RawWindow | null>(null);
 
@@ -57,7 +59,7 @@ export function CellSourceModal({
     <Modal opened onClose={onClose} size="xl" title={t('cellSource.modalTitle', { tag: source.sourcePath })}>
       <Stack gap="md" data-cell-source-modal="">
         <Text size="xs" c="dimmed">
-          {t('cellSource.modalHint', { aggregation: source.aggregation ?? '—', period: String(view.windowPeriodKey) })}
+          {t('cellSource.modalHint', { aggregation: source.aggregation ?? '—', period: periodName(view.windowPeriodKey) })}
         </Text>
         {canRange && (
           <Group justify="space-between" align="flex-end">

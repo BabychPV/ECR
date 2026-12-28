@@ -68,7 +68,7 @@ public sealed class ReadableNames(IThingNameStore store, IAccessDecisionService 
             }
 
             // The number of a period is a month, a quarter or a period of the project's own; the kind tells which.
-            if (parameters.ContainsKey(UiStringResolver.PeriodKeyParameter) && !parameters.ContainsKey(UiStringResolver.PeriodKindDetail)
+            if (UiStringResolver.PeriodKeyIn(parameters) is not null && !parameters.ContainsKey(UiStringResolver.PeriodKindDetail)
                 && (document is not null || project is not null))
             {
                 Put(UiStringResolver.PeriodKindDetail, (await store.PeriodKindAsync(project, document, ct).ConfigureAwait(false))?.ToString());

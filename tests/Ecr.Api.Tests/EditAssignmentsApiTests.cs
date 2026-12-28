@@ -25,7 +25,7 @@ namespace Ecr.Api.Tests;
 /// ролей — або лише <c>Write</c> (не керує), або лише <c>Read</c> (виконавець).
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class EditAssignmentsApiTests(SqlServerFixture sql)
+public sealed partial class EditAssignmentsApiTests(SqlServerFixture sql)
 {
     private const string Password = "Api-Edit-Assign-2026!";
 

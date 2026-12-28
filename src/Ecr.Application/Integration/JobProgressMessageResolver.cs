@@ -126,15 +126,20 @@ public static class JobProgressMessageResolver
     {
         var template = UiStringResolver.Resolve(strings, envelope.Key);
 
-        var parameters = envelope.Params is null
+        var stored = envelope.Params is null ? null : MessageNames.ForSentence(MessageNames.FromStorage(envelope.Params, strings.LanguageCode));
+        if (stored is not null && periodKind is not null && !stored.ContainsKey(UiStringResolver.PeriodKindDetail))
+        {
+            stored = new Dictionary<string, string>(stored, StringComparer.Ordinal) { [UiStringResolver.PeriodKindDetail] = periodKind };
+        }
+
+        var parameters = stored is null
             ? new Dictionary<string, string>(StringComparer.Ordinal)
             : new Dictionary<string, string>(
                 // A period whose kind is known first: the first quarter is not January.
                 // The reason of a refusal is a key too, as in the answer of a request.
                 UiStringResolver.WithLocalizedReason(
                     strings,
-                    UiStringResolver.WithLocalizedPeriods(
-                        strings, MessageNames.ForSentence(MessageNames.FromStorage(envelope.Params, strings.LanguageCode)))),
+                    UiStringResolver.WithLocalizedPeriods(strings, stored)),
                 StringComparer.Ordinal);
 
         // A period is named, not shown as its key: «202612» says nothing to a reader. A year («2026») is no key and stays.

@@ -268,7 +268,20 @@ public static partial class UiStringResolver
     /// <summary>One period of a project (<c>202603</c>).</summary>
     public const string PeriodKeyParameter = "periodKey";
 
-    private static readonly string[] KindedPeriodParameters = [PeriodsParameter, PeriodKeyParameter];
+    /// <summary>Every name under which a refusal may put the keys of periods into its text.</summary>
+    private static readonly string[] KindedPeriodParameters = [PeriodsParameter, PeriodKeyParameter, "period", "month", "months"];
+
+    /// <summary>
+    /// The first bare key of a period (<c>202602</c>) in the parameters: a month, a quarter or a year only with the kind beside it; <c>null</c> - none.
+    /// </summary>
+    /// <param name="parameters">Parameters of the message.</param>
+    public static string? PeriodKeyIn(IReadOnlyDictionary<string, string> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        return KindedPeriodParameters
+            .Select(name => parameters.TryGetValue(name, out var raw) && PeriodKeyPattern().Match(raw) is { Success: true } key ? key.Value : null)
+            .FirstOrDefault(key => key is not null);
+    }
 
     /// <summary>Beside a key of a period or <see cref="PeriodsParameter"/>: the name of the <c>PeriodKind</c> of the project.</summary>
     public const string PeriodKindDetail = "periodKind";

@@ -77,7 +77,7 @@ public sealed class ProjectRolloverNotifier(
         var newer = await store.TemplatesWithNewerVersionAsync(successorId, ct).ConfigureAwait(false);
         return await EnqueueAsync(
             CreatedEventCode, CreatedSubjectKey, CreatedBodyKey, predecessorId,
-            strings => new Dictionary<string, string>(StringComparer.Ordinal)
+            texts => new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["code"] = successorCode,
                 ["predecessor"] = predecessorCode,
@@ -85,7 +85,7 @@ public sealed class ProjectRolloverNotifier(
                 ["link"] = store.ProjectLink(successorId),
                 ["templateNote"] = newer.Count == 0
                     ? string.Empty
-                    : strings.GetValueOrDefault(NewerTemplatesKey, NewerTemplatesKey)
+                    : texts.Strings.GetValueOrDefault(NewerTemplatesKey, NewerTemplatesKey)
                         .Replace("{templates}", string.Join(", ", newer), StringComparison.Ordinal),
             },
             ct).ConfigureAwait(false);
@@ -133,7 +133,7 @@ public sealed class ProjectRolloverNotifier(
 
     private async Task<int> EnqueueAsync(
         string eventCode, string subjectKey, string bodyKey, int projectId,
-        Func<IReadOnlyDictionary<string, string>, Dictionary<string, string>> args, CancellationToken ct)
+        Func<UiStringCatalog, Dictionary<string, string>> args, CancellationToken ct)
     {
         var recipients = await resolver.ResolveAsync(projectId, ct).ConfigureAwait(false);
         var mailUsers = recipients.Users.Where(u => u.Email).Select(u => u.UserId).ToList();

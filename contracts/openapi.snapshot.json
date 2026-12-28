@@ -5000,7 +5000,7 @@
         "type": "object"
       },
       "CalculationYearMonthDto": {
-        "description": "Місяць року.",
+        "description": "Період року (місяць, квартал або рік - за проєктом).",
         "properties": {
           "calculatedAt": {
             "description": "Коли завершився прогін, що дав числа місяця (UTC).",
@@ -5011,7 +5011,7 @@
             ]
           },
           "month": {
-            "description": "1…12.",
+            "description": "Number of the period in the year, from 1.",
             "format": "int32",
             "type": "integer"
           },
@@ -5083,7 +5083,7 @@
             ]
           },
           "monthsIncluded": {
-            "description": "Скільки місяців увійшло в суму (з 12).",
+            "description": "Скільки періодів року увійшло в суму.",
             "format": "int32",
             "type": "integer"
           },
@@ -5092,7 +5092,7 @@
             "type": "string"
           },
           "states": {
-            "description": "12 літер: `v` — значення є; `a` — у місяці є прогін, а цього числа немає (рядка не було, вхід\nпорожній або методологія не дала виходу); `n` — у місяці немає прогону або місяць не відкрито;\n`l` - the month was approved before the column was added, so it has no number and the total does without it.",
+            "description": "Літера на період року: `v` — значення є; `a` — у місяці є прогін, а цього числа немає (рядка не було, вхід\nпорожній або методологія не дала виходу); `n` — у місяці немає прогону або місяць не відкрито;\n`l` - the month was approved before the column was added, so it has no number and the total does without it.",
             "type": "string"
           },
           "substance": {
@@ -5112,7 +5112,7 @@
             ]
           },
           "values": {
-            "description": "12 значень; `null` — числа немає.",
+            "description": "Значення за періодами року; `null` — числа немає.",
             "type": "array"
           },
           "yearTotal": {
@@ -5264,11 +5264,18 @@
             "type": "array"
           },
           "months": {
-            "description": "Рівно 12 місяців, січень першим.",
+            "description": "Periods the project has in the year, the first one first: 12 months, 4 quarters or the year itself.",
             "items": {
               "$ref": "#/components/schemas/CalculationYearMonthDto"
             },
             "type": "array"
+          },
+          "periodKind": {
+            "description": "`PeriodKind` of the project: what a period of the year is called.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "problemRows": {
             "description": "Із них — «проблемних» (bool CalculationYearFilter.IsProblem(IReadOnlyList&lt;CalculationYearMonthDto&gt; months, CalculationYearRowDto row)).",
@@ -10792,6 +10799,13 @@
               "integer"
             ]
           },
+          "periodKinds": {
+            "description": "`PeriodKind` of the projects the entity gives values to, for the name of int? CoverageEventView.PeriodKey: 202602 is February in one of them\n        and the second quarter in another. Empty - no project has the period.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "sourceEntityCode": {
             "description": "Код сутності.",
             "type": "string"
@@ -12795,6 +12809,13 @@
             "description": "Місяць `yyyymm`.",
             "format": "int32",
             "type": "integer"
+          },
+          "periodKinds": {
+            "description": "`PeriodKind` of the projects that have the template of the source, for the name of int DatasetOutOfRangeRows.PeriodKey. Empty - the source is\n        one of months (its months are columns, or it is an external calculation).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "rows": {
             "description": "Кількість рядків із даними.",
@@ -29508,6 +29529,13 @@
             "format": "int32",
             "type": "integer"
           },
+          "periodKinds": {
+            "description": "Kinds of the projects that have the period: 202602 is February in one of them and the second quarter in another.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "state": {
             "type": "string"
           },
@@ -29631,6 +29659,13 @@
           "periodKey": {
             "format": "int32",
             "type": "integer"
+          },
+          "periodKind": {
+            "description": "Kind of the periods of the document's project.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "rowKey": {
             "type": "string"
@@ -34775,6 +34810,11 @@
           "periodState": {
             "description": "`Open` або `Grace`.",
             "type": "string"
+          },
+          "projectId": {
+            "description": "Project of the document: its kind tells what the period is.",
+            "format": "int32",
+            "type": "integer"
           },
           "via": {
             "description": "What reads the registry, sorted: `methodology:&lt;code&gt;`, or `formula:&lt;sheet&gt;.&lt;table&gt;` for a formula of the template.",
@@ -44510,6 +44550,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "periodKind": {
+            "description": "`PeriodKind` of the project of the document: what int? SourceEventRowDto.PeriodKey is called.",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "primaryElement": {

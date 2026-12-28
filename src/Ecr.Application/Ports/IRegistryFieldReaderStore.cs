@@ -1,5 +1,6 @@
 using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Common;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Ports;
@@ -131,11 +132,11 @@ public interface IRegistryFieldReaderStore
 
     /// <summary>
     /// Template versions that these months are calculated with, whatever their status, and the newest published version of each
-    /// template: version id to the period keys (none for a version that only is the newest).
+    /// template: version id to the periods (none for a version that only is the newest).
     /// </summary>
     /// <param name="months">Months.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListCurrentTemplateVersionsAsync(
+    public Task<IReadOnlyDictionary<int, IReadOnlyList<KindedPeriod>>> ListCurrentTemplateVersionsAsync(
         IReadOnlyCollection<UnapprovedMonth> months, CancellationToken ct);
 
     /// <summary>Active calculation streams whose permit rules name the field of their permit header.</summary>
@@ -188,7 +189,14 @@ public interface IRegistryFieldReaderStore
 /// <param name="PeriodKey">Period key.</param>
 /// <param name="Start">First day of the period.</param>
 /// <param name="End">Last day of the period: a document is calculated with the versions of this day. A period can be a quarter, a year or of any length.</param>
-public sealed record UnapprovedMonth(int ProjectId, int? TemplateId, int PeriodKey, DateOnly Start, DateOnly End);
+/// <param name="Kind">What the periods of the project are: 202602 is February or the second quarter.</param>
+public sealed record UnapprovedMonth(
+    int ProjectId, int? TemplateId, int PeriodKey, DateOnly Start, DateOnly End, PeriodKind Kind = PeriodKind.Monthly);
+
+/// <summary>A period of a project with the kind of its periods: the periods of several projects may stand in one list.</summary>
+/// <param name="PeriodKey">Key of the period.</param>
+/// <param name="Kind">Kind of the periods of its project.</param>
+public readonly record struct KindedPeriod(int PeriodKey, PeriodKind Kind);
 
 /// <summary>A month of a document.</summary>
 /// <param name="Month">The month.</param>

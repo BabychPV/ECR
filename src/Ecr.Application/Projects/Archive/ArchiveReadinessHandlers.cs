@@ -263,6 +263,7 @@ public sealed class ArchiveReadinessHandlers(
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-PRD-0422.waiverPeriodNotInProject",
+                    ["projectId"] = projectId,
                     ["periodKey"] = key.ToString(CultureInfo.InvariantCulture),
                     ["projectCode"] = project.Code,
                 });

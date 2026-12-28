@@ -22,9 +22,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'projectSettings.pinPeriod', N'ru', N'Период для закрепления'),
     (N'projectSettings.noCurrent', N'ru', N'нет'),
     (N'documents.year', N'ru', N'Год'),
-    (N'documents.months', N'ru', N'Месяцы {year}'),
+    (N'documents.months', N'ru', N'Периоды {year}'),
     (N'documents.oneDocumentNote', N'ru', N'Один документ на объект; все периоды — внутри него.'),
-    (N'documents.yearStripLabel', N'ru', N'{key}: месяцы {year}'),
+    (N'documents.yearStripLabel', N'ru', N'{key}: периоды {year}'),
     (N'documents.monthState', N'ru', N'{month} — {state}'),
     (N'periods.columnMonth', N'kz', N'Кезең'),
     (N'periods.locksOn', N'kz', N'Бұғатталады'),
@@ -46,9 +46,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'projectSettings.pinPeriod', N'kz', N'Бекітілетін кезең'),
     (N'projectSettings.noCurrent', N'kz', N'жоқ'),
     (N'documents.year', N'kz', N'Жыл'),
-    (N'documents.months', N'kz', N'{year} жылдың айлары'),
+    (N'documents.months', N'kz', N'{year} жылдың кезеңдері'),
     (N'documents.oneDocumentNote', N'kz', N'Бір нысанға бір құжат; барлық кезеңдер оның ішінде.'),
-    (N'documents.yearStripLabel', N'kz', N'{key}: {year} жылдың айлары'),
+    (N'documents.yearStripLabel', N'kz', N'{key}: {year} жылдың кезеңдері'),
     (N'documents.monthState', N'kz', N'{month} — {state}')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
@@ -78,9 +78,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'projectSettings.pinPeriod', N'en', N'Period to pin', 1),
     (N'projectSettings.noCurrent', N'en', N'none', 1),
     (N'documents.year', N'en', N'Year', 1),
-    (N'documents.months', N'en', N'Months of {year}', 1),
+    (N'documents.months', N'en', N'Periods of {year}', 1),
     (N'documents.oneDocumentNote', N'en', N'One document per object; all periods are inside it.', 1),
-    (N'documents.yearStripLabel', N'en', N'{key}: months of {year}', 1),
+    (N'documents.yearStripLabel', N'en', N'{key}: periods of {year}', 1),
     (N'documents.monthState', N'en', N'{month}: {state}', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

@@ -679,6 +679,7 @@ export function DocumentsPage(): JSX.Element {
                               periodStates={document.periodStates}
                               calendar={calendarOf(document.projectId)}
                               reopenedPeriods={document.reopenedPeriods}
+                              {...(document.periodKind == null ? {} : { periodKind: document.periodKind })}
                             />
                           </Table.Td>
                           <Table.Td data-column="issues" data-document-issues={documentIssueTotal(document) ?? 'none'}>

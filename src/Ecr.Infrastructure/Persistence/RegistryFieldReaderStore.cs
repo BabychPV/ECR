@@ -370,11 +370,12 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                                                              && a.PeriodKey == period.PeriodKeyValue
                                                              && a.Status == DocumentStatus.Approved
                                                              && a.SheetCopyId == (s.CopyOfId == null ? (long?)null : s.Id))))
-                select new { document.ProjectId, document.TemplateId, period.PeriodKeyValue, period.PeriodStart, period.PeriodEnd })
+                join project in db.Projects.AsNoTracking() on document.ProjectId equals project.Id
+                select new { document.ProjectId, document.TemplateId, period.PeriodKeyValue, period.PeriodStart, period.PeriodEnd, project.PeriodKind })
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
 
-        return [.. months.Select(m => new UnapprovedMonth(m.ProjectId, m.TemplateId, m.PeriodKeyValue, m.PeriodStart, m.PeriodEnd))];
+        return [.. months.Select(m => new UnapprovedMonth(m.ProjectId, m.TemplateId, m.PeriodKeyValue, m.PeriodStart, m.PeriodEnd, m.PeriodKind))];
     }
 
     /// <inheritdoc />
@@ -498,7 +499,7 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListCurrentTemplateVersionsAsync(
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<KindedPeriod>>> ListCurrentTemplateVersionsAsync(
         IReadOnlyCollection<UnapprovedMonth> months, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(months);
@@ -506,8 +507,11 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
         var used = await DocumentDependencies.DependencyGraphProvider
             .VersionsOfMonthsAsync(db, [.. months.Select(m => (m.ProjectId, m.TemplateId, m.PeriodKey)).Distinct()], ct)
             .ConfigureAwait(false);
+        var kinds = months.GroupBy(m => m.ProjectId).ToDictionary(g => g.Key, g => g.First().Kind);
         var result = used.GroupBy(v => v.VersionId).ToDictionary(
-            g => g.Key, g => (IReadOnlyList<int>)[.. g.Select(v => v.PeriodKey).Distinct().Order()]);
+            g => g.Key,
+            g => (IReadOnlyList<KindedPeriod>)
+                [.. g.Select(v => new KindedPeriod(v.PeriodKey, kinds[v.ProjectId])).Distinct().OrderBy(p => p.PeriodKey).ThenBy(p => p.Kind)]);
 
         // What a new project or a new step would take: the newest published version of each template.
         var published = await db.TemplateVersions.AsNoTracking()

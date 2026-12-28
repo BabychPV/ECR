@@ -224,14 +224,13 @@ public sealed class RegistryFieldReaders(
 
         var months = await store.ListUnapprovedMonthsAsync(clock.UtcNow, ct).ConfigureAwait(false);
         var templates = (await store.ListCurrentTemplateVersionsAsync(months, ct).ConfigureAwait(false))
-            .ToDictionary(v => v.Key, v => Range([.. v.Value.Select(k => $"{k / 100}-{k % 100:00}")]));
+            .ToDictionary(v => v.Key, v => Range(v.Value));
         await TemplatesAsync(templates, shapes, Judge, result, ct).ConfigureAwait(false);
 
         var all = await store.ListMethodologyVersionsAsync(reaching, ct).ConfigureAwait(false);
         var current = CurrentMethodologyVersions.Of(all, [.. months.Select(m => (m.Start, m.End))]);
-        var suffixes = current.ToDictionary(
-            v => v.Version.Id,
-            v => Range([.. v.Periods.Select(p => p.Start.ToString("yyyy-MM", CultureInfo.InvariantCulture))]));
+        var periodsOf = months.ToLookup(m => (m.Start, m.End), m => new KindedPeriod(m.PeriodKey, m.Kind));
+        var suffixes = current.ToDictionary(v => v.Version.Id, v => Range([.. v.Periods.SelectMany(p => periodsOf[(p.Start, p.End)])]));
 
         var candidates = current.Where(v => v.Version.MayReadField).Select(v => v.Version).ToList();
         var scriptReads = await ScriptsAsync(candidates, all, shapes, known, readScripts, ct).ConfigureAwait(false);
@@ -314,8 +313,9 @@ public sealed class RegistryFieldReaders(
         var result = new List<MonthReader>();
         var asked = months.Select(m => m.PeriodKey).ToHashSet();
         var monthsOfTemplate = (await store.ListCurrentTemplateVersionsAsync(months, ct).ConfigureAwait(false))
-            .Where(v => v.Value.Any(asked.Contains))
-            .ToDictionary(v => v.Key, v => (IReadOnlyList<int>)[.. v.Value.Where(asked.Contains)]);
+            .Select(v => (v.Key, Months: (IReadOnlyList<int>)[.. v.Value.Select(p => p.PeriodKey).Where(asked.Contains)]))
+            .Where(v => v.Months.Count > 0)
+            .ToDictionary(v => v.Key, v => v.Months);
         var templates = monthsOfTemplate.ToDictionary(v => v.Key, _ => string.Empty);
         if (templates.Count == 0)
         {
@@ -383,17 +383,22 @@ public sealed class RegistryFieldReaders(
         return result;
     }
 
-    /// <summary>The months in brackets, first to last; nothing for a version that no month takes.</summary>
-    private static string Range(IReadOnlyList<string> months)
+    /// <summary>The periods in brackets, first to last of each kind; nothing for a version that no period takes.</summary>
+    private static string Range(IReadOnlyList<KindedPeriod> periods)
     {
-        if (months.Count == 0)
+        if (periods.Count == 0)
         {
             return string.Empty;
         }
 
-        var first = months.Min(StringComparer.Ordinal)!;
-        var last = months.Max(StringComparer.Ordinal)!;
-        return first == last ? $" ({first})" : $" ({first} – {last})";
+        var ranges = periods.GroupBy(p => p.Kind).OrderBy(g => g.Key).Select(g =>
+        {
+            var kind = g.Key.ToString();
+            var first = Documents.HeaderSheetLayout.PeriodLabel(g.Min(p => p.PeriodKey), kind);
+            var last = Documents.HeaderSheetLayout.PeriodLabel(g.Max(p => p.PeriodKey), kind);
+            return first == last ? first : $"{first} – {last}";
+        });
+        return $" ({string.Join(", ", ranges)})";
     }
 
     private async Task TemplatesAsync(
