@@ -1,7 +1,7 @@
 import { useState, type JSX } from 'react';
 import { Alert, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import type { PendingEdit } from '@/features/grid/pendingStore';
+import type { PendingEdit } from '@/features/grid/cellPatchRequest';
 import { decimalTextOf } from '@/features/grid/rounding';
 import { formatDecimal } from '@/shared/format/number';
 import { t } from '@/shared/i18n';

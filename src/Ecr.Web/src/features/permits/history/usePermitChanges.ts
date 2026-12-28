@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { EcrApiError } from '@/api/client';
 import { ensureRows } from '@/features/grid/paging/pagedRows';
-import { cellKey, discardPendingEdit, pendingRejections, wasSent, type PendingEdit } from '@/features/grid/pendingStore';
+import type { PendingEdit } from '@/features/grid/cellPatchRequest';
+import { cellKey, discardPendingEdit, pendingRejections, wasSent } from '@/features/grid/pendingStore';
 import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import {
