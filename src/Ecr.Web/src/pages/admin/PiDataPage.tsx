@@ -1,6 +1,6 @@
 import { routes } from '@/app/routes';
 import { noSourcesYet, SourcesSetupLink } from '@/features/integration/SourcesSetupLink';
-import { Suspense, lazy, useMemo, useState, type JSX } from 'react';
+import { Suspense, useMemo, useState, type JSX } from 'react';
 import { Anchor, Button, Card, Group, SegmentedControl, Select, Skeleton, Stack, Text, Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -35,14 +35,15 @@ import { FilterRow } from '@/shared/ui/FilterBar';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { useUrlNumber, useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
+import { lazyPart, PanelNotLoaded } from '@/shared/ui/lazyPart';
 
 /**
  * The chart is a separate lazy chunk (`D-132`): the table and coverage render immediately, the SVG chart follows.
  */
-const SeriesChart = lazy(async () => ({ default: (await import('@/features/piData/SeriesChart')).SeriesChart }));
+const SeriesChart = lazyPart(async () => ({ default: (await import('@/features/piData/SeriesChart')).SeriesChart }), PanelNotLoaded);
 
 /** D-465: PI events (Event Frames) - their own lazy chunk: the time-series page does not load it. */
-const PiEventsPanel = lazy(() => import('@/features/piData/PiEventsPanel'));
+const PiEventsPanel = lazyPart(() => import('@/features/piData/PiEventsPanel'));
 
 /** What the page shows: time series (`ext.RawDataPoint`) or PI events (`ext.SourceEventLink`). */
 type PiDataView = 'series' | 'events';

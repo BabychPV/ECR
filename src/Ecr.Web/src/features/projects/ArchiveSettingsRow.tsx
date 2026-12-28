@@ -1,11 +1,12 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { t } from '@/shared/i18n';
 import { SettingRow } from './SettingRow';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /* The dialog is behind `import()` (route budget `D-132`): needed only after a click. */
-const ArchiveSettingsDialog = lazy(async () => ({
+const ArchiveSettingsDialog = lazyPart(async () => ({
   default: (await import('./archive/ArchiveSettingsDialog')).ArchiveSettingsDialog,
-}));
+}), DialogNotLoaded);
 
 /**
  * ✎ project-general-ui: "Archive settings…" (system switches for auto-mark and nightly transfer; stage 7, portion 2)

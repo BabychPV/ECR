@@ -1,5 +1,6 @@
 import { showWarning } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
+import { claimPartFailure } from '@/shared/ui/partFailures';
 
 /** A part of the grid that is loaded apart from it and is needed only for an action of the person. */
 export interface LazyPiece<T> {
@@ -20,10 +21,11 @@ export function lazyPiece<T>(load: () => Promise<T>, failedKey: string, stays?: 
   const read = async (): Promise<T> => (loaded ??= await load());
 
   return {
-    preload: () => void read().catch(() => undefined),
+    preload: () => void read().catch(claimPartFailure),
     now: () => loaded,
     get: () =>
-      read().catch(() => {
+      read().catch((error: unknown) => {
+        claimPartFailure(error);
         showWarning(t(failedKey), ...(stays === undefined ? [] : [stays]));
         return null;
       }),

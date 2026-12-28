@@ -1,6 +1,7 @@
-import { Suspense, lazy, type ComponentProps, type JSX } from 'react';
+import { Suspense, type ComponentProps, type JSX } from 'react';
 import type { CreateMappingModal } from './CreateMappingModal';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /*
  * "Add mapping" on the mapping preview page as a lazy chunk (D-132, route budget `MappingPreviewPage`): the form
@@ -15,9 +16,9 @@ import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
  *
  * ⚠ `EntityPipeline` imports `CreateMappingModal` statically: it is itself a lazy chunk, so nothing changes here.
  */
-const CreateMappingModalChunk = lazy(async () => ({
+const CreateMappingModalChunk = lazyPart(async () => ({
   default: (await import('./CreateMappingModal')).CreateMappingModal,
-}));
+}), DialogNotLoaded);
 
 /** `CreateMappingModal` as a lazy chunk. */
 export function LazyCreateMappingModal(props: ComponentProps<typeof CreateMappingModal>): JSX.Element {

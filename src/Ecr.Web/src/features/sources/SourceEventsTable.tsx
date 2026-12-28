@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type JSX } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import {
   Anchor,
   Badge,
@@ -42,6 +42,7 @@ import {
   type SourceEventsQuery,
 } from "./sourceEventsApi";
 import { documentHref, SourceEventsKeys } from "./sourceEventsData";
+import { InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /** Event table page size: the server accepts 1..500. */
 export const EventsPageSize = 50;
@@ -50,11 +51,11 @@ export const EventsPageSize = 50;
  * `@mantine/dates` is behind `import()`, as in `CollectionRunsPanel.tsx`: not everyone opens the date range, and the chunk
  * counts toward the sources page budget (`D-132`).
  */
-const DateInput = lazy(async () => {
+const DateInput = lazyPart(async () => {
   const module = await import("@/shared/dates/DateInputWithStyles");
 
   return { default: module.DateInput };
-});
+}, InlineNotLoaded);
 
 /**
  * Day boundary in UTC: `from` is the start of the chosen day, `to` is the start of the NEXT one (the `toUtc` contract means "earlier").

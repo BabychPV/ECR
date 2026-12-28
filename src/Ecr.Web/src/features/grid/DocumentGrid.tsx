@@ -377,6 +377,7 @@ import { useToolbarFit } from './toolbarFit';
 import { asViewOf, useTableQueryView, wholeTableOf } from './useTableQueryView';
 import type { QueryContext } from './tableQuery';
 import { EmptyQuery, isEmptyQuery, loadTableQueryEngine, nextSort, NoStaleRows, useTableQueryEngine } from './tableQueryBasics';
+import { claimPartFailure } from '@/shared/ui/partFailures';
 
 /** Grid properties. */
 interface DocumentGridProps {
@@ -642,7 +643,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     filterEditorPiece.preload();
     revealPiece.preload();
     preloadRefreshIssues();
-    void loadStickyGroupLabels().catch(() => undefined);
+    void loadStickyGroupLabels().catch(claimPartFailure);
   }, []);
   useEffect(() => {
     if (longTable) copyPiece.preload();

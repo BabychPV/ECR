@@ -1,6 +1,6 @@
 import { Suspense, useState, type JSX } from 'react';
 import { MantineProvider } from '@mantine/core';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ErrorBoundary } from '@/app/ErrorBoundary';
 import { lazyPart } from '../lazyPart';
@@ -41,8 +41,33 @@ it('not loaded: said in its place, the form keeps what was typed; «Try again» 
 
   load.mockResolvedValue({ default: Field });
   fireEvent.click(again);
-  expect(await screen.findByLabelText('date')).toBeDefined();
+  const date = await screen.findByLabelText('date');
   expect(typed()).toBe('typed');
+  await waitFor(() => expect(document.activeElement, 'the focus goes to what has come').toBe(date));
+});
+
+it('not loaded again: the focus is on «Try again» of the new message', async () => {
+  show(lazyPart(vi.fn(offline)));
+  const again = await screen.findByRole('button', { name: /common\.partTryAgain/ });
+  again.focus();
+  fireEvent.click(again);
+  await waitFor(() => {
+    const next = screen.getByRole('button', { name: /common\.partTryAgain/ });
+    expect(next).not.toBe(again);
+    expect(document.activeElement).toBe(next);
+  });
+});
+
+it('a dialog without a message of its own: silent while closed, and its message can be closed', async () => {
+  type Dialog = (props: { readonly opened: boolean; readonly onClose: () => void }) => JSX.Element;
+  const Part = lazyPart<Dialog>(offline);
+  const close = vi.fn();
+  const view = (opened: boolean): JSX.Element => <MantineProvider><Suspense fallback="loading"><Part opened={opened} onClose={close} /></Suspense></MantineProvider>;
+  const { rerender } = render(view(true));
+  fireEvent.click(await screen.findByRole('button', { name: /common\.close/ }));
+  expect(close).toHaveBeenCalledTimes(1);
+  rerender(view(false));
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('closed and opened again after a failure: it is loaded anew', async () => {

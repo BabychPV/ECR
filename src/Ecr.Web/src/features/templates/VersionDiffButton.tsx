@@ -1,13 +1,15 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Button } from '@mantine/core';
 import type { TemplateVersionPage } from '@/api/types';
 import { t } from '@/shared/i18n';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { claimPartFailure } from '@/shared/ui/partFailures';
 
 type VersionSummary = TemplateVersionPage['items'][number];
 
 const loadDialog = () => import('./VersionDiff');
 
-const VersionDiffDialog = lazy(async () => ({ default: (await loadDialog()).VersionDiffDialog }));
+const VersionDiffDialog = lazyPart(async () => ({ default: (await loadDialog()).VersionDiffDialog }), DialogNotLoaded);
 
 /**
  * The "Compare" button of the version constructor header — the same as in `VersionDiff`, but the dialog is behind `import()`.
@@ -32,7 +34,7 @@ export function VersionDiffButton({
   const [opened, setOpened] = useState(false);
   const [mounted, setMounted] = useState(false);
   // ⚠ A failed preload stays silent: `lazy` will try itself on opening and show the boundary error.
-  const preload = (): void => void loadDialog().catch(() => undefined);
+  const preload = (): void => void loadDialog().catch(claimPartFailure);
 
   return (
     <>

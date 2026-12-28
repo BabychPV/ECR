@@ -1,4 +1,4 @@
-import { lazy, Suspense, type JSX } from 'react';
+import { Suspense, type JSX } from 'react';
 import { Anchor, Box, Skeleton, Stack, Text, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useNavigate } from 'react-router-dom';
@@ -17,13 +17,14 @@ import { t } from '@/shared/i18n';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { humanizeJobId } from '@/features/workflow/jobLabel';
+import { lazyPart, PanelNotLoaded } from '@/shared/ui/lazyPart';
 
 // ⚠ Route budget (D-132, 250 KB gzip): connection cards pull in calculation streams (`calcSubjects`) — as a separate chunk.
-const ConnectionCards = lazy(async () => ({ default: (await import('@/features/integration/ConnectionCards')).ConnectionCards }));
-const SourceEntityPage = lazy(async () => ({ default: (await import('@/features/integration/SourceEntityPage')).SourceEntityPage }));
-const DataSourcePage = lazy(async () => ({ default: (await loadDataSourcePage()).DataSourcePage }));
+const ConnectionCards = lazyPart(async () => ({ default: (await import('@/features/integration/ConnectionCards')).ConnectionCards }));
+const SourceEntityPage = lazyPart(async () => ({ default: (await import('@/features/integration/SourceEntityPage')).SourceEntityPage }));
+const DataSourcePage = lazyPart(async () => ({ default: (await loadDataSourcePage()).DataSourcePage }));
 // ✎ integ-source-delete-cascade: the sources trash — as a separate chunk (route budget, D-132).
-const DeletedSourcesPanel = lazy(async () => ({ default: (await import('@/features/integration/DeletedSourcesPanel')).DeletedSourcesPanel }));
+const DeletedSourcesPanel = lazyPart(async () => ({ default: (await import('@/features/integration/DeletedSourcesPanel')).DeletedSourcesPanel }), PanelNotLoaded);
 
 // ✎ Human-readable form of `jobId` for the collection toast — static: the lazy variant (~0.8 KB gain) kept the "Collect" spinner
 // until the chunk loaded, i.e. it changed behavior. The route is under the target anyway (≈237.4 KB at the 250 limit, `D-132`).

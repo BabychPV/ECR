@@ -1,15 +1,16 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import type { MethodologyDto } from '@/api/types';
 import { can, useSession } from '@/shared/session/useSession';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 // ⚠ Dialogs via a lazy `import()`: they are needed only after a click and carry no weight in the page chunk (D-132).
-const MethodologyExportDialog = lazy(async () => ({
+const MethodologyExportDialog = lazyPart(async () => ({
   default: (await import('./MethodologyExportDialog')).MethodologyExportDialog,
-}));
+}), DialogNotLoaded);
 
-const MethodologyImportDialog = lazy(async () => ({
+const MethodologyImportDialog = lazyPart(async () => ({
   default: (await import('./MethodologyImportDialog')).MethodologyImportDialog,
-}));
+}), DialogNotLoaded);
 
 /**
  * Control of the methodology package dialogs: `openExport()` / `openImport()` open them, `dialog` — the node for the page.

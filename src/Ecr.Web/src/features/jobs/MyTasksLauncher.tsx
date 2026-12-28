@@ -9,6 +9,7 @@ import { pendingEditAssignmentCount } from '@/features/editAssignments/model';
 import { useApprovalQueue } from './useApprovalQueue';
 import { useReturnedSheets } from './useReturnedSheets';
 import { useProjectTasks } from './useProjectTasks';
+import { claimPartFailure } from '@/shared/ui/partFailures';
 
 /**
  * Entry to the "My tasks" drawer from the app header (`UI-07`, `UX-09`).
@@ -69,7 +70,7 @@ const MentionTasksSection = lazyPart(async () => ({
 }), PanelNotLoaded);
 
 function prefetchDrawer(): void {
-  loadDrawer().catch(() => undefined);
+  loadDrawer().catch(claimPartFailure);
 }
 
 export function MyTasksLauncher(): JSX.Element {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { Anchor, Badge, Button, Group, Skeleton, Stack, Text } from '@mantine/core';
 import { useMutation, useQueries, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -28,11 +28,12 @@ import { showApiError } from '@/shared/ui/notify';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { TwoLine } from '@/shared/ui/TwoLine';
 import { useUrlParamsSetter } from '@/shared/ui/useUrlState';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /** The flow screen and the «New flow» editor are separate chunks (route budget `D-132`, 250 KB gzip). */
-const StreamScreen = lazy(async () => ({ default: (await import('./ExternalCalculationsScreen')).StreamScreen }));
-const DiscardModal = lazy(async () => ({ default: (await import('./ExternalCalculationsDiscard')).DiscardModal }));
-const StreamEditor = lazy(async () => ({ default: (await import('@/features/calcSubjects/StreamEditor')).StreamEditor }));
+const StreamScreen = lazyPart(async () => ({ default: (await import('./ExternalCalculationsScreen')).StreamScreen }));
+const DiscardModal = lazyPart(async () => ({ default: (await import('./ExternalCalculationsDiscard')).DiscardModal }), DialogNotLoaded);
+const StreamEditor = lazyPart(async () => ({ default: (await import('@/features/calcSubjects/StreamEditor')).StreamEditor }));
 
 function EditorFallback(): JSX.Element {
   return <Skeleton h={240} />;

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo, useState, type JSX } from 'react';
+import { Suspense, useMemo, useState, type JSX } from 'react';
 import { Box, Button, Stack } from '@mantine/core';
 import { useNavigate } from 'react-router-dom';
 import { t } from '@/shared/i18n';
@@ -15,14 +15,15 @@ import { PermitsSubnav } from '@/features/permits/shell/PermitsSubnav';
 import { typeColumns } from '@/features/permits/types/TypesListColumns';
 import { categoryLabel, categoryOptions, filterTypes, listStats } from '@/features/permits/types/typesListModel';
 import { useAllPermitTypes } from '@/features/permits/types/useTypes';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /*
  * ⚠ The wizard is a lazy chunk: Mantine `Modal` and form fields are not needed until the person clicks
  * "New type", and the route chunk is under the D-132 budget.
  */
-const NewTypeWizard = lazy(async () => ({
+const NewTypeWizard = lazyPart(async () => ({
   default: (await import('@/features/permits/types/NewTypeWizard')).NewTypeWizard,
-}));
+}), DialogNotLoaded);
 
 /**
  * Permit types (`/admin/permits/types`, PM-08a; mockup `screens-permits.js` §3): a header with the single

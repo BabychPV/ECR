@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useRef, useState, type JSX } from 'react';
+import { Suspense, useMemo, useRef, useState, type JSX } from 'react';
 import {
   ActionIcon,
   Box,
@@ -48,6 +48,8 @@ import { useUrlNumber, useUrlParamsSetter, useUrlState } from '@/shared/ui/useUr
 import { t } from '@/shared/i18n';
 import { projectsQuery } from '@/features/projects/allProjects';
 import { DisabledReason } from '@/features/common/DisabledReason';
+import { DrawerNotLoaded } from '@/shared/ui/drawerNotLoaded';
+import { DialogNotLoaded, InlineNotLoaded, lazyPart, PanelNotLoaded } from '@/shared/ui/lazyPart';
 
 /**
  * Діалог створення документа — за `import()` (`D-132`), як і решта
@@ -64,23 +66,23 @@ import { DisabledReason } from '@/features/common/DisabledReason';
  * а більшість відкриттів переліку не має жодного. Поки чанк летить, позначки немає — рядок уже показано.
  */
 const loadStaleMarks = () => import('@/features/documents/StaleResultsMark');
-const StaleResultsMark = lazy(async () => ({ default: (await loadStaleMarks()).StaleResultsMark }));
-const StaleResultsUndeterminedMark = lazy(async () => ({
+const StaleResultsMark = lazyPart(async () => ({ default: (await loadStaleMarks()).StaleResultsMark }), InlineNotLoaded);
+const StaleResultsUndeterminedMark = lazyPart(async () => ({
   default: (await loadStaleMarks()).StaleResultsUndeterminedMark,
-}));
+}), InlineNotLoaded);
 
 /**
  * Підвал нескінченної прокрутки (W-3) — за `import()`: бюджет маршруту (`D-132`) був на межі, а підвал потрібен
  * лише ПІСЛЯ першої сторінки рядків. Поки чанк летить, під переліком нічого немає — рядки вже показано.
  */
-const InfiniteListFooter = lazy(async () => ({
+const InfiniteListFooter = lazyPart(async () => ({
   default: (await import('@/features/common/infiniteList/InfiniteListFooter')).InfiniteListFooter,
-}));
+}), PanelNotLoaded);
 
 const loadCreateDocumentModal = () => import('@/features/documents/CreateDocumentModal');
-const CreateDocumentModal = lazy(async () => ({
+const CreateDocumentModal = lazyPart(async () => ({
   default: (await loadCreateDocumentModal()).CreateDocumentModal,
-}));
+}), DialogNotLoaded);
 
 /**
  * Швидкий перегляд документа (`UI-29`) — за `import()`: шторку відкривають
@@ -90,19 +92,19 @@ const CreateDocumentModal = lazy(async () => ({
  * Місце банера перерахунку (lane A) — за `import()`: хук опитування задач і модель прогресу не входять у граф маршруту
  * (бюджет D-132: DocumentsPage на межі 250 КБ gzip після смуги року й лічильника застарілих за рік).
  */
-const ProjectRecalcBannerSlot = lazy(async () => ({
+const ProjectRecalcBannerSlot = lazyPart(async () => ({
   default: (await import('@/features/recalc/ProjectRecalcBannerSlot')).ProjectRecalcBannerSlot,
-}));
+}), PanelNotLoaded);
 
-const DocumentQuickLook = lazy(async () => ({
+const DocumentQuickLook = lazyPart(async () => ({
   default: (await import('@/features/documents/DocumentQuickLook')).DocumentQuickLook,
-}));
+}), DrawerNotLoaded);
 
 /**
  * Подання «Board» (`UI-40`) — за `import()`: більшість відкриттів переліку — таблиця, і бюджет
  * маршруту (`D-132`) не має рости заради дошки.
  */
-const DocumentsBoard = lazy(async () => ({
+const DocumentsBoard = lazyPart(async () => ({
   default: (await import('@/features/documents/DocumentsBoard')).DocumentsBoard,
 }));
 
@@ -110,9 +112,9 @@ const DocumentsBoard = lazy(async () => ({
  * ✎ Period clarity (людина 07.11, п. b): перерахунок УСЬОГО проєкту переїхав зі сторінки Periods сюди — за
  * `import()` (`D-132`): дію бачить лише `Calculation.Recalculate`, а бюджет маршруту тісний.
  */
-const ProjectRecalculateAction = lazy(async () => ({
+const ProjectRecalculateAction = lazyPart(async () => ({
   default: (await import('@/features/documents/ProjectRecalculateAction')).ProjectRecalculateAction,
-}));
+}), InlineNotLoaded);
 
 
 /**

@@ -1,8 +1,9 @@
-import { Suspense, lazy, type ComponentProps, type JSX } from 'react';
+import { Suspense, type ComponentProps, type JSX } from 'react';
 import type { CreateRegistryModal } from './CreateRegistryModal';
 import type { DeleteEntryDialog } from './DeleteEntryDialog';
 import type { RegistryEntryEditor, ValidityEditor } from './RegistryEntryEditor';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
+import { dialogNotLoaded, DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /*
  * The registry page dialogs — as lazy chunks (D-132, the `RegistriesPage` route budget).
@@ -17,17 +18,17 @@ import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
  * the transition at the click commit, when the focus is still on the button. When the chunk is already there, both return to the same
  * element — the behaviour does not change. The exception is `DeleteEntryDialog` (see its wrapper).
  */
-const CreateRegistryModalChunk = lazy(async () => ({
+const CreateRegistryModalChunk = lazyPart(async () => ({
   default: (await import('./CreateRegistryModal')).CreateRegistryModal,
-}));
+}), DialogNotLoaded);
 
-const RegistryEntryEditorChunk = lazy(async () => ({
+const RegistryEntryEditorChunk = lazyPart(async () => ({
   default: (await import('./RegistryEntryEditor')).RegistryEntryEditor,
-}));
+}), DialogNotLoaded);
 
-const ValidityEditorChunk = lazy(async () => ({
+const ValidityEditorChunk = lazyPart(async () => ({
   default: (await import('./RegistryEntryEditor')).ValidityEditor,
-}));
+}), dialogNotLoaded((part: { readonly entry: unknown }) => part.entry !== null));
 
 /** `CreateRegistryModal` as a lazy chunk. */
 export function LazyCreateRegistryModal(props: ComponentProps<typeof CreateRegistryModal>): JSX.Element {
@@ -62,9 +63,9 @@ export function LazyValidityEditor(props: ComponentProps<typeof ValidityEditor>)
   );
 }
 
-const DeleteEntryDialogChunk = lazy(async () => ({
+const DeleteEntryDialogChunk = lazyPart(async () => ({
   default: (await import('./DeleteEntryDialog')).DeleteEntryDialog,
-}));
+}), dialogNotLoaded((part: { readonly entry: unknown }) => part.entry !== null));
 
 /** `DeleteEntryDialog` as a lazy chunk. */
 export function LazyDeleteEntryDialog(props: ComponentProps<typeof DeleteEntryDialog>): JSX.Element {

@@ -51,6 +51,7 @@ import {
   type RowDraft,
 } from './rowModel';
 import { ReadersQuestionAlert } from '@/features/registries/readers/ReadersQuestionAlert';
+import { DrawerNotLoaded } from '@/shared/ui/drawerNotLoaded';
 import { lazyPart } from '@/shared/ui/lazyPart';
 
 const DateInput = lazyPart(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
@@ -69,7 +70,7 @@ interface CutPaste {
   readonly text: string;
   readonly part: ListPart;
 }
-const EntryDrawer = lazyPart(async () => ({ default: (await loadEntryDrawer()).EntryDrawer }));
+const EntryDrawer = lazyPart(async () => ({ default: (await loadEntryDrawer()).EntryDrawer }), DrawerNotLoaded);
 
 /** Pause before the live `dryRun` check (§8.4). */
 export const LiveCheckDelayMs = 600;

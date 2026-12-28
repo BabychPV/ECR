@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo, useState, type JSX } from 'react';
+import { Suspense, useMemo, useState, type JSX } from 'react';
 import { Box, Button, Stack } from '@mantine/core';
 import { useNavigate } from 'react-router-dom';
 import { language, t } from '@/shared/i18n';
@@ -24,17 +24,18 @@ import {
 import { useAllPermits } from '@/features/permits/list/usePermits';
 import { permitStateLabel } from '@/features/permits/shell/permitStatus';
 import { PermitsSubnav } from '@/features/permits/shell/PermitsSubnav';
+import { dialogNotLoaded, DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /*
  * ⚠ The wizard and lifecycle dialogs are lazy chunks: Mantine `Modal` and form fields are not needed until the person
  * clicks "New permit" or a row action, and the route chunk is under the D-132 budget.
  */
-const NewPermitWizard = lazy(async () => ({
+const NewPermitWizard = lazyPart(async () => ({
   default: (await import('@/features/permits/list/NewPermitWizard')).NewPermitWizard,
-}));
-const PermitLifecycleDialogs = lazy(async () => ({
+}), DialogNotLoaded);
+const PermitLifecycleDialogs = lazyPart(async () => ({
   default: (await import('@/features/permits/list/PermitLifecycleDialogs')).PermitLifecycleDialogs,
-}));
+}), dialogNotLoaded((part: { readonly target: unknown }) => part.target !== null));
 
 /**
  * Permit list (`/admin/permits`, PM-07; mockup `screens-permits.js` §1): a header with the "New permit" action, a strip of

@@ -14,6 +14,7 @@ import {
 } from './chatStore';
 import { useChatTable } from './useChatTable';
 import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { claimPartFailure } from '@/shared/ui/partFailures';
 
 /**
  * Entry of the table chat on the document page: the header button ("Discussion" + unread counter, next to Issues /
@@ -32,7 +33,7 @@ const TableChatPanel = lazyPart(async () => ({
 
 /** Prewarms the panel chunk on hover/focus of the button. */
 function prefetchPanel(): void {
-  import('./TableChatPanel').catch(() => undefined);
+  import('./TableChatPanel').catch(claimPartFailure);
 }
 
 export function TableChatButton({ documentId }: { readonly documentId: number }): JSX.Element | null {

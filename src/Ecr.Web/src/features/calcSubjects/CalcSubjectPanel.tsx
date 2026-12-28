@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Alert, Badge, Button, Group, Stack, Text, Title, Tooltip } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
@@ -23,11 +23,12 @@ import {
   type CalcSubject,
   type CalcSubjectPeriod,
 } from './api';
+import { dialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /* Return-to-work dialog is loaded via `import()` (route budget `D-132`): it is needed only after a click. */
-const ReopenPeriodDialog = lazy(async () => ({ default: (await import('./ReopenPeriodDialog')).ReopenPeriodDialog }));
+const ReopenPeriodDialog = lazyPart(async () => ({ default: (await import('./ReopenPeriodDialog')).ReopenPeriodDialog }), dialogNotLoaded((part: { readonly periodKey: unknown }) => part.periodKey !== null));
 /* ✎ sync-months-outside-project: the rejected-rows dialog — likewise only after a click. */
-const RejectedRowsDialog = lazy(async () => ({ default: (await import('./RejectedRowsDialog')).RejectedRowsDialog }));
+const RejectedRowsDialog = lazyPart(async () => ({ default: (await import('./RejectedRowsDialog')).RejectedRowsDialog }), dialogNotLoaded((part: { readonly periodKey: unknown }) => part.periodKey !== null));
 
 interface CalcSubjectPanelProps {
   readonly subject: CalcSubject;

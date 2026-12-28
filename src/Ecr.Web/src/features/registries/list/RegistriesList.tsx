@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo, useState, type JSX, type MouseEvent } from 'react';
+import { Suspense, useMemo, useState, type JSX, type MouseEvent } from 'react';
 import { Anchor, Badge, Box, Button, Group, Stack } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -28,14 +28,15 @@ import {
   sourceKindLabel,
   type RegistryListItem,
 } from './registryList';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /*
  * ⚠ The drawer is a lazy chunk: the Mantine `Drawer` and "where used" are not needed
  * until a row is opened, and the route chunk is under the D-132 budget.
  */
-const RegistryDetailDrawer = lazy(async () => ({
+const RegistryDetailDrawer = lazyPart(async () => ({
   default: (await import('./RegistryDetailDrawer')).RegistryDetailDrawer,
-}));
+}), DialogNotLoaded);
 
 /**
  * The registry list (`UI-35`; mockup `screens-data.js` `/admin/registries`,

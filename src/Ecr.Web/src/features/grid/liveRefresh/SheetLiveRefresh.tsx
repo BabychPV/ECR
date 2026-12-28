@@ -12,6 +12,7 @@ import type { StatusNotice } from './SheetLiveBanners';
 import { useSheetChanges, type StatusChange } from './useSheetChanges';
 import './liveRefresh.css';
 import { PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { claimPartFailure } from '@/shared/ui/partFailures';
 
 // Grid chunk budget (185 KB gzip): the banners appear only after a poll found another user's change; the live region stays.
 const SheetLiveBanners = lazyPart(() => import('./SheetLiveBanners'), PanelNotLoaded);
@@ -160,7 +161,7 @@ function useStatusTransition(
   /** ✎ fx-livestatus-409: the state the user was last told about (or saw) — a fast follow-up transition is compared to it. */
   const known = useRef<{ readonly state: string; readonly at: number } | null>(null);
 
-  useEffect(() => void loadTransition().catch(() => undefined), []);
+  useEffect(() => void loadTransition().catch(claimPartFailure), []);
 
   useEffect(() => {
     setNotice(null);

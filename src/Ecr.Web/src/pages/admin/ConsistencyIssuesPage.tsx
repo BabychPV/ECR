@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState, type JSX } from 'react';
+import { Suspense, useMemo, useState, type JSX } from 'react';
 import { Badge, Group, Text, UnstyledButton } from '@mantine/core';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -29,9 +29,10 @@ import { InfiniteListFooter } from '@/features/common/infiniteList/InfiniteListF
 import { mergePages, nextCursorOf } from '@/features/common/infiniteList/mergePages';
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /** Finding drawer - a lazy chunk: closed by default (`L2`). */
-const ConsistencyIssueDetail = lazy(() => import('@/features/consistency/ConsistencyIssueDetail'));
+const ConsistencyIssueDetail = lazyPart(() => import('@/features/consistency/ConsistencyIssueDetail'));
 
 /**
  * The "Run now" reason - a lazy chunk (D-132, route budget): `ReasonModal` pulls `Textarea` with
@@ -44,9 +45,9 @@ const ConsistencyIssueDetail = lazy(() => import('@/features/consistency/Consist
  * ⚠ Not `features/projects/lazyPeriodsDialogs.tsx`: a shared import made that module a separate file and added
  * +0.4 KB to the `PeriodsPage` route (measured 2026-10-24).
  */
-const ReasonModalChunk = lazy(async () => ({
+const ReasonModalChunk = lazyPart(async () => ({
   default: (await import('@/shared/ui/ReasonModal')).ReasonModal,
-}));
+}), DialogNotLoaded);
 
 /** Overall log counters (`GET /consistency/summary`). */
 type ConsistencySummary = components['schemas']['ConsistencySummary'];

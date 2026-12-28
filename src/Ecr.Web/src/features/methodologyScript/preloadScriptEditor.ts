@@ -1,3 +1,4 @@
+import { claimPartFailure } from '@/shared/ui/partFailures';
 /**
  * Monaco loading for the script editor: ONE per tab session (✎ P-1124-1, measured 25.11).
  *
@@ -29,7 +30,7 @@ export function preloadScriptEditorWhenIdle(): () => void {
   if (typeof window === 'undefined' || typeof window.requestIdleCallback !== 'function') return () => undefined;
 
   const handle = window.requestIdleCallback(() => {
-    void loadScriptEditorModules().catch(() => undefined);
+    void loadScriptEditorModules().catch(claimPartFailure);
   });
 
   return () => window.cancelIdleCallback(handle);
