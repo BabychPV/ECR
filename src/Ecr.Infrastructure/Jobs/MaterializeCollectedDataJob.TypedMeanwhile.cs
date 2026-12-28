@@ -35,6 +35,8 @@ public sealed partial class MaterializeCollectedDataJob
     /// <remarks>
     /// A range of <c>PK_CellChange (ChangedAt, Id)</c> for each moment: cells bound together are read once; then one seek of
     /// <c>IX_CellChange_Cell</c> for each such number.
+    /// ⛔ The index of the marks (<c>doc.CellFormulaOverride</c>) is named: left to choose, the server went through all marks of the month for each cell while they
+    /// were few. A seek is not forced: one pass over the month for all cells together stays possible.
     /// </remarks>
     internal const string TypedMeanwhileSql = $"""
         SELECT DISTINCT b.Id AS Value
@@ -52,7 +54,7 @@ public sealed partial class MaterializeCollectedDataJob
                             WHERE later.DocumentId = e.DocumentId AND later.TableRowId = e.TableRowId AND later.ColumnDefId = e.ColumnDefId
                               AND later.Id > e.Id
                               AND (later.Origin NOT IN ({CellChangeOrigins.HumanOriginsSql}) OR later.NewValue IS NULL OR DATALENGTH(later.NewValue) = 0))
-           AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o
+           AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o WITH (INDEX (PK_CellFormulaOverride))
                             WHERE o.PeriodKey = e.PeriodKey AND o.TableRowId = e.TableRowId AND o.ColumnDefId = e.ColumnDefId);
         """;
 

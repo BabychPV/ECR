@@ -39,6 +39,10 @@ public sealed partial class DocumentVersionMigrationStore
     /// in all months, so one such month of the year keeps it. The same text before the move, for the preview, after it, and for a calculation of one month of one
     /// document (@documentId).
     /// </summary>
+    /// <remarks>
+    /// ⛔ The index of the marks (<c>doc.CellFormulaOverride</c>) is named: left to choose, the server went through all marks of the month for each cell while they
+    /// were few. A seek is not forced: one pass over the month for all cells together stays possible.
+    /// </remarks>
     private const string WithoutFormulaNumbersSql = """
           FROM doc.Document AS d
           JOIN doc.TableInstance AS i ON i.DocumentId = d.Id AND i.PeriodKey >= @fromPeriodKey AND i.PeriodKey <= @toPeriodKey
@@ -57,7 +61,7 @@ public sealed partial class DocumentVersionMigrationStore
          WHERE (@documentId IS NULL OR d.Id = @documentId) AND (@projectId IS NULL OR d.ProjectId = @projectId) AND v.IsCalculated = 1
            AND (@templateId IS NULL OR d.TemplateId = @templateId OR (d.TemplateId IS NULL AND @isPrimary = 1))
            AND k.AllRows = CASE WHEN EXISTS (SELECT 1 FROM @row AS f WHERE f.N = k.N AND f.RowKey = r.RowKey) THEN 0 ELSE 1 END
-           AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o
+           AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o WITH (INDEX (PK_CellFormulaOverride))
                             WHERE o.PeriodKey = v.PeriodKey AND o.TableRowId = v.TableRowId AND o.ColumnDefId = v.ColumnDefId)
         """;
 
