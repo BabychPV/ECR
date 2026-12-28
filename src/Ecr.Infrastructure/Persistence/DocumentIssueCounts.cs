@@ -55,6 +55,10 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings, boo
 /// (<c>DocumentSheetVisibility.For</c>, and the same condition in <c>DocumentListSummaryStore</c>).
 /// </para>
 /// <para>
+/// What each kind of issue adds here and in the panel stands in <c>issue-kinds.json</c>, which the tests of both read. Not counted here although the
+/// panel shows them: calculations that read a retired field, and what has changed since the approval of a month.
+/// </para>
+/// <para>
 /// One command for any number of documents, and the same number of commands for their sources. The findings themselves are not
 /// read: a check is saved with its counts at the start of its text (<see cref="CheckIssueCounts"/>). Only a check saved before that, or with too many sheets for it, is counted from its findings.
 /// </para>

@@ -24,6 +24,13 @@ describe('issueWarningCount', () => {
     expect(issueWarningCount(data, null)).toBe(2 + 5 + 1);
   });
 
+  // Mutation: the kind counted again - red.
+  it('a source changed since the approval is not counted, as in Issues', () => {
+    const data = { ...base, sourceIssues: [{ kind: 'SourceChangedAfterApproval' }, { kind: 'SourceMonthNotApproved' }] } as unknown as CalculationIssues;
+
+    expect(issueWarningCount(data, null)).toBe(1);
+  });
+
   it('річний документ: лише місяць, що вирішується', () => {
     const data = { ...base, items: [issue('NoMatchingRule', 3), issue('NoMatchingRule', 4), issue('MissingInputs', 4)] } as unknown as CalculationIssues;
 

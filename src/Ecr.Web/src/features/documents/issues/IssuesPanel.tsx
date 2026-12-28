@@ -136,7 +136,8 @@ export const IssuesPanel = memo(function IssuesPanel({
   const [chosen, setChosen] = useState<IssuesScope | null>(null);
   const scope: IssuesScope = chosen ?? (totals.sheet === 0 && totals.document > 0 ? 'document' : 'sheet');
   const shown = issues.items.filter((item) => scope === 'document' || issueOnSheet(item, activeSheet));
-  const single = totals.sheet === totals.document && issues.items.every((item) => issueOnSheet(item, activeSheet));
+  const noted = (issues.noted ?? []).filter((item) => scope === 'document' || issueOnSheet(item, activeSheet));
+  const single = totals.sheet === totals.document && [...issues.items, ...(issues.noted ?? [])].every((item) => issueOnSheet(item, activeSheet));
 
   const names = issues.names;
   const context = useMemo(() => (waiting === undefined || names === undefined ? null : { ...waiting, names, onGo }), [waiting, names, onGo]);
@@ -197,6 +198,26 @@ export const IssuesPanel = memo(function IssuesPanel({
         />
       ) : (
         <Sections items={shown} bySheet={scope === 'document'} activeSheet={activeSheet} onGo={onGo} onGoSheet={onGoSheet} onSplit={onSplit} recalc={recalc} technical={technical} reopen={reopen} waiting={context} />
+      )}
+
+      {noted.length > 0 && (
+        <section aria-label={t('inspector.issues.noted')} data-issues-noted="">
+          <h3 className="ecr-issues-sheet">
+            <span>{t('inspector.issues.noted')}</span>
+          </h3>
+          {noted.map((item) => (
+            <IssueRow
+              key={item.id}
+              item={item}
+              counted={false}
+              onGo={onGo}
+              onGoSheet={item.sheetKey !== null && item.sheetKey !== activeSheet ? onGoSheet : undefined}
+              onSplit={onSplit}
+              recalc={null}
+              technical={technical}
+            />
+          ))}
+        </section>
       )}
 
       {context !== null && <LeftAsApproved left={left} sheetNameOf={(issue) => waitingSheetName(issue, context.tables)} {...context} />}
@@ -389,6 +410,7 @@ function Sections({
 
 function IssueRow({
   item,
+  counted = true,
   onGo,
   onGoSheet,
   onSplit,
@@ -396,6 +418,8 @@ function IssueRow({
   technical,
 }: {
   item: IssueItem;
+  /** `false` — shown for information: no number on it. */
+  counted?: boolean;
   onGo: (target: IssueTarget) => void;
   /** Jump to the item's sheet; `undefined` — the item of this sheet (or document level) or there is no jump. */
   onGoSheet: ((sheetKey: string) => void) | undefined;
@@ -456,7 +480,7 @@ function IssueRow({
           </Text>
         )}
         <Group gap="xs" mt="xs" wrap="wrap" className="ecr-issue-actions">
-          {item.count > 0 && (
+          {counted && item.count > 0 && (
             <Badge size="sm" variant="light" color={item.severity === 'error' ? 'statusError' : 'statusWarning'} tt="none" data-issue-count={item.count}>
               {countText(item)}
             </Badge>

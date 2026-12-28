@@ -22,7 +22,8 @@ export function issueWarningCount(data: CalculationIssues | null | undefined, mo
       ? (data.formulaErrorTotal ?? data.formulaErrors.length)
       : data.formulaErrors.filter((row) => inMonth(row as { monthNumber?: number | null })).length
     : 0;
-  const sources = Array.isArray(data.sourceIssues) ? data.sourceIssues.length : 0;
+  // D-616: what has changed since an approval is shown in Issues and not counted, nor is it here.
+  const sources = Array.isArray(data.sourceIssues) ? data.sourceIssues.filter((issue) => issue.kind !== 'SourceChangedAfterApproval').length : 0;
   const compositions = Array.isArray(data.compositions)
     ? data.compositions.filter((issue) => month === null || issue.periodKey % 100 === month).length
     : 0;

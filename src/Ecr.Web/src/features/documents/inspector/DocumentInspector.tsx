@@ -433,7 +433,7 @@ export function DocumentInspector({
 
   // ✎ LAND-YEAR L7b: a "year" document — "Year 2026" instead of the anchor month ("January 2026" read as "January is shown").
   const periodLabel = yearLayout ? yearLabel(periodKey) : periodName(periodKey);
-  const single = issues.items.every((item) => issueOnSheet(item, activeSheetKey));
+  const single = [...issues.items, ...(issues.noted ?? [])].every((item) => issueOnSheet(item, activeSheetKey));
 
   const cell = useInspectedCell();
   const cellTable =

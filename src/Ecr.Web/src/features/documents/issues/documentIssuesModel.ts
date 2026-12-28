@@ -135,7 +135,10 @@ export interface IssueItem {
 }
 
 export interface DocumentIssues {
+  /** What is counted: by the button, the tabs, the toast and, with the same number, the list of documents. */
   readonly items: readonly IssueItem[];
+  /** Shown below the counted ones and counted nowhere (D-616): a retired field that is read, what has changed since an approval. */
+  readonly noted?: readonly IssueItem[];
   /** Values of sources left as approved: not issues, only to be found again. */
   readonly left?: readonly WaitingIssue[];
   /** Names of rows and columns, for the lists that name cells themselves. */
@@ -912,6 +915,10 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
 
   items.sort((a, b) => a.order - b.order || a.problem.localeCompare(b.problem));
 
+  // D-616: the list of documents does not count these, so the panel does not either.
+  const uncounted = new Set([...(sources.retired ?? []), ...(sources.approvedMonths ?? [])].map((item) => item.id));
+  const isNoted = (item: IssueItem): boolean => item.causeKind === 'sourceChanged' || uncounted.has(item.id);
+
   // One place — nothing to expand: the item itself names the row (and column).
   const located = items.map((item) => {
     const only = item.entries.length === 1 ? item.entries[0] : undefined;
@@ -923,7 +930,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
 
   const calcState = recalcPending ? 'pending' : (sources.calcState ?? null);
 
-  return { items: located, checked: sources.messages !== null, calcState, left: waiting.left, names };
+  return { items: located.filter((item) => !isNoted(item)), noted: located.filter(isNoted), checked: sources.messages !== null, calcState, left: waiting.left, names };
 }
 
 /** "Why" of document gates — keys as literals (catalog guard). */
