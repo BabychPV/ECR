@@ -1049,7 +1049,7 @@ public sealed partial class CalculationResultStore(
         long documentId, int periodKey, CurrentResultFilter? filter, CancellationToken ct)
     {
         // ⛔ R5-Q1-02: first the identifiers of the current runs (a handful), then a seek
-        // `IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)` for each.
+        // `IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)` for each.
         // Before that `EXISTS` over the run did a key lookup for EVERY result of the document-period across ALL
         // past (Superseded) runs: `IX_CalculationResult_Lookup` does not contain `CalculationRunId`,
         // and there is no results retention (ZBR-1) - the cost of a slice GET grew with every recalculation.

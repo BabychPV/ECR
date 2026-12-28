@@ -457,7 +457,7 @@ internal sealed partial class DocumentSourceIssues
                                                         AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
                                                                          WHERE own.Status = N'Current' AND own.ProjectId = cr.ProjectId
                                                                            AND own.DocumentId = m.D AND own.PeriodKey = m.P)))
-                                         INNER LOOP JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                                         INNER LOOP JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)))
                                                ON r.PeriodKey = m.P AND r.DocumentId = m.D AND r.CalculationRunId = cr.Id) AS res
                                        ON page.D = res.D AND page.P = res.P AND page.Id = res.TableInstanceId
                                  OUTER APPLY (SELECT TOP (1) i.TableDefId AS T
@@ -566,7 +566,7 @@ internal sealed partial class DocumentSourceIssues
                                         AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
                                                          WHERE own.Status = N'Current' AND own.ProjectId = cr.ProjectId
                                                            AND own.DocumentId = @doc AND own.PeriodKey = m.P)))
-                         INNER LOOP JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                         INNER LOOP JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)))
                                ON r.PeriodKey = m.P AND r.DocumentId = @doc AND r.CalculationRunId = cr.Id) AS res
                        ON page.Id = res.TableInstanceId) AS v ON v.T = rd.TableDefId AND v.SourceRowKey = rd.RowKey
         """;

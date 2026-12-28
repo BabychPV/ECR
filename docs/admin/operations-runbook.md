@@ -1347,7 +1347,7 @@ SELECT COUNT(CASE WHEN m.[value] LIKE '%:right' OR m.[value] LIKE '%:unknown' OR
 | оновлення: `Msg 50148 … Передперевірка D148` на `migration.sql` | у базі до 2026-09-20 є значення з модулем ≥ 1e12 | п. 8.1 |
 | оновлення: `Msg 50301 … Передперевірка U1` на `migration.sql` | колонка шаблону чи поле довідника посилається на видалену одиницю | п. 8.2 |
 | перерахунок падає, у лозі `Msg 8622` або `Msg 8618` («could not produce a query plan») | немає або вимкнено індекс, за яким запит шукає обов'язково. Для перевірки версій методологій це `UQ_MethodologyVersion` (`MethodologyId, Version`), `UQ_MethodologyImport` (`MethodologyVersionId, ImportedMethodologyId`), `UQ_MethodologySubstance` (`MethodologyVersionId, SubstanceEntryId`), `UQ_MethodologyOutput`, `UQ_MethodologyFormula`, `UQ_MethodologyRule` (усі три `MethodologyVersionId, Code`) і первинні ключі `calc.Methodology`, `calc.MethodologyVersion` | виконує DBA. Вимкнені: `SELECT OBJECT_SCHEMA_NAME(object_id), OBJECT_NAME(object_id), name FROM sys.indexes WHERE is_disabled = 1;`, кожен увімкнути: `ALTER INDEX <індекс> ON <схема>.<таблиця> REBUILD;`. Немає в `sys.indexes`: `CREATE UNIQUE INDEX <індекс> ON calc.<таблиця> (<колонки з дужок>);`. Потім повторити перерахунок; індекси ECR не вимикати й не видаляти (п. 4.2) |
-| звіт за дозволами (`rpt.v_DocumentNumbersByPermit`, `rpt.v_DocumentCellsByPermit`, `rpt.v_CalculationResult`, `rpt.v_CalculationResultByPermit`) падає з `Msg 8622`, `1934`, `315` або `308` | вʼюхи шукають лише за індексами `UQ_PermitSegment_Row` і `UQ_PermitSegment_Header` (`doc.PermitSegment`) та `UQ_TableRow_Key` (`doc.TableRow`); обидві вʼюхи результатів ще й за `IX_ColumnDef_TableLookup` (`cfg.ColumnDef`), `UQ_RowDef` (`cfg.RowDef`), `UQ_DocumentSheet` (`doc.DocumentSheet`) і `UQ_RegistryValue` (`dic.RegistryValue`); `rpt.v_CalculationResultByPermit` також за `IX_CellPermitPart_Result` (`doc.CellPermitPart`) і `IX_arc_CellPermitPart_Result` (`arc.CellPermitPart`). `8622` — вимкнено чи немає одного з двох індексів `doc.PermitSegment`; `315` — вимкнено, `308` — немає одного з решти (індекс названо в тексті помилки). `8622` або `1934` за справних індексів — зʼєднання звіту має не ті параметри `SET`: потрібні `QUOTED_IDENTIFIER`, `ANSI_NULLS`, `ANSI_PADDING`, `ANSI_WARNINGS`, `CONCAT_NULL_YIELDS_NULL` — `ON`, `NUMERIC_ROUNDABORT` — `OFF` (`1934` називає неправильний, `8622` — ні) | індекси перевіряє DBA: `SELECT name, is_disabled FROM sys.indexes WHERE name IN (N'UQ_PermitSegment_Row', N'UQ_PermitSegment_Header', N'UQ_TableRow_Key', N'IX_ColumnDef_TableLookup', N'UQ_RowDef', N'UQ_DocumentSheet', N'UQ_RegistryValue', N'IX_CellPermitPart_Result', N'IX_arc_CellPermitPart_Result');` — мають бути всі девʼять з `is_disabled = 0`. Вимкнений: `ALTER INDEX <індекс> ON <схема>.<таблиця> REBUILD;`. Немає: `IX_arc_CellPermitPart_Result` створить повторний запуск `12-archive-tables.sql`; для решти виконайте їхній `CREATE … INDEX` з `migration.sql` окремо, бо повторний запуск усього файлу пропустить уже застосовану міграцію. Індекси справні: виправити `SET` у запиті чи зʼєднанні звіту; `sqlcmd` запускати з `-I`, без нього `QUOTED_IDENTIFIER` вимкнено |
+| звіт за дозволами (`rpt.v_DocumentNumbersByPermit`, `rpt.v_DocumentCellsByPermit`, `rpt.v_CalculationResult`, `rpt.v_CalculationResultByPermit`) падає з `Msg 8622`, `1934`, `315` або `308` | вʼюхи шукають лише за індексами `UQ_PermitSegment_Row` і `UQ_PermitSegment_Header` (`doc.PermitSegment`) та `UQ_TableRow_Key` (`doc.TableRow`); обидві вʼюхи результатів ще й за `IX_ColumnDef_TableLookup` (`cfg.ColumnDef`), `UQ_RowDef` (`cfg.RowDef`), `UQ_DocumentSheet` (`doc.DocumentSheet`) і `UQ_RegistryValue` (`dic.RegistryValue`); усі чотири - в архіві за `IX_arc_TableInstance_Document` (`arc.TableInstance`), `IX_arc_TableRow_Instance` (`arc.TableRow`) і `IX_arc_CellValue_Row` (`arc.CellValue`); `rpt.v_CalculationResultByPermit` також за `IX_CellPermitPart_Result` (`doc.CellPermitPart`) і `IX_arc_CellPermitPart_Result` (`arc.CellPermitPart`). `8622` — вимкнено чи немає одного з двох індексів `doc.PermitSegment`; `315` — вимкнено, `308` — немає одного з решти (індекс названо в тексті помилки). `8622` або `1934` за справних індексів — зʼєднання звіту має не ті параметри `SET`: потрібні `QUOTED_IDENTIFIER`, `ANSI_NULLS`, `ANSI_PADDING`, `ANSI_WARNINGS`, `CONCAT_NULL_YIELDS_NULL` — `ON`, `NUMERIC_ROUNDABORT` — `OFF` (`1934` називає неправильний, `8622` — ні) | індекси перевіряє DBA: `SELECT name, is_disabled FROM sys.indexes WHERE name IN (N'UQ_PermitSegment_Row', N'UQ_PermitSegment_Header', N'UQ_TableRow_Key', N'IX_ColumnDef_TableLookup', N'UQ_RowDef', N'UQ_DocumentSheet', N'UQ_RegistryValue', N'IX_CellPermitPart_Result', N'IX_arc_CellPermitPart_Result', N'IX_arc_TableInstance_Document', N'IX_arc_TableRow_Instance', N'IX_arc_CellValue_Row');` — мають бути всі дванадцять з `is_disabled = 0`. Вимкнений: `ALTER INDEX <індекс> ON <схема>.<таблиця> REBUILD;`. Немає: чотири індекси `IX_arc_…` створить повторний запуск `12-archive-tables.sql`; для решти виконайте їхній `CREATE … INDEX` з `migration.sql` окремо, бо повторний запуск усього файлу пропустить уже застосовану міграцію. Індекси справні: виправити `SET` у запиті чи зʼєднанні звіту; `sqlcmd` запускати з `-I`, без нього `QUOTED_IDENTIFIER` вимкнено |
 | `404` на `GET /api/v1/jobs/…` | задачі немає (видалена ретенцією) або ідентифікатор старого формату з `#` | нові ідентифікатори (`Тип-guid`, `Тип~ціль~guid`, `Тип:відбиток`) кодування не потребують; старий `#` кодувати `%23` |
 | розклад збору є, але збір за ним не йде, у журналі покриття «Очікує залежності» (`SkippedDependency`) | розклад-залежність не відпрацював успішно після останнього прогону цього розкладу | `/admin/sources` → журнал прогонів залежності: якщо `Failed` — усунути причину (часто `401/403`) або зняти залежність. Після 48 год без успіху залежності збір піде сам (`admin-guide.md` §5.2) |
 | вкладка «Розклад»: «не поставлено» (`LastError`) | на старті cron виявився недійсним (рядок записано в обхід API), сутність — власна форма ECR, або планувальник відмовив | виправити cron чи вимкнути розклад; текст причини — у вкладці й у лозі (`RecurringScheduleService`) |
@@ -2550,6 +2550,7 @@ Enterprise; Standard і Express переписують таблицю. Коже�
 |---|---|---|---|---|
 | `IX_CalculationResult_DocRun` (R5-Q1-02, `47e92166`, після RC16) | `07-partition-tables.sql` | `(PeriodKey, DocumentId, CalculationRunId)` з INCLUDE (`MethodologyVersionId`, `OutputCode`, `SourceRowKey`, `Value`, `UnitId`, `SubstanceEntryId`), вирівняний по `ps_ByPeriodKey`: за обсягом близький до самої таблиці | **офлайн** (гілки `ONLINE` у скрипті немає) | офлайн |
 | `IX_CalculationResult_DocRun`, ключ CRY01 (✎ 2026-11-12) | `07-partition-tables.sql` | `DROP_EXISTING` у `(PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId)`, INCLUDE без `TableInstanceId`: **перебудова** наявного індексу — один раз на кожній базі, оновлюваній з версії до CRY01 (заміняє перебудову D-401) | **офлайн** | офлайн |
+| `IX_CalculationResult_DocRun`, документ перший (✎ 2026-12-28, пачка 23) | `07-partition-tables.sql` | `DROP_EXISTING` у `(DocumentId, PeriodKey, CalculationRunId, Kind, TableInstanceId)`, INCLUDE той самий: **перебудова** наявного індексу - один раз на кожній базі, оновлюваній з пачки 22 чи старішої (база до CRY01 перебудовується відразу сюди, теж один раз). Звіт за документом без місяця більше не читає всю таблицю. На час перебудови потрібне місце на другий такий індекс, а в `tempdb` - на сортування | **офлайн** | офлайн |
 | `IX_CalculationResult_Version` (`f7eda9da`, є в RC16) | `07-partition-tables.sql` | `(MethodologyVersionId, PeriodKey)` з INCLUDE (`CalculationRunId`, `DocumentId`), вирівняний по `ps_ByPeriodKey` | **офлайн** | офлайн |
 | `IX_CalculationResult_Run`, `IX_CalculationStep_Run`, `IX_CalculationInput_Run` (✎ 2026-11-20, `D-560`, PSS-01) | `07-partition-tables.sql` | `(CalculationRunId)` на трьох таблицях, вирівняні по `ps_ByPeriodKey`, PAGE: видалення прогону й перевірка FK при видаленні рядка `calc.CalculationRun` (п. 4.2). Вузькі (~20 байт на рядок), але побудова читає всю таблицю: стенд Land — `calc.CalculationStep` 45,9 ГБ / 11,7 млн рядків | `ONLINE = ON` (гілка за `EngineEdition` 3, 5, 8) | офлайн: запис у таблицю чекає до кінця побудови |
 | `IX_CalculationResult_Substance`, `IX_CalculationStep_Substance` (✎ 2026-11-30, calc-speedup-2 AC-3) | `07-partition-tables.sql` | `(SubstanceEntryId)` з фільтром `SubstanceEntryId IS NOT NULL`, вирівняні по `ps_ByPeriodKey`, PAGE: перевірка посилань при видаленні довідника. Побудова один раз читає всю таблицю (на стенді Land `calc.CalculationStep` — найбільша таблиця бази). Фільтрований індекс: запис у ці таблиці з `sqlcmd` — лише з `-I` | `ONLINE = ON` (гілка за `EngineEdition` 3, 5, 8) | офлайн: запис у таблицю чекає до кінця побудови |
@@ -2562,14 +2563,18 @@ Enterprise; Standard і Express переписують таблицю. Коже�
 визначає для `IX_CalculationResult_DocRun`/`IX_CalculationResult_Version`: `CREATE NONCLUSTERED INDEX` іде без
 `WITH (ONLINE = ON)` і на Enterprise теж (виняток — три індекси `*_Run` `D-560`, з гілкою `ONLINE`). Кожен індекс
 будується **один раз** — на першому оновленні бази, де його ще немає (`IF NOT EXISTS`):
-`IX_CalculationResult_DocRun` — на кожній базі, оновлюваній з RC16 чи старішої версії;
+`IX_CalculationResult_DocRun` — на кожній базі, оновлюваній з RC16 чи старішої версії (його перебудови - окремі рядки таблиці);
 `IX_CalculationResult_Version` — лише на базі, старішій за RC16; індекси `*_Run` — на кожній базі, оновлюваній з
 версії до `D-560`. До `D-560` історія прогонів не видалялася (ЗБР-1), тож таблиці тримають усю історію, і
 тривалість росте з її обсягом; після першого прибирання (п. 4.2) вони в рази менші. `sqlcmd` кроку 2
 запускається без тайм-ауту запиту (`-t` немає): скрипт чекає до кінця побудови, служби весь цей час
 зупинені.
 
-⛔ **Тривалість не заміряна** ні на якій базі. До вікна:
+✎ 2026-12-28: перебудову `IX_CalculationResult_DocRun` (документ перший) заміряно на копії робочої бази: 754 704 рядки, індекс 17,5 МБ - близько 9 с, майже
+весь простій пачки 23. Решта її індексів: `IX_ColumnDef_CascadeFromColumnId` (149 617 рядків) 0,2 с, `IX_ColumnDef_TableLookup` 0,1 с, інші - до 0,13 с кожен;
+разом близько 10 с.
+
+⛔ Для інших індексів цієї таблиці **тривалість не заміряна**, а на більшій базі чи повільнішому диску й наведена буде іншою. До вікна:
 1. Обсяг таблиці:
    ```sql
    SELECT SUM(row_count) AS row_count, SUM(used_page_count) * 8 / 1024 AS used_mb
@@ -2613,7 +2618,10 @@ index»). Тому обидва індекси будуються **офлайн
   ```
   Місце у файловій групі `DATA_ARCHIVE` і в журналі — із запасом понад `used_mb`.
 
-⛔ **Тривалість на архіві реального обсягу не заміряна** — так само, як для `calc.CalculationResult` вище:
+✎ 2026-12-28: на вигаданих рядках `IX_arc_TableRow_Instance` будувався 1,8 с на 1,04 млн рядків, `IX_arc_TableInstance_Document` - 0,3 с на 108 000.
+Без `ONLINE` на будь-якій редакції будуються й `IX_arc_TableInstance_Document` та `IX_arc_CellPermitPart_Result`: їхні таблиці теж мають columnstore-індекс.
+
+⛔ **Тривалість на архіві реального обсягу не заміряна**:
 пробний прогін `setup-dev-db.ps1 -Upgrade` на відновленій копії бази з наповненим архівом дає число для вікна.
 Ті самі індекси трохи сповільнюють крок 1 `arc.usp_ArchiveYear` (масова копія в `arc.*`); і це, і час звітів
 SSRS за заархівований рік — відкритий замір R-1 (звіт `docs/build/audit-2026-11-10/07-archive-reporting.md`,
@@ -3291,6 +3299,15 @@ dotnet ef migrations script 20261226170000_SP01ReadIndexes 20261225230000_FD01Fo
 2. Виконайте скрипт і збережіть його вивід: у ньому перелік налаштувань, які зникають.
    ```powershell
    sqlcmd -S <сервер> -d <база> -E -b -I -f 65001 -i migration-back.sql -o migration-back.log
+   ```
+   Потім приберіть індекс результатів розрахунку. У новій версії в нього інший порядок колонок; скрипт попередньої версії цього не помічає й лишив би його
+   таким, а її запити, які називають колонки індексу, відмовляли б. Коли індексу немає, крок 4 будує його заново у старому порядку (офлайн, п. 8.2):
+   ```sql
+   DROP INDEX IF EXISTS IX_CalculationResult_DocRun ON calc.CalculationResult;
+   ```
+   І функцію нової версії, якої попередня не знає; `rpt.fn_TableNow`, яка її кличе, повертає крок 4:
+   ```sql
+   DROP FUNCTION IF EXISTS rpt.fn_TableNowOfResult;
    ```
    Від цього кроку до кінця кроку 4 служби не запускайте: подання звітів і тригери нової версії читають колонки, яких уже немає
    (помилка 207), а подання результатів розрахунку шукають за індексом, якого вже немає (помилка 308). Звіти SSRS у цей час теж не відкривайте:

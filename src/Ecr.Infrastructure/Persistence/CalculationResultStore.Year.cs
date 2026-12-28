@@ -10,7 +10,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>Reading the facts of the "Calculation results - all months of the year" overview (<see cref="ICalculationYearReader"/>).</summary>
 /// <remarks>
 /// ⛔ The set of queries does not depend on the number of rows and months: number keys (an aggregate on
-/// <c>IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId)</c> over ≤ 12 partitions;
+/// <c>IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId, Kind, TableInstanceId)</c> over ≤ 12 partitions;
 /// key CRY01) - one per set of
 /// runs, numbers - one per set of runs, formula cells, rows and captions - one each, registries and versions - one
 /// each. Every query to partitioned tables carries <c>PeriodKey IN (…)</c> on the leading table; nested seeks
@@ -415,7 +415,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     private const string LiveRowSeek = "WITH (FORCESEEK, INDEX(IX_TableRow_Live))";
 
     /// <summary>
-    /// Seek of numbers by (PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId) - <c>IX_CalculationResult_DocRun</c>
+    /// Seek of numbers by (DocumentId, PeriodKey, CalculationRunId, Kind, TableInstanceId) - <c>IX_CalculationResult_DocRun</c>
     /// (key CRY01, <c>07-partition-tables.sql</c>).
     /// </summary>
     private const string ResultSeek = "WITH (FORCESEEK, INDEX(IX_CalculationResult_DocRun))";

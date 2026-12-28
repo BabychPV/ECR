@@ -568,7 +568,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                                  FROM OPENJSON({kinds}) WITH (Kind tinyint '$') AS k
                                 CROSS APPLY (SELECT TOP (1) x.Id
                                                FROM calc.CalculationResult AS x WITH (FORCESEEK (IX_CalculationResult_DocRun
-                                                    (PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId)))
+                                                    (DocumentId, PeriodKey, CalculationRunId, Kind, TableInstanceId)))
                                               WHERE x.PeriodKey = i.PeriodKey AND x.DocumentId = i.DocumentId AND x.CalculationRunId = run.Id
                                                 AND x.Kind = k.Kind AND x.TableInstanceId = i.Id) AS one)
                 """)

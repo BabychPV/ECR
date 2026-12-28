@@ -708,7 +708,7 @@ public sealed partial class SourceDocumentChangeHook(
                  INNER LOOP JOIN doc.Document AS d ON d.Id = j.D
                  INNER LOOP JOIN calc.CalculationRun AS cr WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey)))
                        ON cr.Status = N'Current' AND cr.ProjectId = d.ProjectId AND cr.PeriodKey = j.P AND (cr.DocumentId = j.D OR cr.DocumentId IS NULL)
-                 INNER LOOP JOIN calc.CalculationResult AS res WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                 INNER LOOP JOIN calc.CalculationResult AS res WITH (FORCESEEK (IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)))
                        ON res.PeriodKey = j.P AND res.DocumentId = j.D AND res.CalculationRunId = cr.Id
                  INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id)))
                        ON i.PeriodKey = res.PeriodKey AND i.Id = res.TableInstanceId AND i.SheetCopyId IS NULL
@@ -786,7 +786,7 @@ public sealed partial class SourceDocumentChangeHook(
                                (SELECT r.PeriodKey, r.TableInstanceId, r.OutputCode, r.SourceRowKey, r.SubstanceEntryId
                                   FROM OPENJSON({before}) WITH (D bigint '$.d', P int '$.p', R bigint '$.r') AS j
                                  INNER LOOP JOIN calc.CalculationResult AS r
-                                       WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                                       WITH (FORCESEEK (IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)))
                                        ON r.PeriodKey = j.P AND r.DocumentId = j.D AND r.CalculationRunId = j.R) AS res
                                ON res.PeriodKey = m.PeriodKey AND res.TableInstanceId = m.Id AND res.OutputCode = m.Code) AS g
                   LEFT HASH JOIN
@@ -806,7 +806,7 @@ public sealed partial class SourceDocumentChangeHook(
                                        ON cr.Status = N'Current' AND cr.ProjectId = d.ProjectId AND cr.PeriodKey = j.P
                                       AND (cr.DocumentId = j.D OR cr.DocumentId IS NULL)
                                  INNER LOOP JOIN calc.CalculationResult AS r
-                                       WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                                       WITH (FORCESEEK (IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)))
                                        ON r.PeriodKey = j.P AND r.DocumentId = j.D AND r.CalculationRunId = cr.Id) AS res
                                ON res.PeriodKey = m.PeriodKey AND res.TableInstanceId = m.Id AND res.OutputCode = m.Code) AS n
                        ON n.TableInstanceId = g.TableInstanceId AND n.OutputCode = g.OutputCode

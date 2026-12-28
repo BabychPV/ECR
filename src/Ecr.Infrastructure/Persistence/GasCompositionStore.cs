@@ -605,7 +605,7 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
                                              WHERE v.PeriodKey = p.PeriodKey)
                                  AND EXISTS (SELECT 1
                                               FROM calc.CalculationRun AS n WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
-                                              JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                                              JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)))
                                                 ON r.PeriodKey = p.PeriodKey AND r.DocumentId = d.Id AND r.CalculationRunId = n.Id
                                              WHERE n.ProjectId = p.ProjectId AND n.PeriodKey = p.PeriodKey AND n.Status = N'Current'
                                                AND (n.DocumentId = d.Id OR n.DocumentId IS NULL)
@@ -625,7 +625,7 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
                                              WHERE v.PeriodKey = p.PeriodKey)
                                  AND EXISTS (SELECT 1
                                               FROM calc.CalculationRun AS n WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
-                                              JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                                              JOIN calc.CalculationResult AS r WITH (FORCESEEK (IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)))
                                                 ON r.PeriodKey = p.PeriodKey AND r.DocumentId = s.DocumentId AND r.CalculationRunId = n.Id
                                              WHERE n.ProjectId = p.ProjectId AND n.PeriodKey = p.PeriodKey AND n.Status = N'Current'
                                                AND (n.DocumentId = s.DocumentId OR n.DocumentId IS NULL)

@@ -86,7 +86,7 @@ public sealed partial class DocumentSourceStateScanTests
                                        AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
                                                         WHERE own.Status = N'Current' AND own.ProjectId = d.ProjectId AND own.PeriodKey = y.Y * 100 + n.N
                                                           AND own.DocumentId = y.D)))
-                         INNER LOOP JOIN calc.CalculationResult AS res WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                         INNER LOOP JOIN calc.CalculationResult AS res WITH (FORCESEEK (IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)))
                                ON res.PeriodKey = cr.PeriodKey AND res.DocumentId = y.D AND res.CalculationRunId = cr.Id
                          INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id)))
                                ON i.PeriodKey = res.PeriodKey AND i.Id = res.TableInstanceId AND i.DocumentId = y.D AND i.SheetCopyId IS NULL
