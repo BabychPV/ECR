@@ -73,6 +73,15 @@ public interface IPeriodStore
     /// <param name="ct">Cancellation token.</param>
     public Task LockProjectForArchivingAsync(int projectId, CancellationToken ct);
 
+    /// <summary>
+    /// The project with its periods and its policy as they are committed now: it waits for nobody, and nothing of it is saved.
+    /// </summary>
+    /// <remarks>To see whether the calendar needs any work before the row of the project is locked. The default is for stubs without a database.</remarks>
+    /// <param name="projectId">Project.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>null</c> - no such project or policy: the caller goes the locked way, which names what is missing.</returns>
+    public Task<ProjectCalendarCopy?> ReadCalendarCopyAsync(int projectId, CancellationToken ct) => Task.FromResult<ProjectCalendarCopy?>(null);
+
     /// <summary>Додає нові періоди календаря.</summary>
     public void AddRange(IEnumerable<Period> periods);
 
@@ -427,3 +436,8 @@ public sealed record PeriodBounds(DateOnly PeriodStart, DateOnly PeriodEnd)
     public int? SingleMonth
         => PeriodStart.Year == PeriodEnd.Year && PeriodStart.Month == PeriodEnd.Month ? PeriodStart.Month : null;
 }
+
+/// <summary>A project with its periods and its policy that belongs to no unit of work: changing it saves nothing.</summary>
+/// <param name="Project">Project, periods loaded.</param>
+/// <param name="Policy">Its policy.</param>
+public sealed record ProjectCalendarCopy(Project Project, PeriodPolicy Policy);

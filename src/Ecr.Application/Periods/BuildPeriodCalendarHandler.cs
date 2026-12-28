@@ -55,6 +55,16 @@ public sealed class BuildPeriodCalendarHandler(
         var now = clock.UtcNow;
         var createdCount = 0;
 
+        // ⛔ F319: the calendar is complete almost always, and every page that opens a project asks. The row of the project is locked only when there
+        // is something to write: the lock made all of them wait for each other and for whoever holds the row (a return from the archive).
+        // It decides nothing by itself: below, everything is read and worked out again under the lock.
+        if (await periods.ReadCalendarCopyAsync(projectId, ct).ConfigureAwait(false) is { } copy
+            && PeriodCalendarMaterializer.IsUpToDate(copy, now))
+        {
+            BuiltAt = now;
+            return 0;
+        }
+
         // ⛔ B158 (b10): добудова — під блоком рядка проєкту, і проєкт із періодами читається ПІСЛЯ блоку. Доти два
         // одночасні `GET …/periods` обидва бачили «періодів немає», будували той самий календар, і другий падав на
         // `UQ_Period` — 500 на читанні. Тепер другий чекає на блок, бачить періоди першого і нічого не дублює.

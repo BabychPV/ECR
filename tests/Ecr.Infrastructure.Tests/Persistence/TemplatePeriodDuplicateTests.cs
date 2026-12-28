@@ -362,6 +362,90 @@ public sealed class TemplatePeriodDuplicateTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// F319: a complete calendar is read while somebody else holds the row of the project (a return from the archive holds it for minutes).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F319")]
+    public async Task Complete_calendar_is_answered_while_the_project_row_is_held()
+    {
+        var code = Code("F319H");
+        try
+        {
+            var (_, versionId) = await SeedTemplateAsync(code);
+            var projectId = await SeedProjectAsync(code, versionId);
+            await using (var first = Context())
+            {
+                Assert.Equal(12, await BuildHandler(first, projectId).HandleAsync(projectId, CancellationToken.None));
+            }
+
+            await using var holder = Context();
+            await using var held = await holder.Database.BeginTransactionAsync();
+            await new PeriodStore(holder).LockProjectCalendarAsync(projectId, CancellationToken.None);
+            await holder.Database.ExecuteSqlAsync($"UPDATE doc.Project SET TimeZoneId = N'UTC' WHERE Id = {projectId}");
+
+            await using var db = Context();
+            db.Database.SetCommandTimeout(5);
+            Assert.Equal(0, await BuildHandler(db, projectId).HandleAsync(projectId, CancellationToken.None));
+
+            var seen = await new PeriodStore(db).FindProjectAsync(projectId, CancellationToken.None);
+            Assert.Equal(("Asia/Atyrau", 12), (seen!.TimeZoneId, seen.Periods.Count));
+        }
+        finally
+        {
+            await CleanupTemplateAsync(code);
+        }
+    }
+
+    /// <summary>F319: what is missing or out of date is still written, one boundary of one month is enough; a second call writes nothing.</summary>
+    [Theory]
+    [InlineData("month")]
+    [InlineData("open")]
+    [InlineData("grace")]
+    [InlineData("close")]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F319")]
+    public async Task Calendar_that_lacks_something_is_completed(string lacks)
+    {
+        var code = Code("F319L");
+        try
+        {
+            var (_, versionId) = await SeedTemplateAsync(code);
+            var projectId = await SeedProjectAsync(code, versionId);
+            await using var db = Context();
+            _ = await BuildHandler(db, projectId).HandleAsync(projectId, CancellationToken.None);
+            var complete = await BoundariesAsync(projectId);
+
+            var march = db.Periods.Where(p => p.ProjectId == projectId && p.PeriodKeyValue == 209903);
+            _ = lacks switch
+            {
+                "month" => await march.ExecuteDeleteAsync(),
+                "open" => await march.ExecuteUpdateAsync(u => u.SetProperty(p => p.ComputedOpenAt, p => p.ComputedOpenAt.AddDays(-1))),
+                "grace" => await march.ExecuteUpdateAsync(u => u.SetProperty(p => p.ComputedGraceAt, p => p.ComputedGraceAt.AddDays(-1))),
+                _ => await march.ExecuteUpdateAsync(u => u.SetProperty(p => p.ComputedCloseAt, p => p.ComputedCloseAt.AddDays(1))),
+            };
+            Assert.NotEqual(complete, await BoundariesAsync(projectId));
+
+            await using var later = Context();
+            Assert.Equal(lacks == "month" ? 1 : 0, await BuildHandler(later, projectId).HandleAsync(projectId, CancellationToken.None));
+            Assert.Equal(complete, await BoundariesAsync(projectId));
+        }
+        finally
+        {
+            await CleanupTemplateAsync(code);
+        }
+    }
+
+    private async Task<List<(int, DateTime, DateTime, DateTime)>> BoundariesAsync(int projectId)
+    {
+        await using var db = Context();
+        var periods = await db.Periods.AsNoTracking().Where(p => p.ProjectId == projectId).OrderBy(p => p.PeriodKeyValue).ToListAsync();
+        return [.. periods.Select(p => (p.PeriodKeyValue, p.ComputedOpenAt, p.ComputedGraceAt, p.ComputedCloseAt))];
+    }
+
+    /// <summary>
     /// Переможець вставляє ключ у відкритій транзакції; переможений іде бойовим шляхом і блокується на ключі; лише
     /// тоді переможець комітить. Повертає виняток переможеного або <c>null</c>.
     /// </summary>
