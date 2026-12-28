@@ -16,19 +16,14 @@ public sealed partial class SessionPagesInTestsGuardTests
     private static readonly string[] Older =
     [
         "Ecr.Api.Tests/DocumentVersionMigrationTests.KeptPathCost.cs",
-        "Ecr.Api.Tests/DocumentVersionMigrationTests.MonthsJobReads.cs",
-        "Ecr.Api.Tests/MethodologyScriptEndToEndTests.ApproveOutdated.cs",
         "Ecr.Api.Tests/MonthMirrorRowsApiTests.MovedFormulaCases.cs",
         "Ecr.Api.Tests/MonthMirrorRowsApiTests.SharedNumberPages.cs",
         "Ecr.Api.Tests/MonthMirrorRowsApiTests.SharedNumberWays.cs",
         "Ecr.Api.Tests/MonthMirrorRowsApiTests.SubmissionPrice.cs",
-        "Ecr.Api.Tests/PermitListStoreTopEntriesTests.cs",
         "Ecr.Api.Tests/RecalcProjectHoldBenchTests.cs",
         "Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.DocumentsCost.cs",
         "Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.cs",
-        "Ecr.Api.Tests/SourceRefreshTests.Review.cs",
         "Ecr.Api.Tests/SourceRefreshTests.Windows.cs",
-        "Ecr.Api.Tests/TableTotalsUnitColumnsCostTests.cs",
         "Ecr.Infrastructure.Tests/Jobs/CrossPeriodRoutedSqlTests.OffsetPrice.cs",
         "Ecr.Infrastructure.Tests/Jobs/CrossPeriodRoutedSqlTests.OnePress.cs",
         "Ecr.Infrastructure.Tests/Jobs/CrossPeriodRoutedSqlTests.cs",
@@ -57,7 +52,6 @@ public sealed partial class SessionPagesInTestsGuardTests
         "Ecr.Infrastructure.Tests/Persistence/RegistryUseSearchTests.cs",
         "Ecr.Infrastructure.Tests/Reporting/ReportViewColumnBudgetTests.cs",
         "Ecr.Infrastructure.Tests/Reporting/RptColumnsAddedLaterTests.cs",
-        "Ecr.Infrastructure.Tests/Reporting/RptPermitCellCostTests.cs",
         "Ecr.TestKit/ConnectionCost.cs",
         "Ecr.TestKit/SessionPages.cs",
     ];

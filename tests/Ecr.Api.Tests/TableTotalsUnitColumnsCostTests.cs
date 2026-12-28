@@ -147,22 +147,16 @@ public sealed class TableTotalsUnitColumnsCostTests(PagingDatabase database) : I
         static (int? Unit, decimal Sum, int Count)[] UnitsOf(IReadOnlyList<UnitCellGroup> groups, int column)
             => [.. groups.Where(g => g.ColumnDefId == column).Select(g => (g.UnitId, g.Sum, g.Numbers))];
 
-        // The second of two equal readings, by the counter of the session.
-        async Task<(long Pages, IReadOnlyList<UnitCellGroup> Groups)> ReadAsync(List<UnitOfColumn> columns)
+        // Equal readings, the smallest of them counts (PagesOf).
+        Task<(long Pages, IReadOnlyList<UnitCellGroup> Groups)> ReadAsync(List<UnitOfColumn> columns)
         {
-            await AskAsync().ConfigureAwait(false);
-            var before = await PagesAsync().ConfigureAwait(false);
-            var result = await AskAsync().ConfigureAwait(false);
-            return (await PagesAsync().ConfigureAwait(false) - before, result);
+            return PagesOf.SmallestAsync(db, AskAsync);
 
             async Task<IReadOnlyList<UnitCellGroup>> AskAsync()
                 => (await reader
                     .UnitGroupsAsync(doc.TableInstanceId, doc.PeriodKey, doc.TableDefId, columns, rowIds: null, [], CancellationToken.None)
                     .ConfigureAwait(false))!;
         }
-
-        Task<long> PagesAsync()
-            => db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
     }
 
     /// <summary>Every second pair has a number by default, every third a unit by default.</summary>

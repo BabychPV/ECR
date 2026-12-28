@@ -770,7 +770,15 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
             return await SoFarAsync() - before;
         }
 
-        return (await OneAsync(), await OneAsync());
+        var first = await OneAsync();
+
+        // The kept answer is the same question each time, so the smallest of several counts.
+        var (next, _) = await PagesOf.SmallestAsync(db, async () =>
+        {
+            await new DocumentCalcStatusStore(db, cache: cache).ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
+            return true;
+        });
+        return (first, next);
     }
 
     private static async Task<(int[] Marked, long Reads)> CountReadsAsync(World world)

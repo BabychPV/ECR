@@ -450,15 +450,14 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         async Task<(int, long)> ReadsAsync(Func<Task> act)
         {
-            var before = await SessionReadsAsync().ConfigureAwait(false);
-            counter.Tally.Reset();
-            await act().ConfigureAwait(false);
-            var commands = counter.Tally.Snapshot().Total;
-            return (commands, await SessionReadsAsync().ConfigureAwait(false) - before);
+            var (pages, commands) = await PagesOf.SmallestAsync(db, async () =>
+            {
+                counter.Tally.Reset(); // Inside the call: the questions of PagesOf are not commands of the approval.
+                await act().ConfigureAwait(false);
+                return counter.Tally.Snapshot().Total;
+            }).ConfigureAwait(false);
+            return (commands, pages);
         }
-
-        Task<long> SessionReadsAsync() => db.Database
-            .SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
     }
 
     private static Task<(HttpStatusCode Status, string Body)> ApproveAsync(HttpClient client, Stand s, string? confirmed)

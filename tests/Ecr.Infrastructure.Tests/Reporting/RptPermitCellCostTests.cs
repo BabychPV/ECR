@@ -295,22 +295,15 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
         await using var connection = new SqlConnection(_database!.ConnectionString);
         await connection.OpenAsync();
         await RunAsync();
-        var lowest = long.MaxValue;
-        for (var run = 0; run < 3; run++)
-        {
-            var before = await ReadAsync();
-            await RunAsync();
-            lowest = Math.Min(lowest, await ReadAsync() - before);
-        }
-
+        var (lowest, _) = await PagesOf.SmallestAsync(
+            connection,
+            async () =>
+            {
+                await RunAsync();
+                return true;
+            },
+            calls: 3);
         return lowest;
-
-        async Task<long> ReadAsync()
-        {
-            await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID;";
-            return (long)(await command.ExecuteScalarAsync())!;
-        }
 
         async Task RunAsync()
         {
