@@ -209,8 +209,8 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
 
     /// <summary>F321: everything at once, or by what is no key, reads each state three times at most: to count it, and for the two lists of methodologies.</summary>
     /// <remarks>
-    /// Two questions read more pages than by the former view, with less processor time (2025, fresh statistics): five other documents without a month
-    /// 142,361 for 79,521 (125 ms for 250), a large project from March on 1,365,960 for 635,950 (641 ms for 750). The states are looked up table by table there
+    /// Two questions read more pages than by the former view, with less processor time (2025, fresh statistics): a document of a large project for all months
+    /// 142,361 for 79,521 (125 ms for 250), a large project by <c>[Month] = 3</c>, without the period, 1,365,960 for 635,950 (641 ms for 750). The states are looked up table by table there
     /// and not read through once. With old statistics the former view read 28 million pages for everything, this one 6.
     /// </remarks>
     [Theory]
