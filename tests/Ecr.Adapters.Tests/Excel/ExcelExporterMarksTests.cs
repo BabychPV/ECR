@@ -5,6 +5,7 @@ using Ecr.Adapters.Excel;
 using Ecr.Application.Documents;
 using Ecr.Application.Permits.History;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;

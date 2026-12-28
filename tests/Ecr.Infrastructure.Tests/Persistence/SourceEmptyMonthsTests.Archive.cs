@@ -10,6 +10,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// </summary>
 public sealed partial class SourceEmptyMonthsTests
 {
+    private static readonly int[] Borders = [March, March + 1];
+
     [Theory]
     [Trait("Requirement", "F313")]
     [InlineData(TemplateLayout.PerMonthCopies, false)]
@@ -28,6 +30,9 @@ public sealed partial class SourceEmptyMonthsTests
         var ids = string.Join(',', closed);
         try
         {
+            // The year of these tests has no partitions, and only whole ones are moved.
+            await db.Database.ExecuteSqlRawAsync(string.Concat(Borders.Select(b =>
+                $"ALTER PARTITION SCHEME ps_ByPeriodKey NEXT USED [DATA_HOT]; ALTER PARTITION FUNCTION pf_ByPeriodKey() SPLIT RANGE ({b}); ")));
             await db.Database.ExecuteSqlAsync(
                 $"UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id IN (SELECT CAST(value AS int) FROM STRING_SPLIT({ids}, ','))");
             await db.Database.ExecuteSqlAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {project}, @FromPeriodKey = {March}, @ToPeriodKey = {March}");
@@ -49,6 +54,14 @@ public sealed partial class SourceEmptyMonthsTests
 
             await db.Database.ExecuteSqlAsync(
                 $"UPDATE doc.Project SET Status = 1, ClosedAt = NULL WHERE Id IN (SELECT CAST(value AS int) FROM STRING_SPLIT({ids}, ','))");
+
+            // Others count the partitions and add new ones after the last.
+            await db.Database.ExecuteSqlRawAsync(string.Concat(Borders.Select(b => $"""
+                IF EXISTS (SELECT 1 FROM sys.partition_range_values AS v JOIN sys.partition_functions AS f ON f.function_id = v.function_id
+                            WHERE f.name = N'pf_ByPeriodKey' AND CAST(v.value AS int) = {b})
+                    ALTER PARTITION FUNCTION pf_ByPeriodKey() MERGE RANGE ({b});
+
+                """)));
         }
     }
 }

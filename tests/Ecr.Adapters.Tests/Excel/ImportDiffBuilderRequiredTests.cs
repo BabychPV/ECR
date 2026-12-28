@@ -29,7 +29,7 @@ public sealed class ImportDiffBuilderRequiredTests
         Assert.Empty(diff.Changes);
         Assert.Equal(rows, diff.Rejected.Count);
         Assert.All(diff.Rejected, r => Assert.Equal(("ECR-CELL-0422", ImportMessageKeys.RequiredEmptied, "C1"), (r.ReasonCode, r.MessageKey, r.ColumnCode)));
-        Assert.Equal(rows, diff.Rejected.Select(r => r.CellAddress).Distinct().Count());
+        Assert.Equal(rows, diff.Rejected.Select(r => r.ExcelCell).Distinct().Count());
     }
 
     /// <summary>An empty cell of another column still clears the value, and an empty required cell that was empty before is no change.</summary>

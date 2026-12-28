@@ -47,7 +47,7 @@ public sealed partial class DocumentPermitHistoryTests
     [Trait("Requirement", "F313")]
     public async Task An_empty_cell_of_a_required_column_is_refused_by_the_import_as_by_the_page()
     {
-        var s = await ArrangeAsync().ConfigureAwait(true);
+        var s = await ArrangeAsync("year").ConfigureAwait(true);
         var other = await TextColumnAsync(s).ConfigureAwait(true);
         await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
         {
@@ -78,7 +78,7 @@ public sealed partial class DocumentPermitHistoryTests
         }
 
         // The empty cell of the other column still clears its value.
-        var preview = await PreviewBookAsync(app, client, s, (s.DataColumnCode, null), (other, null)).ConfigureAwait(true);
+        var preview = await PreviewBookAsync(app, client, s, null, (s.DataColumnCode, null), (other, null)).ConfigureAwait(true);
 
         Assert.Equal([other], preview.GetProperty("changes").EnumerateArray().Select(c => c.GetProperty("columnCode").GetString()));
         var refused = Assert.Single(preview.GetProperty("rejected").EnumerateArray());

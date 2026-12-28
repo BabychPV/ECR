@@ -4,6 +4,7 @@ using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Permits.History;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
@@ -96,7 +97,7 @@ public sealed class DocumentDataExportMarksTests
         var json = Encoding.UTF8.GetString(await ExportAsync(DocumentExportFormat.Json, tellsOutOfDate: false));
 
         Assert.DoesNotContain("outOfDate", json, StringComparison.Ordinal);
-        Assert.Empty(_methodologies.ReceivedCalls().Where(c => c.GetMethodInfo().Name.Contains("Freshness", StringComparison.Ordinal)));
+        Assert.DoesNotContain(_methodologies.ReceivedCalls(), c => c.GetMethodInfo().Name.Contains("Freshness", StringComparison.Ordinal));
     }
 
     private static IEnumerable<string?> Codes(JsonElement row, string name) => row.GetProperty(name).EnumerateArray().Select(c => c.GetString());
