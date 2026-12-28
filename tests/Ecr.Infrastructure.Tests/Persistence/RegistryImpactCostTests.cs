@@ -20,7 +20,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// The list of the documents an edited registry affects costs those documents, not every document of the database. A person waits for it on
 /// the page of the registry.
 /// </summary>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "fx-registry-affected-list-cost")]
 public sealed partial class RegistryImpactCostTests(SqlServerFixture sql, ITestOutputHelper output)

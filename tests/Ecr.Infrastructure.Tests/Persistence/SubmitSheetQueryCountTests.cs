@@ -109,7 +109,7 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
         "SELECT [t].[Id], [t].[SheetDefId]",
         "SELECT [t].[TableDefId], [t].[SheetCopyId]",
         "SourceStateChangedAt",
-        "SELECT [a].[Id], [a].[DocumentId], [a].[PeriodKey], [a].[SheetDefId], [a].[Status], [a].[ApprovedAt]",
+        "SELECT [a].[Id], [a].[DocumentId], [a].[PeriodKey], [a].[SheetDefId], [a].[SheetCopyId], [a].[Status], [a].[ApprovedAt]",
 
         // The recorded state of the run of the month, own SQL since the marks are read for many documents at once: still one command.
         "WITH a AS (SELECT j.D, d.ProjectId, j.Periods",
