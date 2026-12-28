@@ -68,7 +68,7 @@ public sealed class SourceChoiceTests(SqlServerFixture sql)
 
     /// <summary>
     /// The choice of a known project costs no page for a document of another project, nor for one of its own project with another template:
-    /// both are left out by the entries of the indexes, without a look-up of the document.
+    /// both are left out by the key of the index, without a look-up of the document.
     /// </summary>
     /// <param name="elsewhere">
     /// <c>true</c> - a thousand other projects, each with its main document (no template named); <c>false</c> - a thousand documents of
@@ -135,14 +135,57 @@ public sealed class SourceChoiceTests(SqlServerFixture sql)
             among - alone <= Allowed,
             string.Create(CultureInfo.InvariantCulture, $"pages of the choice: alone {alone}, with 1000 others {among}"));
 
-        // The first call compiles the plan, the second one is the price.
-        async Task<long> PagesAsync()
-        {
-            Assert.Equal(source.DocumentId, (await ChosenAsync(db, tables, Year, source.ProjectId))!.DocumentId);
-            var before = await SoFarAsync();
-            await ChosenAsync(db, tables, Year, source.ProjectId);
-            return await SoFarAsync() - before;
-        }
+        Task<long> PagesAsync() => PagesOfChoiceAsync(db, tables, source);
+    }
+
+    /// <summary>
+    /// Ten thousand documents of another project that could be the source by their template (half of them name the template of the source, half name
+    /// none) add no page to the choice of a known project: the index is sought by template and project, so not even their entries are read.
+    /// </summary>
+    /// <remarks>
+    /// MUTATION: <c>IX_Document_Template</c> sought by the template alone and the project compared afterwards - red: 5,000 entries are some 27 pages.
+    /// </remarks>
+    [Fact]
+    public async Task Documents_of_the_source_template_in_another_project_add_no_pages()
+    {
+        const long Allowed = 10;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var source = await builder.BuildAsync(periodKey: (Year * 100) + 1, monthColumns: 1);
+        var other = await builder.BuildAsync(periodKey: (Year * 100) + 1);
+        await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(300);
+        var tables = await SourceLinks.TableIdsAsync(db, source.TemplateId, CancellationToken.None);
+
+        // Rolled back: the database is shared by the collection.
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS doc.Document;");
+        var alone = await PagesOfChoiceAsync(db, tables, source);
+        var added = await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+            SELECT d.ProjectId, CONCAT(N'FOREIGN', n.i), d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId,
+                   CASE WHEN n.i % 2 = 0 THEN {source.TemplateId} END
+              FROM doc.Document AS d
+             CROSS JOIN (SELECT TOP (10000) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+             WHERE d.Id = {other.DocumentId};
+            """);
+        Assert.Equal(10_000, added);
+        await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS doc.Document;");
+        var among = await PagesOfChoiceAsync(db, tables, source);
+        await transaction.RollbackAsync();
+
+        Assert.True(
+            among - alone <= Allowed,
+            string.Create(CultureInfo.InvariantCulture, $"pages of the choice: alone {alone}, with 10,000 documents of another project {among}"));
+    }
+
+    /// <summary>Pages of the choice in the project of the source. The first call compiles the plan, the second one is the price.</summary>
+    private static async Task<long> PagesOfChoiceAsync(EcrDbContext db, List<int> tables, TestDocument source)
+    {
+        Assert.Equal(source.DocumentId, (await ChosenAsync(db, tables, Year, source.ProjectId))!.DocumentId);
+        var before = await SoFarAsync();
+        await ChosenAsync(db, tables, Year, source.ProjectId);
+        return await SoFarAsync() - before;
 
         async Task<long> SoFarAsync()
             => (await db.Database
