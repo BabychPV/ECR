@@ -62,10 +62,12 @@ public sealed partial class SourceEmptyMonthsTests
                     results of 20 files: {many}
                     and other months: {manyOfAll}
                     """;
-                Assert.True(alone.Pages > 0 && one.Segments > 0, "nothing was counted\n" + measured);
+                Assert.True(alone.Pages > 0 && one.Pages > 0, "nothing was counted\n" + measured);
                 Assert.True(archive.Pages <= month.Pages + PagesForOtherMonths, measured);
                 Assert.True(archive.Segments <= month.Segments, measured);
+                Assert.True(archive.Commands == month.Commands && month.Commands <= alone.Commands, measured);
                 Assert.True(oneOfAll.Segments <= one.Segments && manyOfAll.Segments <= many.Segments, measured);
+                Assert.True(oneOfAll.Pages <= one.Pages + PagesForOtherMonths && manyOfAll.Pages <= many.Pages + (20 * PagesForOtherMonths), measured);
             }
             finally
             {
@@ -76,10 +78,16 @@ public sealed partial class SourceEmptyMonthsTests
 
     private async Task<ArchiveCost> NoteCostAsync(EmptyWorld w)
     {
+        // The graph of the templates is kept by the application; here it is read beforehand and by a connection of its own.
+        await using var graphDb = sql.CreateContext();
+        var graph = w.Graph(graphDb);
+        _ = await graph.GetAsync(CancellationToken.None);
+
         var recorder = new CommandRecorder();
         await using (var db = Recorded(recorder))
         {
-            Assert.Single(await Gate(db, w).ListEmptyMonthsAsync(w.World.Land.DocumentId, [March], CancellationToken.None));
+            var gate = new DocumentSourceMonthGate(db, graph, new SourceEmptyMonths(db, graph, Results(), cache: null));
+            Assert.Single(await gate.ListEmptyMonthsAsync(w.World.Land.DocumentId, [March], CancellationToken.None));
         }
 
         return await CostOfAsync(recorder);
