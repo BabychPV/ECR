@@ -1,7 +1,4 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/TypedNumbersOfMonthColumnsTests.cs
-using System.Data.Common;
-using System.Globalization;
-using System.Xml.Linq;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
@@ -10,7 +7,6 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using NSubstitute;
 using Xunit;
@@ -27,12 +23,11 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
     private static readonly DateTime At = new(2026, 11, 3, 0, 0, 0, DateTimeKind.Utc);
 
     /// <summary>
-    /// Twelve calls for one month each read about as much as one call for the year, and mark the same numbers. The marks other documents have in
-    /// these months cost neither of them anything: a mark is looked for by its cell, not among all marks of the month.
+    /// Twelve calls for one month each read about as much as one call for the year, and mark the same numbers. A mark is looked for by its cell,
+    /// not among all marks of the month, those of other documents too.
     /// </summary>
     /// <remarks>
-    /// Mutations: read the journal of the whole year for a month column; look for a mark without naming the key. The fifth above the first price is for an
-    /// index that got one more level.
+    /// Mutations: read the journal of the whole year for a month column; look for a mark without naming the key.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -48,7 +43,8 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
             _ = await builder.AddPeriodInstanceAsync(doc, new PeriodKey(202600 + month));
         }
 
-        await using var db = builder.CreateContext();
+        var recorder = new PlanRecorder();
+        await using var db = sql.CreateContext(recorder);
         await db.Database.OpenConnectionAsync();
         db.Database.SetCommandTimeout(300);
         var user = await CellSourceBindingTestKit.AnyUserIdAsync(db);
@@ -79,40 +75,24 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
              WHERE i.DocumentId = {doc.DocumentId};
             """);
 
+        // First, while the table of the marks is as small as it gets here: this is when the server took the other index.
+        List<PlanStep> steps;
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            steps = [.. (await StepsOfMarchAsync(db, recorder, transaction, doc.ProjectId)).Where(s => s.Table == "CellFormulaOverride")];
+            await transaction.RollbackAsync();
+        }
+
+        Assert.True(steps.Count(s => s.Lookups >= rows) >= 2, "The look before the marks and that at their insert:\n" + string.Join('\n', steps));
+        Assert.True(
+            steps.TrueForAll(s => s is { Index: "PK_CellFormulaOverride", SoughtBy: "ColumnDefId, PeriodKey, TableRowId" }),
+            "A mark is looked for by something else than its cell:\n" + string.Join('\n', steps));
+
         var year = await PriceAsync([(202601, 202612)]);
         var months = await PriceAsync([.. Enumerable.Range(202601, 12).Select(m => (m, m))]);
 
         Assert.Equal((12 * rows, 12 * rows), (year.Marks, months.Marks));
         Assert.True(months.Pages < 2 * year.Pages, $"the year at once: {year.Pages} pages, month by month: {months.Pages}");
-
-        // Marks refer to no row, so those of others need no document; the shared database is left as it was.
-        const int others = 5_000;
-        const string reason = "Marks of others";
-        try
-        {
-            await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO doc.CellFormulaOverride
-                    (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt, SourceKind, BindingId)
-                SELECT 202600 + m.N, -n.N, {doc.MonthColumnDefIds[0]}, -1, {reason}, {user}, {At}, 0, NULL
-                  FROM (SELECT TOP ({others}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS bigint) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
-                 CROSS JOIN (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS m (N)
-                """);
-
-            // Told that there is one mark, the server must read no more: a fresh database, or many marks since the last count, looks to it like this.
-            await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS doc.CellFormulaOverride WITH ROWCOUNT = 1, PAGECOUNT = 1;");
-            var yearBeside = await PriceAsync([(202601, 202612)]);
-            var monthsBeside = await PriceAsync([.. Enumerable.Range(202601, 12).Select(m => (m, m))]);
-
-            Assert.Equal((year.Marks, months.Marks), (yearBeside.Marks, monthsBeside.Marks));
-            Assert.True(
-                yearBeside.Pages <= year.Pages * 1.2 && monthsBeside.Pages <= months.Pages * 1.2,
-                $"beside {others} marks of others in each month: the year {year.Pages} -> {yearBeside.Pages} pages, month by month {months.Pages} -> {monthsBeside.Pages}");
-        }
-        finally
-        {
-            await db.Database.ExecuteSqlAsync($"DELETE FROM doc.CellFormulaOverride WHERE TableRowId < 0 AND Reason = {reason}");
-            await db.Database.ExecuteSqlRawAsync("DBCC UPDATEUSAGE (0, 'doc.CellFormulaOverride') WITH COUNT_ROWS, NO_INFOMSGS;");
-        }
 
         async Task<(int Marks, long Pages)> PriceAsync((int From, int To)[] ranges)
         {
@@ -219,7 +199,7 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
     {
         var (builder, doc, rows) = await YearTableAsync();
         var other = await builder.BuildAsync(202601, columnCount: 1, rowCount: 1);
-        var recorder = new Recorder();
+        var recorder = new PlanRecorder();
         await using var db = sql.CreateContext(recorder);
         await ArrangeNumberAsync(db, doc, doc.MonthColumnDefIds[2], numberIn: 3, rows, doc.MonthColumnDefIds[2], typedIn: 3);
 
@@ -244,76 +224,28 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
         Assert.True(alone.Rows > 0, alone.Text);
         Assert.True(beside.Rows == alone.Rows, $"tables read alone: {alone.Rows}, beside 6,000 of others: {beside.Rows}\nalone\n{alone.Text}\nbeside\n{beside.Text}");
 
-        // The commands of one call, run once more with their actual plans: which of them read doc.TableInstance, and how many rows.
         async Task<(long Rows, string Text)> TablesReadAsync()
         {
-            await transaction.CreateSavepointAsync("before");
-            recorder.Commands.Clear();
-            recorder.IsOn = true;
-            await new FieldMapConversionStore(db, Router()).KeepHumanCellsOfReturnedMonthsAsync(doc.ProjectId, 202603, 202603, At, CancellationToken.None);
-            recorder.IsOn = false;
-            Assert.True(await db.CellFormulaOverrides.AnyAsync(o => o.TableRowId == rows[3] && o.ColumnDefId == doc.MonthColumnDefIds[2]));
-            await transaction.RollbackToSavepointAsync("before");
-
-            XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
-            var (read, lines) = (0L, new List<string>());
-            foreach (var (text, parameters) in recorder.Commands)
-            {
-                await using var command = (SqlCommand)db.Database.GetDbConnection().CreateCommand();
-                command.Transaction = (SqlTransaction)transaction.GetDbTransaction();
-                command.Parameters.AddRange(parameters);
-                command.CommandText = "SET STATISTICS XML ON;\n" + text + "\nSET STATISTICS XML OFF;";
-                await using var reader = await command.ExecuteReaderAsync();
-                do
-                {
-                    while (await reader.ReadAsync())
-                    {
-                        if (reader.FieldCount != 1 || reader.GetValue(0) is not string xml || !xml.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
-                        {
-                            continue;
-                        }
-
-                        foreach (var step in XDocument.Parse(xml).Descendants(ns + "RelOp"))
-                        {
-                            if (!step.Elements().Where(e => e.Name != ns + "RelOp").Elements(ns + "Object").Any(o => (string?)o.Attribute("Table") == "[TableInstance]"))
-                            {
-                                continue;
-                            }
-
-                            var count = step.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread")
-                                .Sum(t => Math.Max((long?)t.Attribute("ActualRowsRead") ?? 0, (long?)t.Attribute("ActualRows") ?? 0));
-                            read += count;
-                            var statement = ((string?)step.Ancestors(ns + "StmtSimple").FirstOrDefault()?.Attribute("StatementText") ?? string.Empty)
-                                .Replace('\r', ' ').Replace('\n', ' ');
-                            lines.Add(string.Create(CultureInfo.InvariantCulture, $"  {count} by {(string?)step.Attribute("PhysicalOp")}: {statement[..Math.Min(statement.Length, 110)]}"));
-                        }
-                    }
-                }
-                while (await reader.NextResultAsync());
-            }
-
-            await transaction.RollbackToSavepointAsync("before");
-            return (read, string.Join('\n', lines));
+            var steps = (await StepsOfMarchAsync(db, recorder, transaction, doc.ProjectId)).Where(s => s.Table == "TableInstance").ToList();
+            return (steps.Sum(s => s.Rows), string.Join('\n', steps));
         }
     }
 
-    private sealed class Recorder : DbCommandInterceptor
+    /// <summary>The seeks and scans of the marks of March, from the actual plans of its commands. The transaction is left as it was.</summary>
+    private static async Task<List<PlanStep>> StepsOfMarchAsync(EcrDbContext db, PlanRecorder recorder, IDbContextTransaction transaction, int projectId)
     {
-        public bool IsOn { get; set; }
+        // A savepoint is gone once the transaction was rolled back to it.
+        await transaction.CreateSavepointAsync("recorded");
+        recorder.Commands.Clear();
+        recorder.IsOn = true;
+        await new FieldMapConversionStore(db, Router()).KeepHumanCellsOfReturnedMonthsAsync(projectId, 202603, 202603, At, CancellationToken.None);
+        recorder.IsOn = false;
+        await transaction.RollbackToSavepointAsync("recorded");
 
-        public List<(string Text, SqlParameter[] Parameters)> Commands { get; } = [];
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
-        {
-            ArgumentNullException.ThrowIfNull(command);
-            if (IsOn)
-            {
-                Commands.Add((command.CommandText, [.. command.Parameters.OfType<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())]));
-            }
-
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
+        await transaction.CreateSavepointAsync("replayed");
+        var steps = await PlanStep.ReplayAsync((SqlConnection)db.Database.GetDbConnection(), (SqlTransaction)transaction.GetDbTransaction(), recorder);
+        await transaction.RollbackToSavepointAsync("replayed");
+        return steps;
     }
 
     /// <summary>A table with a column for each of the first five months and one for the year, with a copy in January, March and May.</summary>
