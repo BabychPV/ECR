@@ -86,12 +86,13 @@ BEGIN
 
     -- Its counts are at the start of its text: only the start is read, once. It is kept up to the counts and 200 characters more (the run and the
     -- source stand in the first 200): with all 4,000 each check filled a page of its own, 14 pages to write it where 4 read it.
-    DECLARE @heads TABLE (d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, head nvarchar(4000) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (d, p));
+    -- Compared as bytes: looking for the marks by the rules of a language took 50 times the processor time.
+    DECLARE @heads TABLE (d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, head nvarchar(4000) COLLATE Latin1_General_BIN2 NOT NULL, PRIMARY KEY (d, p));
     INSERT INTO @heads (d, p, id, head)
     SELECT c.d, c.p, c.id, LEFT(t.head, CHARINDEX(N',' + @issueRowsMarker, t.head) + 200)
     FROM @checks c
     JOIN wf.ValidationResult v ON v.Id = c.id
-    CROSS APPLY (SELECT CAST(v.MessagesJson AS nvarchar(4000)) COLLATE DATABASE_DEFAULT AS head) t
+    CROSS APPLY (SELECT CAST(v.MessagesJson AS nvarchar(4000)) COLLATE Latin1_General_BIN2 AS head) t
     WHERE c.found > 0 OR @issueSources <> N'[]';
     -- Whether its counts are taken, and where its rows start; the counts end two characters before. The text stays in @heads alone: a second copy of
     -- 4,000 characters made SQL Server 2019 set 1,500 pages aside for it, for one document too.
@@ -308,7 +309,7 @@ BEGIN
     IF @issueExact = 1
     BEGIN
         INSERT INTO @rows (d, p, txt)
-        SELECT q.d, q.p, SUBSTRING(v.MessagesJson, q.rowsAt, n.length)
+        SELECT q.d, q.p, SUBSTRING(v.MessagesJson COLLATE Latin1_General_BIN2, q.rowsAt, n.length)
         FROM @saved q
         JOIN @heads h ON h.d = q.d AND h.p = q.p
         CROSS APPLY (SELECT CAST(JSON_VALUE(CASE WHEN q.counted = 1 THEN SUBSTRING(h.head, 2, q.rowsAt - 3) END, '$.IssueCounts.rows') AS int) AS length) n
@@ -440,7 +441,7 @@ BEGIN
         LEFT JOIN @heads h ON h.d = k.d AND h.p = k.p
         WHERE k.st IS NOT NULL AND run.id IS NOT NULL
           AND (h.head IS NULL OR LEFT(h.head, LEN(@issueSavedStart) + 1) <> N'[' + @issueSavedStart
-               OR CHARINDEX(CONCAT(N',"st":"', k.st, N'","run":', run.id, @issueNoteEnd), LEFT(h.head, 200)) = 0);
+               OR CHARINDEX(CONCAT(N',"st":"', k.st, N'","run":', run.id, @issueNoteEnd) COLLATE Latin1_General_BIN2, LEFT(h.head, 200)) = 0);
 
     SELECT n.d AS DocumentId, SUM(n.errors) AS Errors, SUM(n.warnings) AS Warnings,
            CAST(CASE WHEN EXISTS (SELECT 1 FROM @older o WHERE o.d = n.d) THEN 1 ELSE 0 END AS bit) AS AtLeast,
