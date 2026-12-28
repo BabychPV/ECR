@@ -2,6 +2,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { useMediaQuery } from '@mantine/hooks';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTableStatus } from '@/features/documents/api';
+import { headSlotRef } from '@/features/documents/header/headSlots';
 import { countByTable, issuesOfSheet } from '@/features/calculationIssues/calculationIssuesModel';
 import { useLockedMonths } from '@/features/calculationIssues/useLockedMonths';
 import { useCalculationIssues } from '@/features/calculationIssues/useCalculationIssues';
@@ -452,6 +453,7 @@ export function SheetWorkspace({
             // and the status bar at the bottom; under a 70vh-high grid it would not be visible without scrolling).
             titleEnd={
               <>
+                {full && <span ref={headSlotRef.changesFull} style={{ display: 'contents' }} />}
                 {full && (
                   <span className="ecr-full-context" data-testid="sheet-full-context">
                     {sheetName} · {periodText}

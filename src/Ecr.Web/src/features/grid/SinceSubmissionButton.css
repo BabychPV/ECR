@@ -1,0 +1,4 @@
+/* The colour of the frame of the changed cells: the number and the cells are seen as one thing. */
+button.ecr-since-submission-btn {
+  border-color: var(--ecr-cell-since-submission);
+}

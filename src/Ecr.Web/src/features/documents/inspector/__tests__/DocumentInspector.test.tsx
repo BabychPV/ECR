@@ -7,6 +7,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
 import { testTheme } from '@/test/render';
 import { DocumentPeriodContext } from '@/features/documents/documentPeriod';
+import { requestStatusTab } from '@/features/documents/notices/useOpenStatus';
 import { DocumentInspector, type SheetLogTarget } from '../DocumentInspector';
 import { clearInspectedCell, inspectedCell, publishInspectedCell, type InspectedCell } from '../inspectedCell';
 
@@ -227,6 +228,22 @@ describe('інспектор документа (UI-25)', () => {
     expect(items[0]?.querySelector('[data-issue-why]')?.textContent).toContain('inspector.issues.why.blocksSubmit');
     expect(items[0]?.querySelector('[data-issue-go]')).not.toBeNull();
     expect(items[1]?.getAttribute('data-severity')).toBe('Warning');
+  });
+
+  it('«Details» with the Messages tab already open: the focus goes to the tab again, and closing gives it back', async () => {
+    render(<><button type="button">asker</button><Harness /></>);
+    const asker = screen.getByRole('button', { name: 'asker' });
+    const selected = (): HTMLElement => within(screen.getByRole('complementary')).getByRole('tab', { selected: true });
+    asker.focus();
+    act(() => requestStatusTab());
+    await waitFor(() => expect(document.activeElement).toBe(selected()));
+
+    asker.focus();
+    act(() => requestStatusTab());
+    expect(document.activeElement).toBe(selected());
+
+    fireEvent.keyDown(selected(), { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(asker));
   });
 
   it('клік по зауваженню передає адресу сторінці (перехід у клітинку)', async () => {

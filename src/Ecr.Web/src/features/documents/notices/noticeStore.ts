@@ -22,6 +22,8 @@ export interface Notice {
   readonly priority: number;
   /** Stops the next action — always visible in the row. */
   readonly blocking?: boolean;
+  /** Has a place of its own on the page: only in the Messages tab, never in the row. */
+  readonly quiet?: boolean;
   /** ONE row (32 px) — in the row above the grid. */
   readonly render: () => JSX.Element;
   /** Full content (list, buttons) — in the Status tab; without it — the same row. */

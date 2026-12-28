@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JSX } from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { createQueryClient } from '@/app/queryClient';
 import type { ColumnDto, DocumentTableDto, TableSliceDto } from '@/api/types';
+import { headSlotRef } from '@/features/documents/header/headSlots';
+import { NoticeLine, NoticeList } from '@/features/documents/notices/NoticeLine';
 import { submissionTargetKey } from '@/features/workflow/api';
 import { currentCellNavigation, clearCellNavigation } from '../cellNavigation';
 import { NoLocalFlags } from '../cellState';
@@ -152,6 +154,113 @@ describe('the sheet asks once and says how many cells changed', () => {
     await screen.findByText(/grid\.sinceSubmission\.newestSame/);
     expect(screen.queryByText(/grid\.sinceSubmission\.(atLeast|count)/)).toBeNull();
     expect(screen.queryByTestId('since-submission-next')).toBeNull();
+  });
+});
+
+/** The button left of «Discussion»; the page gives it the place, here a plain element does. */
+describe('on the document page', () => {
+  function documentPage(address = ''): void {
+    render(
+      <MantineProvider>
+        <QueryClientProvider client={createQueryClient()}>
+          <MemoryRouter initialEntries={[`/documents/1?periodKey=${String(Period)}${address}`]}>
+            <div data-testid="head" ref={headSlotRef.changes} />
+            <NoticeLine />
+            <section aria-label="messages"><NoticeList /></section>
+            <SheetWorkspace documentId={1} periodKey={Period} readOnly sheetState="Submitted" tables={Tables} />
+          </MemoryRouter>
+        </QueryClientProvider>
+      </MantineProvider>,
+    );
+  }
+  const button = () => screen.findByTestId('since-submission-button');
+
+  it('the number stands in the header, no row above the grid; the Messages tab still has it', async () => {
+    documentPage();
+    const found = await button();
+    expect(screen.getByTestId('head').contains(found)).toBe(true);
+    expect(found.textContent).toBe('2');
+    expect(found.getAttribute('aria-label')).toMatch(/grid\.sinceSubmission\.count/);
+    expect(found.getAttribute('title')).toBe(found.getAttribute('aria-label'));
+    expect(screen.queryByTestId('document-notice-line')).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'messages' })).getByTestId('since-submission-details')).toBeTruthy();
+  });
+
+  it('«at least» is a plus, and nothing to count is not a zero', async () => {
+    answer = { ...answer, moreCells: true, resultsNotCompared: 5 };
+    documentPage();
+    const found = await button();
+    expect(found.textContent).toBe('2+');
+    expect(found.getAttribute('aria-label')).toMatch(/atLeast.*resultsNotCompared/);
+  });
+
+  it('only results that were not compared: a question mark, and nowhere to go', async () => {
+    answer = { cells: [], moreCells: false, resultsNotCompared: 5 };
+    documentPage();
+    expect((await button()).textContent).toBe('?');
+    expect(within(screen.getByTestId('head')).queryByTestId('since-submission-next')).toBeNull();
+  });
+
+  it('nothing changed: no button', async () => {
+    answer = { cells: [], moreCells: false, resultsNotCompared: 0 };
+    documentPage();
+    await waitFor(() => expect(asked).toHaveLength(1));
+    await act(async () => { await new Promise((done) => { setTimeout(done, 50); }); });
+    expect(screen.getByTestId('head').childElementCount).toBe(0);
+  });
+
+  it('the popover: «next» goes to the cell and closes it, the arrow goes on without it', async () => {
+    documentPage();
+    fireEvent.click(await button());
+    fireEvent.click(await screen.findByTestId('since-submission-popover-next'));
+    expect(currentCellNavigation()).toMatchObject({ rowKey: 'R1' });
+    await waitFor(() => expect(screen.queryByTestId('since-submission-popover')).toBeNull());
+
+    const arrow = within(screen.getByTestId('head')).getByTestId('since-submission-next');
+    fireEvent.click(arrow);
+    expect(currentCellNavigation()).toMatchObject({ rowKey: 'R7' });
+    fireEvent.click(arrow);
+    expect(currentCellNavigation()).toMatchObject({ rowKey: 'R1' });
+  });
+
+  it('Esc closes the popover and gives the focus back', async () => {
+    documentPage();
+    const found = await button();
+    fireEvent.click(found);
+    fireEvent.keyDown(await screen.findByTestId('since-submission-popover-details'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('since-submission-popover')).toBeNull());
+    expect(document.activeElement).toBe(found);
+    expect(found.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('«Details» leaves the focus on the button: the inspector takes it from there and gives it back', async () => {
+    documentPage();
+    const found = await button();
+    fireEvent.click(found);
+    const details = await screen.findByTestId('since-submission-popover-details');
+    details.focus();
+    fireEvent.click(details);
+    expect(document.activeElement).toBe(found);
+    await waitFor(() => expect(screen.queryByTestId('since-submission-popover')).toBeNull());
+    expect(document.activeElement).toBe(found);
+  });
+
+  it('is read out: the region is there before the number, and gets its sentence', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => { release = done; });
+    const plain = fetch;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input instanceof Request ? input.url : input).includes('/cells-changed-since-submission')) await held;
+      return plain(input);
+    }));
+    documentPage();
+    const region = await screen.findByTestId('since-submission-status');
+    expect(region.getAttribute('role')).toBe('status');
+    expect(region.textContent).toBe('');
+    release();
+    await button();
+    expect(region.isConnected).toBe(true);
+    expect(region.textContent).toMatch(/grid\.sinceSubmission\.count/);
   });
 });
 
