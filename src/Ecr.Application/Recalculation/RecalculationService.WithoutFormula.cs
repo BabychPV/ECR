@@ -15,10 +15,11 @@ namespace Ecr.Application.Recalculation;
 public sealed partial class RecalculationService
 {
     /// <summary><see cref="UnfilledColumns"/>; without the store of the typed numbers none.</summary>
-    private Task<IReadOnlyList<ColumnWithoutFormula>> ColumnsWithoutFormulaAsync(TemplateVersionSnapshot snapshot, CancellationToken ct)
+    private Task<IReadOnlyList<ColumnWithoutFormula>> ColumnsWithoutFormulaAsync(
+        long documentId, TemplateVersionSnapshot snapshot, CancellationToken ct)
         => formulaOverrides is null
             ? Task.FromResult<IReadOnlyList<ColumnWithoutFormula>>([])
-            : UnfilledColumns.OfAsync(metadata, formulaOverrides, snapshot, ct);
+            : UnfilledColumns.OfAsync(metadata, formulaOverrides, snapshot, () => periods.FindPeriodKindAsync(documentId, ct), ct);
 
     /// <summary>Their numbers in this month. A closed month keeps its own, and a number of the year stays while one month of it is closed.</summary>
     private async Task<IReadOnlyList<NumberWithoutFormula>> NumbersWithoutFormulaAsync(

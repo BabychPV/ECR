@@ -47,6 +47,33 @@ public sealed class ColumnsWithoutFormulaTests
         Assert.Equal(expected, (column.AllRows ? "all but " : "only ") + string.Join(",", column.Rows));
     }
 
+    /// <summary>Only a project of months keeps one number for the year: any other period has a number of its own, and is asked about alone.</summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(PeriodKind.Monthly, true)]
+    [InlineData(PeriodKind.Quarterly, false)]
+    [InlineData(PeriodKind.Yearly, false)]
+    [InlineData(PeriodKind.Custom, false)]
+    [Trait("Finding", "F308")]
+    public async Task A_number_is_kept_once_for_the_year_only_in_a_project_of_months(PeriodKind? kind, bool once)
+    {
+        ColumnWithoutFormula[] columns = [new(101, 201, Month: 0, OnceForYear: true, AllRows: true, []), new(102, 202, Month: 5, OnceForYear: false, AllRows: true, [])];
+
+        var found = await ColumnsWithoutFormula.OfProjectAsync(columns, () => Task.FromResult(kind));
+
+        Assert.Equal([once, false], found.Select(c => c.OnceForYear));
+        Assert.True(columns[0].OnceForYear); // the list is kept for the version, whatever the project
+    }
+
+    [Fact]
+    [Trait("Finding", "F308")]
+    public async Task The_kind_of_the_periods_is_not_asked_when_no_number_is_kept_for_the_year()
+    {
+        ColumnWithoutFormula[] columns = [new(102, 202, Month: 5, OnceForYear: false, AllRows: true, [])];
+
+        Assert.Same(columns, await ColumnsWithoutFormula.OfProjectAsync(columns, () => throw new InvalidOperationException("asked")));
+    }
+
     /// <summary>J17: in a project of quarters the preview names quarters.</summary>
     [Theory]
     [InlineData(PeriodKind.Monthly, "01.01–28.02.2026")]

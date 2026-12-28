@@ -11,7 +11,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// </summary>
 /// <remarks>
 /// The rules are those of the live tables (<see cref="PermitHistoryUsage"/>): a deleted row uses nothing, and a permit of the history of a row
-/// is used where the row stands in a month in which the permit is in force, whatever template version the month is on. The archive has no index by entry: a question scans the compressed
+/// is used where the row stands in a month in which the permit is in force, whatever template version the month is on. A part
+/// belongs to the period of its number (F308). The archive has no index by entry: a question scans the compressed
 /// column of the entries, so a caller asks once for all its entries.
 /// </remarks>
 internal static class ArchivedEntryUsage
@@ -83,8 +84,9 @@ internal static class ArchivedEntryUsage
                      UNION
                     SELECT CAST(e.Id AS bigint), p.DocumentId
                       FROM e
-                      JOIN arc.CellPermitPart AS p ON p.RegistryEntryId = e.Id
-                      JOIN arc.TableInstance AS i ON i.PeriodKey = p.PeriodKey AND i.DocumentId = p.DocumentId
+                      JOIN rpt.fn_ArchivedParts() AS p ON p.RegistryEntryId = e.Id
+                     CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
+                      JOIN arc.TableInstance AS i ON i.PeriodKey = h.PeriodKey AND i.DocumentId = p.DocumentId
                                                  AND ISNULL(i.SheetCopyId, 0) = ISNULL(p.SheetCopyId, 0) AND {{TableIn}} p.ColumnDefId)
                       JOIN arc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = p.RowKey AND r.IsDeleted = 0
                      UNION
@@ -113,12 +115,13 @@ internal static class ArchivedEntryUsage
            JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
           WHERE c.ValueRegistryEntryId = {1} AND ({3} IS NULL OR c.PeriodKey = {3})
           UNION ALL
-         SELECT CAST(1 AS bit), p.Id, p.DocumentId, p.PeriodKey, p.TableDefId, p.RowKey, r.Ordinal, p.ColumnDefId, p.DayFrom
-           FROM arc.CellPermitPart AS p
-           JOIN arc.TableInstance AS i ON i.PeriodKey = p.PeriodKey AND i.DocumentId = p.DocumentId
+         SELECT CAST(1 AS bit), p.Id, p.DocumentId, h.PeriodKey, p.TableDefId, p.RowKey, r.Ordinal, p.ColumnDefId, p.DayFrom
+           FROM rpt.fn_ArchivedParts() AS p
+          CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
+           JOIN arc.TableInstance AS i ON i.PeriodKey = h.PeriodKey AND i.DocumentId = p.DocumentId
                                       AND ISNULL(i.SheetCopyId, 0) = ISNULL(p.SheetCopyId, 0) AND {{TableIn}} p.ColumnDefId)
            JOIN arc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = p.RowKey AND r.IsDeleted = 0
-          WHERE p.RegistryEntryId = {1} AND ({3} IS NULL OR p.PeriodKey = {3})) AS u
+          WHERE p.RegistryEntryId = {1} AND ({3} IS NULL OR h.PeriodKey = {3})) AS u
           JOIN doc.Document AS d ON d.Id = u.DocumentId
            AND ({2} IS NULL OR d.ProjectId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({2}) AS j))
         """;

@@ -22,6 +22,9 @@ public sealed class ReportArchiveBranchTests
     // fx-archive-return-cut-off: a month that the last completed transfer put into the archive gives nothing from doc.*.
     private const string NotArchived = "\n  AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey";
 
+    // F308: a transfer leaves the parts of months that are no periods in doc.*, so the archive part asks for them in both places.
+    private const string ArchivedParts = "doc.CellPermitPart=>rpt.fn_ArchivedParts()";
+
     private static string Sql() => File.ReadAllText(
             Path.Combine(SourceTree.Root, RptFile.Replace('/', Path.DirectorySeparatorChar)))
         .Replace("\r\n", "\n", StringComparison.Ordinal);
@@ -32,7 +35,7 @@ public sealed class ReportArchiveBranchTests
     [InlineData("rpt.v_DocumentCells", new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance " })]
     [InlineData(
         "rpt.v_DocumentNumbersByPermit",   // F171: rpt.v_DocumentCellsByPermit is a selection of it
-        new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", "doc.CellPermitPart " })]
+        new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", ArchivedParts })]
     // P5 (project-window §10.4): стан рядка розрахунку - екземпляри й рядки з arc.*, прогони - чинні (знімок періоду).
     [InlineData(
         "rpt.v_CalculationRowStatus",
@@ -63,7 +66,7 @@ public sealed class ReportArchiveBranchTests
         AssertRepeats(branches[0], view == "rpt.v_DocumentNumbersByPermit" ? WithMonthAsKey(branches[1]) : branches[1], archivedTables);
         if (lateParts.Length == 2)
         {
-            AssertRepeats(branches[2], branches[3], ["doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", "doc.CellPermitPart "],
+            AssertRepeats(branches[2], branches[3], ["doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", ArchivedParts],
                 "JOIN doc.Project            AS p  ON p.Id = mv.ProjectId\n", "\n  AND mv.IsArchived = 0", "\n  AND mv.IsArchived = 1");
         }
     }

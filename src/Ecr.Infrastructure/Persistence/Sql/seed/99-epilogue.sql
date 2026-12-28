@@ -140,6 +140,7 @@ GO
 --   • частини місяця — у версії, що діє для ПЕРІОДУ частини (`doc.ProjectTemplateVersion`, RPT-STABLE Part B; без
 --     рядків — версія проєкту), і лише коли в документа за цей період/копію екземпляр таблиці стоїть на НОВІЙ
 --     таблиці, а на старій — немає (період «з місяця» до X лишається на старих Id разом зі своїм екземпляром).
+--     F308: the period of a part is the one that keeps its number (rpt.fn_PeriodOfParts), not always its key.
 --
 -- ⚠ Консервативно: рядок без відповідника (таблицю/колонку/поле прибрано або перейменовано мапою), рядок, чиє
 -- місце вже зайняте (історію додали заново після переносу), і кілька старих рядків на одне нове місце — НЕ
@@ -226,9 +227,10 @@ WITH c AS (
     JOIN   doc.Project AS pr          ON pr.Id = d.ProjectId
     -- ✎ B74 P3 (D-576): шкала й версія ПАРИ проєкт × шаблон документа.
     LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = d.ProjectId AND pt.TemplateId = d.TemplateId
+    CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h   -- F308
     OUTER APPLY (SELECT TOP (1) v.TemplateVersionId
                  FROM   doc.ProjectTemplateVersion AS v
-                 WHERE  v.ProjectId = pr.Id AND v.FromPeriodKey <= p.PeriodKey
+                 WHERE  v.ProjectId = pr.Id AND v.FromPeriodKey <= h.PeriodKey
                    AND  (d.TemplateId IS NULL OR v.TemplateId = d.TemplateId)
                  ORDER  BY v.FromPeriodKey DESC) AS ev
     JOIN   cfg.TableDef AS ot         ON ot.Id = p.TableDefId
@@ -247,10 +249,10 @@ WITH c AS (
       AND  ISNULL(CASE WHEN ISJSON(pr.ExternalSettingsJson) = 1
                        THEN JSON_VALUE(pr.ExternalSettingsJson, '$.migratingTo') END, N'') = N''
       AND  NOT EXISTS (SELECT 1 FROM doc.TableInstance AS i
-                       WHERE  i.PeriodKey = p.PeriodKey AND i.DocumentId = p.DocumentId AND i.TableDefId = p.TableDefId
+                       WHERE  i.PeriodKey = h.PeriodKey AND i.DocumentId = p.DocumentId AND i.TableDefId = p.TableDefId
                          AND  (i.SheetCopyId = p.SheetCopyId OR (i.SheetCopyId IS NULL AND p.SheetCopyId IS NULL)))
       AND  EXISTS (SELECT 1 FROM doc.TableInstance AS i
-                   WHERE  i.PeriodKey = p.PeriodKey AND i.DocumentId = p.DocumentId AND i.TableDefId = nt.Id
+                   WHERE  i.PeriodKey = h.PeriodKey AND i.DocumentId = p.DocumentId AND i.TableDefId = nt.Id
                      AND  (i.SheetCopyId = p.SheetCopyId OR (i.SheetCopyId IS NULL AND p.SheetCopyId IS NULL)))
 )
 UPDATE p
@@ -307,14 +309,15 @@ JOIN   doc.Project AS pr   ON pr.Id = d.ProjectId
 LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = d.ProjectId AND pt.TemplateId = d.TemplateId   -- ✎ B74 P3: версія пари
 JOIN   cfg.TableDef AS t   ON t.Id = p.TableDefId
 JOIN   cfg.SheetDef AS s   ON s.Id = t.SheetDefId
+CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h   -- F308
 OUTER APPLY (SELECT TOP (1) v.TemplateVersionId
              FROM   doc.ProjectTemplateVersion AS v
-             WHERE  v.ProjectId = pr.Id AND v.FromPeriodKey <= p.PeriodKey
+             WHERE  v.ProjectId = pr.Id AND v.FromPeriodKey <= h.PeriodKey
                AND  (d.TemplateId IS NULL OR v.TemplateId = d.TemplateId)
              ORDER  BY v.FromPeriodKey DESC) AS ev
 WHERE  s.TemplateVersionId <> COALESCE(ev.TemplateVersionId, pt.CurrentTemplateVersionId, pr.TemplateVersionId)
   AND  NOT EXISTS (SELECT 1 FROM doc.TableInstance AS i
-                   WHERE  i.PeriodKey = p.PeriodKey AND i.DocumentId = p.DocumentId AND i.TableDefId = p.TableDefId
+                   WHERE  i.PeriodKey = h.PeriodKey AND i.DocumentId = p.DocumentId AND i.TableDefId = p.TableDefId
                      AND  (i.SheetCopyId = p.SheetCopyId OR (i.SheetCopyId IS NULL AND p.SheetCopyId IS NULL)));
 
 SET @left = (SELECT COUNT(*) FROM @stale);

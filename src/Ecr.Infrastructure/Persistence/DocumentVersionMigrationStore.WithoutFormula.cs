@@ -65,13 +65,26 @@ public sealed partial class DocumentVersionMigrationStore
                             WHERE o.PeriodKey = v.PeriodKey AND o.TableRowId = v.TableRowId AND o.ColumnDefId = v.ColumnDefId)
         """;
 
-    /// <summary>The parts by permit of the cells in @gone.</summary>
+    /// <summary>
+    /// The parts by permit of the cells in @gone. F308: they may lie under a month that is no period of the project (<c>rpt.fn_PeriodOfParts</c>). Parts that divide
+    /// the numbers of several periods go with the last of them: another one may be approved.
+    /// </summary>
     private const string ForgetPermitPartsSql = """
         DELETE p
           FROM @gone AS g
           JOIN doc.CellPermitPart AS p
-            ON p.PeriodKey = g.PeriodKey AND p.DocumentId = g.DocumentId AND p.TableDefId = g.TableDefId AND p.RowKey = g.RowKey
+            ON p.PeriodKey BETWEEN g.PeriodKey / 100 * 100 AND g.PeriodKey / 100 * 100 + 99
+               AND p.DocumentId = g.DocumentId AND p.TableDefId = g.TableDefId AND p.RowKey = g.RowKey
                AND p.ColumnDefId = g.ColumnDefId AND (p.SheetCopyId = g.SheetCopyId OR (p.SheetCopyId IS NULL AND g.SheetCopyId IS NULL))
+         CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
+         WHERE (h.IsShared = 0 AND h.PeriodKey = g.PeriodKey)
+            OR (h.IsShared = 1 AND NOT EXISTS (
+                   SELECT 1
+                     FROM doc.TableInstance AS i
+                     JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = g.RowKey AND r.IsDeleted = 0
+                     JOIN doc.CellValue AS v ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = g.ColumnDefId AND v.IsEmpty = 0
+                    WHERE i.DocumentId = g.DocumentId AND i.PeriodKey BETWEEN g.PeriodKey / 100 * 100 AND g.PeriodKey / 100 * 100 + 99
+                      AND i.PeriodKey <> g.PeriodKey AND (i.SheetCopyId = g.SheetCopyId OR (i.SheetCopyId IS NULL AND g.SheetCopyId IS NULL))))
         OPTION (RECOMPILE);
         """;
 

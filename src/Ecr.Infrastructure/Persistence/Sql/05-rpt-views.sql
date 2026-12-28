@@ -71,6 +71,50 @@ SELECT o.PeriodKey
    AND o.PeriodKey <= CASE WHEN @IsMonthColumn = 1 THEN (@PeriodKey / 100) * 100 + @MonthNumber ELSE @PeriodKey - 1 END;
 GO
 
+-- F308: where the parts of a divided number belong: the period whose row keeps the number. The one rule for a move of the template, for the parts that go
+-- with a number, and for "Where used" (live and archived). The parts of a month column lie under the month of the column, whatever periods the project has:
+-- their period is the one with the days of that month (the year, the quarter; in a project of months the month itself). F05: a number that a year layout keeps
+-- once lies in the first month of the year, and its parts under the month of its row. All others lie under the period itself, as does what has no period.
+-- IsShared: not months, a month column: every period has a number of its own there, and the same parts divide them all. Always one row.
+CREATE OR ALTER FUNCTION rpt.fn_PeriodOfParts (@PartKey int, @DocumentId bigint, @SheetCopyId bigint, @ColumnDefId int)
+RETURNS TABLE
+AS
+RETURN
+SELECT ISNULL(MIN(o.PeriodKey), @PartKey) AS PeriodKey,
+       CAST(ISNULL(MAX(CASE WHEN p.PeriodKind <> 0 AND c.MonthNumber IS NOT NULL THEN 1 ELSE 0 END), 0) AS bit) AS IsShared
+  FROM doc.Document        AS d
+  JOIN doc.Project         AS p ON p.Id = d.ProjectId
+  JOIN cfg.ColumnDef       AS c ON c.Id = @ColumnDefId
+  JOIN cfg.TableDef        AS t ON t.Id = c.TableDefId
+  JOIN cfg.SheetDef        AS s ON s.Id = t.SheetDefId
+  JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+ CROSS APPLY (SELECT DATEFROMPARTS(@PartKey / 100, CASE WHEN @PartKey % 100 BETWEEN 1 AND 12 THEN @PartKey % 100 ELSE 1 END, 1) AS FirstDay) AS m
+  LEFT JOIN doc.Period     AS o
+    ON o.ProjectId = p.Id
+   AND (   (c.MonthNumber IS NOT NULL AND @PartKey % 100 BETWEEN 1 AND 12 AND o.PeriodStart <= EOMONTH(m.FirstDay) AND o.PeriodEnd >= m.FirstDay)
+        OR (c.MonthNumber IS NULL AND p.PeriodKind = 0 AND v.Layout = 1 AND t.LayoutKind = 3 AND @SheetCopyId IS NULL
+            AND o.PeriodKey BETWEEN @PartKey / 100 * 100 AND @PartKey / 100 * 100 + 99))
+ WHERE d.Id = @DocumentId;
+GO
+
+-- F308: the parts of archived numbers. A transfer takes the periods of the projects, so those of the later months of a year of quarters, or of one whole year,
+-- stay in doc.*; while a year is given back some are in both places, there under a
+-- new Id, and count once, as archived. Whether a number is archived its row says, not its parts.
+CREATE OR ALTER FUNCTION rpt.fn_ArchivedParts ()
+RETURNS TABLE
+AS
+RETURN
+SELECT q.PeriodKey, q.Id, q.DocumentId, q.TableDefId, q.SheetCopyId, q.RowKey, q.ColumnDefId, q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric
+  FROM arc.CellPermitPart AS q
+UNION ALL
+SELECT q.PeriodKey, q.Id, q.DocumentId, q.TableDefId, q.SheetCopyId, q.RowKey, q.ColumnDefId, q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric
+  FROM doc.CellPermitPart AS q
+ WHERE NOT EXISTS (SELECT 1 FROM arc.CellPermitPart AS a
+                    WHERE a.PeriodKey = q.PeriodKey AND a.DocumentId = q.DocumentId AND a.TableDefId = q.TableDefId
+                      AND (a.SheetCopyId = q.SheetCopyId OR (a.SheetCopyId IS NULL AND q.SheetCopyId IS NULL))
+                      AND a.RowKey = q.RowKey AND a.ColumnDefId = q.ColumnDefId AND a.PartNo = q.PartNo);
+GO
+
 
 -- F75: the tables of year sheets (cfg.TemplateVersion.Layout = 1). The one place of the rule for the table views, their month-row views and the
 -- data sets (17-rpt-datasets.sql). HasMonths - the table has month columns: "months in columns" (0), or "one per period" (3) with such columns.
@@ -5346,7 +5390,7 @@ CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
 OUTER APPLY (SELECT CASE WHEN mo.MonthStart IS NOT NULL AND x.Spans >= 2
                          THEN (SELECT CASE WHEN COUNT(q.ValueNumeric) = x.Spans AND (cv.IsCalculated = 0 AND cd.DataType <> 6 OR SUM(q.ValueNumeric) = cv.ValueNumeric) THEN 1
                                            WHEN COUNT(q.ValueNumeric) > 0 AND (cv.IsCalculated = 1 OR cd.DataType = 6) THEN 2 ELSE 0 END
-                                 FROM arc.CellPermitPart AS q
+                                 FROM rpt.fn_ArchivedParts() AS q
                                 WHERE q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
                                   AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
                                   AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= x.Spans)
@@ -5360,7 +5404,7 @@ OUTER APPLY (SELECT CASE WHEN mo.MonthStart IS NOT NULL AND x.Spans >= 2
                                      AND s.ValidFrom > mo.MonthStart AND s.ValidFrom <= dt.UnitEnd) END AS Spans) AS x) AS sp
 -- Частини поділеної комірки (для неподіленої — один порожній рядок OUTER APPLY: комірка цілою).
 OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric
-               FROM arc.CellPermitPart AS q
+               FROM rpt.fn_ArchivedParts() AS q
               WHERE sp.PartState = 1 AND q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
                 AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
                 AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= sp.Spans) AS pp
@@ -5676,7 +5720,7 @@ CROSS APPLY (SELECT CASE WHEN rp.ColumnDefId IS NOT NULL
 OUTER APPLY (SELECT CASE WHEN mo.MonthStart IS NOT NULL AND x.Spans >= 2
                          THEN (SELECT CASE WHEN COUNT(q.ValueNumeric) = x.Spans AND (cv.IsCalculated = 0 AND cd.DataType <> 6 OR SUM(q.ValueNumeric) = cv.ValueNumeric) THEN 1
                                            WHEN COUNT(q.ValueNumeric) > 0 AND (cv.IsCalculated = 1 OR cd.DataType = 6) THEN 2 ELSE 0 END
-                                 FROM arc.CellPermitPart AS q
+                                 FROM rpt.fn_ArchivedParts() AS q
                                 WHERE q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
                                   AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
                                   AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= x.Spans)
@@ -5690,7 +5734,7 @@ OUTER APPLY (SELECT CASE WHEN mo.MonthStart IS NOT NULL AND x.Spans >= 2
                                      AND s.ValidFrom > mo.MonthStart AND s.ValidFrom <= dt.UnitEnd) END AS Spans) AS x) AS sp
 -- Частини поділеної комірки (для неподіленої — один порожній рядок OUTER APPLY: комірка цілою).
 OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric
-               FROM arc.CellPermitPart AS q
+               FROM rpt.fn_ArchivedParts() AS q
               WHERE sp.PartState = 1 AND q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
                 AND (q.SheetCopyId = ti.SheetCopyId OR (q.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
                 AND q.RowKey = r.RowKey AND q.ColumnDefId = cv.ColumnDefId AND q.PartNo <= sp.Spans) AS pp

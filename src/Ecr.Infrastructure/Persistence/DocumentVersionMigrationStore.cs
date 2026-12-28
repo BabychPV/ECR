@@ -3752,10 +3752,12 @@ public sealed partial class DocumentVersionMigrationStore(
         -- мапою). Частини місяця партиціоновані — лише періоди переносу (@periods, як екземпляри): у режимі «з місяця»
         -- частини періодів до X лишаються на старих Id разом зі своїми екземплярами. Сегменти й шапка не періодні — як
         -- HeaderSql, вони переїжджають і в режимі «з місяця» (та сама межа, що вже діє для шапки).
+        -- F308: the key of the parts may be the month of the column and no period of the project: they go with the period that keeps the number.
         DELETE p
         FROM   doc.CellPermitPart p
         JOIN   @docs d ON d.Id = p.DocumentId
-        WHERE  p.PeriodKey IN (SELECT PeriodKey FROM @periods)
+        CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
+        WHERE  h.PeriodKey IN (SELECT PeriodKey FROM @periods)
           AND  NOT EXISTS (SELECT 1 FROM @columnMap c WHERE c.o = p.ColumnDefId)
           AND  NOT EXISTS (SELECT 1 FROM @monthColumnMap mm WHERE mm.o = p.ColumnDefId AND mm.m = p.PeriodKey % 100);
 
@@ -3764,7 +3766,8 @@ public sealed partial class DocumentVersionMigrationStore(
         FROM   doc.CellPermitPart p
         JOIN   @docs d      ON d.Id = p.DocumentId
         JOIN   @columnMap c ON c.o = p.ColumnDefId
-        WHERE  p.PeriodKey IN (SELECT PeriodKey FROM @periods);
+        CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
+        WHERE  h.PeriodKey IN (SELECT PeriodKey FROM @periods);
 
         -- ✎ LAND-YEAR L3: частини місяця немісячної колонки — у місячну колонку свого місяця (як комірки).
         UPDATE p
@@ -3772,7 +3775,8 @@ public sealed partial class DocumentVersionMigrationStore(
         FROM   doc.CellPermitPart p
         JOIN   @docs d      ON d.Id = p.DocumentId
         JOIN   @monthColumnMap mm ON mm.o = p.ColumnDefId AND mm.m = p.PeriodKey % 100
-        WHERE  p.PeriodKey IN (SELECT PeriodKey FROM @periods);
+        CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
+        WHERE  h.PeriodKey IN (SELECT PeriodKey FROM @periods);
 
         DELETE g
         FROM   doc.PermitSegment g

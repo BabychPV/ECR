@@ -3497,6 +3497,9 @@ public interface IDocumentPeriodReopenStore
 комірка тримає суму частин. ✎ 2026-12-27 (F200, міграція `PP01CellPermitPartResult`): частина числа методики називає результат,
 який ділить (`MethodologyId`, `OutputCode`, `SubstanceEntryId`; у частин введених чисел і формул - `NULL`). Частина рахується, лише поки
 результат комірки той самий і частини дають його точно; звіт - `rpt.v_CalculationResultByPermit`. `Down` тримає такі частини в `doc.KeptResultPart`, наступний `Up` повертає їх.
+✎ 2026-12-28 (F308): `PeriodKey` частини - місяць її колонки (або місяць рядка, F05), а не завжди період проєкту. Період, рядок якого тримає число, дає
+`rpt.fn_PeriodOfParts`: перенос версії, видалення частин разом із числом і «Де використано» питають лише її. Частини заархівованого числа - `rpt.fn_ArchivedParts`
+(перенос року бере періоди проєктів, тож частини пізніших місяців кварталу чи року лишаються в `doc.CellPermitPart`).
 
 ```csharp
 public interface IPermitHistoryStore
