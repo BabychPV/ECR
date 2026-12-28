@@ -57,17 +57,18 @@ public sealed class DocumentIssueProcedurePriceTests(ITestOutputHelper output)
                 Price? answer = null;
                 foreach (var maker in new[] { 0, 1, Documents })
                 {
-                    await using var connection = new SqlConnection(own.ConnectionString);
-                    await connection.OpenAsync();
+                    await using var db = own.CreateContext();
+                    await db.Database.OpenConnectionAsync();
+                    var connection = (SqlConnection)db.Database.GetDbConnection();
                     await using (var forget = new SqlCommand($"EXEC sys.sp_recompile N'{DocumentIssueCounts.Procedure}'", connection))
                     {
                         await forget.ExecuteNonQueryAsync();
                     }
 
-                    _ = await MeasureAsync(connection, maker == 0 ? [long.MaxValue] : ids[..maker], exact, sources);
-                    var one = await MeasureAsync(connection, ids[^1..], exact, sources);
-                    var some = await MeasureAsync(connection, ids[..(Documents / 4)], exact, sources);
-                    var all = await MeasureAsync(connection, ids, exact, sources);
+                    _ = await MeasureAsync(db, maker == 0 ? [long.MaxValue] : ids[..maker], exact, sources);
+                    var one = await MeasureAsync(db, ids[^1..], exact, sources);
+                    var some = await MeasureAsync(db, ids[..(Documents / 4)], exact, sources);
+                    var all = await MeasureAsync(db, ids, exact, sources);
                     var line = $"exact {exact}, plan made for {maker}: one {one}; {Documents / 4} {some}; {Documents} {all}{await DearestAsync(connection)}";
                     output.WriteLine(line);
                     answer ??= all;
@@ -148,23 +149,21 @@ public sealed class DocumentIssueProcedurePriceTests(ITestOutputHelper output)
         return (f.Document.ProjectId, [.. documents.Select(d => d.Id)]);
     }
 
-    /// <summary>The second of two calls: the first may still make the plan.</summary>
-    private static async Task<Price> MeasureAsync(SqlConnection connection, List<long> ids, bool exact, string sources)
+    /// <summary>The smallest of three calls (<see cref="PagesOf"/>), all by the plan the maker left: the first may still make a part of it.</summary>
+    private static async Task<Price> MeasureAsync(DbContext db, List<long> ids, bool exact, string sources)
     {
+        var connection = (SqlConnection)db.Database.GetDbConnection();
         try
         {
-            _ = await CallAsync(connection, ids, exact, sources);
+            var (pages, (errors, warnings)) = await PagesOf.SmallestAsync(db, () => CallAsync(connection, ids, exact, sources), calls: 3);
+            return new Price(errors, warnings, pages, await CpuAsync(connection));
         }
         catch (SqlException e) when (e.Number == -2)
         {
             // The connection is closed with it: nothing more can be measured.
             Assert.Fail($"{ids.Count} documents, exact {exact}: no answer in two minutes");
+            throw;
         }
-
-        var before = await SessionAsync(connection);
-        var (errors, warnings) = await CallAsync(connection, ids, exact, sources);
-        var after = await SessionAsync(connection);
-        return new Price(errors, warnings, after.Pages - before.Pages, after.Cpu - before.Cpu);
     }
 
     private static async Task<(int Errors, int Warnings)> CallAsync(SqlConnection connection, List<long> ids, bool exact, string sources)
@@ -221,13 +220,13 @@ public sealed class DocumentIssueProcedurePriceTests(ITestOutputHelper output)
         return lines;
     }
 
-    private static async Task<(long Pages, long Cpu)> SessionAsync(SqlConnection connection)
+    /// <summary>Processor time of the last call, in milliseconds.</summary>
+    private static async Task<long> CpuAsync(SqlConnection connection)
     {
         await using var command = new SqlCommand(
-            "SELECT logical_reads, CAST(cpu_time AS bigint) FROM sys.dm_exec_sessions WHERE session_id = @@SPID", connection);
-        await using var reader = await command.ExecuteReaderAsync();
-        await reader.ReadAsync();
-        return (reader.GetInt64(0), reader.GetInt64(1));
+            "SELECT MAX(last_worker_time) / 1000 FROM sys.dm_exec_procedure_stats WHERE database_id = DB_ID() AND object_id = OBJECT_ID(@name)", connection);
+        command.Parameters.AddWithValue("@name", DocumentIssueCounts.Procedure);
+        return await command.ExecuteScalarAsync() is long cpu ? cpu : 0;
     }
 
     private sealed record Price(int Errors, int Warnings, long Pages, long Cpu);
