@@ -42,7 +42,7 @@ public sealed class DatabaseHealthCheck(
     internal const string RcsiScript = "Sql/06-rcsi.sql";
 
     /// <summary>F139: field with the state of <c>CE_FEEDBACK_FOR_EXPRESSIONS</c>; deployment switches it off.</summary>
-    internal const string ExpressionFeedbackField = "ceFeedbackForExpressions";
+    private const string ExpressionFeedbackField = "ceFeedbackForExpressions";
 
     /// <summary>Filegroups without which the physical model does not work.</summary>
     private static readonly string[] RequiredFilegroups =

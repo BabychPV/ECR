@@ -64,7 +64,7 @@ public sealed class DatabaseHealthRcsiLiveTests(SqlServerFixture sql)
         command.CommandText =
             "SELECT COUNT(*) FROM sys.database_scoped_configurations WHERE name = N'CE_FEEDBACK_FOR_EXPRESSIONS';";
         var known = (int)(await command.ExecuteScalarAsync())! == 1;
-        Assert.Equal(known, result.Data.TryGetValue(DatabaseHealthCheck.ExpressionFeedbackField, out var feedback));
+        Assert.Equal(known, result.Data.TryGetValue("ceFeedbackForExpressions", out var feedback));
         Assert.Equal(known ? false : null, (bool?)feedback);
 
         var limitations = Assert.IsAssignableFrom<IReadOnlyList<string>>(result.Data["limitations"]);
