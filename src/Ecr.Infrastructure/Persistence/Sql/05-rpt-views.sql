@@ -6147,7 +6147,7 @@ GO
 -- the same renames. Without renames the own codes only. For what is made of a view (17-rpt-datasets.sql), not for a report to ask.
 CREATE OR ALTER FUNCTION rpt.fn_ColumnsOfName (@TemplateCode nvarchar(100), @SheetCode nvarchar(100), @TableCode nvarchar(100))
 RETURNS @column TABLE (ProjectId int NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL, Name nvarchar(64) NOT NULL, IsOwn bit NOT NULL,
-                       PRIMARY KEY (ColumnDefId, Name, ProjectId))
+                       INDEX IX_ColumnsOfName UNIQUE CLUSTERED (ColumnDefId, Name, ProjectId))   -- its own name, see rpt.fn_HiddenRows
 AS
 BEGIN
     INSERT INTO @column (ProjectId, TableDefId, ColumnDefId, Name, IsOwn)
