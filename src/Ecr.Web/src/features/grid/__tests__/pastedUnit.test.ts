@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ColumnDto, UnitRef } from '@/api/types';
-import { differsInPrefix, pastedIdentifier } from '../pastedIdentifier';
+import { differsInPrefix } from '@/features/units/unitTexts';
+import { pastedIdentifier } from '../pastedIdentifier';
 
 const column = { dataType: 'Unit', lookupRegistryDefId: null } as unknown as ColumnDto;
 const read = (codes: readonly string[], text: string) =>

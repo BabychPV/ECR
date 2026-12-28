@@ -1,11 +1,10 @@
-import type { UnitRef } from '@/api/types';
-import { unitNames } from '@/features/units/unitChoice';
 import { DefaultLanguage, language } from '@/shared/i18n';
 
 /*
  * Names in the user's language — separate from `model.ts` (D-132, route budget of `PermitPage`): the header and Overview take
  * only them, while `model.ts` drags in paste parsing (`pasteRows` → `rc812/rowModel`), needed only by the table tab.
- * `model.ts` re-exports both functions — existing imports do not change.
+ * The names of units are in `unitLabels.ts`: the crumbs of the shell take this file, so what is imported here loads with every page.
+ * `model.ts` re-exports both — existing imports do not change.
  */
 
 /**
@@ -22,11 +21,4 @@ export function localName(names: Readonly<Record<string, string>>): string {
   const fallback = names[DefaultLanguage];
   if (fallback !== undefined && fallback !== '') return fallback;
   return Object.values(names).find((value) => value !== '') ?? '';
-}
-
-/** Unit labels by id (the name a unit has on every page). */
-export function unitLabels(units: readonly UnitRef[]): ReadonlyMap<number, string> {
-  const nameOf = unitNames(units);
-
-  return new Map(units.map((unit) => [unit.id, nameOf(unit)]));
 }

@@ -18,7 +18,6 @@ told|src/Ecr.Web/src/features/grid/GridNoticeBlocks.tsx|SaveErrorReasonsLimit|1|
 told|src/Ecr.Web/src/features/grid/NeedsInputList.tsx|ListLimit|1|a line with "..." follows
 told|src/Ecr.Web/src/features/grid/listEditorField.ts|MaxShownOptions|1|the last line names how many more there are
 bounded|src/Ecr.Web/src/features/grid/paging/pagedSource.ts|MaxWanted|1|pages of one screen; the largest screen needs fewer
-told|src/Ecr.Web/src/features/grid/pastedIdentifier.ts|MaxOptions|1|the texts offered instead of an unclear one end with "..."
 told|src/Ecr.Web/src/features/grid/requiredKept.ts|SaveErrorReasonsLimit|1|the number of all stands in the text, the names end with "..."
 told|src/Ecr.Web/src/features/grid/rowsLeftOut.ts|MaxNamed|1|the message says how many more rows there are
 told|src/Ecr.Web/src/features/import/SplitCells.tsx|LeftListLimit|1|the number of the others stands below
@@ -48,6 +47,7 @@ told|src/Ecr.Web/src/features/templates/TemplateConnections.tsx|LinesShown|3|the
 told|src/Ecr.Web/src/features/templates/tablePreviewModel.ts|MaxPreviewRows|1|the preview names the number of the rows left out
 told|src/Ecr.Web/src/features/workflow/SourceImpactModal.tsx|MAX_SHEET_BADGES|1|the number of the others stands after the sheets
 told|src/Ecr.Web/src/pages/admin/ViewsWithoutNames.tsx|Shown|1|the number of all stands above; a button shows the others
+told|src/Ecr.Web/src/shared/lists/textIndex.ts|MaxOptions|1|the texts offered instead of an unclear one end with "..."
 bounded|src/Ecr.Web/src/shared/ui/ComparedValue.tsx|LongFrom|1|a text, not a list; it ends with "..." and opens in full
 told|src/Ecr.Web/src/shared/ui/problemText.ts|MaxListed|1|the number of the others stands after the row keys, "(+3)"
 bounded|src/Ecr.Web/src/shared/ui/StatStrip/StatStrip.tsx|StatStripMaxItems|1|more figures than that are an error of the developer, refused in development

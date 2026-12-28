@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ComboboxItem } from '@mantine/core';
 import type { UnitRef } from '@/api/types';
-import { unitTextsOf } from '@/features/grid/pastedIdentifier';
+import { unitTextsOf } from '@/features/units/unitTexts';
 import { findUnit, unitChoices, unitNames } from '../unitChoice';
 
 const units = [

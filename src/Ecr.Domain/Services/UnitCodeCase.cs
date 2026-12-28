@@ -7,7 +7,7 @@ namespace Ecr.Domain.Services;
 /// Whether two unit codes that differ in case alone are different units by the rules of SI (<c>Mg</c> is a megagram, <c>mg</c> a milligram).
 /// </summary>
 /// <remarks>
-/// The twin of <c>differsInPrefix</c> in <c>features/grid/pastedIdentifier.ts</c>; both are tested on
+/// The twin of <c>differsInPrefix</c> in <c>features/units/unitTexts.ts</c>; both are tested on
 /// <c>tests/Ecr.TestKit/Fixtures/unit-code-case.json</c>. The database compares codes without case, so it finds the one for the other.
 /// </remarks>
 public static partial class UnitCodeCase

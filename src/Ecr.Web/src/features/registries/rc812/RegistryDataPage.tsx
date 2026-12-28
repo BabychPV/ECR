@@ -6,7 +6,7 @@ import { Link, useParams } from 'react-router-dom';
 import { EcrApiError } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import { isExternalRegistry, isGasCompositionRegistryCode } from '@/features/registries/externalRegistry';
-import { unitTextsOf } from '@/features/grid/pastedIdentifier';
+import { unitTextsOf } from '@/features/units/unitTexts';
 import { useSaveWithReaders } from '@/features/registries/readers/useSaveWithReaders';
 import { useSystemRegistryCodes } from '@/features/registries/systemRegistryCodes';
 import { RegistryExportButton } from '@/features/registries/export/RegistryExportButton';
