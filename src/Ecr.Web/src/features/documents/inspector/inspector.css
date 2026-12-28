@@ -108,6 +108,15 @@
   text-overflow: ellipsis;
 }
 
+/* The address of the cell is read, not guessed: a long column name goes on in the next line. */
+.ecr-insp-head .ecr-insp-chip[data-inspector-address] {
+  height: auto;
+  min-height: 20px;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /*
  * ✎ fx-live-b70-meds AC-2 (1366 px): чип періоду («Year 2026») не стискається — стискається лише чип адреси комірки
  * (ellipsis, повна адреса в `title`); без цього адреса обрізала період («Year 20»).
