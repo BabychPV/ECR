@@ -231,7 +231,7 @@ public sealed class SourceEmptyMonths(
                                                   WHERE own.Status = N'Current' AND own.ProjectId = d.ProjectId AND own.PeriodKey = a.P
                                                     AND own.DocumentId = a.D)) AS run
                  INNER LOOP JOIN calc.CalculationResult AS x
-                       WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                       WITH (FORCESEEK (IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)))
                        ON x.PeriodKey = a.P AND x.DocumentId = a.D AND x.CalculationRunId = run.Id
                  WHERE x.TableInstanceId IS NOT NULL AND x.SourceRowKey IS NOT NULL
                 """)

@@ -2168,7 +2168,7 @@ public interface ICalculationYearReader
 > `IX_CalculationResult_DocRun` не має `Kind` і `TableInstanceId` у ключі — сторінка таблиці читає всі числа документа
 > (агрегат ~40 мс, значення ~250 мс на 240 тис. чисел). Обидва — кандидати на індекс за окремим рішенням (міграція).~~
 > ✎ 2026-11-12, CRY01 (індекси дозволені рішенням людини 28.10 «перф — індекси дозволені»): ключ
-> `IX_CalculationResult_DocRun` — `(PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId)`
+> `IX_CalculationResult_DocRun` — `(DocumentId, PeriodKey, CalculationRunId, Kind, TableInstanceId)` (✎ 2026-12-28: до того першим був `PeriodKey`)
 > (`07-partition-tables.sql`); числа сторінки — LOOP-пошук від пар (період, прогін) до екземплярів сторінки (синтетика:
 > 3 671 → 768 читань). Ключі й числа — сирим SQL з переліками-літералами: параметризовані `IN (@p…)` EF давали пошук
 > лише за `PeriodKey` по всіх партиціях із `DocumentId` залишковим фільтром. Рядки комірок формул і підписів —

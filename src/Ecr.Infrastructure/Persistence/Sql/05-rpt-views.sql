@@ -229,7 +229,8 @@ SELECT g.DocumentId, g.SheetDefId, MAX(m.Names) AS Names
 GO
 
 -- The same for one sheet of one document, by the key, for a view that asks beside each of its rows: left to choose, the server read the sheets of all
--- documents for each row. No row: the document has not renamed the sheet.
+-- documents for each row. No row: the document has not renamed the sheet. A renamed one has its names put together for each row, about 35 rows of JSON read:
+-- as a table filled once per query a report of one document paid for the renamed sheets of all others (15 % more with 20,000 of them).
 CREATE OR ALTER FUNCTION rpt.fn_OwnSheetName (@DocumentId bigint, @SheetDefId int)
 RETURNS TABLE
 AS
@@ -612,6 +613,7 @@ GO
 -- F60: the columns of a table, not of one month, that another published version of the template does not have, earlier or later: a document can be approved on that
 -- one and moved to this one, whatever the order of the two. Only these can be missing in an approval, so only for them a table view asks; which approval leaves one
 -- out, only wf.ApprovedLateColumn says. A template with one version has none, and its views stay as they were.
+-- The other versions are read once and counted per code, not searched for each column: with 27 versions that search was half of the time of the generation.
 CREATE OR ALTER FUNCTION rpt.fn_ColumnsAddedLater (@TableDefId int)
 RETURNS TABLE
 AS
@@ -621,13 +623,18 @@ SELECT cd.Id AS ColumnDefId, cd.Code
   JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
   JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.WorkflowMode <> 1
   JOIN cfg.ColumnDef AS cd ON cd.TableDefId = td.Id AND cd.IsDeleted = 0 AND cd.IsMonthColumn = 0
- WHERE td.Id = @TableDefId
-   AND EXISTS (SELECT 1 FROM cfg.TemplateVersion AS e
-                WHERE e.TemplateId = tv.TemplateId AND e.Id <> tv.Id AND e.Status IN (1, 2)
-                  AND NOT EXISTS (SELECT 1 FROM cfg.SheetDef AS es
-                                    JOIN cfg.TableDef AS et ON et.SheetDefId = es.Id AND et.Code = td.Code AND et.IsDeleted = 0
-                                    JOIN cfg.ColumnDef AS ec ON ec.TableDefId = et.Id AND ec.Code = cd.Code AND ec.IsDeleted = 0
-                                   WHERE es.TemplateVersionId = e.Id AND es.Code = sd.Code AND es.IsDeleted = 0));
+  CROSS APPLY (SELECT COUNT(*) AS N FROM cfg.TemplateVersion AS e WHERE e.TemplateId = tv.TemplateId AND e.Id <> tv.Id AND e.Status IN (1, 2)) AS o
+  LEFT JOIN (SELECT me.Id AS TableDefId, ec.Code, COUNT(DISTINCT e.Id) AS N
+               FROM cfg.TableDef AS me
+               JOIN cfg.SheetDef AS ms ON ms.Id = me.SheetDefId
+               JOIN cfg.TemplateVersion AS mv ON mv.Id = ms.TemplateVersionId
+               JOIN cfg.TemplateVersion AS e ON e.TemplateId = mv.TemplateId AND e.Id <> mv.Id AND e.Status IN (1, 2)
+               JOIN cfg.SheetDef AS es ON es.TemplateVersionId = e.Id AND es.Code = ms.Code AND es.IsDeleted = 0
+               JOIN cfg.TableDef AS et ON et.SheetDefId = es.Id AND et.Code = me.Code AND et.IsDeleted = 0
+               JOIN cfg.ColumnDef AS ec ON ec.TableDefId = et.Id AND ec.IsDeleted = 0
+              WHERE me.Id = @TableDefId
+              GROUP BY me.Id, ec.Code) AS h ON h.TableDefId = td.Id AND h.Code = cd.Code
+ WHERE td.Id = @TableDefId AND COALESCE(h.N, 0) < o.N;
 GO
 
 -- F60: the other published versions of the template with a column, not of one month, that this version does not have.
@@ -2463,6 +2470,8 @@ LEFT HASH JOIN (SELECT k.ProjectId, k.DocumentId, k.Yr, k.SourceRowKey' + @orvEx
                          GROUP BY q.ProjectId, q.DocumentId, q.Yr, q.SourceRowKey' + @orvTail + N') AS k' + @orvEnd + N') AS orv
        ON ' + @owner + N' AND orv.ProjectId = d.ProjectId AND orv.DocumentId = ti.DocumentId AND orv.Yr = ti.PeriodKey / 100 AND orv.SourceRowKey = r.RowKey';
 
+        -- The versions of the methodologies are asked for once per table instance. A search for each binding cost two pages: 40 an instance with twenty
+        -- columns, a quarter of the whole report. With ten columns or more their index, a few pages, is read once instead.
         IF @rvIds <> N'' AND @rvPred = 0 AND @n + @extra + 7 <= 250
         BEGIN
             SET @rowApply = N'
@@ -2485,7 +2494,8 @@ CROSS APPLY (SELECT r0.Id, r0.RowKey, r0.Ordinal, r0.PeriodKey' + @rvExprs + N'
                                           INNER LOOP JOIN {CR} AS cr ON cr.PeriodKey = ti.PeriodKey AND cr.DocumentId = d.Id AND cr.CalculationRunId = ru.Id
                                           INNER HASH JOIN (SELECT bb.Id, bb.ColumnDefId, bb.OutputCode, mv.Id AS MvId
                                                              FROM {BND} AS bb
-                                                             JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = bb.MethodologyId
+                                                             ' + CASE WHEN (SELECT COUNT(*) FROM @acc AS a WHERE a.RvIds <> N'') >= 10 THEN N'INNER HASH ' ELSE N'' END
+                + N'JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = bb.MethodologyId
                                                             WHERE bb.IsActive = 1 AND bb.SetId = ' + @held + N'{BPKbb} AND bb.TableDefId = ' + CAST(@id AS nvarchar(10)) + N' AND bb.ColumnDefId IN (' + STUFF(@rvIds, 1, 2, N'') + N')
                                                               AND REPLACE(bb.MatchJson, CHAR(32), N'''') = N''{}'') AS b
                                                ON b.MvId = cr.MethodologyVersionId AND b.OutputCode = cr.OutputCode
@@ -4051,6 +4061,7 @@ OUTER APPLY (' + @scHead + N'SELECT ' + STUFF(@scAggS, 1, 2, N'') + N' FROM doc.
         -- (CalculatedCellOverlay: b.TableDefId == table.TableDefId) and the row's _vN view do. Bindings of every version of the
         -- group joined the same results once per version (Land T3_00, 9 versions: 88 032 results -> 704 256 rows, rv 4,5 s
         -- CPU of 8 s) and let a binding of another version fill a row its own version does not bind.
+        -- The versions of the methodologies: read once from ten columns on, as in rpt.usp_GenerateTemplateViews.
         IF @rvIds <> N'' AND @rvPred = 0
         BEGIN
             SET @rowApply = N'
@@ -4073,7 +4084,8 @@ CROSS APPLY (SELECT r0.Id, r0.RowKey, r0.Ordinal, r0.PeriodKey' + @rvExprs + N'
                                           INNER LOOP JOIN {CR} AS cr ON cr.PeriodKey = ti.PeriodKey AND cr.DocumentId = d.Id AND cr.CalculationRunId = ru.Id
                                           INNER HASH JOIN (SELECT bb.Id, bb.ColumnDefId, bb.OutputCode, mv.Id AS MvId
                                                              FROM {BND} AS bb
-                                                             JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = bb.MethodologyId
+                                                             ' + CASE WHEN (SELECT COUNT(*) FROM @acc AS a WHERE a.RvIds <> N'') >= 10 THEN N'INNER HASH ' ELSE N'' END
+                + N'JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = bb.MethodologyId
                                                             WHERE bb.IsActive = 1 AND bb.SetId = ' + @held + N'{BPKbb} AND bb.TableDefId = ti.TableDefId AND bb.ColumnDefId IN (' + STUFF(@rvIds, 1, 2, N'') + N')
                                                               AND REPLACE(bb.MatchJson, CHAR(32), N'''') = N''{}'') AS b
                                                ON b.MvId = cr.MethodologyVersionId AND b.OutputCode = cr.OutputCode
@@ -4857,13 +4869,22 @@ GO
 -- F222: the table under which the permit changes of a document lie now. They belong to the document and not to a month: when a template is moved from a month
 -- on, the changes go to the new version for all months, and the earlier months stay on the version they were filled with. The same sheet and table
 -- by code; where a move gave the permit column or its table another code: rpt.fn_PermitColumnNow. NULL - the version of today has no such table.
-CREATE OR ALTER FUNCTION rpt.fn_TableNow (@NowVersionId int, @VersionId int, @TableDefId int, @SheetCode nvarchar(64), @TableCode nvarchar(64))
+-- TOP (1): the codes are unique, but across the two tables the server does not see it and counted the rows to be sure.
+-- @ResultId: a view that asks beside each of its results gives the result (rpt.v_CalculationResult says why), others any number but 0.
+CREATE OR ALTER FUNCTION rpt.fn_TableNowOfResult (
+    @NowVersionId int, @VersionId int, @TableDefId int, @SheetCode nvarchar(64), @TableCode nvarchar(64), @ResultId bigint)
 RETURNS TABLE
 AS
 RETURN
 SELECT CASE WHEN @NowVersionId = @VersionId THEN @TableDefId
-            ELSE (SELECT t.Id FROM cfg.SheetDef AS s JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id AND t.Code = @TableCode
-                   WHERE s.TemplateVersionId = @NowVersionId AND s.Code = @SheetCode) END AS TableDefId;
+            ELSE (SELECT TOP (1) t.Id FROM cfg.SheetDef AS s JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id AND t.Code = @TableCode
+                   WHERE s.TemplateVersionId = @NowVersionId AND s.Code = @SheetCode AND @ResultId <> 0) END AS TableDefId;
+GO
+CREATE OR ALTER FUNCTION rpt.fn_TableNow (@NowVersionId int, @VersionId int, @TableDefId int, @SheetCode nvarchar(64), @TableCode nvarchar(64))
+RETURNS TABLE
+AS
+RETURN
+SELECT n.TableDefId FROM rpt.fn_TableNowOfResult(@NowVersionId, @VersionId, @TableDefId, @SheetCode, @TableCode, 1) AS n;
 GO
 
 -- F10, B12: a move that gives a permit column or its table another code takes the permit changes along to the new code, for all months. So a month on an
@@ -5288,8 +5309,8 @@ OUTER APPLY (SELECT MIN(own.PeriodKey) AS MonthKey
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
 -- The same permit in the archive, looked for by the keys of 12-archive-tables.sql: the row's own month, then the months of the year from the last one back
 -- until one has a permit. A report costs what it shows, not what the archive holds. Worked out for the whole archive at once (F249), it grew with every
--- archived year, and a report of a list of documents worked it out anew for each shown row (E09). The keys are named: asked with a list of documents,
--- SQL Server 2019 read all rows of the archive once instead, 21,702 for a hundred shown.
+-- archived year, and a report of a list of documents worked it out anew for each shown row (E09). The keys are named (FORCESEEK): left to choose, the server
+-- read 21,700 rows of the archive for a hundred shown and for a thousand alike when a list of documents was asked for.
 OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
                FROM arc.CellValue AS oc WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
               WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL
@@ -5618,8 +5639,8 @@ OUTER APPLY (SELECT MIN(own.PeriodKey) AS MonthKey
 -- Базовий дозвіл: комірка дозволу того самого рядка, інакше рядка з тим самим RowKey в іншому екземплярі року (Q-17).
 -- The same permit in the archive, looked for by the keys of 12-archive-tables.sql: the row's own month, then the months of the year from the last one back
 -- until one has a permit. A report costs what it shows, not what the archive holds. Worked out for the whole archive at once (F249), it grew with every
--- archived year, and a report of a list of documents worked it out anew for each shown row (E09). The keys are named: asked with a list of documents,
--- SQL Server 2019 read all rows of the archive once instead, 21,702 for a hundred shown.
+-- archived year, and a report of a list of documents worked it out anew for each shown row (E09). The keys are named (FORCESEEK): left to choose, the server
+-- read 21,700 rows of the archive for a hundred shown and for a thousand alike when a list of documents was asked for.
 OUTER APPLY (SELECT TOP (1) oc.ValueRegistryEntryId
                FROM arc.CellValue AS oc WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
               WHERE oc.PeriodKey = r.PeriodKey AND oc.TableRowId = r.Id AND oc.ColumnDefId = rp.ColumnDefId AND oc.IsEmpty = 0 AND oc.ValueRegistryEntryId IS NOT NULL
@@ -6070,10 +6091,10 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
        sd.Code AS SheetCode, nm.SheetNames AS SheetNameL10n,
        td.Code AS TableCode, nm.TableNames AS TableNameL10n,
        CASE WHEN td.Id IS NOT NULL THEN CAST(ISNULL((SELECT x.CopyOrdinal FROM doc.DocumentSheet AS x WITH (FORCESEEK)
-                                                      WHERE x.Id = COALESCE(ti.SheetCopyId, ta.SheetCopyId)), 1) AS smallint) END AS SheetCopyOrdinal,
+                                                      WHERE x.Id = COALESCE(ti.SheetCopyId, ta.SheetCopyId) AND cr.Id <> 0), 1) AS smallint) END AS SheetCopyOrdinal,
        CASE WHEN td.Id IS NOT NULL THEN CAST(COALESCE(a.Status, 0) AS tinyint) END AS Status,
        nm.RowNames AS RowNameL10n,
-       sub.Code AS SubstanceCode, nm.SubstanceNames AS SubstanceNameL10n,
+       nm.SubstanceCode, nm.SubstanceNames AS SubstanceNameL10n,
        CAST(ISNULL((SELECT TOP (1) 1 FROM rpt.fn_ArchivedMonths() AS am WHERE am.ProjectId = run.ProjectId AND am.PeriodKey = cr.PeriodKey AND cr.Id <> 0), 0)
             AS bit) AS IsArchived,
        tv.WorkflowMode AS _WorkflowMode,   -- 1: a template without approval, its Status stays 0 (as in rpt.v_DocumentCells)
@@ -6088,36 +6109,42 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
   JOIN calc.MethodologyVersion AS mv  ON mv.Id = cr.MethodologyVersionId
   JOIN calc.Methodology        AS m   ON m.Id = mv.MethodologyId
   JOIN uom.Unit                AS u   ON u.Id = cr.UnitId
-  LEFT JOIN doc.TableInstance  AS ti  ON ti.PeriodKey = cr.PeriodKey AND ti.Id = cr.TableInstanceId
+  -- The place of a result is looked for by key, a step at a time (cr.Id <> 0: see the names below). Joined, the server could read the instances and the
+  -- tables of all documents for a report of one.
+ OUTER APPLY (SELECT TOP (1) x.TableDefId, x.SheetCopyId FROM doc.TableInstance AS x WITH (FORCESEEK (1 (PeriodKey, Id)))
+               WHERE x.PeriodKey = cr.PeriodKey AND x.Id = cr.TableInstanceId AND cr.Id <> 0) AS ti
   -- The same instance in the archive; a month under way between the two stands in both, with the same table and copy.
   LEFT JOIN (SELECT x.PeriodKey, x.Id, MAX(x.TableDefId) AS TableDefId, MAX(x.SheetCopyId) AS SheetCopyId
                FROM arc.TableInstance AS x GROUP BY x.PeriodKey, x.Id) AS ta ON ta.PeriodKey = cr.PeriodKey AND ta.Id = cr.TableInstanceId
-  LEFT JOIN cfg.TableDef       AS td  ON td.Id = COALESCE(ti.TableDefId, ta.TableDefId)
-  LEFT JOIN cfg.SheetDef       AS sd  ON sd.Id = td.SheetDefId
-  LEFT JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
+ OUTER APPLY (SELECT TOP (1) x.Id, x.Code, x.SheetDefId, x.LayoutKind FROM cfg.TableDef AS x WITH (FORCESEEK)
+               WHERE x.Id = COALESCE(ti.TableDefId, ta.TableDefId) AND cr.Id <> 0) AS td
+ OUTER APPLY (SELECT TOP (1) x.Code, x.TemplateVersionId FROM cfg.SheetDef AS x WITH (FORCESEEK) WHERE x.Id = td.SheetDefId AND cr.Id <> 0) AS sd
+ OUTER APPLY (SELECT TOP (1) x.Id, x.WorkflowMode, x.Layout FROM cfg.TemplateVersion AS x WITH (FORCESEEK) WHERE x.Id = sd.TemplateVersionId AND cr.Id <> 0) AS tv
   LEFT JOIN (SELECT s.DocumentId, s.SheetDefId, s.PeriodKey, ISNULL(s.SheetCopyId, 0) AS SheetCopyKey, MAX(s.Status) AS Status
                FROM wf.ApprovalState AS s GROUP BY s.DocumentId, s.SheetDefId, s.PeriodKey, ISNULL(s.SheetCopyId, 0)) AS a
          ON a.DocumentId = cr.DocumentId AND a.SheetDefId = td.SheetDefId AND a.PeriodKey = cr.PeriodKey
         AND a.SheetCopyKey = COALESCE(ti.SheetCopyId, ta.SheetCopyId, 0)
-  LEFT JOIN dic.RegistryEntry  AS sub ON sub.Id = cr.SubstanceEntryId
   -- F171: a calculated number is not divided, it belongs whole to the permit of the last day.
   LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = pr.Id AND pt.TemplateId = d.TemplateId
- OUTER APPLY rpt.fn_TableNow(COALESCE(pt.CurrentTemplateVersionId, pr.TemplateVersionId), tv.Id, td.Id, sd.Code, td.Code) AS nt
+ OUTER APPLY rpt.fn_TableNowOfResult(COALESCE(pt.CurrentTemplateVersionId, pr.TemplateVersionId), tv.Id, td.Id, sd.Code, td.Code, cr.Id) AS nt
  OUTER APPLY rpt.fn_PermitOfRow(run.ProjectId, cr.DocumentId, td.Id, COALESCE(ti.SheetCopyId, ta.SheetCopyId), cr.TableInstanceId, cr.SourceRowKey, cr.PeriodKey, nt.TableDefId,
                                 CASE WHEN tv.Layout = 1 THEN td.LayoutKind END, pr.PeriodKind) AS pw
   -- The rows in the archive, looked for by the keys of 12-archive-tables.sql as in rpt.v_DocumentNumbersByPermit: the month itself, then the months of the
   -- year from the last one back until one has a permit. Worked out for the whole archive, a report reserved memory for all of it.
  OUTER APPLY (SELECT TOP (1) c.ValueRegistryEntryId
-                FROM arc.TableRow AS w
-                JOIN arc.CellValue AS c ON c.PeriodKey = w.PeriodKey AND c.TableRowId = w.Id AND c.ColumnDefId = pw.ColumnDefId AND c.IsEmpty = 0
+                FROM arc.TableRow AS w WITH (FORCESEEK (IX_arc_TableRow_Instance (PeriodKey, TableInstanceId, RowKey)))
+                JOIN arc.CellValue AS c WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
+                  ON c.PeriodKey = w.PeriodKey AND c.TableRowId = w.Id AND c.ColumnDefId = pw.ColumnDefId AND c.IsEmpty = 0
                                        AND c.ValueRegistryEntryId IS NOT NULL
                WHERE pw.PermitId IS NULL AND w.PeriodKey = cr.PeriodKey AND w.TableInstanceId = cr.TableInstanceId AND w.RowKey = cr.SourceRowKey AND w.IsDeleted = 0
                  AND ISNULL(pw.OwnerMonth, cr.PeriodKey) = cr.PeriodKey
                ORDER BY c.ValueRegistryEntryId DESC) AS bo
  OUTER APPLY (SELECT TOP (1) i.PeriodKey * CAST(4294967296 AS bigint) + c.ValueRegistryEntryId AS MonthAndPermit
-                FROM arc.TableInstance AS i
-                JOIN arc.TableRow AS w ON w.PeriodKey = i.PeriodKey AND w.TableInstanceId = i.Id AND w.RowKey = cr.SourceRowKey AND w.IsDeleted = 0
-                JOIN arc.CellValue AS c ON c.PeriodKey = w.PeriodKey AND c.TableRowId = w.Id AND c.ColumnDefId = pw.ColumnDefId AND c.IsEmpty = 0
+                FROM arc.TableInstance AS i WITH (FORCESEEK (IX_arc_TableInstance_Document (DocumentId, TableDefId)))
+                JOIN arc.TableRow AS w WITH (FORCESEEK (IX_arc_TableRow_Instance (PeriodKey, TableInstanceId, RowKey)))
+                  ON w.PeriodKey = i.PeriodKey AND w.TableInstanceId = i.Id AND w.RowKey = cr.SourceRowKey AND w.IsDeleted = 0
+                JOIN arc.CellValue AS c WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
+                  ON c.PeriodKey = w.PeriodKey AND c.TableRowId = w.Id AND c.ColumnDefId = pw.ColumnDefId AND c.IsEmpty = 0
                                        AND c.ValueRegistryEntryId IS NOT NULL
                WHERE pw.PermitId IS NULL AND bo.ValueRegistryEntryId IS NULL AND i.DocumentId = cr.DocumentId AND i.TableDefId = td.Id
                  AND EXISTS (SELECT i.SheetCopyId INTERSECT SELECT COALESCE(ti.SheetCopyId, ta.SheetCopyId))
@@ -6132,11 +6159,16 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
   -- Joined, they went through every sort and hash on the way, and the server reserved memory for the longest
   -- name each of them may have: 1.5 GB for a report of a thousand results that used 5 MB. A sort alone, to have equal keys side by side for a lookup,
   -- asked for 150 MB, however few rows it held; a lookup that also asks for the result (cr.Id <> 0, always true) is of no two rows, and no sort is made.
+  -- Two lookups ask for it because of that: the sheet copy and the table of today. For each of them the server sorted all results in batch mode, 36 columns
+  -- wide: 130 and 160 MB for a thousand rows, 356 MB for a year of one document beside a hundred thousand results. The names below do not ask: a report of
+  -- one document makes no sort for them, and a name found once is kept for the next result with the same key. Asked with the result, each was looked for
+  -- again: 35 to 50 % more time. A report of all documents still sorts its rows for them: 40,000 expected rows, 659 MB, with 5,600 results 20 MB.
  OUTER APPLY (SELECT TOP (1) ISNULL((SELECT own.Names FROM rpt.fn_OwnSheetName(cr.DocumentId, td.SheetDefId) AS own),
                                     (SELECT x.NameL10n FROM cfg.SheetDef AS x WITH (FORCESEEK) WHERE x.Id = td.SheetDefId)) AS SheetNames,   -- not COALESCE: it looks twice
                      (SELECT x.NameL10n FROM cfg.TableDef AS x WITH (FORCESEEK) WHERE x.Id = td.Id) AS TableNames,
                      (SELECT x.LabelL10n FROM cfg.RowDef AS x WITH (FORCESEEK (UQ_RowDef (TableDefId, RowKey))) WHERE x.TableDefId = td.Id AND x.RowKey = cr.SourceRowKey) AS RowNames,
                      (SELECT x.DisplayL10n FROM dic.RegistryEntry AS x WITH (FORCESEEK) WHERE x.Id = cr.SubstanceEntryId) AS SubstanceNames,
+                     (SELECT x.Code FROM dic.RegistryEntry AS x WITH (FORCESEEK) WHERE x.Id = cr.SubstanceEntryId) AS SubstanceCode,
                      (SELECT x.Code FROM dic.RegistryEntry AS x WITH (FORCESEEK) WHERE x.Id = pm.PermitId) AS PermitCode) AS nm
  -- R4: a row hidden in an approved month is no part of it, and neither are its numbers; shown again, it has them back.
  WHERE NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h

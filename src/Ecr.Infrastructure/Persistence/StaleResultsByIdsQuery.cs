@@ -70,7 +70,7 @@ internal static class StaleResultsByIdsQuery
     public const int MaxIds = 500;
 
     /// <summary>
-    /// Пошук по префіксу (PeriodKey, DocumentId, CalculationRunId) <c>IX_CalculationResult_DocRun</c> (<c>07-partition-tables.sql</c>).
+    /// Пошук по префіксу (DocumentId, PeriodKey, CalculationRunId) <c>IX_CalculationResult_DocRun</c> (<c>07-partition-tables.sql</c>).
     /// </summary>
     /// <remarks>
     /// ⛔ Без підказки план залежить від оцінок: на тестовій базі зі свіжими 40 тис. рядків (оцінка 1,3 рядка на версію)

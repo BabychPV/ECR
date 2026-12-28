@@ -132,6 +132,11 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
     /// by a key costs, by the depth of the index of the parts at most, and nothing else; gathered for the whole database, a thousand divided cells cost
     /// thousands of pages for a single result. All pages of the session are counted, those inside functions too: a plan does not show them.
     /// </summary>
+    /// <remarks>
+    /// Measured on 2025: a result makes one search in the parts. It goes to every month of the year, but only the month that has parts costs pages, one for
+    /// each level of the index: 2 with 1,000 divided cells, 3 with 10,000. Whole pages of a result are compared: two runs of a thousand results differ by
+    /// about ten pages of 85,000 with nothing changed. What grows once for the whole report is seen with one result, where each page counts.
+    /// </remarks>
     [Theory]
     [Trait("Requirement", "F200")]
     [InlineData("ONE", 1, true)]
@@ -145,17 +150,18 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
         try
         {
             var pages = new Dictionary<int, long>();
+            var limits = new Dictionary<int, int>();
             foreach (var cells in new[] { 0, 1000, 10000 })
             {
                 await world.DivideInAnotherProjectAsync(cells);
                 await world.ExpectAsync(expectsFewCells);
                 pages[cells] = await world.SessionPagesAsync(report);
+                limits[cells] = PartSearches * int.Parse((await world.ScalarAsync(PartsDepth))!, CultureInfo.InvariantCulture);
             }
 
-            var limit = results * int.Parse((await world.ScalarAsync(PartsDepth))!, CultureInfo.InvariantCulture);
             Assert.True(
-                pages[0] > 0 && pages[1000] - pages[0] <= limit && pages[10000] - pages[0] <= limit,
-                $"{document}: {string.Join(", ", pages.Select(p => $"{p.Key} divided cells elsewhere - {p.Value} pages"))}; the limit of the difference is {limit}");
+                pages[0] > 0 && pages.All(p => (p.Value - pages[0]) / results <= limits[p.Key]),
+                $"{document}: {string.Join(", ", pages.Select(p => $"{p.Key} divided cells elsewhere - {p.Value} pages, the limit is {limits[p.Key]} more for each result"))}");
         }
         finally
         {
@@ -178,8 +184,15 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
         Assert.True(await world.ArchivedRowsAsync(ArchivedResults("JUNE250")) > 0, "The steps that read the archive were not found in the plan.");
     }
 
-    private const string PartsDepth =
-        "SELECT MAX(index_depth) FROM sys.dm_db_index_physical_stats(DB_ID(), OBJECT_ID(N'doc.CellPermitPart'), NULL, NULL, 'LIMITED')";
+    /// <summary>The searches of one undivided result in doc.CellPermitPart.</summary>
+    private const int PartSearches = 1;
+
+    /// <summary>The levels of the index a result searches: the pages of one search, as the index stands now.</summary>
+    private const string PartsDepth = """
+        SELECT MAX(s.index_depth) FROM sys.indexes AS i
+         CROSS APPLY sys.dm_db_index_physical_stats(DB_ID(), i.object_id, i.index_id, NULL, 'LIMITED') AS s
+         WHERE i.object_id = OBJECT_ID(N'doc.CellPermitPart') AND i.name = N'IX_CellPermitPart_Result'
+        """;
 
     private Task<string?> ArchivedCountsAsync(string document)
         => world.ScalarAsync($"SELECT CONCAT(COUNT(*), N'|', COUNT(PermitId), N'|', SUM(CAST(IsArchived AS int))) FROM rpt.v_CalculationResult WHERE DocumentKey = N'{document}' AND PeriodKey = 202401");
@@ -267,15 +280,25 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
              CROSS JOIN (VALUES (1, '2026-01-01', '2026-01-09'), (2, '2026-01-10', '2026-01-31')) AS x (PartNo, DayFrom, DayTo);
             """);
 
-    /// <summary>All pages the second run of a query reads: the first one makes the plan. What a function reads inside is counted as well.</summary>
+    /// <summary>
+    /// All pages a run of a query reads, the lowest of three after the one that makes the plan. What a function reads inside is counted as well. One run alone
+    /// is no measure: the session now and then reads pages that are not of the report (1,377 once, 329 in each run after it), and what the report reads is
+    /// in all of them.
+    /// </summary>
     internal async Task<long> SessionPagesAsync(string query)
     {
         await using var connection = new SqlConnection(_database!.ConnectionString);
         await connection.OpenAsync();
         await RunAsync();
-        var before = await ReadAsync();
-        await RunAsync();
-        return await ReadAsync() - before;
+        var lowest = long.MaxValue;
+        for (var run = 0; run < 3; run++)
+        {
+            var before = await ReadAsync();
+            await RunAsync();
+            lowest = Math.Min(lowest, await ReadAsync() - before);
+        }
+
+        return lowest;
 
         async Task<long> ReadAsync()
         {

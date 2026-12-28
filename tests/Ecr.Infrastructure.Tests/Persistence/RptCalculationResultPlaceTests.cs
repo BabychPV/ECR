@@ -12,6 +12,7 @@ using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
 
@@ -27,7 +28,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait("Requirement", "F169")]
-public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
+public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const int LivePeriod = 202601;
 
@@ -205,9 +206,14 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
     /// What is measured is the rows the server reads, not the pages: a name looked up by reading every row of the table grows with the square, while
     /// its pages (few, or read once and kept) and the time of a small report still look like a straight line. One document is not independent of its neighbours: with the new columns the
     /// server may read all rows of doc.DocumentSheet and pages of other documents' table instances; that part does not depend on the results asked for.
+    /// <para>A sheet the document renamed costs more: its names are put together for each result, because a table of them made once would hold the sheets of
+    /// all documents. With three languages that is 35 rows: 12 read from the JSON of the document and of the template, 9 of them kept by the filters, 6 joined
+    /// and put in order, and 8 of the lookups of the two names and their joins.</para>
     /// </remarks>
-    [Fact]
-    public async Task The_price_grows_in_a_straight_line_and_the_earlier_columns_do_not_pay()
+    [Theory]
+    [InlineData(false, 100)]
+    [InlineData(true, 100 + 35)]
+    public async Task The_price_grows_in_a_straight_line_and_the_earlier_columns_do_not_pay(bool renamed, int limit)
     {
         const string earlier = "ResultId, ProjectId, ProjectCode, DocumentId, DocumentKey, PeriodKey, MethodologyId, MethodologyCode, MethodologyVersionId, "
             + "MethodologyVersion, OutputCode, SourceRowKey, SubstanceEntryId, Value, UnitId, UnitCode, Kind, KindName, CalculationRunId, RunFinishedAt";
@@ -221,6 +227,10 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
         {
             var doc = await FirstAsync(LivePeriod);
             await GrowAsync(doc, rows);
+            if (!renamed)
+            {
+                await ExecuteAsync($"UPDATE doc.DocumentSheet SET NameOverrideL10n = NULL WHERE DocumentId = {doc.DocumentId}");
+            }
 
             var (tables, _) = await CostAsync(earlier, doc.DocumentId, rows);
             Assert.Contains("CalculationResult", tables);
@@ -233,8 +243,9 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
             {
                 // A row key wrapped in a function inside the join is not caught here: the server answers it with a hash or merge join.
                 var less = smaller.Values.Sum();
+                output.WriteLine($"{size} -> {rows} results, renamed {renamed}: {(read - less) / (rows - size)} rows read for each added result; the limit is {limit}");
                 Assert.True(
-                    read - less <= 100L * (rows - size),
+                    read - less <= (long)limit * (rows - size),
                     $"{size} results: {less} rows read, {rows} results: {read}. {Grown(smaller, steps, rows - size)}{Environment.NewLine}Read most for {size}: {Most(smaller)}");
             }
 
@@ -288,6 +299,124 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
                 DELETE FROM doc.DocumentSheet WHERE DocumentId = {other.DocumentId} AND CopyOfId IS NOT NULL;
                 DELETE FROM doc.DocumentSheet WHERE DocumentId = {other.DocumentId};
                 """);
+        }
+    }
+
+    /// <summary>
+    /// A report of one document does not pay for the sheets other documents have renamed, whichever way the document is asked for. The pages of the session
+    /// are counted: what a function reads to fill a table of its own is in them, and in no plan.
+    /// </summary>
+    [Fact]
+    public async Task The_price_does_not_grow_with_the_sheets_other_documents_renamed()
+    {
+        const int results = 20;
+        const int others = 5_000;
+
+        // Read once by any way, they cost more; a level more in an index costs a page for each search, a few for each of the results.
+        const int limit = others / 10;
+        const string columns = "ResultId, Value, SheetCode, SheetNameL10n, TableNameL10n, SheetCopyOrdinal, RowNameL10n, SubstanceNameL10n, PermitNumber";
+        var doc = await FirstAsync(LivePeriod);
+        await GrowAsync(doc, results);
+        var key = Assert.Single(await TextsAsync($"SELECT BusinessKey FROM doc.Document WHERE Id = {doc.DocumentId}"));
+        string[] reports =
+        [
+            $"SELECT COUNT(*), SUM(CAST(CHECKSUM({columns}) AS bigint)) FROM rpt.v_CalculationResult WHERE DocumentId = {doc.DocumentId}",
+            $"SELECT COUNT(*), SUM(CAST(CHECKSUM({columns}) AS bigint)) FROM rpt.v_CalculationResult WHERE DocumentKey = N'{key}'",
+        ];
+        var before = new List<long>();
+        foreach (var report in reports)
+        {
+            before.Add(await SessionPagesAsync(report, results));
+        }
+
+        var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: LivePeriod, rowCount: 1);
+        var code = $"F169{Guid.NewGuid():N}"[..16].ToUpperInvariant();
+        try
+        {
+            await ExecuteAsync($$"""
+                INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal)
+                SELECT TOP ({{others}}) {{other.TemplateVersionId}}, CONCAT(N'{{code}}_', n.No), N'{"xa":"Others a","xb":"Others b","xc":"Others c"}', 1000 + n.No
+                  FROM (SELECT ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS No FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+                 ORDER BY n.No;
+                INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId, NameOverrideL10n)
+                SELECT {{other.DocumentId}}, s.Id, N'{"xa":"Renamed a","xb":"Renamed b","xc":"Renamed c"}'
+                  FROM cfg.SheetDef AS s WHERE s.TemplateVersionId = {{other.TemplateVersionId}} AND s.Code LIKE N'{{code}}[_]%';
+                """);
+            Assert.Equal(
+                [$"{others}"],
+                await TextsAsync($"SELECT CAST(COUNT(*) AS nvarchar(20)) FROM doc.DocumentSheet WHERE DocumentId = {other.DocumentId} AND CopyOfId IS NULL AND NameOverrideL10n IS NOT NULL"));
+
+            foreach (var (report, less) in reports.Zip(before))
+            {
+                var more = await SessionPagesAsync(report, results);
+                Assert.True(more - less <= limit, $"{less} pages, beside {others} renamed sheets of others {more}; the limit is {limit} more. {report}");
+            }
+        }
+        finally
+        {
+            // The other tests of the class count what is read of these tables.
+            await ExecuteAsync($"""
+                DELETE FROM doc.DocumentSheet WHERE DocumentId = {other.DocumentId};
+                DELETE FROM cfg.SheetDef WHERE TemplateVersionId = {other.TemplateVersionId} AND Code LIKE N'{code}[_]%';
+                """);
+        }
+    }
+
+    /// <summary>
+    /// A report of one document without a month reads its own results, not those of others: calc.CalculationResult is the biggest table the views read, and
+    /// with the month first in the key of the index a document alone could not be looked for.
+    /// </summary>
+    [Fact]
+    public async Task A_report_of_a_document_without_a_month_does_not_read_the_results_of_others()
+    {
+        const int results = 300;
+        const int others = 20_000;
+        var doc = await FirstAsync(LivePeriod);
+        await GrowAsync(doc, results);
+        var other = await SecondAsync(LivePeriod);
+        var code = $"F169{Guid.NewGuid():N}"[..16].ToUpperInvariant();
+        string[] reports = ["ResultId, Value, OutputCode, RunFinishedAt", "ResultId, Value, SheetNameL10n, RowNameL10n, PermitNumber"];
+        var before = new List<Dictionary<string, long>>();
+        foreach (var columns in reports)
+        {
+            before.Add(await ReadOfResultsAsync(columns));
+        }
+
+        try
+        {
+            await ExecuteAsync($"""
+                INSERT INTO calc.CalculationResult
+                    (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, SubstanceEntryId, OutputCode, Value, UnitId, TableInstanceId)
+                SELECT NEXT VALUE FOR calc.CalculationResultSeq, s.CalculationRunId, s.MethodologyVersionId, s.PeriodKey, s.DocumentId, CONCAT(N'{code}_', n.No),
+                       s.SubstanceEntryId, s.OutputCode, n.No, s.UnitId, s.TableInstanceId
+                  FROM (SELECT TOP (1) * FROM calc.CalculationResult WHERE PeriodKey = {LivePeriod} AND DocumentId = {other.DocumentId}) AS s
+                 CROSS JOIN (SELECT TOP ({others}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS No FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
+                UPDATE STATISTICS calc.CalculationResult;
+                """);
+
+            foreach (var (columns, less) in reports.Zip(before))
+            {
+                var more = await ReadOfResultsAsync(columns);
+                Assert.True(
+                    more.Values.Sum() - less.Values.Sum() <= others / 10,
+                    $"{columns}: {results} results shown, rows read {Most(less)}; beside {others} results of others {Most(more)}");
+            }
+        }
+        finally
+        {
+            // The other tests of the class count what is read of this table.
+            await ExecuteAsync($"""
+                DELETE FROM calc.CalculationResult WHERE PeriodKey = {LivePeriod} AND DocumentId = {other.DocumentId} AND SourceRowKey LIKE N'{code}[_]%';
+                UPDATE STATISTICS calc.CalculationResult;
+                """);
+        }
+
+        async Task<Dictionary<string, long>> ReadOfResultsAsync(string columns)
+        {
+            var (_, steps) = await CostAsync(columns, doc.DocumentId, results);
+            var read = steps.Where(s => s.Key.Contains(" [CalculationResult] ", StringComparison.Ordinal)).ToDictionary();
+            Assert.NotEmpty(read);
+            return read;
         }
     }
 
@@ -476,6 +605,36 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql)
         while (await reader.NextResultAsync());
 
         return (tables, steps);
+    }
+
+    /// <summary>Pages the session reads for a report; the first run is left out, it makes the plan and the statistics.</summary>
+    private async Task<long> SessionPagesAsync(string report, int rows)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        var least = long.MaxValue;
+        for (var run = 0; run < 3; run++)
+        {
+            var before = await PagesAsync();
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandTimeout = 300;
+                command.CommandText = report;
+                Assert.Equal(rows, Convert.ToInt32(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture));
+            }
+
+            var pages = await PagesAsync() - before;
+            least = run == 0 ? least : Math.Min(least, pages);
+        }
+
+        return least;
+
+        async Task<long> PagesAsync()
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
+            return Convert.ToInt64(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
+        }
     }
 
     /// <summary>Value, sheet, table, row, copy, state and substance of each result, the names in one language as a report takes them.</summary>
