@@ -344,7 +344,7 @@ export function RegistryImpactPage(): JSX.Element {
                           {item.businessKey}
                         </Anchor>
                       </Table.Td>
-                      <Table.Td>{periodName(item.periodKey, item)}</Table.Td>
+                      <Table.Td>{periodName(item.periodKey, item.projectId === undefined ? null : { projectId: item.projectId })}</Table.Td>
                       <Table.Td>
                         <StatusBadge kind="period" state={item.periodState} />
                       </Table.Td>
