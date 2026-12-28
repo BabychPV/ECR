@@ -308,8 +308,8 @@ internal static class TableValidation
     /// ⛔ L6-09: спільна для подання (<c>SubmitSheetHandler</c>) і «Перевірити»
     /// (<c>ValidateDocumentHandler</c>) — доти жила лише в поданні, і «Перевірити»
     /// казала «зауважень немає» там, де подання відмовляло саме через це.
+    /// <para>F334: <c>asked</c> says whether the checked month answers for the cell of the column in the row; <c>null</c> - for all of them.</para>
     /// </remarks>
-    /// <param name="asked">F334: whether the checked month answers for the cell of the column in the row; <c>null</c> - for all of them.</param>
     public static List<ValidationMessage> MissingRequiredColumnMessages(
         Domain.Entities.Configuration.TableDef table,
         List<Domain.Entities.Configuration.ColumnDef> requiredColumns,
