@@ -12,14 +12,10 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { DisabledReason } from '@/shared/ui/FormModal';
 import { ReasonModal } from '@/shared/ui/ReasonModal';
 import { Timestamp } from '@/shared/ui/Timestamp';
+import { fieldPanelId } from './fieldPanelId';
 import { bringBackRegistryField, registryFieldUsage, retireRegistryField } from './api';
 
 type RegistryFieldDto = components['schemas']['RegistryFieldDto'];
-
-/** `?panel=` value of the panel of one field. */
-export function fieldPanelId(fieldCode: string): string {
-  return `field-${fieldCode}`;
-}
 
 /**
  * The panel of a published field: who uses it, why it cannot be retired, retire and bring back.

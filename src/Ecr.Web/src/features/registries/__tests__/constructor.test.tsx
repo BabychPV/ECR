@@ -4,13 +4,8 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { chooseOption } from '@/test/mantineSelect';
 import { MantineProvider } from '@mantine/core';
 import type { RegistryDefinitionDto, RegistryHistoryEntryDto } from '@/api/types';
-import {
-  RegistryFields,
-  RegistryHistory,
-  RegistryMappings,
-  RegistryRelations,
-  RegistryRules,
-} from '@/features/registries/RegistryConstructor';
+import { RegistryHistory, RegistryMappings, RegistryRelations, RegistryRules } from '@/features/registries/RegistryConstructor';
+import { RegistryFields } from '@/features/registries/RegistryFields';
 import {
   RuleKinds,
   buildSaveRequest,

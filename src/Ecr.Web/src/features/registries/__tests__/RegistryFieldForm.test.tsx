@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { chooseOption } from '@/test/mantineSelect';
 import { MantineProvider } from '@mantine/core';
 import type { RegistryDefinitionDto } from '@/api/types';
-import { RegistryFields } from '@/features/registries/RegistryConstructor';
+import { RegistryFields } from '@/features/registries/RegistryFields';
 import { RegistryFieldForm } from '@/features/registries/RegistryFieldForm';
 import { emptyField, isFieldComplete, type FieldDraft } from '@/features/registries/definition';
 import { draftNewFields } from '@/features/registries/registryDraft';

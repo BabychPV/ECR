@@ -134,7 +134,7 @@ describe('RegistryConstructorPage: вкладки', () => {
 
     fireEvent.click(await screen.findByRole('tab', { name: /registries\.tabMapping/ }));
     expect(await screen.findByText(/registries\.tabHint\.mapping/)).toBeDefined();
-    expect(screen.getByText(/registries\.noMappings/)).toBeDefined();
+    expect(await screen.findByText(/registries\.noMappings/)).toBeDefined();
   });
 
   it('є кнопка «Назад» до записів довідника й рядок пояснення сторінки', async () => {
