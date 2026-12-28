@@ -240,23 +240,23 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     private static readonly int[] MiddleQuarters = [202602, 202603];
 
     /// <summary>The draft quarters 2 and 3 that have the note "calculated from older source data".</summary>
-    private static async Task<List<int>> NotedAsync(TestDocumentBuilder builder, TestDocument document)
+    private async Task<List<int>> NotedAsync(TestDocumentBuilder builder, TestDocument document)
     {
         await using var db = builder.CreateContext();
-        var noted = await new Ecr.Infrastructure.Persistence.DocumentSourceIssues(db, SourceDependencyWorld.Graph(db))
+        var noted = await new Ecr.Infrastructure.Persistence.DocumentSourceIssues(db, SourceDependencyWorld.Graph(db, _graphMemory))
             .ListAsync(document.DocumentId, MiddleQuarters, CancellationToken.None, drafts: true);
         return [.. noted.Select(f => f.Row.PeriodKey).Distinct().Order()];
     }
 
     /// <summary>A project of quarters whose runs recorded the quarters of the source as 01, 04, 07 and 10, as before F231.</summary>
-    private static async Task RecordQuartersAsBeforeAsync(TestDocumentBuilder builder, TestDocument document)
+    private async Task RecordQuartersAsBeforeAsync(TestDocumentBuilder builder, TestDocument document)
     {
         await using (var db = builder.CreateContext())
         {
             await db.Projects.Where(p => p.Id == document.ProjectId)
                 .ExecuteUpdateAsync(u => u.SetProperty(p => p.PeriodKind, PeriodKind.Quarterly));
             var now = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(
-                await new Ecr.Infrastructure.Persistence.DocumentSourceIssues(db, SourceDependencyWorld.Graph(db))
+                await new Ecr.Infrastructure.Persistence.DocumentSourceIssues(db, SourceDependencyWorld.Graph(db, _graphMemory))
                     .SourceStatesJsonAsync(document.DocumentId, [Year], CancellationToken.None))!;
             var first = now.Single(s => s.Key.EndsWith(":202601", StringComparison.Ordinal));
             int[] oldNumbers = [202601, 202604, 202607, 202610];

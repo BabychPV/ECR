@@ -17,6 +17,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Xunit;
 
@@ -89,6 +90,9 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
 
     /// <summary>✎ PERF-06b: справжній граф залежностей (обсяг ребра зв'язки для помісячної гілки джерел).</summary>
     private bool _withGraph;
+
+    /// <summary>The steps of a press run in one process and share its graph.</summary>
+    private readonly IMemoryCache _graphMemory = SourceDependencyWorld.NewMemory();
 
     [Fact]
     public async Task Правка_місяця_3_перераховує_лише_місяць_3_і_місяць_на_екрані()
@@ -1046,7 +1050,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
             jobs: scheduler,
             lease: lease,
             queue: queue,
-            dependencyGraph: _withGraph ? SourceDependencyWorld.Graph(db) : null,
+            dependencyGraph: _withGraph ? SourceDependencyWorld.Graph(db, _graphMemory) : null,
             completionHook: _completionHook,
             logger: _logger,
             metadataCache: _metadata?.Invoke(db),
