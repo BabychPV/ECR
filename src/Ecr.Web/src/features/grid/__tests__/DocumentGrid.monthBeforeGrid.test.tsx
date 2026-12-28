@@ -5,7 +5,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { submissionTargetKey } from '@/features/workflow/api';
-import { forgetMonthColumn, showMonthColumn } from '@/features/workflow/decisionTarget';
+import { forgetMonthColumn, publishChosenMonth, showMonthColumn } from '@/features/workflow/decisionTarget';
 import { DocumentGrid } from '../DocumentGrid';
 import { cancelAutosave } from '../autosave';
 import { resetPending } from '../pendingStore';
@@ -63,6 +63,7 @@ beforeEach(() => {
 
 afterEach(() => {
   forgetMonthColumn();
+  publishChosenMonth(1, null);
   cancelAutosave();
   resetPending();
   vi.unstubAllGlobals();
@@ -120,6 +121,51 @@ describe('a month chosen before the table is there', () => {
     answer();
     await drawn();
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(revo.scrollToColumnIndex).not.toHaveBeenCalled();
+  });
+});
+
+/** F338: September was chosen while another table was open; the table opened after it stood on January under a title that said September. */
+describe('a table opened after the month was chosen', () => {
+  const quiet = (): Promise<void> => act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+
+  it('starts on the month of the page, without taking the focus', async () => {
+    monthsArrive();
+    showMonthColumn(1, 202609);
+    publishChosenMonth(1, 202609);
+    const first = table();
+    answer();
+    await waitFor(() => expect(revo.scrollToColumnIndex).toHaveBeenCalledWith(9));
+    first.unmount();
+    revo.scrollToColumnIndex.mockClear();
+
+    table();
+    await waitFor(() => expect(revo.scrollToColumnIndex).toHaveBeenCalledWith(9));
+    await quiet();
+    expect(revo.scrollToColumnIndex).toHaveBeenCalledTimes(1);
+    expect(revo.setCellsFocus).not.toHaveBeenCalled();
+  });
+
+  it('waits for the months of its columns', async () => {
+    publishChosenMonth(1, 202609);
+    table();
+    answer();
+    await drawn();
+    await quiet();
+    expect(revo.scrollToColumnIndex).not.toHaveBeenCalled();
+    act(monthsArrive);
+    await waitFor(() => expect(revo.scrollToColumnIndex).toHaveBeenCalledWith(9));
+  });
+
+  it('is not moved by a month that becomes the one of the page later', async () => {
+    monthsArrive();
+    table();
+    answer();
+    await drawn();
+    await quiet();
+    publishChosenMonth(1, 202609);
+    act(() => { client.setQueryData(submissionTargetKey(1, 5, Year, null), { monthColumns: monthColumns.map((month) => ({ ...month, status: 'Submitted' })) }); });
+    await quiet();
     expect(revo.scrollToColumnIndex).not.toHaveBeenCalled();
   });
 });

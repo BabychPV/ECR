@@ -85,7 +85,7 @@ import { DocumentPeriodContext, periodNameOf } from '@/features/documents/docume
 import { holdScrollPosition } from '@/features/documents/holdScrollPosition';
 import { currentPeriodKey } from '@/shared/format/currentPeriodKey';
 import { monthQuery } from '@/shared/documentMonth';
-import { forgetMonthColumn, showMonthColumn } from '@/features/workflow/decisionTarget';
+import { forgetMonthColumn, publishChosenMonth, showMonthColumn } from '@/features/workflow/decisionTarget';
 import { InlineNotLoaded, PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 import { preloadPart } from '@/shared/ui/partFailures';
 
@@ -1162,6 +1162,11 @@ function DocumentPageBody(): JSX.Element {
   const knownMonths = focusTarget.data?.monthColumns;
   const monthMissing =
     chosenMonth !== null && Array.isArray(knownMonths) && knownMonths.length > 0 && !knownMonths.some((month) => month.periodKey === chosenMonth);
+  // F338: a table opened later starts on this month.
+  useLayoutEffect(() => {
+    publishChosenMonth(documentId, monthMissing ? null : chosenMonth);
+    return () => publishChosenMonth(documentId, null);
+  }, [documentId, chosenMonth, monthMissing]);
   // F337: the month a table of source events is shown for is the month of the page: the one in the address, otherwise the one the header names.
   const [headMonth, setHeadMonth] = useState<number | null>(null);
   const headMonthOfYear = headMonth !== null && Math.trunc(headMonth / 100) === Math.trunc(periodKey / 100) ? headMonth : periodKey;
