@@ -759,7 +759,6 @@ public sealed partial class ReportViewStableTests(SqlServerFixture sql)
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = "EXEC rpt.usp_GenerateTemplateViews @v, @m";
-        command.CommandTimeout = 300;
         command.Parameters.AddWithValue("@v", versionId);
         command.Parameters.AddWithValue("@m", routing);
         await command.ExecuteNonQueryAsync();
