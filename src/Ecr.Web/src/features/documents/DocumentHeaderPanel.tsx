@@ -31,7 +31,7 @@ import { can, useSession } from '@/shared/session/useSession';
 import { lookupCellDisplay } from '@/features/grid/LookupCellEditor';
 import { unlistedIdsOf, useUnlistedLookupLabels } from '@/features/grid/unlistedLookupEntries';
 import { unitCellDisplay } from '@/features/grid/UnitCellEditor';
-import { unitChoice } from '@/features/units/unitChoice';
+import { findUnit, unitChoices } from '@/features/units/unitChoice';
 import { formatDateOnly, parseDateOnly, todayDateOnly } from '@/shared/format';
 import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
@@ -1291,7 +1291,7 @@ function HeaderFieldInput({
     const selectedIdValid = selectedId !== null && Number.isFinite(selectedId);
     const known = selectedIdValid && (units ?? []).some((unit) => unit.id === selectedId);
     const options = [
-      ...(units ?? []).map((unit) => ({ value: String(unit.id), label: unitChoice(unit) })),
+      ...unitChoices(units ?? []),
       // ⚠ A unit that is not in the list stays visible — the data exists.
       ...(selectedIdValid && !known
         ? [{ value: String(selectedId), label: unitCellDisplay(selectedId, units) }]
@@ -1305,6 +1305,7 @@ function HeaderFieldInput({
         searchable
         clearable
         nothingFoundMessage={units === null ? t('grid.listLoading') : t('grid.listNothingFound')}
+        filter={findUnit}
         data={options}
         value={selectedIdValid ? String(selectedId) : null}
         onChange={(next) => onChange(next ?? '')}

@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { ActionIcon, Alert, Select, Stack, Switch, Text, TextInput } from '@mantine/core';
+import { findUnit } from '@/features/units/unitChoice';
 import { t } from '@/shared/i18n';
 import type { PermitTypeColumn, PermitTypeTable } from '../api/types';
 import { ChoicesFrom } from './ChoicesFrom';
@@ -112,7 +113,8 @@ export function ColumnInspector({ table, column, tables, editable, problems, onC
             disabled={!editable}
             clearable
             searchable
-            data={units.list.map((unit) => ({ value: String(unit.id), label: units.symbolOf(unit.id) }))}
+            data={units.list.map((unit) => ({ value: String(unit.id), code: unit.code, label: units.symbolOf(unit.id) }))}
+            filter={findUnit}
           />
         )}
         <TextInput

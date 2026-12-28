@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { ConvertUnitRequest, ConvertUnitResponse, UnitRef } from '@/api/types';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { unitSymbol } from './unitFormat';
+import { findUnit, unitNames, type UnitChoice } from './unitChoice';
 import { formatDecimal, normalizeDecimal } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
@@ -40,9 +40,10 @@ export default function UnitConvertModal({
   const inputKey = `${value.trim()}|${fromUnit ?? ''}|${toUnit ?? ''}`;
   const result = answer !== null && answer.key === inputKey ? answer.response : null;
 
+  const nameOf = unitNames(units);
   const symbolOf = (code: string): string => {
     const unit = units.find((known) => known.code === code);
-    return unit === undefined ? code : unitSymbol(unit);
+    return unit === undefined ? code : nameOf(unit);
   };
   const source = units.find((unit) => unit.code === fromUnit);
   const targets = source === undefined ? [] : units.filter((u) => u.dimensionId === source.dimensionId);
@@ -66,7 +67,7 @@ export default function UnitConvertModal({
   // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const convertLoading = usePendingLoading(convert.isPending);
 
-  const options = units.map((unit) => ({ value: unit.code, label: unitSymbol(unit) }));
+  const choice = (unit: UnitRef): UnitChoice => ({ value: unit.code, code: unit.code, label: nameOf(unit) });
 
   return (
     <Modal opened onClose={onClose} title={t('units.checkConversion')}>
@@ -84,7 +85,8 @@ export default function UnitConvertModal({
 
         <Select
           label={t('units.from')}
-          data={options}
+          data={units.map(choice)}
+          filter={findUnit}
           value={fromUnit}
           onChange={(next) => {
             setFromUnit(next);
@@ -101,7 +103,8 @@ export default function UnitConvertModal({
         <Select
           label={t('units.to')}
           description={source === undefined ? t('units.pickFrom') : undefined}
-          data={targets.map((unit) => ({ value: unit.code, label: unitSymbol(unit) }))}
+          data={targets.map(choice)}
+          filter={findUnit}
           value={toUnit}
           onChange={(next) => {
             setToUnit(next);

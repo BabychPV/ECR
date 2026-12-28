@@ -2,7 +2,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { RegistryDefDto, UnitRef } from '@/api/types';
-import { unitSymbol } from '@/features/units/unitFormat';
+import { unitNames } from '@/features/units/unitChoice';
 
 /*
  * Inspector reference data (Permits, PM-08b): units of measure and shared registries. The same queries and
@@ -14,7 +14,7 @@ const HourMs = 60 * 60 * 1000;
 export interface Units {
   readonly query: UseQueryResult<UnitRef[]>;
   readonly list: readonly UnitRef[];
-  /** Symbol of the unit by identifier; unknown — empty: a bare number next to a value reads as a unit. */
+  /** Name of the unit by identifier, with the code beside a symbol that two units share; unknown — empty: a bare number next to a value reads as a unit. */
   readonly symbolOf: (unitId: number) => string;
 }
 
@@ -25,13 +25,14 @@ export function useUnits(): Units {
     staleTime: HourMs,
   });
   const list = query.data ?? [];
+  const nameOf = unitNames(list);
 
   return {
     query,
     list,
     symbolOf: (unitId) => {
       const unit = list.find((known) => known.id === unitId);
-      return unit === undefined ? '' : unitSymbol(unit);
+      return unit === undefined ? '' : nameOf(unit);
     },
   };
 }

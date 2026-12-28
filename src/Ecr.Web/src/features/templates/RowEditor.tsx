@@ -9,6 +9,7 @@ import { LocalizedInput } from '@/shared/ui/LocalizedInput';
 import { rowKindLabel } from './enumLabels';
 import { type RowBlocker, type RowDraft, RowKindOptions, whyCannotSaveRow } from './row';
 import { useUnitOptions } from './useUnitOptions';
+import { findUnit } from '@/features/units/unitChoice';
 
 const MONTHS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
@@ -146,6 +147,7 @@ export function RowEditor({
           clearable
           nothingFoundMessage={t('columns.unitEmpty')}
           data={unitOptions}
+          filter={findUnit}
           value={unitValue}
           {...unitSearch}
           onChange={(value) => onChange({ ...draft, unitId: value === null ? null : Number(value) })}

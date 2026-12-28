@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { ActionIcon, Checkbox, Group, Select, TextInput } from '@mantine/core';
+import { findUnit } from '@/features/units/unitChoice';
 import { t } from '@/shared/i18n';
 import './columnFields.css';
 import type { UnitOption } from './names';
@@ -118,7 +119,8 @@ export function ColumnFields({
         <Select
           id={`${idPrefix}-unit`}
           label={t('permits.editor.dialogs.col.unit')}
-          data={units.map((unit) => ({ value: String(unit.id), label: unit.label }))}
+          data={units.map((unit) => ({ value: String(unit.id), code: unit.code, label: unit.label }))}
+          filter={findUnit}
           value={value.unitId === null ? null : String(value.unitId)}
           placeholder={t('permits.editor.dialogs.col.noUnit')}
           searchable

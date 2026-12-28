@@ -53,6 +53,16 @@ describe('RowEditor: unit of the row', () => {
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ unitId: 4 }));
   });
 
+  it('is found by the code that formulas use', async () => {
+    renderEditor();
+
+    const unit = await screen.findByRole<HTMLInputElement>('textbox', { name: /rows\.unit/ });
+    fireEvent.click(unit);
+    fireEvent.change(unit, { target: { value: 'kg_per_m3' } });
+    expect(await screen.findByRole('option', { name: 'kg/m³ (Density)' })).toBeTruthy();
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+  });
+
   it('says that the catalogue could not be read instead of an empty list', async () => {
     renderEditor(500);
 
