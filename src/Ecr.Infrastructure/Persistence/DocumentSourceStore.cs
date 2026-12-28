@@ -116,11 +116,11 @@ public sealed class DocumentSourceStore(EcrDbContext db, IDependencyGraphProvide
         // seek per month (UQ_TableInstance); the first document that has a table of the source in the year ends the search. A document that
         // names no template (the main one of its project) is asked too. The second branch finds a key of the year that is not
         // month 1-12 (normally none). The template version is the newest one among the document's tables of that year.
-        // The candidates come from the index by template, already in order (TOP of all rows keeps that order, so the search ends at the
+        // The candidates come from the index by template and are put in order (TOP of all rows keeps that order, so the search ends at the
         // first document found): a document of another template is never looked at. As a condition on doc.Document its template was
         // compared document by document, six pages for each of them.
-        // With the project known its own documents are matched with the candidates by the entries of two indexes: a document of another
-        // project is never looked at either. Two texts, because one text for both cases has one plan for both.
+        // With the project known the index is sought by template and project: not even an entry of a document of another project is read.
+        // Two texts, because one text for both cases has one plan for both.
         var tables = System.Text.Json.JsonSerializer.Serialize(tableIds.Order());
         var months = System.Text.Json.JsonSerializer.Serialize(Enumerable.Range(1, 12).Select(m => yearStart + m));
         var gaps = System.Text.Json.JsonSerializer.Serialize(new[] { new[] { yearStart, yearStart }, new[] { yearStart + 13, yearStart + 99 } });
@@ -138,19 +138,34 @@ public sealed class DocumentSourceStore(EcrDbContext db, IDependencyGraphProvide
         return await ArchivedSourceDocumentAsync(tableIds, yearStart, yearEnd, projectId, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Documents that may hold the source tables {0}: of their templates, or without a template named. Index entries only.</summary>
-    private const string ChoiceCandidates = """
+    /// <summary>The templates that own the source tables {0}, joined with their documents <c>e</c> in the text that follows.</summary>
+    private const string ChoiceTemplates = """
         SELECT e.Id
           FROM (SELECT DISTINCT v.TemplateId
                   FROM tables AS t
                   JOIN cfg.TableDef AS td ON td.Id = t.Id
                   JOIN cfg.SheetDef AS s ON s.Id = td.SheetDefId
                   JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId) AS own
+
+        """;
+
+    /// <summary>Documents that may hold the source tables {0}: of their templates, or without a template named. Index entries only.</summary>
+    private const string ChoiceCandidates = ChoiceTemplates + """
          INNER LOOP JOIN doc.Document AS e WITH (FORCESEEK (IX_Document_Template (TemplateId))) ON e.TemplateId = own.TemplateId
         UNION ALL
         SELECT e.Id
           FROM doc.Document AS e WITH (FORCESEEK (IX_Document_Template (TemplateId)))
          WHERE e.TemplateId IS NULL
+        """;
+
+    /// <summary>The same documents of the project {3} only.</summary>
+    private const string ChoiceCandidatesOfProject = ChoiceTemplates + """
+         INNER LOOP JOIN doc.Document AS e WITH (FORCESEEK (IX_Document_Template (TemplateId, ProjectId)))
+               ON e.TemplateId = own.TemplateId AND e.ProjectId = {3}
+        UNION ALL
+        SELECT e.Id
+          FROM doc.Document AS e WITH (FORCESEEK (IX_Document_Template (TemplateId, ProjectId)))
+         WHERE e.TemplateId IS NULL AND e.ProjectId = {3}
         """;
 
     /// <summary>The first of <c>src</c> with a source table in the months {1} or the other keys of the year {2}.</summary>
@@ -194,17 +209,8 @@ public sealed class DocumentSourceStore(EcrDbContext db, IDependencyGraphProvide
     /// <summary>The choice in the project {3}; the rest as in <see cref="ChoiceSql"/>.</summary>
     private const string ChoiceOfProjectSql =
         "WITH tables AS (SELECT j.Id FROM OPENJSON({0}) WITH (Id int '$') AS j),\n"
+        + "named AS (SELECT TOP (9223372036854775807) c.Id FROM (\n" + ChoiceCandidatesOfProject + "\n) AS c ORDER BY c.Id DESC),\n"
         + """
-        named AS (SELECT TOP (9223372036854775807) mine.Id
-                    FROM doc.Document AS mine WITH (FORCESEEK (UQ_Document (ProjectId)))
-                   INNER MERGE JOIN (
-
-        """
-        + ChoiceCandidates + "\n"
-        + """
-                   ) AS c ON c.Id = mine.Id
-                   WHERE mine.ProjectId = {3}
-                   ORDER BY mine.Id DESC),
         src AS (SELECT n.Id, p.PeriodKind
                   FROM doc.Project AS p WITH (FORCESEEK (PK_Project (Id)))
                  CROSS JOIN named AS n
