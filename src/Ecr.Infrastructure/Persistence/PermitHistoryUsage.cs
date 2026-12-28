@@ -104,6 +104,11 @@ internal static class PermitHistoryUsage
                 JsonSerializer.Serialize(ids)))
             .ToListAsync(ct).ConfigureAwait(false));
 
+    /// <summary>The pairs of <see cref="TablesOfEntriesAsync"/> as a table.</summary>
+    public static IQueryable<ColumnTable> Pairs(EcrDbContext db, string tables)
+        => db.Database.SqlQuery<ColumnTable>(
+            $"SELECT j.ColumnDefId, j.TableDefId, j.HeldColumnId FROM OPENJSON({tables}) WITH (ColumnDefId int, TableDefId int, HeldColumnId int) AS j");
+
     /// <summary>
     /// Сегменти, чия ціль жива: поле шапки або рядок, невидалений у періоді, де сегмент ЧИННИЙ (правило B128:
     /// <c>ValidFrom &lt;= PeriodEnd</c> і немає наступного сегмента тієї ж цілі з <c>ValidFrom &lt;= PeriodStart</c>).
