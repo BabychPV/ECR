@@ -26,8 +26,8 @@ internal static partial class ApprovedReadsMark
     private const int MaxSequence = 30;
 
     internal sealed record PlannedApproval(
-        long Id, long DocumentId, int PeriodKey, int SheetDefId, long? SheetCopyId, int TemplateVersionId, string SheetCode, short? CopyOrdinal,
-        DateTime? ApprovedAt);
+        long Id, long DocumentId, int PeriodKey, int SheetDefId, long? SheetCopyId, int TemplateId, int TemplateVersionId, string SheetCode, short? CopyOrdinal,
+        DateTime? ApprovedAt, PeriodKind PeriodKind);
 
     /// <summary>The months of a sheet of one document in one year, bit m for month m.</summary>
     /// <param name="Open">Months the calculation writes: some page of the sheet is neither approved nor closed.</param>
@@ -40,20 +40,22 @@ internal static partial class ApprovedReadsMark
     /// <summary>The approved months a move will mark, with the sheets by the code of now.</summary>
     /// <param name="db">Context.</param>
     /// <param name="move">What the move changes.</param>
+    /// <param name="ofProject">The approved sheets of its project (<see cref="ApprovedOfProjectAsync"/>).</param>
     /// <param name="monthCodes">Names of months in columns.</param>
     /// <param name="metadata">The versions of the template.</param>
     /// <param name="router">Router of the columns.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<IReadOnlyList<ApprovedMonthToMark>> PlannedAsync(
-        EcrDbContext db, ApprovedMarkQuestion move, MonthColumnCodes monthCodes, IMetadataCache metadata, IMonthColumnRouter? router, CancellationToken ct)
+        EcrDbContext db, ApprovedMarkQuestion move, IReadOnlyList<PlannedApproval> ofProject, MonthColumnCodes monthCodes, IMetadataCache metadata,
+        IMonthColumnRouter? router, CancellationToken ct)
     {
         if (move.Calculated.Count + move.Emptied.Count + move.Results.Count + move.TypedGone.Count == 0)
         {
             return [];
         }
 
-        var approvals = await ApprovedOfProjectAsync(db, move, ct).ConfigureAwait(false);
-        approvals.RemoveAll(a => move.TargetHasNoApproval && a.PeriodKey >= move.FromPeriodKey && a.TemplateVersionId == move.SourceVersionId);
+        // Those of the template, also in the months before the move: they may read a later one.
+        var approvals = ofProject.Where(a => a.TemplateId == move.TemplateId && a.PeriodKey % 100 <= MaxSequence && !EndsWithMove(a, move)).ToList();
         if (approvals.Count == 0)
         {
             return [];
@@ -77,21 +79,33 @@ internal static partial class ApprovedReadsMark
     internal static string NameOf(string sheetCode, short? copyOrdinal)
         => copyOrdinal is { } copy ? string.Create(CultureInfo.InvariantCulture, $"{sheetCode} ({copy})") : sheetCode;
 
-    /// <summary>The approved sheets of the template in the whole project, also in the months before the move: they may read a later one. One command.</summary>
-    private static Task<List<PlannedApproval>> ApprovedOfProjectAsync(EcrDbContext db, ApprovedMarkQuestion move, CancellationToken ct)
-        => db.ApprovalStates
-            .AsNoTracking()
-            .ExceptWorkflowNone(db)
-            .Where(a => a.Status == DocumentStatus.Approved && a.PeriodKey % 100 <= MaxSequence
-                        && db.Documents.Any(d => d.Id == a.DocumentId && d.ProjectId == move.ProjectId))
-            .Join(
-                db.SheetDefs.Where(s => db.TemplateVersions.Any(v => v.Id == s.TemplateVersionId
-                                                                     && db.TemplateVersions.Any(t => t.Id == move.TargetVersionId && t.TemplateId == v.TemplateId))),
-                a => a.SheetDefId,
-                s => s.Id,
-                (a, s) => new PlannedApproval(
-                    a.Id, a.DocumentId, a.PeriodKey, a.SheetDefId, a.SheetCopyId, s.TemplateVersionId, s.Code,
-                    db.DocumentSheets.Where(c => c.Id == a.SheetCopyId).Select(c => (short?)c.CopyOrdinal).FirstOrDefault(), a.ApprovedAt))
+    /// <summary>The approval means nothing after the move: the target version has none.</summary>
+    internal static bool EndsWithMove(PlannedApproval approval, ApprovedMarkQuestion move)
+        => move.TargetHasNoApproval && approval.PeriodKey >= move.FromPeriodKey && approval.TemplateVersionId == move.SourceVersionId;
+
+    /// <summary>The approved sheets of all documents of a project. One command.</summary>
+    /// <remarks>
+    /// ⛔ The states are sought by the document: without the hint the server read the approved sheets of every project, also for a project that has none.
+    /// </remarks>
+    /// <param name="db">Context.</param>
+    /// <param name="projectId">Project.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static Task<List<PlannedApproval>> ApprovedOfProjectAsync(EcrDbContext db, int projectId, CancellationToken ct)
+        => (from document in db.Documents.AsNoTracking()
+            where document.ProjectId == projectId
+            join project in db.Projects.AsNoTracking() on document.ProjectId equals project.Id
+            join approval in db.ApprovalStates
+                    .FromSqlRaw("SELECT x.* FROM wf.ApprovalState AS x WITH (FORCESEEK (IX_ApprovalState_Document (DocumentId)))")
+                    .AsNoTracking()
+                    .Where(a => a.Status == DocumentStatus.Approved)
+                    .ExceptWorkflowNone(db)
+                on document.Id equals approval.DocumentId
+            join sheet in db.SheetDefs.AsNoTracking() on approval.SheetDefId equals sheet.Id
+            join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
+            select new PlannedApproval(
+                approval.Id, approval.DocumentId, approval.PeriodKey, approval.SheetDefId, approval.SheetCopyId, version.TemplateId, sheet.TemplateVersionId,
+                sheet.Code, db.DocumentSheets.Where(c => c.Id == approval.SheetCopyId).Select(c => (short?)c.CopyOrdinal).FirstOrDefault(),
+                approval.ApprovedAt, project.PeriodKind))
             .ToListAsync(ct);
 
     /// <summary>The approvals of a project against what a move changes in it. Documents with the same open and approved months have one answer.</summary>
@@ -139,7 +153,7 @@ internal static partial class ApprovedReadsMark
                 .. dependencies
                     .Where(d => d.TableDefId is not null && d.FormulaDefId is { } formula && _live.ContainsKey(formula)),
             ];
-            _monthly = await db.Projects.AnyAsync(p => p.Id == move.ProjectId && p.PeriodKind == PeriodKind.Monthly, ct).ConfigureAwait(false);
+            _monthly = approvals[0].PeriodKind == PeriodKind.Monthly;
 
             var documents = approvals.Select(a => a.DocumentId).Distinct().ToList();
             _routed = await SharedMonthColumns.RoutedAsync(router, documents, ct).ConfigureAwait(false);

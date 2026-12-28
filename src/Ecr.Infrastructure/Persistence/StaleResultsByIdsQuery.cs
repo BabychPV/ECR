@@ -89,6 +89,9 @@ internal static class StaleResultsByIdsQuery
     /// </remarks>
     private const string PeriodSource = "doc.Document AS dd";
 
+    /// <summary>The documents of one project.</summary>
+    private const string ProjectSource = "(SELECT d0.Id, d0.ProjectId FROM doc.Document AS d0 WHERE d0.ProjectId = {1}) AS dd";
+
     /// <summary>Документи набору із застарілими результатами (будь-який автор правки + довідники).</summary>
     /// <param name="db">Контекст.</param>
     /// <param name="periodKey">Період.</param>
@@ -110,6 +113,16 @@ internal static class StaleResultsByIdsQuery
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.Database.SqlQuery<StaleDocumentRow>(FormattableStringFactory.Create(DocumentsSql(PeriodSource), periodKey));
+    }
+
+    /// <summary>The same for the documents of one project: what other projects hold in the month is not read.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="projectId">Project.</param>
+    public static IQueryable<StaleDocumentRow> ProjectDocuments(EcrDbContext db, int periodKey, int projectId)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        return db.Database.SqlQuery<StaleDocumentRow>(FormattableStringFactory.Create(DocumentsSql(ProjectSource), periodKey, projectId));
     }
 
     /// <summary>

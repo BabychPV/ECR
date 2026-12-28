@@ -43,6 +43,14 @@ public sealed partial class MonthMirrorSharedNumberWaysTests(SqlServerFixture sq
     /// <remarks>36, and two of the warning about typed numbers (F183): the codes and the source bindings of both versions, whatever the number of documents.</remarks>
     private const int MoveCheckCommands = 38;
 
+    /// <summary>
+    /// Commands more as soon as one month is approved, whatever the number of months, sheets and documents (F268: the check names the approved months that
+    /// will get a mark). The bindings of both versions, once for all that asks for them; the closed months; the open pages of the sheets; which versions have
+    /// a methodology; the sums over tables; the revision of the sources of documents; whether a calculation waits or a month was never calculated; which
+    /// months are out of date.
+    /// </summary>
+    private const int ApprovedMonthCommands = 8;
+
     /// <summary>The stock at the end of the year is the number of December: it follows December while other months are approved.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -295,7 +303,8 @@ public sealed partial class MonthMirrorSharedNumberWaysTests(SqlServerFixture sq
         output.WriteLine("MOVE-PRICE " + seen);
         output.WriteLine($"none:\n{none.Text}\none:\n{one.Text}\ntwelve:\n{twelve.Text}");
 
-        Assert.True(new[] { none, one, twelve }.All(p => p.Commands <= MoveCheckCommands), $"{seen}\n{twelve.Text}");
+        Assert.True(none.Commands <= MoveCheckCommands, $"{seen}\n{none.Text}");
+        Assert.True(one.Commands <= MoveCheckCommands + ApprovedMonthCommands, $"{seen}\n{one.Text}");
         Assert.True(twelve.Commands <= one.Commands, $"{seen}\n--- one:\n{one.Text}\n--- twelve:\n{twelve.Text}");
 
         // The pages are those of the sessions of the check itself. Eleven months more are eleven states and what was kept with their approvals.

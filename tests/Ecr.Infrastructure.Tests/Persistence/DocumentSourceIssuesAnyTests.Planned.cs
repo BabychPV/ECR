@@ -90,7 +90,11 @@ public sealed partial class DocumentSourceIssuesAnyTests
         var version = w.World.Source.TemplateVersionId;
         return await new DocumentSourceIssues(db, DependencyGraphTestKit.Provider(db)).PlannedAsync(
             new ApprovedMarkQuestion(
-                w.World.Source.ProjectId, version, version, [March], from, [], [], new Dictionary<int, int>(), new Dictionary<int, int>()),
+                w.World.Source.ProjectId, version, version, [March], from, [], [], new Dictionary<int, int>(), new Dictionary<int, int>())
+            {
+                TemplateId = w.World.Source.TemplateId,
+            },
+            await ApprovedReadsMark.ApprovedOfProjectAsync(db, w.World.Source.ProjectId, CancellationToken.None),
             CancellationToken.None);
     }
 

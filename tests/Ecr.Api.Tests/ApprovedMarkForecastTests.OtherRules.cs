@@ -121,12 +121,10 @@ public sealed partial class ApprovedMarkForecastTests
     {
         public ApprovedMarkQuestion? Question { get; private set; }
 
-        public Task<IReadOnlyList<ApprovedMonthToMark>> FindAsync(ApprovedMarkQuestion move, CancellationToken ct)
+        public async Task<ApprovedMarks> FindAsync(int projectId, Func<CancellationToken, Task<ApprovedMarkQuestion>> question, CancellationToken ct)
         {
-            Question = move;
-            return Task.FromResult<IReadOnlyList<ApprovedMonthToMark>>([month]);
+            Question = await question(ct).ConfigureAwait(false);
+            return new ApprovedMarks([month], CalculationOwed: false);
         }
-
-        public Task<bool> CalculationOwedAsync(ApprovedMarkQuestion move, CancellationToken ct) => Task.FromResult(false);
     }
 }

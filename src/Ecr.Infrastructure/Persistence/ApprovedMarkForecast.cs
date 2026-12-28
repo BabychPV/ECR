@@ -15,15 +15,23 @@ public sealed partial class ApprovedMarkForecast(
     : IApprovedMarkForecast
 {
     /// <inheritdoc />
-    public async Task<IReadOnlyList<ApprovedMonthToMark>> FindAsync(ApprovedMarkQuestion move, CancellationToken ct)
+    public async Task<ApprovedMarks> FindAsync(int projectId, Func<CancellationToken, Task<ApprovedMarkQuestion>> question, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(move);
+        ArgumentNullException.ThrowIfNull(question);
+        var approvals = await ApprovedReadsMark.ApprovedOfProjectAsync(db, projectId, ct).ConfigureAwait(false);
+        if (approvals.Count == 0)
+        {
+            return ApprovedMarks.None;
+        }
+
+        var move = await question(ct).ConfigureAwait(false);
         var own = await ApprovedReadsMark
-            .PlannedAsync(db, move, monthCodes ?? MonthColumnCodes.Default, metadata, router, ct).ConfigureAwait(false);
-        var others = await new DocumentSourceIssues(db, graph).PlannedAsync(move, ct).ConfigureAwait(false);
-        return
-        [
-            .. own.Union(others).OrderBy(m => m.SheetCode, StringComparer.Ordinal).ThenBy(m => m.DocumentId).ThenBy(m => m.PeriodKey),
-        ];
+            .PlannedAsync(db, move, approvals, monthCodes ?? MonthColumnCodes.Default, metadata, router, ct).ConfigureAwait(false);
+        var others = await new DocumentSourceIssues(db, graph).PlannedAsync(move, approvals, ct).ConfigureAwait(false);
+
+        // An approval that means nothing after the move warns of nothing.
+        var owed = approvals.Exists(a => !ApprovedReadsMark.EndsWithMove(a, move)) && await CalculationOwedAsync(move, ct).ConfigureAwait(false);
+        return new ApprovedMarks(
+            [.. own.Union(others).OrderBy(m => m.SheetCode, StringComparer.Ordinal).ThenBy(m => m.DocumentId).ThenBy(m => m.PeriodKey)], owed);
     }
 }

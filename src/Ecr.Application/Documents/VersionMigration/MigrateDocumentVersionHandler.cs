@@ -2072,6 +2072,7 @@ public sealed class MigrateDocumentVersionHandler(
         var from = await metadata.GetAsync(sourceVersionId, ct).ConfigureAwait(false);
         var to = await metadata.GetAsync(target.Id, ct).ConfigureAwait(false);
         EnsureRangeAllowed();   // також для фонової задачі: прапор могли вимкнути між постановкою і стартом
+        IReadOnlyList<VersionMigrationBinding>? bindingsOfBoth = null;
         var range = await ResolveRangeAsync(projectId, source, target, from, to, ct).ConfigureAwait(false);
         var scope = await store.ReadScopeAsync(projectId, range.FromPeriodKey, ct).ConfigureAwait(false);
 
@@ -2210,7 +2211,8 @@ public sealed class MigrateDocumentVersionHandler(
             }
         }
 
-        var (changes, lateReaders) = await FindLockedMonthChangesAsync(scope, plan, anchorFill, source, target, to, range.PeriodKeys, ct)
+        var (changes, lateReaders) = await FindLockedMonthChangesAsync(
+                scope, plan, anchorFill, source, target, to, range.PeriodKeys, BindingsAsync, ct)
             .ConfigureAwait(false);
         plan = plan with { LateColumnReaders = lateReaders };
         var locked = ClassifyLocked(
@@ -2435,18 +2437,9 @@ public sealed class MigrateDocumentVersionHandler(
             .Concat(changes?.NoticesOf(noticeKind) ?? []));
 
         // F268: only for the person who is about to confirm; the move itself makes the marks.
-        IReadOnlyList<ApprovedMonthToMark> toMark = [];
-        var owed = false;
-        if (approvedMarks is not null && dryRun)
-        {
-            var move = MovedNumbers.Of(
-                projectId, from, to, plan, scope.LockedSheetRefs ?? [], range.PeriodKeys,
-                closed ?? await periods.FindClosedMonthsAsync(scope.DocumentIds, range.PeriodKeys, ct).ConfigureAwait(false),
-                fillers, [.. LostColumns(lostOverrides, plan)], await store.ListBindingsAsync(source.Id, target.Id, ct).ConfigureAwait(false))
-                with { Documents = scope.DocumentIds, TargetHasNoApproval = target.WorkflowMode == WorkflowMode.None };
-            toMark = await approvedMarks.FindAsync(move, ct).ConfigureAwait(false);
-            owed = await approvedMarks.CalculationOwedAsync(move, ct).ConfigureAwait(false);
-        }
+        var (toMark, owed) = approvedMarks is not null && dryRun
+            ? await approvedMarks.FindAsync(projectId, MovedNumbersAsync, ct).ConfigureAwait(false)
+            : ApprovedMarks.None;
 
         // F82: above all of them, the dialog shows only the first items. The numbers are not counted: that would read every cell of the project.
         ordered = [.. ordered.OrderByDescending(i => i.Kind == VersionMigrationPlanner.UnitLimitsEnforcedKind)];
@@ -2520,6 +2513,18 @@ public sealed class MigrateDocumentVersionHandler(
         {
             DifferenceColumns = SourceColumnsOf(anchorFill, plan),
         };
+
+        // Asked at the most once: for the approved months that would change, and for those that will get a mark.
+        async Task<IReadOnlyList<VersionMigrationBinding>> BindingsAsync(CancellationToken token)
+            => bindingsOfBoth ??= await store.ListBindingsAsync(source.Id, target.Id, token).ConfigureAwait(false);
+
+        // Asked only in a project with an approved month.
+        async Task<ApprovedMarkQuestion> MovedNumbersAsync(CancellationToken token)
+            => MovedNumbers.Of(
+                    projectId, from, to, plan, scope.LockedSheetRefs ?? [], range.PeriodKeys,
+                    closed ?? await periods.FindClosedMonthsAsync(scope.DocumentIds, range.PeriodKeys, token).ConfigureAwait(false),
+                    fillers, [.. LostColumns(lostOverrides, plan)], await BindingsAsync(token).ConfigureAwait(false))
+                with { TemplateId = target.TemplateId, Documents = scope.DocumentIds, TargetHasNoApproval = target.WorkflowMode == WorkflowMode.None };
     }
 
     /// <summary>Kind of a report item: a column with numbers of people that the next load of the source may replace after the move; the number is the cells.</summary>
@@ -2781,7 +2786,8 @@ public sealed class MigrateDocumentVersionHandler(
     /// <returns>The changes, and the sheets that read a late column (<see cref="VersionMigrationPlan.LateColumnReaders"/>).</returns>
     private async Task<(LockedMonthChanges? Changes, IReadOnlyList<(int ColumnDefId, int SheetDefId)> LateReaders)> FindLockedMonthChangesAsync(
         VersionMigrationScope scope, VersionMigrationPlan plan, VersionMigrationAnchorFill fill, TemplateVersion source, TemplateVersion target,
-        TemplateVersionSnapshot to, IReadOnlyList<int> periodKeys, CancellationToken ct)
+        TemplateVersionSnapshot to, IReadOnlyList<int> periodKeys, Func<CancellationToken, Task<IReadOnlyList<VersionMigrationBinding>>> bindingsOfBoth,
+        CancellationToken ct)
     {
         // A version without submission and approval has only old states: they hold nothing, and nobody could return such a month to work.
         if (scope.LockedSheetRefs is not { Count: > 0 } states || source.WorkflowMode == WorkflowMode.None)
@@ -2789,7 +2795,7 @@ public sealed class MigrateDocumentVersionHandler(
             return (null, []);
         }
 
-        var bindings = await store.ListBindingsAsync(source.Id, target.Id, ct).ConfigureAwait(false);
+        var bindings = await bindingsOfBoth(ct).ConfigureAwait(false);
         var otherBindings = VersionMigrationBindings.ChangedColumns(bindings, plan.Columns);
 
         // The next calculation of the first month writes the result of another binding, and every formula that reads the column: the same

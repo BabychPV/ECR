@@ -99,8 +99,8 @@ public sealed partial class ApprovedMarkForecastTests
         var ten = await CommandsAsync(w, documents).ConfigureAwait(true);
         Assert.True(one.Total == ten.Total, $"1 document:\n{one.Format()}\n10 documents:\n{ten.Format()}");
 
-        // The approvals, the jobs with the months never calculated, and one a month: nothing ended the search early.
-        Assert.Equal(2 + 4, ten.Total);
+        // The jobs with the months never calculated, and the months out of date, all four at once: nothing ended the search early.
+        Assert.Equal(2, ten.Total);
     }
 
     private async Task<CommandTallySnapshot> CommandsAsync(FromMonthWorld w, IReadOnlyCollection<long> documents)

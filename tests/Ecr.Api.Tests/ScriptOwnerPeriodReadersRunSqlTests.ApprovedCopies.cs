@@ -357,12 +357,14 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             world.Doc.ProjectId, version, version, [Period(1), Period(2), Period(3)], Period(1), [], [], sheets.ToDictionary(s => s),
             new Dictionary<int, int>())
         {
+            TemplateId = await db.TemplateVersions.Where(v => v.Id == version).Select(v => v.TemplateId).SingleAsync(),
             Calculated = [new MovedCells(source.ColumnDefId, null)],
         };
 
         using var memory = new MemoryCache(new MemoryCacheOptions());
         var marked = await ApprovedReadsMark.PlannedAsync(
-            db, move, MonthColumnCodes.Default, new MetadataCache(memory, db), router: null, CancellationToken.None);
+            db, move, await ApprovedReadsMark.ApprovedOfProjectAsync(db, move.ProjectId, CancellationToken.None), MonthColumnCodes.Default,
+            new MetadataCache(memory, db), router: null, CancellationToken.None);
 
         int[] expected = named ? [Period(3)] : [];
         Assert.Equal(expected, marked.Select(m => m.PeriodKey));
