@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TableSliceDto } from '@/api/types';
 import { cellSplitRequest, closeCellSplit } from '@/features/permits/history/splitRequest';
 import { cancelAutosave } from '../autosave';
-import { resetPending } from '../pendingStore';
+import { discardPendingEdit, pendingSlice, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
@@ -116,5 +116,11 @@ describe('DocumentGrid · ECR-CELL-4225 → «Split <month>» (j3)', () => {
       rowKey: 'r1',
       columnCode: 'Feb',
     });
+
+    // The typed number is kept until the parts are saved; the window then drops it (`useSaveCellSplits`), and «not saved» goes with it.
+    expect(pendingSlice(1, 202602).get('r1:Feb')?.value).toBe('12.4');
+    act(() => discardPendingEdit(1, 202602, { rowKey: 'r1', columnCode: 'Feb' }));
+    await waitFor(() => expect(screen.queryByTestId('save-error-split')).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

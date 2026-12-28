@@ -1163,7 +1163,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ⚠ NOT for `ECR-CALC-0437`: that refusal already has its own, fuller `Alert`
   // (`requiredInputBlocked` below) — duplicating the same text in two
   // banners would scatter attention where the reason is already named.
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [lastSaveError, setSaveError] = useState<string | null>(null);
   // ✎ D2: reasons from the 422 body (`cells[].message`) — the banner names the rule, not just the count.
   const [saveErrorReasons, setSaveErrorReasons] = useState<readonly RejectedCellReason[]>([]);
   // ✎ (j) j3: «not saved — the month is split between two permits»: the banner offers «Split <month>».
@@ -1344,6 +1344,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [saveErrorReasons, keptRequired],
   );
   const onlyKeptRequired = keptRequired.length > 0 && saveErrorReasons.length > 0 && otherReasons.length === 0;
+  // The month was refused as one number and is divided by now: the refusal is over.
+  const splitDone = splitRefusal !== null && splitRefusal.cells.length > 0 && !splitRefusal.cells.some((cell) => rejections.has(pendingCellKey(cell)));
+  const saveError = splitDone ? null : lastSaveError;
   const saveErrorText = useMemo(() => {
     const kept = keptRequired.length === 0 ? [] : [requiredKeptText(fullSlice, keptRequired)];
     if (saveError !== null) return [...kept, ...(onlyKeptRequired ? [] : [saveError])].join(' ');
