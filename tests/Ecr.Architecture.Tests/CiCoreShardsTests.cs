@@ -33,7 +33,8 @@ public sealed partial class CiCoreShardsTests
     [GeneratedRegex(@"\[(?:Fact|Theory)\b")]
     private static partial Regex TestAttribute();
 
-    [GeneratedRegex(@"\bclass\s+([A-Za-z0-9_]+)")]
+    // The declaration only: a comment may have the word too ("the class has ...").
+    [GeneratedRegex(@"(?m)^\s*(?:(?:public|internal|sealed|static|abstract|partial)\s+)+class\s+([A-Za-z0-9_]+)")]
     private static partial Regex ClassDecl();
 
     [Fact]
