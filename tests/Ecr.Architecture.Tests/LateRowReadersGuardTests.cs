@@ -51,6 +51,7 @@ public sealed class LateRowReadersGuardTests
         ["src/Ecr.Application/Documents/CalculationReasonsReadCache.cs"] = (Use.Open, 6, "Why a cell has no result, for the rows of the opened month and of the first month. Still reads the late rows of the first month."),
         ["src/Ecr.Application/Documents/CreateRowHandler.cs"] = (Use.Writer, 2, "Creates a row in every month of the year."),
         ["src/Ecr.Application/Documents/DocumentDataExporter.cs"] = (Use.Shown, 1, "Rows of the data export."),
+        ["src/Ecr.Application/Documents/EventMonthsExport.cs"] = (Use.Shown, 1, "Rows of the event tables in every month of an exported year."),
         ["src/Ecr.Application/Documents/GetTableSliceHandler.cs"] = (Use.Shown, 4, "The grid."),
         ["src/Ecr.Application/Documents/MirroredRowCreation.cs"] = (Use.Writer, 1, "Which months already have the row that is created."),
         ["src/Ecr.Application/Documents/PatchCellStylesHandler.cs"] = (Use.Known, 2, "Colour of a named row, and its name in a refusal."),

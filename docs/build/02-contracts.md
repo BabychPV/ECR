@@ -2709,6 +2709,20 @@ public interface IRowMonthAnchors
 }
 ```
 
+#### `IMonthlyEventTables`
+
+Source events are written into the month they happened in, while a year document keeps a table filled in by hand in its first month only. The port
+names the tables of the version on screen that an event map writes into (a paused map too, and the map of an earlier or later version of the same
+table) and their instances in the months of the year. The list of tables of a document and the export of its data ask it. Only a project of months
+with the year layout has such tables; a sheet copy has none. The caller leaves out the tables and months the reader may not see.
+
+```csharp
+public interface IMonthlyEventTables
+{
+    public Task<MonthlyEventTables> ReadAsync(long documentId, TemplateVersionSnapshot snapshot, int year, CancellationToken ct);
+}
+```
+
 #### `IUnlockedMonthRecalculation`
 
 fx-reopen-after-version-migration: a month that becomes recalculable again (a sheet returned to work, a project window that was over and is open again, a project returned from the archive, an activated draft) and whose last calculation of the whole document (`ModuleProfile.InputsScope` = `doc`; a run of one sheet or without a recorded scope does not count) is older than its last template version migration is marked out of date and queued. `MarkAsync` runs in the transaction that opens the months: it marks every migrated sheet of a month that has a result, whatever the migration changed, and every table that got rows since (one `aud.RowChange` entry without a row per document, table and month: `TableRowId = 0`, empty `RowKey`); the added rows get entries of their own only where the rules of an approved year ask for them by id (a month of the year is approved; the first month of the year, for a sheet copy its own month), one per row and with the time of the row (`ModifiedAt`), so that an approval made after the row was added still protects it, and, when the queue is in the database (`ICalculationTrigger.EnlistsInCallerTransaction`), queues the jobs there and returns nothing. For another queue it stores the months as an intent (`IRecalcOutbox`, `DocumentPeriods`) in the same transaction; `EnqueueAsync` dispatches it first after the commit, and a failure is retried by the outbox. `MarkMigratedAsync` writes the same mark, by the same statement, in the transaction of a migration for the months it is about to queue (`null` - every migrated month, for the project job after a formula change); it queues nothing. The rule: a result is calculated from today's rows and formulas, or it is marked as out of date. Months that may not be recalculated stay as they were accepted.

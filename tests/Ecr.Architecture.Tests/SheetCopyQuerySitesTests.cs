@@ -142,6 +142,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/RowWindowFetchJob.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/EmptiedWindowCells.cs"] = "originals only (SheetCopyId IS NULL): row windows are not read into a copy",
         ["src/Ecr.Infrastructure/Persistence/RowWindowMapStore.cs"] = "OriginalOnly",
+        ["src/Ecr.Infrastructure/Persistence/MonthlyEventTablesReader.cs"] =
+            "F337: the months of the originals only (SheetCopyId == null): events are not written into a copy",
         ["src/Ecr.Infrastructure/Persistence/SourceEventViewStore.cs"] = "OriginalOnly (стан блокування)",
         ["src/Ecr.Infrastructure/Persistence/ApprovableMonths.cs"] =
             "months with anything submitted, the original or a copy: they are only locked, so a submitted copy adds a month and never hides one",

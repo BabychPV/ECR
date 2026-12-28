@@ -261,6 +261,7 @@ answer|SwitchedOffBindingMonth|WholeProject
 answer|SystemFactsSourceDocumentDto|WholeProject
 answer|TableDiscussionMentionTaskDto|OwnCheck
 answer|TableDiscussionMessageDto|OwnCheck
+answer|TableMonthInstanceDto|OwnCheck
 answer|TableSliceDto|Echo
 answer|ValidationFindingDto|OwnCheck
 answer|ValidationResultResponse|OwnCheck

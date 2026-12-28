@@ -136,6 +136,10 @@ public sealed partial class DenyLeakGuardTests
             (1, "коди аркушів, які передавач САМ бачить (DocumentReadScope.CanReadSheetCode) і не може писати; схований аркуш не називається, а лише дає перевищення без імені"),
         ["src/Ecr.Application/Consistency/GetConsistencyIssuesHandler.cs | деталь severity | severity.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)"] =
             (1, "ехо числового параметра запиту (вага 1..3), не колонка і не значення; відмова ДО читання журналу"),
+        ["src/Ecr.Adapters.Excel/ExcelExporter.cs | текст | title.GetString()"] =
+            (1, "F337: the title of an event table that is already in the file; a table the reader may not see is left out before anything is written"),
+        ["src/Ecr.Adapters.Excel/ExcelExporter.cs | текст | Ecr.Application.Documents.HeaderSheetLayout.PeriodLabel(periodKey, null)"] =
+            (1, "F337: the month of that table; a month the reader may not see it in is left out by EventMonthsExport (NamedMonths.MayName)"),
         ["src/Ecr.Adapters.Excel/ExcelExporter.cs | текст | quotedSheetName"] =
             (1, "посилання між аркушами книги, куди йдуть лише видимі таблиці (HiddenTableDefIds); block.SheetName з подвоєним апострофом (аудит 2026-11 X-7)"),
         ["src/Ecr.Adapters.Excel/ImportDiffBuilder.cs | текст | table.Code"] =
