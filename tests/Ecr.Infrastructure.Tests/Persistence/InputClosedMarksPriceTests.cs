@@ -1,7 +1,9 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/InputClosedMarksPriceTests.cs
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -23,7 +25,7 @@ public sealed class InputClosedMarksPriceTests(SqlServerFixture sql) : IClassFix
     /// <remarks>Not fewer: among 30,000 the server reads the whole journal as cheaply as the entries asked for. Not 90,000: the log of the database passed its limit.</remarks>
     /// <param name="ofMonth">Entries of each closed month.</param>
     /// <param name="approved">How many of the closed months are approved.</param>
-    /// <param name="allowed">Pages of the statement and what the server adds to a session: about 580, 2,290 and 430 are read, 1,630, 9,500 and 13,000 before.</param>
+    /// <param name="allowed">Pages of the steps of the plan. Not those of the session: they hold what the server reads to compile, and it compiles again when it had to drop the plan.</param>
     [Theory]
     [InlineData(30, 8, 1_000)]
     [InlineData(300, 8, 3_200)]
@@ -36,21 +38,27 @@ public sealed class InputClosedMarksPriceTests(SqlServerFixture sql) : IClassFix
         var chain = new TestDocumentBuilder(sql.ConnectionString);
         var document = await chain.BuildAsync();
         var first = document.PeriodKey.Value;
-        await using var db = chain.CreateContext();
+        var recorder = new PlanRecorder();
+        await using var db = sql.CreateContext(recorder);
         db.Database.SetCommandTimeout(300);
         await using var transaction = await db.Database.BeginTransactionAsync();
         await AddJournalAsync(db, document, first, ofMonth, approved);
 
-        // The first call compiles the plan, the second one is the price.
-        _ = await RecalculatedAfterSubmissionMark.InputClosedMarksAsync(db, document.DocumentId, first / 100, CancellationToken.None);
-        var before = await PagesAsync(db);
+        recorder.IsOn = true;
         var marks = await RecalculatedAfterSubmissionMark.InputClosedMarksAsync(db, document.DocumentId, first / 100, CancellationToken.None);
-        var pages = await PagesAsync(db) - before;
+        recorder.IsOn = false;
+        var steps = await PlanStep.ReplayAsync((SqlConnection)db.Database.GetDbConnection(), (SqlTransaction)transaction.GetDbTransaction(), recorder);
 
         Assert.Equal(
             Enumerable.Range(first + approved, ClosedMonths - approved).Select(m => (m, (string?)"yearTotal", (int?)first)),
             marks.Select(m => (m.PeriodKey, m.Kind, m.CausePeriodKey)));
-        Assert.True(pages <= allowed, $"{pages} pages for {ofMonth} entries a month, {approved} of {ClosedMonths} months approved");
+        // The text of an entry stands in the table itself only: a row read there is an entry looked up. One more for each mark, its newest entry.
+        var texts = steps.Where(s => s.Index == "PK_StructureChange").Sum(s => s.Rows);
+        var pages = steps.Sum(s => s.Pages);
+        var told = $"{texts} texts, {pages} pages for {ofMonth} entries a month, {approved} of {ClosedMonths} months approved:\n" + string.Join('\n', steps);
+        Assert.Contains(steps, s => s.Index == "IX_StructureChange_Recalc");
+        Assert.True(texts <= (ClosedMonths - approved) * (ofMonth + 1), told);
+        Assert.True(pages <= allowed, told);
     }
 
     /// <summary>
@@ -117,7 +125,4 @@ public sealed class InputClosedMarksPriceTests(SqlServerFixture sql) : IClassFix
 
             UPDATE STATISTICS aud.StructureChange;
             """);
-
-    private static Task<long> PagesAsync(EcrDbContext db)
-        => db.Database.SqlQuery<long>($"SELECT logical_reads AS [Value] FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
 }
