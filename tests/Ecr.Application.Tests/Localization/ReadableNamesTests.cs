@@ -97,12 +97,15 @@ public sealed class ReadableNamesTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task The_kind_of_the_period_is_given_with_the_document(bool sees)
+    [InlineData(true, "period")]
+    [InlineData(true, "periods")]
+    [InlineData(true, "months")]
+    public async Task The_kind_of_the_period_is_given_with_the_document(bool sees, string parameter = "periodKey")
     {
         _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), 12, Arg.Any<CancellationToken>())
             .Returns(sees ? EditDecision.Allow() : EditDecision.Deny(EditDenyReason.NoGrant));
         _store.PeriodKindAsync(null, 12, Arg.Any<CancellationToken>()).Returns(PeriodKind.Quarterly);
-        var parameters = new Dictionary<string, string>(StringComparer.Ordinal) { ["documentId"] = "12", ["periodKey"] = "202601" };
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal) { ["documentId"] = "12", [parameter] = "202601" };
 
         var names = await new ReadableNames(_store, _access).OfAsync(new AccessBuilder().Build(), parameters, "en", CancellationToken.None);
 
