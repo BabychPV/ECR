@@ -171,13 +171,13 @@ public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql, ITestOutputH
     /// <summary>
     /// The fingerprint of the views asks for the columns of all tables at once. Asked table by table, each table reads all versions, so a version costs
     /// the more the more versions there are; on a base with 26 of them that was a minute for each pass. Here a further version costs as much among
-    /// twenty-four as among four; asked table by table it cost several times more.
+    /// thirty-six as among four; asked table by table it cost about three times as much: 414,000 pages in all, 55,000 now.
     /// </summary>
     [Fact]
     public async Task A_further_version_costs_the_fingerprint_no_more_among_many_versions()
     {
         const int few = 4;
-        const int many = 24;
+        const int many = 36;
         const string fingerprint = "SELECT f.Id AS TableDefId, 0 AS ColumnDefId FROM rpt.fn_ViewsFingerprintOf(0) AS f WHERE f.Id = {0} AND f.Fingerprint = ''";
 
         await using var db = sql.CreateContext();
@@ -188,7 +188,7 @@ public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql, ITestOutputH
         {
             for (var v = await db.TemplateVersions.CountAsync(x => x.TemplateId == template) + 1; v <= versions; v++)
             {
-                await WideVersionAsync(db, template, $"{v}.0.0.0", tables: 12, columns: 12);
+                await WideVersionAsync(db, template, $"{v}.0.0.0", tables: 40, columns: 12);
             }
 
             pages.Add(await PagesAsync(db, fingerprint, template));
