@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { ConvertUnitRequest, ConvertUnitResponse, UnitRef } from '@/api/types';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
+import { unitSymbol } from './unitFormat';
 import { formatDecimal, normalizeDecimal } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
