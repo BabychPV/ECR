@@ -46,6 +46,7 @@ public sealed class ArchiveReadinessMailNotifierTests
         .Add("en", ArchiveReadinessMailNotifier.StatusReturnedKey, "returned for rework")
         .Add("en", ArchiveReadinessMailNotifier.StatusSubmittedKey, "submitted, not approved")
         .Add("en", ArchiveReadinessMailNotifier.MoreSheetsKey, "... and {count} more")
+        .Add("en", ArchiveReadinessMailNotifier.NotShownKey, "... and {count} more, not shown to you")
         .Add("en", ArchiveReadinessMailNotifier.ReasonKey(ArchiveBlocker.Returned), "returned sheets")
         .Add("en", ArchiveReadinessMailNotifier.ReasonKey(ArchiveBlocker.SubmittedNotApproved), "unapproved sheets")
         .Add("en", ArchiveReadinessMailNotifier.ArchivedSubjectKey, "Project {code} archived")
@@ -473,45 +474,111 @@ public sealed class ArchiveReadinessMailNotifierTests
         string BodyOf(int user) => Assert.Single(_queued, q => q.To!.Split(',').Contains($"u{user}@example.test")).Body;
         Assert.Contains("Sheets (2):\n- DOC-1 / F1 (202601)", BodyOf(Manager), StringComparison.Ordinal);
         Assert.Contains("- DOC-2 / F2 (202601)", BodyOf(Manager), StringComparison.Ordinal);
-        Assert.Contains("Sheets (1):\n- DOC-1 / F1 (202601)", BodyOf(WithoutSheet), StringComparison.Ordinal);
+        Assert.Contains("Sheets (2):\n- DOC-1 / F1 (202601)", BodyOf(WithoutSheet), StringComparison.Ordinal);
         Assert.DoesNotContain("F2", BodyOf(WithoutSheet), StringComparison.Ordinal);
-        Assert.Contains("Sheets (1):\n- DOC-2 / F2 (202601)", BodyOf(WithoutDocument), StringComparison.Ordinal);
+        Assert.Contains("Sheets (2):\n- DOC-2 / F2 (202601)", BodyOf(WithoutDocument), StringComparison.Ordinal);
         Assert.DoesNotContain("DOC-1", BodyOf(WithoutDocument), StringComparison.Ordinal);
         Assert.Single(_notices.Rows);
     }
 
-    /// <summary>Who sees none of the sheets gets no mail, and it does not count as sent; the owner named in the project is told of all of them.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_person_who_sees_none_of_the_sheets_gets_no_mail_unless_it_is_the_owner(bool isOwner)
+    /// <summary>
+    /// Every manager is denied the sheets, and a recalculation holds the year too: each is told the reasons and the number, and the next run, with the same
+    /// reasons, reads no rights.
+    /// </summary>
+    [Fact]
+    public async Task Who_sees_none_of_the_sheets_is_told_the_reasons_and_the_number_once()
     {
-        const int Person = 11;
-        _projects.OwnerAsync(ProjectId, Arg.Any<CancellationToken>()).Returns(isOwner ? (int?)Person : null);
+        _projects.OwnerAsync(ProjectId, Arg.Any<CancellationToken>()).Returns((int?)null);
         _projects.RolesWithPermissionAsync(ProjectRolloverRecipientResolver.ManagePermission, Arg.Any<CancellationToken>()).Returns([40]);
-        _projects.RoleHoldersAsync(Arg.Any<IReadOnlyCollection<int>>(), ProjectId, Arg.Any<CancellationToken>()).Returns([Person]);
+        _projects.RoleHoldersAsync(Arg.Any<IReadOnlyCollection<int>>(), ProjectId, Arg.Any<CancellationToken>()).Returns([11, 12]);
+        var (notifier, access) = WithoutF1();
+        var readiness = Readiness([Sheet(0, 1, 100), Sheet(1, 2, 200)], recalcs: 1);
+
+        await notifier.NotReadyAsync(ProjectId, "P", readiness, CancellationToken.None);
+
+        var mail = Assert.Single(_queued);
+        Assert.Equal("u11@example.test,u12@example.test", mail.To);
+        Assert.Contains("unapproved sheets", mail.Body, StringComparison.Ordinal);
+        Assert.Contains(ArchiveReadinessMailNotifier.ReasonKey(ArchiveBlocker.Recalculations), mail.Body, StringComparison.Ordinal);
+        Assert.Contains("Sheets (2):\n... and 2 more, not shown to you\nOpen", mail.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("DOC-", mail.Body, StringComparison.Ordinal);
+        Assert.Single(_notices.Rows);
+
+        access.ClearReceivedCalls();
+        await notifier.NotReadyAsync(ProjectId, "P", readiness, CancellationToken.None);
+
+        Assert.Single(_queued);
+        Assert.Empty(access.ReceivedCalls());
+    }
+
+    /// <summary>The owner named in the project is always written to, by the same rule: the sheets the owner sees and the number of the others.</summary>
+    [Theory]
+    [InlineData("F2", "Sheets (2):\n- DOC-2 / F2 (202601): submitted, not approved - /documents/2?periodKey=202601\n... and 1 more, not shown to you\nOpen")]
+    [InlineData("F1", "Sheets (2):\n... and 2 more, not shown to you\nOpen")]
+    public async Task The_owner_is_told_of_the_sheets_the_owner_sees_and_of_the_number_of_the_rest(string second, string list)
+    {
+        var (notifier, _) = WithoutF1();
+
+        await notifier.NotReadyAsync(
+            ProjectId, "P", Readiness([Sheet(0, 1, 100), Sheet(1, 2, 200) with { SheetCode = second }]), CancellationToken.None);
+
+        var mail = Assert.Single(_queued);
+        Assert.Equal("u5@example.test", mail.To);
+        Assert.Contains(list, mail.Body, StringComparison.Ordinal);
+        Assert.Single(_notices.Rows);
+    }
+
+    /// <summary>Two managers, one of whom does not see F1 in one of the months: two mails, each with its own list and its own number of the rest.</summary>
+    [Fact]
+    public async Task A_right_limited_to_some_months_gives_the_sheets_of_these_months()
+    {
+        const int WithoutMonth = 11;
+        const int WithoutF2 = 12;
+        _projects.OwnerAsync(ProjectId, Arg.Any<CancellationToken>()).Returns((int?)null);
+        _projects.RolesWithPermissionAsync(ProjectRolloverRecipientResolver.ManagePermission, Arg.Any<CancellationToken>()).Returns([40]);
+        _projects.RoleHoldersAsync(Arg.Any<IReadOnlyCollection<int>>(), ProjectId, Arg.Any<CancellationToken>()).Returns([WithoutMonth, WithoutF2]);
+        var (notifier, access) = WithoutF1();
+        AccessBuilder Manager(int id) => new AccessBuilder { UserId = id }
+            .Grant(ResourceKind.Project, ProjectId, GrantLevel.Manage).Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Manage);
+        access.BuildProfileAsync(WithoutMonth, Arg.Any<CancellationToken>())
+            .Returns(Documents.NarrowedReader.ClosedIn(Manager(WithoutMonth).Build(), 202602, $"Sheet:{ReadableSheets.F1}"));
+        access.BuildProfileAsync(WithoutF2, Arg.Any<CancellationToken>()).Returns(Manager(WithoutF2).Deny(ResourceKind.Sheet, ReadableSheets.F2).Build());
+        ReadableSheets.Arrange(access, AccessBuilder.ProjectId);
+
+        await notifier.NotReadyAsync(
+            ProjectId, "P",
+            Readiness(
+            [
+                Sheet(1), Sheet(1, periodKey: 202602),
+                Sheet(1, 2, 200) with { SheetCode = "F2" }, Sheet(1, 2, 200, 202602) with { SheetCode = "F2" }, Sheet(1, 2, 200, 202603) with { SheetCode = "F2" },
+            ]),
+            CancellationToken.None);
+
+        Assert.Equal(2, _queued.Count);
+        string BodyOf(int user) => Assert.Single(_queued, q => q.To == $"u{user}@example.test").Body;
+        Assert.Contains("DOC-1 / F1 (202601)", BodyOf(WithoutMonth), StringComparison.Ordinal);
+        Assert.DoesNotContain("DOC-1 / F1 (202602)", BodyOf(WithoutMonth), StringComparison.Ordinal);
+        Assert.Contains("DOC-2 / F2 (202602)", BodyOf(WithoutMonth), StringComparison.Ordinal);
+        Assert.Contains("\n... and 1 more, not shown to you\n", BodyOf(WithoutMonth), StringComparison.Ordinal);
+        Assert.Contains("DOC-1 / F1 (202602)", BodyOf(WithoutF2), StringComparison.Ordinal);
+        Assert.DoesNotContain("DOC-2", BodyOf(WithoutF2), StringComparison.Ordinal);
+        Assert.Contains("\n... and 3 more, not shown to you\n", BodyOf(WithoutF2), StringComparison.Ordinal);
+    }
+
+    /// <summary>A notifier whose people manage the project and are denied the sheet F1; all of them read English.</summary>
+    private (ArchiveReadinessMailNotifier Notifier, IAccessDecisionService Access) WithoutF1()
+    {
         _mailboxes.MailboxesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.ArgAt<IReadOnlyCollection<int>>(0).Select(id => new SheetMailbox(id, $"u{id}@example.test", "en")).ToList());
         var access = Substitute.For<IAccessDecisionService>();
-        access.BuildProfileAsync(Person, Arg.Any<CancellationToken>())
-            .Returns(new AccessBuilder { UserId = Person }
+        access.BuildProfileAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(call => new AccessBuilder { UserId = call.Arg<int>() }
                 .Grant(ResourceKind.Project, ProjectId, GrantLevel.Manage).Deny(ResourceKind.Sheet, ReadableSheets.F1).Build());
         ReadableSheets.Arrange(access, ProjectId);
-        var notifier = new ArchiveReadinessMailNotifier(
-            new ProjectRolloverRecipientResolver(_projects, access), _projects, _mailboxes, _catalog, _outbox, _notices, _clock);
-
-        await notifier.NotReadyAsync(ProjectId, "P", Readiness([Sheet(0, 1, 100), Sheet(1, 2, 200)]), CancellationToken.None);
-
-        if (isOwner)
-        {
-            Assert.Contains("Sheets (2):", Assert.Single(_queued).Body, StringComparison.Ordinal);
-            Assert.Single(_notices.Rows);
-        }
-        else
-        {
-            Assert.Empty(_queued);
-            Assert.Empty(_notices.Rows);
-        }
+        return (
+            new ArchiveReadinessMailNotifier(
+                new ProjectRolloverRecipientResolver(_projects, access), _projects, _mailboxes, _catalog, _outbox, _notices, _clock),
+            access);
     }
 
     private static TemplateVersionSnapshot TwoSheets()

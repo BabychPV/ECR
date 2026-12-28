@@ -8857,7 +8857,8 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
     `IArchivedYearCheck`; реалізація — `ArchiveReadinessStore`. ✎ 15.12 (порція 2, P2): `IArchiveReadinessNotifier` —
     `ArchiveReadinessMailNotifier`, листи `project.archive.notReady` (`notifications.projectArchiveNotReady.*`: причини,
     до 20 аркушів «не подано / подано, не погоджено» з посиланнями) і `project.archive.archived` (`notifications.projectArchived.*`);
-    адресати — власник, без нього ролі з `Project.Manage` (перелік переходу року не читається); виклик — у транзакції
+    адресати — власник, без нього ролі з `Project.Manage` (перелік переходу року не читається); у переліку — аркуші, які адресат бачить, решта числом
+    (`…notShown`); виклик — у транзакції
     позначки. Повтор «не готовий» — лише при зміні відбитка причин або через 7 днів: порт `IArchiveNoticeStore`,
     таблиця `sys_ecr.ArchiveNotice` (`ProjectId`, `Kind`, `BlockersHash binary(32)`, `SentAt`; PK `(ProjectId, Kind)`, FK на
     `doc.Project` з каскадом; поза EF, `08-system-tables.sql`; нового `GRANT` немає). HTTP-контракт не змінюється.

@@ -2,7 +2,8 @@
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'projects.archiveReadiness.notNamed', N'en', N'Sheet-periods that also hold the year, whose names are not shown to you: {count}.', 1)
+    (N'projects.archiveReadiness.notNamed', N'en', N'Sheet-periods that also hold the year, whose names are not shown to you: {count}.', 1),
+    (N'notifications.projectArchiveNotReady.notShown', N'en', N'... and {count} more, not shown to you.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -10,7 +11,9 @@ INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'projects.archiveReadiness.notNamed', N'ru', N'Год держат и листы×периоды, названия которых вам не показаны: {count}.'),
-    (N'projects.archiveReadiness.notNamed', N'kz', N'Жылды атаулары сізге көрсетілмейтін парақ×кезеңдер де ұстап тұр: {count}.')
+    (N'projects.archiveReadiness.notNamed', N'kz', N'Жылды атаулары сізге көрсетілмейтін парақ×кезеңдер де ұстап тұр: {count}.'),
+    (N'notifications.projectArchiveNotReady.notShown', N'ru', N'... и ещё {count}, вам они не показаны.'),
+    (N'notifications.projectArchiveNotReady.notShown', N'kz', N'... және тағы {count}, олар сізге көрсетілмейді.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

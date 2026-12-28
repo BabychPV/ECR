@@ -148,7 +148,8 @@ public sealed record ArchiveReadinessData(
 /// <param name="SheetIncluded">
 /// Рядок складу належить документу й увімкнений; для зняття всього документа — <c>true</c>.
 /// </param>
-public sealed record SheetWaiverTarget(long DocumentId, int ProjectId, string BusinessKey, bool SheetIncluded);
+/// <param name="SheetCode">Code of the sheet, also when it is not included; <c>null</c> - the whole document, or no such sheet.</param>
+public sealed record SheetWaiverTarget(long DocumentId, int ProjectId, string BusinessKey, bool SheetIncluded, string? SheetCode = null);
 
 /// <summary>Діюче зняття з очікування — рядок переліку.</summary>
 /// <param name="Id">Ідентифікатор.</param>

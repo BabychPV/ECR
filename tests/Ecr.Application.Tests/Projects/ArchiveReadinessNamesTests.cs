@@ -55,7 +55,8 @@ public sealed class ArchiveReadinessNamesTests
             });
         _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
         _store.FindTargetAsync(Arg.Any<long>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
-            .Returns(call => new SheetWaiverTarget(call.ArgAt<long>(0), 10, "DOC-1", true));
+            .Returns(call => new SheetWaiverTarget(
+                call.ArgAt<long>(0), 10, "DOC-1", true, call.ArgAt<long?>(1) is { } sheet ? (sheet % 10 == 1 ? "F1" : "F2") : null));
         _store.ListActiveWaiversAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
         As(new AccessBuilder { UserId = 9 }.Deny(ResourceKind.Sheet, ReadableSheets.F2));
         ReadableSheets.Arrange(_access, 10, Closed);
@@ -194,6 +195,59 @@ public sealed class ArchiveReadinessNamesTests
 
         Assert.Equal("F1", waiver.SheetCode);
         _store.Received(1).Add(Arg.Any<SheetPeriodWaiver>());
+    }
+
+    /// <summary>Taking back a waiver out of sight is answered as for one that is not there, also when it is taken back already or the year is archived.</summary>
+    [Theory]
+    [InlineData(Open, 102L, false)]
+    [InlineData(Open, 102L, true)]
+    [InlineData(Closed, null, false)]
+    [InlineData(Open, 0L, false)]
+    public async Task Taking_back_a_waiver_the_person_does_not_see_is_answered_as_not_found(long documentId, long? documentSheetId, bool over)
+    {
+        var project = Arrange();
+        var waiver = SheetPeriodWaiver.Create(documentId, documentSheetId is 0 ? null : documentSheetId, 202601, "Idle", 9, Now);
+        if (over)
+        {
+            waiver.Revoke(Now, 9);
+            project.Archive(Now);
+        }
+
+        _store.FindWaiverAsync(5, Arg.Any<CancellationToken>()).Returns(documentSheetId is 0 ? null : waiver);
+
+        var error = await Assert.ThrowsAsync<NotFoundException>(() => Panel().RevokeAsync(project.Id, 5, CancellationToken.None));
+
+        Assert.Equal(("ECR-DOC-0404", "err.ECR-DOC-0404.waiverNotFound"), (error.ErrorCode, error.Details!["messageKey"]));
+        Assert.Equal(["messageKey", "waiverId"], error.Details.Keys.Order());
+        Assert.Equal(!over, waiver.IsActive);
+    }
+
+    /// <summary>F1 is closed in one month: a waiver for the year is given, listed and taken back, one for that month is none of these.</summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(202601, true)]
+    [InlineData(202602, false)]
+    public async Task A_right_limited_to_some_months_has_one_rule_for_all_that_is_done_with_a_waiver(int? periodKey, bool sees)
+    {
+        _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(Documents.NarrowedReader.ClosedIn(
+            new AccessBuilder { UserId = 9 }.Permission("Project.Manage").Grant(ResourceKind.Project, 10, GrantLevel.Manage).Build(),
+            202602, $"Sheet:{ReadableSheets.F1}"));
+        var project = Arrange(Sheet(Open, "F1", 3), Sheet(Open, "F1", 3, 202602));
+        _store.DocumentSheetStatesAsync(project.Id, Open, Arg.Any<CancellationToken>())
+            .Returns([Sheet(Open, "F1", 3), Sheet(Open, "F1", 3, 202602)]);
+        _store.ListActiveWaiversAsync(project.Id, Arg.Any<CancellationToken>()).Returns([Waiver(5, Open, "F1") with { PeriodKey = periodKey }]);
+        var waiver = SheetPeriodWaiver.Create(Open, 101, periodKey, "Idle", 9, Now);
+        _store.FindWaiverAsync(5, Arg.Any<CancellationToken>()).Returns(waiver);
+
+        var view = await Panel().GetAsync(project.Id, CancellationToken.None);
+        var give = await Record.ExceptionAsync(
+            () => Panel().CreateAsync(project.Id, new CreateSheetWaiverRequest(Open, 101, periodKey, "Idle"), CancellationToken.None));
+        var takeBack = await Record.ExceptionAsync(() => Panel().RevokeAsync(project.Id, 5, CancellationToken.None));
+
+        Assert.Equal([202601], view.Returned.Select(s => s.PeriodKey));
+        Assert.Equal(1, view.ReturnedNotNamed);
+        Assert.Equal((sees ? 1 : 0, sees, sees), (view.Waivers.Count, give is null, takeBack is null));
+        Assert.Equal(!sees, waiver.IsActive);
     }
 
     private ArchiveReadinessHandlers Panel() => new(_periods, _store, _settings, _access, _user, _uow, _audit, _clock);

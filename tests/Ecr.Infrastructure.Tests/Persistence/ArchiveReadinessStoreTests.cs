@@ -97,6 +97,13 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
         // але правило його не бере (дія таке зняття відхиляє — див. ArchiveReadinessTests).
         var rejectedSheet = await db.DocumentSheets.Where(s => s.DocumentId == rejected).Select(s => s.Id).SingleAsync();
         var submittedSheet = await db.DocumentSheets.Where(s => s.DocumentId == submitted).Select(s => s.Id).SingleAsync();
+        var code = Assert.Single(approvedStates).SheetCode;
+        Assert.Equal(
+            new SheetWaiverTarget(rejected, chain.ProjectId, (await store.FindTargetAsync(rejected, null, CancellationToken.None))!.BusinessKey, true, code),
+            await store.FindTargetAsync(rejected, rejectedSheet, CancellationToken.None));
+        var other = await store.FindTargetAsync(draft, rejectedSheet, CancellationToken.None);
+        Assert.False(other!.SheetIncluded);
+        Assert.Null(other.SheetCode);
         var whole = SheetPeriodWaiver.Create(draft, null, null, "Unit idle", 1, Now);
         store.Add(whole);
         store.Add(SheetPeriodWaiver.Create(rejected, rejectedSheet, key, "Not applicable", 1, Now));

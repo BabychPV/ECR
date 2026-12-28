@@ -108,6 +108,9 @@ public sealed class ArchiveReadinessMailNotifier(
     /// <summary>Хвіст переліку понад <see cref="ProjectArchiving.MaxListedSheets"/>: <c>{count}</c>.</summary>
     public const string MoreSheetsKey = "notifications.projectArchiveNotReady.more";
 
+    /// <summary>End of the list for a person who does not see all the sheets: <c>{count}</c> of those not shown.</summary>
+    public const string NotShownKey = "notifications.projectArchiveNotReady.notShown";
+
     /// <summary>Префікс ключа причини: <c>…reason.{ArchiveBlocker}</c> (ім'я переліку з малої).</summary>
     public const string ReasonKeyPrefix = "notifications.projectArchiveNotReady.reason.";
 
@@ -181,7 +184,7 @@ public sealed class ArchiveReadinessMailNotifier(
             queued += await ProjectMailQueue
                 .EnqueueAsync(
                     mailboxes, catalog, outbox, NotReadyEventCode, NotReadySubjectKey, NotReadyBodyKey, users,
-                    texts => NotReadyArgs(texts, projectId, projectCode, readiness, blockers, seen), ct)
+                    texts => NotReadyArgs(texts, projectId, projectCode, readiness, blockers, seen, sheets.Count), ct)
                 .ConfigureAwait(false);
         }
 
@@ -193,27 +196,16 @@ public sealed class ArchiveReadinessMailNotifier(
     }
 
     /// <summary>
-    /// People with the same list of sheets get one mail. The mail follows the visibility rule of the page: a person is told of the sheets that
-    /// person sees, and their number is the number of these; who sees none of them gets no mail. The owner named in the project is told of all of them, as of the project itself.
+    /// People with the same list of sheets get one mail. The mail follows the visibility rule of the page, for the owner of the project too: a person is
+    /// told of the sheets that person sees and of how many more hold the year. Who sees none of them is told the reasons and the number.
     /// </summary>
-    private async Task<IReadOnlyList<(List<int> Users, IReadOnlyList<SheetPeriodStatus> Sheets)>> BySheetsSeenAsync(
+    private async Task<List<(List<int> Users, IReadOnlyList<SheetPeriodStatus> Sheets)>> BySheetsSeenAsync(
         ProjectRolloverRecipients recipients, List<SheetPeriodStatus> sheets, CancellationToken ct)
     {
-        var users = recipients.Users.Where(u => u.Email).Select(u => u.UserId).ToList();
-        if (recipients.Source == ProjectRolloverRecipientSource.Owner)
-        {
-            return [(users, sheets)];
-        }
-
         var groups = new List<(List<int> Users, IReadOnlyList<SheetPeriodStatus> Sheets)>();
-        foreach (var user in users)
+        foreach (var user in recipients.Users.Where(u => u.Email).Select(u => u.UserId))
         {
             var seen = await resolver.SheetsSeenAsync(user, sheets, ct).ConfigureAwait(false);
-            if (seen.Count == 0 && sheets.Count > 0)
-            {
-                continue;
-            }
-
             var same = groups.FindIndex(g => g.Sheets.SequenceEqual(seen));
             if (same < 0)
             {
@@ -230,7 +222,7 @@ public sealed class ArchiveReadinessMailNotifier(
 
     private Dictionary<string, string> NotReadyArgs(
         UiStringCatalog texts, int projectId, string projectCode, ArchiveReadiness readiness, IReadOnlyList<ArchiveBlocker> blockers,
-        IReadOnlyList<SheetPeriodStatus> sheets)
+        IReadOnlyList<SheetPeriodStatus> sheets, int total)
     {
         string Text(string key) => texts.Strings.GetValueOrDefault(key, key);
         var listed = sheets.Take(ProjectArchiving.MaxListedSheets).ToList();
@@ -246,19 +238,23 @@ public sealed class ArchiveReadinessMailNotifier(
         var more = sheets.Count - listed.Count;
 
         // ⚠ Шаблон — один рядок; переноси навколо переліку (лист — простий текст) додає код.
-        var list = "\n" + string.Join('\n', lines);
         if (more > 0)
         {
-            list += '\n' + Text(MoreSheetsKey).Replace("{count}", Count(more), StringComparison.Ordinal);
+            lines = lines.Append(Text(MoreSheetsKey).Replace("{count}", Count(more), StringComparison.Ordinal));
         }
 
-        list += "\n";
+        if (total > sheets.Count)
+        {
+            lines = lines.Append(Text(NotShownKey).Replace("{count}", Count(total - sheets.Count), StringComparison.Ordinal));
+        }
+
+        var list = "\n" + string.Join('\n', lines) + "\n";
 
         return new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["code"] = projectCode,
             ["reasons"] = string.Join("; ", blockers.Select(b => Text(ReasonKey(b)))),
-            ["count"] = Count(sheets.Count),
+            ["count"] = Count(total),
             ["sheets"] = list,
             ["link"] = projects.ProjectLink(projectId),
         };

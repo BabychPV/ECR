@@ -209,6 +209,7 @@ public sealed class ArchiveReadinessHandlers(
                 ],
                 ct)
             .ConfigureAwait(false);
+        var projectPeriods = project.Periods.Select(p => p.PeriodKeyValue).ToList();
         var returned = seen.Of(readiness.Returned);
         var submitted = seen.Of(readiness.SubmittedNotApproved);
 
@@ -231,7 +232,7 @@ public sealed class ArchiveReadinessHandlers(
             readiness.WaivedSheets,
             readiness.RecalculationsActive,
             readiness.StreamSyncsActive,
-            [.. waivers.Where(w => seen.Sees(w.DocumentId, w.SheetCode, w.PeriodKey))],
+            [.. waivers.Where(w => seen.SeesWaiver(w.DocumentId, w.SheetCode, w.PeriodKey, projectPeriods))],
             project.Status != ProjectStatus.Archived && !project.IsArchiving,
             ReturnedNotNamed: readiness.Returned.Count - returned.Count,
             SubmittedNotNamed: readiness.SubmittedNotApproved.Count - submitted.Count);
@@ -259,8 +260,13 @@ public sealed class ArchiveReadinessHandlers(
             throw DocumentVisibility.NotFound(request.DocumentId);
         }
 
+        var project = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false)
+                      ?? throw ProjectVisibility.NotFound(projectId);
+        var projectPeriods = project.Periods.Select(p => p.PeriodKeyValue).ToList();
         if (request.DocumentSheetId is { } sheetId
-            && (!target.SheetIncluded || !await SeesSheetAsync(projectId, request, sheetId, profile, ct).ConfigureAwait(false)))
+            && (!target.SheetIncluded
+                || !(await ArchiveSheetsSeen.ReadAsync(access, profile, [request.DocumentId], ct).ConfigureAwait(false))
+                    .SeesWaiver(request.DocumentId, target.SheetCode, request.PeriodKey, projectPeriods)))
         {
             throw new NotFoundException(
                 ErrorCodes.DocumentNotFound,
@@ -273,8 +279,6 @@ public sealed class ArchiveReadinessHandlers(
                 });
         }
 
-        var project = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false)
-                      ?? throw ProjectVisibility.NotFound(projectId);
         EnsureWritable(project);
 
         if (request.PeriodKey is { } key && project.Periods.All(p => p.PeriodKeyValue != key))
@@ -397,18 +401,6 @@ public sealed class ArchiveReadinessHandlers(
             waiver.Reason, CreatedByName: null, waiver.CreatedAt);
     }
 
-    /// <summary>Whether the person sees the sheet of a request: in the period asked for, or in any when the year is asked for or lacks that period.</summary>
-    private async Task<bool> SeesSheetAsync(
-        int projectId, CreateSheetWaiverRequest request, long documentSheetId, AccessProfile profile, CancellationToken ct)
-    {
-        var periodsOfSheet = (await store.DocumentSheetStatesAsync(projectId, request.DocumentId, ct).ConfigureAwait(false))
-            .Where(s => s.DocumentSheetId == documentSheetId)
-            .ToList();
-        var asked = periodsOfSheet.Where(s => s.PeriodKey == request.PeriodKey).ToList();
-        var seen = await ArchiveSheetsSeen.ReadAsync(access, profile, [request.DocumentId], ct).ConfigureAwait(false);
-        return seen.Of(asked.Count > 0 ? asked : periodsOfSheet).Count > 0;
-    }
-
     /// <summary>Скасовує зняття з очікування: аркуш знову очікується. Уже скасоване — нічого не робить.</summary>
     /// <param name="projectId">Проєкт.</param>
     /// <param name="waiverId">Зняття.</param>
@@ -425,8 +417,11 @@ public sealed class ArchiveReadinessHandlers(
             var waiver = await store.FindWaiverAsync(waiverId, innerCt).ConfigureAwait(false);
             var target = waiver is null
                 ? null
-                : await store.FindTargetAsync(waiver.DocumentId, null, innerCt).ConfigureAwait(false);
-            if (waiver is null || target is null || target.ProjectId != projectId)
+                : await store.FindTargetAsync(waiver.DocumentId, waiver.DocumentSheetId, innerCt).ConfigureAwait(false);
+            if (waiver is null || target is null || target.ProjectId != projectId
+                || !(await ArchiveSheetsSeen.ReadAsync(access, profile, [waiver.DocumentId], innerCt).ConfigureAwait(false))
+                    .SeesWaiver(
+                        waiver.DocumentId, target.SheetCode, waiver.PeriodKeyValue, [.. project.Periods.Select(p => p.PeriodKeyValue)]))
             {
                 throw new NotFoundException(
                     ErrorCodes.DocumentNotFound,

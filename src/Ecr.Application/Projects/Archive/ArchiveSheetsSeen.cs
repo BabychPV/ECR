@@ -43,11 +43,24 @@ public sealed class ArchiveSheetsSeen
     public IReadOnlyList<SheetPeriodStatus> Of(IReadOnlyList<SheetPeriodStatus> sheets)
         => [.. sheets.Where(s => Sees(s.DocumentId, s.SheetCode, s.PeriodKey))];
 
-    /// <summary>Whether a document, or a sheet of it, may be named.</summary>
+    /// <summary>
+    /// Whether a waiver may be named, given and taken back: the document, and in it the sheet in the period of the waiver. A waiver for the year needs
+    /// the sheet in any of its periods.
+    /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="sheetCode">Sheet; <c>null</c> - the whole document.</param>
-    /// <param name="periodKey">Period; <c>null</c> - the whole year.</param>
-    public bool Sees(long documentId, string? sheetCode, int? periodKey)
-        => _scopes.TryGetValue(documentId, out var scope)
-           && (sheetCode is null || (periodKey is { } key ? scope.InPeriod(new PeriodKey(key)) : scope).CanReadSheetCode(sheetCode));
+    /// <param name="periodKey">Period; <c>null</c> - the whole year. A period the project lacks is judged as the year.</param>
+    /// <param name="periodKeys">Periods of the project.</param>
+    public bool SeesWaiver(long documentId, string? sheetCode, int? periodKey, IReadOnlyCollection<int> periodKeys)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        return sheetCode is null
+            ? _scopes.ContainsKey(documentId)
+            : periodKey is { } key && periodKeys.Contains(key)
+                ? Sees(documentId, sheetCode, key)
+                : periodKeys.Any(k => Sees(documentId, sheetCode, k));
+    }
+
+    private bool Sees(long documentId, string sheetCode, int periodKey)
+        => _scopes.TryGetValue(documentId, out var scope) && scope.InPeriod(new PeriodKey(periodKey)).CanReadSheetCode(sheetCode);
 }
