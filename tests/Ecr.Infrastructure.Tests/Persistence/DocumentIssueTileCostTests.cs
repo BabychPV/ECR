@@ -42,6 +42,10 @@ public sealed class DocumentIssueTileCostTests
                 await f.Builder.AddPeriodAsync(f.Document, new PeriodKey(First + m));
             }
 
+            // Without a version in force nothing is worked out in the month, and no result of a late row is missing.
+            await db.MethodologyVersions.Where(v => v.Id == f.VersionId).ExecuteUpdateAsync(u => u
+                .SetProperty(v => v.Status, TemplateVersionStatus.Published).SetProperty(v => v.EffectiveFrom, new DateOnly(2026, 1, 1)));
+
             var column = new ColumnDef(
                 f.Document.TableDefId, EcrCode.Create("ZYEAR"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Z" }), 91, CellDataType.Calculated);
             db.ColumnDefs.Add(column);
