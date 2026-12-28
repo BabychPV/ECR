@@ -1,16 +1,4 @@
-import {
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type JSX,
-  type KeyboardEvent,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { ActionIcon, Badge, Box, Button, Group, SegmentedControl, Tabs, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
@@ -53,32 +41,37 @@ import { useIssueReopenAction } from '../issues/issueReopenAction';
 import { useDocumentIssues } from '../issues/useDocumentIssues';
 import type { SavedCell } from '../issues/savedEdits';
 import { useSilentRevalidation } from '../issues/useSilentRevalidation';
+import { FloatingNotLoaded, type NotLoadedProps, PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 export type { InspectorSheet, SheetLogTarget } from './SheetLog';
 export { IssuesPageSize, PermitSplitRule } from '../issues/IssuesPanel';
 
 /** Feature (j): the permit history of a row / the parts of a split month in Info — lazy (`D-132`). */
-const RowPermitSection = lazy(async () => ({
+const RowPermitSection = lazyPart(async () => ({
   default: (await import('@/features/permits/history/RowPermitSection')).RowPermitSection,
-}));
+}), PanelNotLoaded);
+
+function SplitNotLoaded({ onRetry }: NotLoadedProps<unknown>): JSX.Element {
+  return <FloatingNotLoaded onRetry={onRetry} onClose={closeCellSplit} />;
+}
 
 /** Feature (j): the split dialog — loaded only when someone asks to split a month. */
-const CellSplitDialogHost = lazy(async () => ({
+const CellSplitDialogHost = lazyPart(async () => ({
   default: (await import('@/features/permits/history/CellSplitDialogHost')).CellSplitDialogHost,
-}));
+}), SplitNotLoaded);
 
 /**
  * D-463 "Where this value comes from" — lazy chunk (`D-132`): the section is seen only in the Info tab and only for a cell
  * fed by a PI mapping; other cells do not pay a single byte of the bundle.
  */
-const CellSourceSection = lazy(async () => ({
+const CellSourceSection = lazyPart(async () => ({
   default: (await import('@/features/piData/CellSourceSection')).CellSourceSection,
-}));
+}), PanelNotLoaded);
 
 /** ✎ R3 F2 (AC-8): «counted by / not counted by» of the row — lazy chunk, only in Info for a chosen cell. */
-const RowCalculationSection = lazy(async () => ({
+const RowCalculationSection = lazyPart(async () => ({
   default: (await import('./RowCalculationSection')).RowCalculationSection,
-}));
+}), PanelNotLoaded);
 
 /**
  * Document inspector on the right: Issues / History / Info / Messages tabs (`UI-25`).

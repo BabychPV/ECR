@@ -1,12 +1,13 @@
-import { lazy, Suspense, type JSX } from 'react';
+import { Suspense, type JSX } from 'react';
 import { ActionIcon, Button, Group, Popover } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { showDone } from '@/shared/ui/notify';
 import type { NeedsInputCell } from './needsInput';
 import { stepNeedsInput, useNeedsInputSummary } from './needsInputStore';
+import { InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 // ⛔ Grid chunk budget (`check-bundle-budget.mjs`): the popup list is a LAZY module (drawn only when open).
-const NeedsInputList = lazy(() => import('./NeedsInputList'));
+const NeedsInputList = lazyPart(() => import('./NeedsInputList'), InlineNotLoaded);
 
 interface NeedsInputCounterProps {
   readonly cells: readonly NeedsInputCell[];

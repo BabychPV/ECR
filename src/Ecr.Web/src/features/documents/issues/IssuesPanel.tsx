@@ -1,4 +1,4 @@
-import { Fragment, Suspense, lazy, memo, useId, useMemo, useState, type JSX } from 'react';
+import { Fragment, Suspense, memo, useId, useMemo, useState, type JSX } from 'react';
 import { Badge, Button, Group, SegmentedControl, Text } from '@mantine/core';
 import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
 import { formatDateTime } from '@/shared/format/datetime';
@@ -11,11 +11,12 @@ import type { IssueReopenAction } from './issueReopenAction';
 import { waitingSheetKeys, waitingSheetName } from './waitingIssues';
 import { LeftAsApproved, WaitingIssueRow, type WaitingContext } from './WaitingIssueRow';
 import './issues.css';
+import { PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /** Technical calculation-cause panels (formulas, codes, steps) — only in "Details" and only on request (`D-132`). */
-const CalculationIssuesPanel = lazy(async () => ({
+const CalculationIssuesPanel = lazyPart(async () => ({
   default: (await import('../CalculationIssuesPanel')).CalculationIssuesPanel,
-}));
+}), PanelNotLoaded);
 
 /** ✎ (j): rule "month split between two permits" — the item has the action "Split <month>". */
 export const PermitSplitRule = 'PERMIT-SPLIT';

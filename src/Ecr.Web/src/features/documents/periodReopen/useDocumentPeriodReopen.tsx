@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type JSX } from 'react';
+import { Suspense, useEffect, useState, type JSX } from 'react';
 import { Button, Group, Text } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
@@ -6,14 +6,15 @@ import type { components } from '@/api/schema';
 import { periodNameOf } from '@/features/documents/documentPeriod';
 import { t } from '@/shared/i18n';
 import { getDocumentPeriodReopen, periodReopenKey } from './api';
+import { DialogNotLoaded, InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 type PeriodState = components['schemas']['PeriodState'];
 
 /** Dialog — as a separate chunk (`D-132`): the date-and-time field is needed only by whoever opens a month. */
-const ReopenedDocumentChip = lazy(async () => ({ default: (await import('./ReopenedDocumentChip')).ReopenedDocumentChip }));
+const ReopenedDocumentChip = lazyPart(async () => ({ default: (await import('./ReopenedDocumentChip')).ReopenedDocumentChip }), InlineNotLoaded);
 
 const loadDialog = () => import('./DocumentPeriodReopenDialog');
-const DocumentPeriodReopenDialog = lazy(async () => ({ default: (await loadDialog()).DocumentPeriodReopenDialog }));
+const DocumentPeriodReopenDialog = lazyPart(async () => ({ default: (await loadDialog()).DocumentPeriodReopenDialog }), DialogNotLoaded);
 
 /** Longest `setTimeout` pause (2^31 − 1 ms): a longer deadline is checked again after it. */
 const MaxTimerMs = 2_147_483_647;

@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useContext, useState, type JSX } from 'react';
+import { Fragment, Suspense, useContext, useState, type JSX } from 'react';
 import { Button, Group, Text } from '@mantine/core';
 import { useQueries } from '@tanstack/react-query';
 import type { ValidationFindingDto } from '@/api/types';
@@ -9,11 +9,12 @@ import { formatMonthName } from '@/shared/format/period';
 import { DocumentPeriodContext } from '@/features/documents/documentPeriod';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { language, t } from '@/shared/i18n';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /** Dialog for opening a month for the document — a separate chunk, as in the closed-period banner (`D-132`). */
-const DocumentPeriodReopenDialog = lazy(async () => ({
+const DocumentPeriodReopenDialog = lazyPart(async () => ({
   default: (await import('@/features/documents/periodReopen/DocumentPeriodReopenDialog')).DocumentPeriodReopenDialog,
-}));
+}), DialogNotLoaded);
 
 /**
  * ✎ B51 (1): languages in which the month name in text is lowercase («закрытые месяцы (январь, …)», «Открыть январь

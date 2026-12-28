@@ -1,16 +1,17 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Button, Menu, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import type { components } from '@/api/schema';
 import { formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { getDocumentPeriodReopen, periodReopenKey } from './api';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 type PeriodState = components['schemas']['PeriodState'];
 
 /** The same dialog as for a monthly document (a separate chunk, `D-132`). */
 const loadDialog = () => import('./DocumentPeriodReopenDialog');
-const DocumentPeriodReopenDialog = lazy(async () => ({ default: (await loadDialog()).DocumentPeriodReopenDialog }));
+const DocumentPeriodReopenDialog = lazyPart(async () => ({ default: (await loadDialog()).DocumentPeriodReopenDialog }), DialogNotLoaded);
 
 export interface YearMonthReopenProps {
   readonly documentId: number;

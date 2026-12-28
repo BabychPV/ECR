@@ -1,11 +1,12 @@
-import { lazy, Suspense, useCallback, useRef, useState, type JSX } from 'react';
+import { Suspense, useCallback, useRef, useState, type JSX } from 'react';
 import { Popover, UnstyledButton } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import './gridKeyHint.css';
 import { usePopoverEscape } from './usePopoverEscape';
+import { InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 // ⛔ Grid chunk budget: the legend rows are loaded only when the help is opened.
-const CellLegendList = lazy(() => import('./CellLegendList'));
+const CellLegendList = lazyPart(() => import('./CellLegendList'), InlineNotLoaded);
 
 /**
  * ✎ DOCUX (coordinator's addition 26.11, approved by the human): a legend of cell marks - next to the key help under

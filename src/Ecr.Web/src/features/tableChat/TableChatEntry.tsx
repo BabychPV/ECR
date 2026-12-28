@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type JSX } from 'react';
+import { Suspense, useEffect, useRef, useState, type JSX } from 'react';
 import { Badge, Button } from '@mantine/core';
 import type { DocumentTableDto } from '@/api/types';
 import { t } from '@/shared/i18n';
@@ -13,6 +13,7 @@ import {
   useChatOpenRequests,
 } from './chatStore';
 import { useChatTable } from './useChatTable';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * Entry of the table chat on the document page: the header button ("Discussion" + unread counter, next to Issues /
@@ -25,9 +26,9 @@ import { useChatTable } from './useChatTable';
  * ⚠ No chat for the user = no button: a failed summary (hidden document, a server that does not know the route) and
  * a read-only user of a document without any discussion show nothing, and the page is not an error.
  */
-const TableChatPanel = lazy(async () => ({
+const TableChatPanel = lazyPart(async () => ({
   default: (await import('./TableChatPanel')).TableChatPanel,
-}));
+}), DialogNotLoaded);
 
 /** Prewarms the panel chunk on hover/focus of the button. */
 function prefetchPanel(): void {

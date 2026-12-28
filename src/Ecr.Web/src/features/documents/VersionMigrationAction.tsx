@@ -1,10 +1,11 @@
-import { Suspense, lazy, useRef, useState, type JSX } from 'react';
+import { Suspense, useRef, useState, type JSX } from 'react';
 import { Menu } from '@mantine/core';
 import type { DocumentSummary } from '@/api/types';
 import { can, useSession } from '@/shared/session/useSession';
 import { t } from '@/shared/i18n';
 import { hasDocumentGrant } from './projectGrant';
 import { MigrateDocumentVersionPermission } from './versionMigrationApi';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * The dialog itself — a separate chunk.
@@ -15,7 +16,7 @@ import { MigrateDocumentVersionPermission } from './versionMigrationApi';
  * the migration. The style — `loadX`/`lazy(async () => ...)`, as in `DocumentPage.tsx`.
  */
 const loadVersionMigrationHost = () => import('./VersionMigrationHost');
-const VersionMigrationHost = lazy(loadVersionMigrationHost);
+const VersionMigrationHost = lazyPart(loadVersionMigrationHost, DialogNotLoaded);
 
 interface VersionMigrationActionArgs {
   readonly documentId: number;

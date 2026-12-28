@@ -1,9 +1,10 @@
-import { lazy, Suspense, type JSX, type ReactNode } from 'react';
+import { Suspense, type JSX, type ReactNode } from 'react';
 import { Center, Code, Skeleton, Stack, Text, Title, VisuallyHidden } from '@mantine/core';
 import { EcrApiError, isTransportErrorCode } from '@/api/client';
 import { ErrorAlert } from './ErrorAlert';
 import { logSuppressedDetail, problemText } from './problemText';
 import { t } from '@/shared/i18n';
+import { InlineNotLoaded, lazyPart } from './lazyPart';
 
 /**
  * ⛔ Correlation copying lives BEHIND `import()` (budget `D-132`).
@@ -13,7 +14,7 @@ import { t } from '@/shared/i18n';
  * routes (measured: `TemplateVersionPage` 250.4 → 250.8), although it is needed
  * only where the request failed AND the caller passed the button label.
  */
-const CorrelationCopy = lazy(() => import('./CorrelationCopy'));
+const CorrelationCopy = lazyPart(() => import('./CorrelationCopy'), InlineNotLoaded);
 
 /** Skeleton shape: what exactly is about to appear. */
 type SkeletonShape = 'table' | 'form' | 'none';

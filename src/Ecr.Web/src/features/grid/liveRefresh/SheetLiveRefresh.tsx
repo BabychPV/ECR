@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { DocumentSummary, DocumentTableDto } from '@/api/types';
@@ -11,9 +11,10 @@ import { refreshSheetTables } from './refreshSheet';
 import type { StatusNotice } from './SheetLiveBanners';
 import { useSheetChanges, type StatusChange } from './useSheetChanges';
 import './liveRefresh.css';
+import { PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 // Grid chunk budget (185 KB gzip): the banners appear only after a poll found another user's change; the live region stays.
-const SheetLiveBanners = lazy(() => import('./SheetLiveBanners'));
+const SheetLiveBanners = lazyPart(() => import('./SheetLiveBanners'), PanelNotLoaded);
 // What a transition re-reads: asked for once the sheet is on the screen, long before a poll can find one.
 const loadTransition = () => import('./statusTransition');
 

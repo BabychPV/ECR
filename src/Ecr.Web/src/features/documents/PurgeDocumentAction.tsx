@@ -1,10 +1,11 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Menu } from '@mantine/core';
 import { t } from '@/shared/i18n';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /** /** ✎ 29.11 (document-purge): the dialog is a separate chunk; only the menu item stays in the route (D-132). */
 const loadPurgeDocumentModal = () => import('./PurgeDocumentModal');
-const PurgeDocumentModal = lazy(loadPurgeDocumentModal);
+const PurgeDocumentModal = lazyPart(loadPurgeDocumentModal, DialogNotLoaded);
 
 /** /** The permission under which the server accepts `POST /api/v1/documents/{id}/purge` (global, SystemAdministrator only). */
 export const PurgeDocumentPermission = 'Project.DeleteWithData';

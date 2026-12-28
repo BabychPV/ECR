@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useState, type JSX } from 'react';
+import { Suspense, useId, useState, type JSX } from 'react';
 import { Menu, Stack, Text } from '@mantine/core';
 import type { DocumentSummary } from '@/api/types';
 import { can, useSession, type MeDto } from '@/shared/session/useSession';
@@ -6,13 +6,14 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { hasProjectGrant, roleGrantsApply } from './projectGrant';
 import { t } from '@/shared/i18n';
 import { ChangeDocumentKeyPermission } from './documentActionsApi';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * Mutation, form fields and dialog — a separate chunk (`D-132`, `BusinessKeyChangeHost`); loaded on first open,
  * on hover over the item — in advance. Style — `loadX`/`lazy(async () => ...)`, as in `DocumentPage.tsx`.
  */
 const loadBusinessKeyChangeHost = () => import('./BusinessKeyChangeHost');
-const BusinessKeyChangeHost = lazy(loadBusinessKeyChangeHost);
+const BusinessKeyChangeHost = lazyPart(loadBusinessKeyChangeHost, DialogNotLoaded);
 
 /**
  * Whether the user has an effective **Write** grant (or higher) on the project.

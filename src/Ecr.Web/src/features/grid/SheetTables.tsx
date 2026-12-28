@@ -1,5 +1,5 @@
 import { QueryClientContext } from '@tanstack/react-query';
-import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type JSX, type ReactNode, type RefObject } from 'react';
+import { Suspense, useCallback, useContext, useEffect, useRef, useState, type JSX, type ReactNode, type RefObject } from 'react';
 import { GridHeight, useGridFitHeight } from './gridFitHeight';
 import { Box, Button, Group, Skeleton, Stack, Text } from '@mantine/core';
 import type { DocumentTableDto } from '@/api/types';
@@ -10,6 +10,7 @@ import { t } from '@/shared/i18n';
 import { DocumentGrid } from './DocumentGrid';
 import { tableNumber } from './tableTreeModel';
 import { completeCellNavigation, useCellNavigation } from './cellNavigation';
+import { PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * All tables of the active sheet — as ONE lazy element, grids are mounted
@@ -534,4 +535,4 @@ export function LazyTablePlaceholder({
 }
 
 // ✎ perf-missing-inputs-panel: the list publisher node — lazily (see `RequiredInputsPublisher.tsx`).
-const RequiredInputsPublisher = lazy(() => import('./RequiredInputsPublisher').then((module) => ({ default: module.RequiredInputsPublisher })));
+const RequiredInputsPublisher = lazyPart(() => import('./RequiredInputsPublisher').then((module) => ({ default: module.RequiredInputsPublisher })), PanelNotLoaded);
