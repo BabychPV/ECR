@@ -135,9 +135,16 @@ test('changed cells of a submitted sheet: frame, submitted value, next, and noth
     periodKey: world.january, tableCode: 'UNITS', rowKey, columnCode: 'M01', submittedValue, changedAt: '2026-01-15T08:00:00Z', source: 'SRC-A', isResult: false,
   });
   let changed = false;
+  let more = false;
   await page.route((target) => target.pathname === url, (route) =>
     route.fulfill({
-      json: changed ? { cells: [cell('UNIT_1', '12.4000000000000000'), cell('UNIT_3', null)], moreCells: false, resultsNotCompared: 0 } : real,
+      json: changed
+        ? {
+            cells: [cell('UNIT_1', '12.4000000000000000'), cell('UNIT_3', null), ...(more ? Array.from({ length: 48 }, (_, n) => cell(`GONE_${String(n)}`, '1')) : [])],
+            moreCells: more,
+            resultsNotCompared: 0,
+          }
+        : real,
     }));
 
   const button = page.getByTestId('since-submission-button');
@@ -210,6 +217,56 @@ test('changed cells of a submitted sheet: frame, submitted value, next, and noth
   await button.click();
   await page.getByTestId('since-submission-popover-details').click();
   await expect(page.getByTestId('since-submission-details')).toContainText('Changed since the submission: 2');
+  // Once more with the tab already open: the focus isn't lost, and closing the inspector brings it back to the button.
+  const selectedTab = page.locator('aside.ecr-insp [role="tab"][aria-selected="true"]');
+  await expect(selectedTab).toBeFocused();
+  await button.click();
+  await page.getByTestId('since-submission-popover-details').click();
+  await expect(selectedTab).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('aside.ecr-insp')).toHaveCount(0);
+  await expect(button).toBeFocused();
+
+  // Little room: a middle width with the inspector open. The month beside the state is never cut, whatever has to go for it.
+  const month = page.getByTestId('document-head-month');
+  const monthSeen = (): Promise<number> =>
+    month.evaluate((element) => {
+      const own = element.getBoundingClientRect();
+      const row = (element.closest('.ecr-doc-status') as HTMLElement).getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(element);
+
+      return Math.min(own.right, row.right) - Math.max(own.left, row.left) - text.getBoundingClientRect().width;
+    });
+  for (const many of [false, true]) {
+    more = many;
+    for (const width of [1190, 1240, 1300]) {
+      const where = `${String(width)} px, ${many ? '50+' : '2'}`;
+      await page.setViewportSize({ width, height: 900 });
+      await open();
+      await page.locator('[data-inspector-issues]').click();
+      await expect(page.locator('aside.ecr-insp')).toBeVisible();
+      await expect(button).toBeVisible();
+      await page.waitForTimeout(400);
+      console.log(`[since] ${where}: fit ${String(await page.locator('.ecr-doc-left').getAttribute('data-fit'))}, month ${String(await monthSeen())}, top ${String(await top())}`);
+      await page.screenshot({ path: path.join(Shots, `inspector-${String(width)}-${many ? 'more' : 'two'}.png`) });
+      expect.soft(await monthSeen(), `${where}: the month is cut`).toBeGreaterThanOrEqual(-1);
+      const overlap = await page.evaluate(() => {
+        const [status, tools] = ['document-status', 'document-head-tools'].map((id) => document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect());
+        return status !== undefined && tools !== undefined ? status.right - tools.left : 999;
+      });
+      expect.soft(overlap, `${where}: the state and the tools overlap`).toBeLessThanOrEqual(1);
+      if (width !== 1190 || many) continue;
+      // The check sees a cut month: with the parts that went away put back, it is cut.
+      const back = await page.addStyleTag({
+        content: '.ecr-doc-left .ecr-doc-tools :is([data-testid="since-submission-next"], [data-inspector-history], [data-testid="since-submission-button"] .mantine-Button-section) { display: inline-flex !important }',
+      });
+      expect.soft(await monthSeen(), `${where}: with the arrow, the icon and History`).toBeLessThan(-1);
+      await back.evaluate((element) => (element as HTMLElement).remove());
+    }
+  }
+  more = false;
+  await page.setViewportSize({ width: 1366, height: 900 });
 
   // The full-screen table covers the header: the number stands in the bar of the table, and Esc closes the popover, not the table.
   await page.goto(`/documents/${String(world.documentId)}?periodKey=${String(world.january)}&full=1`);

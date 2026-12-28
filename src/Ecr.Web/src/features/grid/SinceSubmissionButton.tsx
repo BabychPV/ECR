@@ -91,6 +91,8 @@ export function SinceSubmissionButton({ count, more, sentences, next, details }:
                   variant="default"
                   onClick={() => {
                     setOpened(false);
+                    // The inspector gives the focus back to what had it: this button goes away with the popover.
+                    button?.focus();
                     openStatus();
                   }}
                   data-testid="since-submission-popover-details"

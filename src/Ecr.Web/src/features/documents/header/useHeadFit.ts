@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 /** The most a status row gives up: 1 - the author's name, 2 - dates and explanations, 3 - the word of Issues, 4 - the other words
- * become icons with a hint, 5 - «Recalculate» (F9 and the mark stay), 6 - the name of the sheet (its tab names it). The month always stays. */
-const MaxFit = 6;
+ * become icons with a hint, 5 - «Recalculate» (F9 and the mark stay), 6 - the name of the sheet (its tab names it), 7 - History (a tab of the inspector).
+ * The month always stays. */
+const MaxFit = 7;
 
 /** From here on a word is lost that is nowhere else in the head. The month of «Approve» and «Return» is: it stands beside the name of the sheet. */
 const WordsLostFrom = 3;

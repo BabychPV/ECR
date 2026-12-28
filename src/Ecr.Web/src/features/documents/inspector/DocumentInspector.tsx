@@ -251,10 +251,13 @@ export function DocumentInspector({
 
   // ⛔ N3-09: `takeFocus` - only for opening by a PERSON (button). Auto-opening after validation arrives
   // asynchronously (saving what was typed up to 3 s + a request) and must not steal focus from the cell editor.
+  const focusSelectedTab = useCallback((): void => aside.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(), []);
   const open = (next: InspectorTab, takeFocus = true): void => {
     const active = document.activeElement;
     if (active instanceof HTMLElement && aside.current?.contains(active) !== true) opener.current = active;
-    focusTabOnOpen.current = takeFocus;
+    // The tab is open already: nothing will change, so the focus goes there now.
+    focusTabOnOpen.current = takeFocus && next !== tab;
+    if (takeFocus && next === tab) focusSelectedTab();
     setPanel(next);
   };
 
@@ -282,8 +285,8 @@ export function DocumentInspector({
   useEffect(() => {
     if (!opened || !focusTabOnOpen.current) return;
     focusTabOnOpen.current = false;
-    aside.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
-  }, [opened, tab]);
+    focusSelectedTab();
+  }, [opened, tab, focusSelectedTab]);
 
   // Layout: the work area shrinks on a wide screen (see `inspector.css`).
   useEffect(() => {
@@ -676,6 +679,7 @@ function InspectorTriggers({
         aria-label={t('inspector.historyButton')}
         title={t('inspector.historyButton')}
         onClick={onHistory}
+        data-inspector-history=""
       >
         <Glyph d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3M3 4v5h5M12 8v4l3 2" />
       </ActionIcon>

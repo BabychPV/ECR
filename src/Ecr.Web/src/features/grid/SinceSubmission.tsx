@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, type JSX } from 'react';
 import { createPortal } from 'react-dom';
-import { Text } from '@mantine/core';
+import { Text, VisuallyHidden } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
@@ -130,7 +130,6 @@ export default function SinceSubmission({ documentId, periodKey, tables }: Since
 
   const notCompared = data?.resultsNotCompared ?? 0;
   const more = data?.moreCells === true;
-  if (cells.length === 0 && !more && notCompared === 0) return null;
 
   const count = more && cells.length === 0
     ? t('grid.sinceSubmission.newestSame')
@@ -138,9 +137,17 @@ export default function SinceSubmission({ documentId, periodKey, tables }: Since
   const missing = notCompared === 0 ? null : t('grid.sinceSubmission.resultsNotCompared', { count: String(notCompared) });
 
   const sentences = [cells.length > 0 || more ? count : null, missing].filter((text) => text !== null);
+  // The number appears without a word: the region is here before it, so its text is read out when it comes or changes.
+  const announced = (
+    <VisuallyHidden role="status" data-testid="since-submission-status">
+      {place === null ? '' : sentences.join(' ')}
+    </VisuallyHidden>
+  );
+  if (sentences.length === 0) return announced;
 
   return (
     <>
+      {announced}
       {place !== null &&
         createPortal(
           <SinceSubmissionButton

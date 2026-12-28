@@ -232,6 +232,36 @@ describe('on the document page', () => {
     expect(document.activeElement).toBe(found);
     expect(found.getAttribute('aria-expanded')).toBe('false');
   });
+
+  it('«Details» leaves the focus on the button: the inspector takes it from there and gives it back', async () => {
+    documentPage();
+    const found = await button();
+    fireEvent.click(found);
+    const details = await screen.findByTestId('since-submission-popover-details');
+    details.focus();
+    fireEvent.click(details);
+    expect(document.activeElement).toBe(found);
+    await waitFor(() => expect(screen.queryByTestId('since-submission-popover')).toBeNull());
+    expect(document.activeElement).toBe(found);
+  });
+
+  it('is read out: the region is there before the number, and gets its sentence', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => { release = done; });
+    const plain = fetch;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input instanceof Request ? input.url : input).includes('/cells-changed-since-submission')) await held;
+      return plain(input);
+    }));
+    documentPage();
+    const region = await screen.findByTestId('since-submission-status');
+    expect(region.getAttribute('role')).toBe('status');
+    expect(region.textContent).toBe('');
+    release();
+    await button();
+    expect(region.isConnected).toBe(true);
+    expect(region.textContent).toMatch(/grid\.sinceSubmission\.count/);
+  });
 });
 
 /**
