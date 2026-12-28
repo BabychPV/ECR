@@ -15,12 +15,11 @@ export async function serveSourceIssues(page: Page, request: APIRequestContext, 
     sourceChangedAt: null, sourceDocumentId: documentId, sourceDocumentKey: 'HSE400-NORTH', sourcePeriodKey: year * 100 + month, sourcePeriodKind: 'Monthly',
     sourceProjectCode: 'HSE400', streams: null,
   });
-  // Boiler 1 and Boiler 2 in April.
-  const noData = slice.rows.slice(0, 2).map((row, index) => ({
-    columnCode: 'M04', columnHeaderL10n: { values: { en: 'April', ru: 'Апрель', kz: 'Сәуір' } }, dependentCount: 0, errorCode: 'ECR-TPL-2107',
-    formula: 'DOCVALUE("HSE400")', inputs: [], kind: 'Error', monthNumber: 4, rowKey: row.rowKey, rowLabelL10n: null, rowNumber: index + 1,
-    sheetCopyId: null, since: at, source: null, sourceTemplateCode: 'HSE400', tableCode: 'T11',
-  }));
+  const empty = {
+    ...source('SourceMonthEmpty', 4, true), approvedAt: null, streams: ['Fuel gas'],
+    // Boiler 1 and Boiler 2.
+    rows: slice.rows.slice(0, 2).map((row) => ({ rowKey: row.rowKey, sheetCopyId: null, tableCode: 'T11' })),
+  };
 
   await page.route(/\/api\/v1\/documents\/\d+\/calculation-issues/, async (route) => {
     const response = await route.fetch();
@@ -28,8 +27,8 @@ export async function serveSourceIssues(page: Page, request: APIRequestContext, 
     await route.fulfill({
       response,
       json: {
-        ...body, formulaErrors: noData, formulaErrorTotal: noData.length,
-        sourceIssues: [source('SourceMonthNotApproved', 5, false), source('SourceChangedAfterApproval', 1, true)],
+        ...body,
+        sourceIssues: [empty, source('SourceMonthNotApproved', 5, false), source('SourceChangedAfterApproval', 1, true)],
       },
     });
   });

@@ -517,11 +517,12 @@ for (const language of Languages) {
       // Only the strip of months and the line under it: in a picture of the page nobody sees who submitted.
       await view(page, language, 'user/submit-info-popover', async () => { await expect(page.getByTestId('document-status')).toContainText('E2E', short); }, async () => {
         const strip = await page.getByTestId('document-month-strip').boundingBox();
-        const line = await page.getByTestId('document-status').boundingBox();
+        const line = await page.getByTestId('document-toolbar').boundingBox();
         if (strip === null || line === null) throw new Error('the strip of months or the status line is not on the page');
-        const x = Math.min(strip.x, line.x) - 8;
+        const x = Math.min(strip.x, line.x) - 5;
 
-        return { x, y: strip.y - 8, width: Math.max(strip.x + strip.width, line.x + line.width) - x + 8, height: line.y + line.height - strip.y + 16 };
+        // To the edge of the window, otherwise a text is cut in the middle; the frame of the chosen month is 4 px wide.
+        return { x, y: strip.y - 5, width: Size.width - x, height: line.y + line.height - strip.y + 10 };
       });
       await view(page, language, 'user/cell-legend', async () => {
         // The whole list of the markers is higher than the window of the other pictures.
