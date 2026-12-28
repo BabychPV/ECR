@@ -35,11 +35,11 @@ public static class ScriptTableColumns
                && compiled.Diagnostics.All(d => d.Code is ScriptDiagnosticCodes.UnknownImport or ScriptDiagnosticCodes.MissingRows)
             ? script.Tables
                 .GroupBy(t => t.Value.TableCode, t => t.Key, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => ColumnsOf(script, [.. g]), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => (IReadOnlySet<string>?)ColumnsOf(script, [.. g]), StringComparer.OrdinalIgnoreCase)
             : null;
     }
 
-    private static IReadOnlySet<string>? ColumnsOf(CompiledScript script, string[] aliases)
+    private static HashSet<string>? ColumnsOf(CompiledScript script, string[] aliases)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var alias in aliases)
