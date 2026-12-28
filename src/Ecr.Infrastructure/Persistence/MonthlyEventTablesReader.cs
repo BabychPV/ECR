@@ -73,10 +73,10 @@ public sealed class MonthlyEventTablesReader(EcrDbContext db) : IMonthlyEventTab
         }
 
         var members = shownBy.Keys.ToList();
-        var (from, to) = ((year * 100) + 1, (year * 100) + 12);
+        var (first, last) = ((year * 100) + 1, (year * 100) + 12);
         var instances = await (from t in db.TableInstances.AsNoTracking()
                                where t.DocumentId == documentId && t.SheetCopyId == null
-                                     && t.PeriodKeyValue >= from && t.PeriodKeyValue <= to && members.Contains(t.TableDefId)
+                                     && t.PeriodKeyValue >= first && t.PeriodKeyValue <= last && members.Contains(t.TableDefId)
                                join d in db.TableDefs.AsNoTracking() on t.TableDefId equals d.Id
                                join s in db.SheetDefs.AsNoTracking() on d.SheetDefId equals s.Id
                                select new { t.PeriodKeyValue, t.Id, t.TableDefId, s.TemplateVersionId })
