@@ -237,6 +237,10 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
             UPDATE doc.Project SET Status = 4, ClosedAt = '20250110' WHERE Id = @p;
             EXEC arc.usp_ArchiveYear @ProjectId = @p, @FromPeriodKey = 202401, @ToPeriodKey = 202412;
             """);
+
+        // Else the server refreshes the statistics of some table in the middle of a test and finds the results by another index: 323 pages became 331
+        // between two runs of one report, and the difference was laid to the parts.
+        await ExecuteAsync("EXEC sp_updatestats;");
     }
 
     /// <inheritdoc />
@@ -265,9 +269,10 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
             """);
 
     /// <summary>So many cells of January of the asked year divided in two, all in a document of the other project; those of the call before are taken away.</summary>
+    /// <remarks>TRUNCATE: after DELETE the index keeps its levels for a while, and a report beside no parts already pays for them.</remarks>
     internal Task DivideInAnotherProjectAsync(int cells)
         => ExecuteAsync($"""
-            DELETE FROM doc.CellPermitPart;
+            TRUNCATE TABLE doc.CellPermitPart;
             INSERT INTO doc.CellPermitPart (PeriodKey, DocumentId, TableDefId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric, MethodologyId, OutputCode)
             SELECT 202601, d.Id, c.TableDefId, CONCAT(N'X', n.No), c.Id, x.PartNo, (SELECT MIN(Id) FROM dic.RegistryEntry), x.DayFrom, x.DayTo, n.No, m.Id, N'OUT'
               FROM (SELECT TOP ({cells}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS No FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
