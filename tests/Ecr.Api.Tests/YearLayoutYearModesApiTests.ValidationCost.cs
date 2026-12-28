@@ -73,16 +73,14 @@ public sealed partial class YearLayoutYearModesApiTests
     /// twice the numbers a month has room, and one such lookup of 684 uses (2,000 pages) has none.
     /// Beside the document lie the tables of another template: the search for changes before a move began from all tables of the database and sought the journal
     /// for each of them, so the pages grew with what other tests had left (a year 66,500 to 163,000). And the columns of all templates were copied once for each
-    /// sheet, to look up those of the few edited cells: 10,900 pages each time beside 5,100 columns.
+    /// sheet, to look up those of the few edited cells: 10,900 pages each time beside 5,100 columns. That plan came only after the tests of other classes, and
+    /// neither 4,800 columns of another template nor counted edits brought it here: so the plan is judged as well, not the pages alone.
     /// </remarks>
     /// <param name="state">What happened after the run.</param>
     /// <param name="wrongEstimate">The server is told that the tables are empty.</param>
     /// <param name="asked">The month that is asked, 0 - January.</param>
-    /// <param name="journal">What the server knows of the journal: 0 - what it knew before the edits, 1 - all edits, counted; 2 - that, and a million entries.</param>
     [Theory]
     [InlineData(Edited, false, 0)]
-    [InlineData(Edited, false, 0, 1)]
-    [InlineData(Edited, false, 0, 2)]
     [InlineData(Edited, true, 0)]
     [InlineData(RegistriesChanged, false, 0)]
     [InlineData(RegistriesChanged, true, 0)]
@@ -93,7 +91,7 @@ public sealed partial class YearLayoutYearModesApiTests
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "perf-validation-of-a-year")]
-    public Task Questions_about_freshness_read_few_pages_whatever_the_server_estimates(string state, bool wrongEstimate, int asked, int journal = 0)
+    public Task Questions_about_freshness_read_few_pages_whatever_the_server_estimates(string state, bool wrongEstimate, int asked)
         => WithCommandsAsync(state, async (month, year) =>
         {
             // Registries changed: January, which keeps the numbers of the year, asks about itself alone; February asks for the state of the two, once. It was
@@ -106,16 +104,6 @@ public sealed partial class YearLayoutYearModesApiTests
             {
                 await AddOtherTablesAsync(other).ConfigureAwait(false);
                 await EstimatesAsync(wrongEstimate ? "UPDATE STATISTICS {0} WITH ROWCOUNT = 1, PAGECOUNT = 1;" : null).ConfigureAwait(false);
-                if (journal > 0)
-                {
-                    await EstimatesAsync("UPDATE STATISTICS {0} WITH FULLSCAN;", "aud.CellChange").ConfigureAwait(false);
-                }
-
-                if (journal > 1)
-                {
-                    await EstimatesAsync("UPDATE STATISTICS {0} WITH ROWCOUNT = 1000000, PAGECOUNT = 20000;", "aud.CellChange").ConfigureAwait(false);
-                }
-
                 var (ofMonth, ofYear) = (await PagesAsync(month).ConfigureAwait(false), await PagesAsync(year).ConfigureAwait(false));
                 var numbers = $"month {ofMonth.Pages}: {ofMonth.Text}\nyear {ofYear.Pages}: {ofYear.Text}";
                 output.WriteLine(numbers);
@@ -123,17 +111,14 @@ public sealed partial class YearLayoutYearModesApiTests
                 {
                     Assert.Fail($"{numbers}\n{await DearestPlanAsync(year).ConfigureAwait(false)}");
                 }
+
+                await AssertColumnsAreSoughtByKeyAsync(month.Concat(year).Where(AsksFreshness)).ConfigureAwait(false);
             }
             finally
             {
                 if (wrongEstimate)
                 {
                     await EstimatesAsync("DBCC UPDATEUSAGE (0, '{0}') WITH COUNT_ROWS, NO_INFOMSGS;").ConfigureAwait(false);
-                }
-
-                if (journal > 1)
-                {
-                    await EstimatesAsync("DBCC UPDATEUSAGE (0, '{0}') WITH COUNT_ROWS, NO_INFOMSGS;", "aud.CellChange").ConfigureAwait(false);
                 }
 
                 await using var db = sql.CreateContext();
@@ -216,6 +201,50 @@ public sealed partial class YearLayoutYearModesApiTests
         return string.Join('\n', questions.Select((q, n) => $"#{n} {q.Pages}: {q.Text}").Concat(plan));
     }
 
+    /// <summary>
+    /// The columns are sought by their key in every plan of these questions, and the statement binds the server to that (<c>ForceSeek</c>): a seek that the
+    /// server chose itself is one that it may give up for a copy of all columns.
+    /// </summary>
+    private async Task AssertColumnsAreSoughtByKeyAsync(IEnumerable<SqlCommand> questions)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using (var on = new SqlCommand("SET STATISTICS XML ON", connection))
+        {
+            await on.ExecuteNonQueryAsync().ConfigureAwait(false);
+        }
+
+        var found = 0;
+        foreach (var question in questions)
+        {
+            question.Connection = connection;
+            await using var reader = await question.ExecuteReaderAsync().ConfigureAwait(false);
+            do
+            {
+                while (await reader.ReadAsync().ConfigureAwait(false))
+                {
+                    if (!reader.GetName(0).Contains("Showplan", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    foreach (var read in XDocument.Parse(reader.GetString(0)).Descendants().Where(e => e.Name.LocalName == "IndexScan"
+                                 && e.Elements().Any(o => o.Name.LocalName == "Object" && o.Attribute("Table")?.Value == "[ColumnDef]")))
+                    {
+                        found++;
+                        Assert.True(
+                            read.Parent!.Attribute("PhysicalOp")!.Value.EndsWith("Seek", StringComparison.Ordinal)
+                            && read.Attribute("ForceSeek")?.Value is ("1" or "true"),
+                            OperationText(read.Parent));
+                    }
+                }
+            }
+            while (await reader.NextResultAsync().ConfigureAwait(false));
+        }
+
+        Assert.True(found > 0, "the plans read the columns");
+    }
+
     private static string OperationText(XElement operation)
     {
         var own = operation.Elements().Where(e => e.Name.LocalName is not ("RunTimeInformation" or "OutputList")).ToList();
@@ -231,11 +260,9 @@ public sealed partial class YearLayoutYearModesApiTests
     }
 
     /// <summary>One statement for each table whose size decides the plan; the plans made before are forgotten.</summary>
-    private async Task EstimatesAsync(string? statement, params string[] only)
+    private async Task EstimatesAsync(string? statement)
     {
-        string[] tables = only.Length > 0
-            ? only
-            : ["cfg.RegistryUse", "cfg.FormulaDef", "cfg.RegistryDef", "cfg.SheetDef", "calc.CalculationRun", "aud.RowChange", "doc.TableInstance"];
+        string[] tables = ["cfg.RegistryUse", "cfg.FormulaDef", "cfg.RegistryDef", "cfg.SheetDef", "calc.CalculationRun", "aud.RowChange", "doc.TableInstance"];
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync().ConfigureAwait(false);
         await using var command = connection.CreateCommand();
