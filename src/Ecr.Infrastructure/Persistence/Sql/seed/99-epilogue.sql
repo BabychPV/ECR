@@ -248,7 +248,7 @@ INSERT INTO #partHome (ProjectId, TemplateId, PeriodKey, TableDefId, ColumnDefId
 SELECT k.ProjectId, k.TemplateId, k.PeriodKey, k.TableDefId, k.ColumnDefId, k.IsCopy, h.PeriodKey AS HomeKey, k.RowVersionId,
        COALESCE(ev.TemplateVersionId, pt.CurrentTemplateVersionId, pr.TemplateVersionId) AS VersionId
 FROM   (SELECT c.ProjectId, c.TemplateId, p.PeriodKey, p.TableDefId, p.ColumnDefId, IIF(p.SheetCopyId IS NULL, 0, 1) AS IsCopy, c.RowVersionId,
-               MIN(p.DocumentId) AS DocumentId, MIN(p.SheetCopyId) AS SheetCopyId
+               MIN(p.DocumentId) AS DocumentId, NULLIF(MIN(ISNULL(p.SheetCopyId, 0)), 0) AS SheetCopyId -- a NULL in MIN would put a warning into the log of every start
         FROM   doc.CellPermitPart AS p
         JOIN   #partTable AS c ON c.DocumentId = p.DocumentId AND c.TableDefId = p.TableDefId
         GROUP  BY c.ProjectId, c.TemplateId, p.PeriodKey, p.TableDefId, p.ColumnDefId, IIF(p.SheetCopyId IS NULL, 0, 1), c.RowVersionId) AS k

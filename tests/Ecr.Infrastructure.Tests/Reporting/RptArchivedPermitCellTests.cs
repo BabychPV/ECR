@@ -102,9 +102,13 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
 
     /// <summary>
     /// F308: the parts of an archived number are read where they lie, in the archive or, of a month that is no period, in the live table. Beside the view that
-    /// knew the archive only, a report of divided cells goes through the archive at most twice as often, and four times while copies are in both places (the look
-    /// whether the archive has them too). Of the live table a cell takes its own parts, twice: a pass over the parts of all documents is over the limit.
+    /// knew the archive only, a report of divided cells reads the same rows of the archive, and up to twice as many while copies are in both places (the look
+    /// whether the archive has them too). Of the live table a cell takes its own parts, a few times: a pass over the parts of all documents is over the limit.
     /// </summary>
+    /// <remarks>
+    /// Measured on SQL Server 2025, rows of parts now and before: "arc" 1.0, "both" 1.4; "doc" 8 rows for a cell. The smallest case is timed five times, its
+    /// single times are too short to compare.
+    /// </remarks>
     /// <param name="place">Where the parts lie.</param>
     /// <param name="document">Document; none: the month of a hundred other documents.</param>
     /// <param name="cells">Divided cells, each in two.</param>
@@ -119,18 +123,19 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
     [InlineData("both", "THOUSAND", 1000)]
     public async Task The_parts_of_an_archived_number_cost_no_more_than_a_few_times_the_archive_alone(string place, string? document, int cells)
     {
+        var times = document == "HUNDRED" ? 5 : 1;
         await world.DivideAsync();
         try
         {
             await world.ExpectAsync(fewRows: false);
-            var (formerRows, former, formerTime) = await world.PartsTakenAsync("rpt.v_FormerNumbersByPermit", document);
+            var (formerRows, former, formerTime) = await world.PartsTakenAsync("rpt.v_FormerNumbersByPermit", document, times);
             await world.PutPartsAsync(place);
 
-            var (rows, taken, time) = await world.PartsTakenAsync("rpt.v_DocumentNumbersByPermit", document);
+            var (rows, taken, time) = await world.PartsTakenAsync("rpt.v_DocumentNumbersByPermit", document, times);
 
-            output.WriteLine($"{place} {document ?? "OTHER"}: {taken} rows of parts for {rows} shown, {time} ms; the archive alone {former}, {formerTime} ms");
+            output.WriteLine($"{place} {document ?? "OTHER"}: {taken} rows of parts for {rows} shown, {string.Join('/', time)} ms; the archive alone {former}, {string.Join('/', formerTime)} ms");
             Assert.Equal((2 * cells, 2 * cells), (formerRows, rows));
-            Assert.InRange(taken, 2 * cells, place switch { "arc" => 2 * former, "doc" => 8L * cells, _ => 4 * former });
+            Assert.InRange(taken, 2 * cells, place switch { "arc" => former * 5 / 4, "doc" => 10L * cells, _ => 2 * former });
         }
         finally
         {
@@ -403,8 +408,20 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
             DELETE FROM doc.CellPermitPart;
             """);
 
+    /// <summary>The rows shown and taken by one run, and the times of all of them in order of size.</summary>
+    internal async Task<(int Shown, long Taken, IReadOnlyList<long> Milliseconds)> PartsTakenAsync(string view, string? document, int times)
+    {
+        var runs = new List<(int Shown, long Taken, long Milliseconds)>();
+        for (var i = 0; i < times; i++)
+        {
+            runs.Add(await PartsTakenAsync(view, document));
+        }
+
+        return (runs[^1].Shown, runs[^1].Taken, [.. runs.Select(r => r.Milliseconds).Order()]);
+    }
+
     /// <summary>One report of January of divided numbers: the shown rows, the rows of parts that the steps of its plan take, and its time with the plan made.</summary>
-    internal async Task<(int Shown, long Taken, long Milliseconds)> PartsTakenAsync(string view, string? document)
+    private async Task<(int Shown, long Taken, long Milliseconds)> PartsTakenAsync(string view, string? document)
     {
         await using var connection = await OpenAsync();
         await using var command = connection.CreateCommand();

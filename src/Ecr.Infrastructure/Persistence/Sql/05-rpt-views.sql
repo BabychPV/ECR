@@ -80,7 +80,7 @@ CREATE OR ALTER FUNCTION rpt.fn_PeriodOfParts (@PartKey int, @DocumentId bigint,
 RETURNS TABLE
 AS
 RETURN
-SELECT ISNULL(MIN(o.PeriodKey), @PartKey) AS PeriodKey,
+SELECT ISNULL(MIN(ISNULL(o.PeriodKey, @PartKey)), @PartKey) AS PeriodKey, -- no NULL in MIN: it would put a warning into the log of every start
        CAST(ISNULL(MAX(CASE WHEN p.PeriodKind <> 0 AND c.MonthNumber IS NOT NULL THEN 1 ELSE 0 END), 0) AS bit) AS IsShared
   FROM doc.Document        AS d
   JOIN doc.Project         AS p ON p.Id = d.ProjectId

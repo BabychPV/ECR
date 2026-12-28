@@ -107,6 +107,10 @@ internal static class ArchivedEntryUsage
                 .ToListAsync(ct);
 
     /// <summary>{0} the pairs of <see cref="TableIn"/>, {1} entry, {2} projects as JSON or NULL for all, {3} month or NULL for all.</summary>
+    /// <remarks>
+    /// A part of the live table whose row is live too is counted by <see cref="PermitHistoryUsage.LiveParts"/>, so not here: while a month is in both places its
+    /// parts would be counted and listed twice (F308).
+    /// </remarks>
     private const string Places = $$"""
         (SELECT CAST(0 AS bit) AS IsPart, c.TableRowId AS Id, i.DocumentId, c.PeriodKey, i.TableDefId, r.RowKey, r.Ordinal, c.ColumnDefId,
                 CAST(NULL AS date) AS ValidFrom
@@ -121,7 +125,13 @@ internal static class ArchivedEntryUsage
            JOIN arc.TableInstance AS i ON i.PeriodKey = h.PeriodKey AND i.DocumentId = p.DocumentId
                                       AND ISNULL(i.SheetCopyId, 0) = ISNULL(p.SheetCopyId, 0) AND {{TableIn}} p.ColumnDefId)
            JOIN arc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = p.RowKey AND r.IsDeleted = 0
-          WHERE p.RegistryEntryId = {1} AND ({3} IS NULL OR h.PeriodKey = {3})) AS u
+          WHERE p.RegistryEntryId = {1} AND ({3} IS NULL OR h.PeriodKey = {3})
+            AND NOT EXISTS (SELECT 1
+                              FROM doc.CellPermitPart AS q
+                              JOIN doc.TableInstance AS i ON i.PeriodKey = h.PeriodKey AND i.DocumentId = q.DocumentId
+                                                         AND ISNULL(i.SheetCopyId, 0) = ISNULL(q.SheetCopyId, 0) AND {{TableIn}} q.ColumnDefId)
+                              JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = q.RowKey AND r.IsDeleted = 0
+                             WHERE q.PeriodKey = p.PeriodKey AND q.Id = p.Id)) AS u
           JOIN doc.Document AS d ON d.Id = u.DocumentId
            AND ({2} IS NULL OR d.ProjectId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({2}) AS j))
         """;

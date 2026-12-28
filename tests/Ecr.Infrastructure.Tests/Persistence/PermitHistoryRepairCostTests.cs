@@ -77,8 +77,9 @@ public sealed class PermitHistoryRepairCostTests(ITestOutputHelper output) : IAs
     {
         var (pages, index, time) = await MeasureAsync(documents: 200, versions: 2);
 
-        // The two passes; for each of the 36 columns and months the searches of the period; the two hundred documents with their tables.
-        Assert.InRange(pages, 1, (index * 5 / 2) + 6000);
+        // The two passes; for each of the 36 columns and months the searches of the period; the two hundred documents with their tables. Measured: 3,106 with 732
+        // in the index, so about 1,650 beside the passes.
+        Assert.InRange(pages, 1, (index * 5 / 2) + 2500);
         Assert.True(time < TimeSpan.FromSeconds(5), $"{time}");
     }
 
