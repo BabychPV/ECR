@@ -295,4 +295,25 @@ public sealed class DeliveryBundleTests
         Assert.Contains($"[BUNDLE-{code[..3]}]", output, StringComparison.Ordinal);
         Assert.False(File.Exists(c.Zip), "після відмови zip не має лишатися");
     }
+
+    /// <summary>
+    /// Who takes a database back reads in operations-runbook.md 9.1 what goes and what stays: every migration that <c>migration-back.sql</c> removes is in
+    /// the heading and has its row in the table.
+    /// </summary>
+    [Fact]
+    public void The_runbook_names_every_migration_the_way_back_removes()
+    {
+        var runbook = File.ReadAllText(Path.Combine(SourceTree.Root, "docs", "admin", "operations-runbook.md"));
+        var start = runbook.IndexOf("\n### 9.1. ", StringComparison.Ordinal) + 1;
+        Assert.True(start > 0, "operations-runbook.md has no 9.1.");
+        var end = runbook.IndexOf("\n## ", start, StringComparison.Ordinal);
+        var section = end < 0 ? runbook[start..] : runbook[start..end];
+        var heading = section[..section.IndexOf('\n', StringComparison.Ordinal)];
+        var names = AfterPreviousRelease().Select(id => id[15..]).ToList();
+        Assert.All(names, name =>
+        {
+            Assert.Contains($"\n| `{name}` |", section, StringComparison.Ordinal);
+            Assert.Contains($"`{name[..4]}`", heading, StringComparison.Ordinal);
+        });
+    }
 }
