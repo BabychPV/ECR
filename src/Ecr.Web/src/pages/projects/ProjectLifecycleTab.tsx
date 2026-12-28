@@ -407,8 +407,8 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
           button={(describedBy) => (
             <Button
               variant="default"
-              disabled={noRight !== null}
-              loading={clone.isPending && !cloning}
+              disabled={noRight !== null || clone.isPending}
+              loading={cloningBusy && !cloning}
               onClick={() => setCloning(true)}
               aria-describedby={describedBy}
             >
