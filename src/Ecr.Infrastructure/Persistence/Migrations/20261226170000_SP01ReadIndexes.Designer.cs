@@ -9052,10 +9052,17 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId", "PeriodKey"), new[] { "SheetDefId", "SheetCopyId", "Status", "ReopenedAt" });
 
-                    b.HasIndex("Status", "SheetDefId")
-                        .HasDatabaseName("IX_ApprovalState_Status");
+                    b.HasIndex("DocumentId", "PeriodKey", "SheetDefId")
+                        .HasDatabaseName("IX_ApprovalState_NotApproved")
+                        .HasFilter("[Status] IN (0, 1, 3)");
 
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("Status", "SheetDefId"), new[] { "DocumentId", "PeriodKey", "SheetCopyId", "SubmittedAt", "SubmittedByUserId", "CurrentStepId", "ApprovedBindingSetId" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId", "PeriodKey", "SheetDefId"), new[] { "Status", "SheetCopyId", "SubmittedAt", "SubmittedByUserId", "CurrentStepId", "ReopenedAt" });
+
+                    b.HasIndex("SheetDefId", "DocumentId", "PeriodKey")
+                        .HasDatabaseName("IX_ApprovalState_WithoutBindings")
+                        .HasFilter("[Status] = 2 AND [ApprovedBindingSetId] IS NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("SheetDefId", "DocumentId", "PeriodKey"), new[] { "SheetCopyId", "ApprovedBindingSetId" });
 
                     b.HasIndex("DocumentId", "SheetDefId", "PeriodKey", "SheetCopyId")
                         .IsUnique()

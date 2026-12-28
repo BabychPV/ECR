@@ -5,15 +5,15 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Ecr.Infrastructure.Persistence.Migrations
 {
     /// <summary>
-    /// Four indexes for questions whose price grew with the data of others: the columns filled from a column (H08), the values of a window
-    /// mapping (H09), the sheets by their state (I01) and the current runs of a month (I05). The indexes of the
+    /// Five indexes for questions whose price grew with the data of others: the columns filled from a column (H08), the values of a window
+    /// mapping (H09), the sheets that are not approved (I01), the approved ones without bindings (I27) and the current runs of a month (I05). The indexes of the
     /// documents by template and of the runs that go on get the project (and the month and document) as well.
     /// </summary>
     /// <remarks>
     /// No data is changed. <c>ONLINE</c> only where the edition has it (<c>EngineEdition</c> 3, 5, 8); an index that is already there stays, one of the two
     /// that somebody has removed is made. The
-    /// index of the partitioned <c>ext.RowWindowValue</c> takes the partitions of its table by itself. The fifth one, on
-    /// <c>aud.SecurityEvent</c>, is in <c>11-audit-tables.sql</c>, where the table is. The way back removes the four, gives the two their
+    /// index of the partitioned <c>ext.RowWindowValue</c> takes the partitions of its table by itself. The sixth one, on
+    /// <c>aud.SecurityEvent</c>, is in <c>11-audit-tables.sql</c>, where the table is. The way back removes the five, gives the two their
     /// former definition and loses nothing.
     /// </remarks>
     public partial class SP01ReadIndexes : Migration
@@ -23,8 +23,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
         [
             ("IX_ColumnDef_CascadeFromColumnId", "cfg.ColumnDef", "(CascadeFromColumnId)"),
             ("IX_RowWindowValue_Map", "ext.RowWindowValue", "(RowWindowMapId)"),
-            ("IX_ApprovalState_Status", "wf.ApprovalState",
-                "([Status], SheetDefId) INCLUDE (DocumentId, PeriodKey, SheetCopyId, SubmittedAt, SubmittedByUserId, CurrentStepId, ApprovedBindingSetId)"),
+            ("IX_ApprovalState_NotApproved", "wf.ApprovalState",
+                "(DocumentId, PeriodKey, SheetDefId) INCLUDE ([Status], SheetCopyId, SubmittedAt, SubmittedByUserId, CurrentStepId, ReopenedAt) WHERE [Status] IN (0, 1, 3)"),
+            ("IX_ApprovalState_WithoutBindings", "wf.ApprovalState",
+                "(SheetDefId, DocumentId, PeriodKey) INCLUDE (SheetCopyId, ApprovedBindingSetId) WHERE [Status] = 2 AND [ApprovedBindingSetId] IS NULL"),
             ("IX_CalculationRun_CurrentMonth", "calc.CalculationRun", "(PeriodKey, ProjectId, DocumentId, CalcSubjectId) INCLUDE (FinishedAt) WHERE [Status] = ''Current''"),
         ];
 
