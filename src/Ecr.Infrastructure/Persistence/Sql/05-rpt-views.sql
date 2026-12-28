@@ -612,6 +612,7 @@ GO
 -- F60: the columns of a table, not of one month, that another published version of the template does not have, earlier or later: a document can be approved on that
 -- one and moved to this one, whatever the order of the two. Only these can be missing in an approval, so only for them a table view asks; which approval leaves one
 -- out, only wf.ApprovedLateColumn says. A template with one version has none, and its views stay as they were.
+-- The other versions are read once and counted per code, not searched for each column: with 27 versions that search was half of the time of the generation.
 CREATE OR ALTER FUNCTION rpt.fn_ColumnsAddedLater (@TableDefId int)
 RETURNS TABLE
 AS
@@ -621,13 +622,18 @@ SELECT cd.Id AS ColumnDefId, cd.Code
   JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
   JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.WorkflowMode <> 1
   JOIN cfg.ColumnDef AS cd ON cd.TableDefId = td.Id AND cd.IsDeleted = 0 AND cd.IsMonthColumn = 0
- WHERE td.Id = @TableDefId
-   AND EXISTS (SELECT 1 FROM cfg.TemplateVersion AS e
-                WHERE e.TemplateId = tv.TemplateId AND e.Id <> tv.Id AND e.Status IN (1, 2)
-                  AND NOT EXISTS (SELECT 1 FROM cfg.SheetDef AS es
-                                    JOIN cfg.TableDef AS et ON et.SheetDefId = es.Id AND et.Code = td.Code AND et.IsDeleted = 0
-                                    JOIN cfg.ColumnDef AS ec ON ec.TableDefId = et.Id AND ec.Code = cd.Code AND ec.IsDeleted = 0
-                                   WHERE es.TemplateVersionId = e.Id AND es.Code = sd.Code AND es.IsDeleted = 0));
+  CROSS APPLY (SELECT COUNT(*) AS N FROM cfg.TemplateVersion AS e WHERE e.TemplateId = tv.TemplateId AND e.Id <> tv.Id AND e.Status IN (1, 2)) AS o
+  LEFT JOIN (SELECT me.Id AS TableDefId, ec.Code, COUNT(DISTINCT e.Id) AS N
+               FROM cfg.TableDef AS me
+               JOIN cfg.SheetDef AS ms ON ms.Id = me.SheetDefId
+               JOIN cfg.TemplateVersion AS mv ON mv.Id = ms.TemplateVersionId
+               JOIN cfg.TemplateVersion AS e ON e.TemplateId = mv.TemplateId AND e.Id <> mv.Id AND e.Status IN (1, 2)
+               JOIN cfg.SheetDef AS es ON es.TemplateVersionId = e.Id AND es.Code = ms.Code AND es.IsDeleted = 0
+               JOIN cfg.TableDef AS et ON et.SheetDefId = es.Id AND et.Code = me.Code AND et.IsDeleted = 0
+               JOIN cfg.ColumnDef AS ec ON ec.TableDefId = et.Id AND ec.IsDeleted = 0
+              WHERE me.Id = @TableDefId
+              GROUP BY me.Id, ec.Code) AS h ON h.TableDefId = td.Id AND h.Code = cd.Code
+ WHERE td.Id = @TableDefId AND COALESCE(h.N, 0) < o.N;
 GO
 
 -- F60: the other published versions of the template with a column, not of one month, that this version does not have.
