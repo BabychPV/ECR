@@ -67,6 +67,20 @@ internal static class ArchivedEntryUsage
     private const string TableIn =
         "i.TableDefId IN (SELECT h.TableDefId FROM OPENJSON({0}) WITH (ColumnDefId int, TableDefId int) AS h WHERE h.ColumnDefId =";
 
+    /// <summary>The parts of the archived months that name an entry, as <c>@part</c> for the question after it; which entries is said at its end.</summary>
+    /// <remarks>
+    /// ⛔ A statement of its own, by hash. Inside the question the server took a new permit for one part (its Id is above the last step of the statistics) and
+    /// read ALL parts of the archive again for each live one: 40 documents beside 20 000 archived parts read 800 000 rows. By hash the archive is
+    /// read once for each branch of <c>rpt.fn_ArchivedParts</c>, and the question starts from the parts it has, with their true number.
+    /// </remarks>
+    private const string PartsOf = """
+        DECLARE @part TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, DocumentId bigint NOT NULL, TableDefId int NOT NULL, SheetCopyId bigint NULL,
+                             RowKey nvarchar(100) NOT NULL, ColumnDefId int NOT NULL, PartNo tinyint NOT NULL, RegistryEntryId int NOT NULL, DayFrom date NOT NULL);
+        INSERT @part (PeriodKey, Id, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom)
+        SELECT q.PeriodKey, q.Id, q.DocumentId, q.TableDefId, q.SheetCopyId, q.RowKey, q.ColumnDefId, q.PartNo, q.RegistryEntryId, q.DayFrom
+          FROM rpt.fn_ArchivedParts() AS q
+        """;
+
     /// <summary>The documents whose archived months use the entries, each pair once.</summary>
     public static Task<List<EntryDocument>> DocumentsAsync(
         EcrDbContext db, IReadOnlyCollection<long> entryIds, string tables, CancellationToken ct)
@@ -75,6 +89,7 @@ internal static class ArchivedEntryUsage
             : db.Database
                 .SqlQuery<EntryDocument>(FormattableStringFactory.Create(
                     $$"""
+                    {{PartsOf}} WHERE q.RegistryEntryId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({1}) AS j) OPTION (HASH JOIN);
                     WITH e AS (SELECT DISTINCT CAST(j.[value] AS int) AS Id FROM OPENJSON({1}) AS j)
                     SELECT CAST(e.Id AS bigint) AS EntryId, i.DocumentId AS DocumentId
                       FROM e
@@ -84,7 +99,7 @@ internal static class ArchivedEntryUsage
                      UNION
                     SELECT CAST(e.Id AS bigint), p.DocumentId
                       FROM e
-                      JOIN rpt.fn_ArchivedParts() AS p ON p.RegistryEntryId = e.Id
+                      JOIN @part AS p ON p.RegistryEntryId = e.Id
                      CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
                       JOIN arc.TableInstance AS i ON i.PeriodKey = h.PeriodKey AND i.DocumentId = p.DocumentId
                                                  AND ISNULL(i.SheetCopyId, 0) = ISNULL(p.SheetCopyId, 0) AND {{TableIn}} p.ColumnDefId)
@@ -137,12 +152,12 @@ internal static class ArchivedEntryUsage
                                AND q.ValueRegistryEntryId = {1})
           UNION ALL
          SELECT CAST(1 AS bit), p.Id, p.DocumentId, h.PeriodKey, p.TableDefId, p.RowKey, r.Ordinal, p.ColumnDefId, p.DayFrom
-           FROM rpt.fn_ArchivedParts() AS p
+           FROM @part AS p
           CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
            JOIN arc.TableInstance AS i ON i.PeriodKey = h.PeriodKey AND i.DocumentId = p.DocumentId
                                       AND ISNULL(i.SheetCopyId, 0) = ISNULL(p.SheetCopyId, 0) AND {{TableIn}} p.ColumnDefId)
            JOIN arc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = p.RowKey AND r.IsDeleted = 0
-          WHERE p.RegistryEntryId = {1} AND ({3} IS NULL OR h.PeriodKey = {3})
+          WHERE ({3} IS NULL OR h.PeriodKey = {3})
             AND NOT EXISTS ({{LivePart}} AND q.Id = p.Id)
             AND NOT EXISTS ({{LivePart}} AND q.DocumentId = p.DocumentId AND q.TableDefId = p.TableDefId
                                AND (q.SheetCopyId = p.SheetCopyId OR (q.SheetCopyId IS NULL AND p.SheetCopyId IS NULL))
@@ -165,6 +180,7 @@ internal static class ArchivedEntryUsage
         var rows = await db.Database
             .SqlQuery<Place>(FormattableStringFactory.Create(
                 $$"""
+                {{PartsOf}} WHERE q.RegistryEntryId = {1} OPTION (HASH JOIN);
                 SELECT p.*
                   FROM (SELECT u.IsPart, u.Id, u.DocumentId, d.BusinessKey AS DocumentKey, d.ProjectId, pr.Code AS ProjectCode, u.PeriodKey, u.TableDefId,
                                sd.Code AS SheetCode, td.Code AS TableCode, u.RowKey, u.Ordinal, u.ColumnDefId, cd.Code AS FieldCode, u.ValidFrom,
