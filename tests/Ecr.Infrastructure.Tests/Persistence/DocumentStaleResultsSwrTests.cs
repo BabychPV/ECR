@@ -41,9 +41,13 @@ public sealed partial class DocumentStaleResultsStoreTests
         private int authorMaps;
         private int hold;
         private int failNext;
+        private string? mapTrace;
 
         /// <summary>Повні запити карти «*» (без вузьких запитів накладки й згрупованого запиту авторів).</summary>
         public int Maps => Volatile.Read(ref maps);
+
+        /// <summary>The trace under which the last map was asked for.</summary>
+        public string? MapTrace => Volatile.Read(ref mapTrace);
 
         /// <summary>Вузькі запити накладки «брудних документів» (<c>StaleMap:delta</c>).</summary>
         public int Deltas => Volatile.Read(ref deltas);
@@ -95,6 +99,7 @@ public sealed partial class DocumentStaleResultsStoreTests
             }
             else if (command.CommandText.Contains("MIN(t.At)", StringComparison.Ordinal))
             {
+                Volatile.Write(ref mapTrace, System.Diagnostics.Activity.Current?.TraceId.ToString());
                 Interlocked.Increment(ref maps);
                 if (Interlocked.Exchange(ref failNext, 0) == 1)
                 {
@@ -190,6 +195,27 @@ public sealed partial class DocumentStaleResultsStoreTests
         // Запис знову чинний: нових запитів карти немає.
         Assert.Equal([s.R.A, s.R.B], (await SwrPageAsync(s)).Order());
         Assert.Equal(2, s.Probe.Maps);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_refresh_in_the_background_does_not_carry_the_trace_of_the_reader()
+    {
+        var s = await SwrRigAsync();
+        using var _ = s.R.Cache;
+        await using var __ = s.Provider;
+        using var request = new System.Diagnostics.Activity("reader").Start();
+
+        await SwrPageAsync(s);
+        Assert.Equal(request.TraceId.ToString(), s.Probe.MapTrace);
+
+        s.Clock.Advance(PastTtl);
+        await SwrPageAsync(s);
+        await s.Probe.WaitMapsAsync(2);
+        await WaitIdleAsync(s.R.Cache);
+
+        Assert.NotEqual(request.TraceId.ToString(), s.Probe.MapTrace);
     }
 
     [Fact]
