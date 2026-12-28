@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
-import { cancelAutosave, useDocumentPending } from '../autosave';
+import { cancelAutosave } from '../autosave';
+import { useDocumentPending } from '../documentPending';
 import { cellKey, markPendingRejected, pendingSlice, putPendingEdit, resetPending } from '../pendingStore';
 import type { PendingEdit } from '../useCellPatch';
 

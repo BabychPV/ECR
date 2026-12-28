@@ -2,14 +2,8 @@ import type { JSX, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import {
-  DatabaseBusyAutoRetries,
-  cancelAutosave,
-  clearBusyRetry,
-  isBusyRetryWaiting,
-  scheduleAutosave,
-  useDocumentPending,
-} from '../autosave';
+import { DatabaseBusyAutoRetries, cancelAutosave, clearBusyRetry, isBusyRetryWaiting, scheduleAutosave } from '../autosave';
+import { useDocumentPending } from '../documentPending';
 import {
   hasFailedSave,
   hasPending,

@@ -1,9 +1,10 @@
 import type { JSX } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, renderHook } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import type { RowDto, TableSliceDto } from '@/api/types';
 import { TableQueryBar } from '../TableQueryBar';
+import { filterEditorPiece } from '../gridPieces';
 import { useTableQueryView } from '../useTableQueryView';
 import * as engine from '../tableQuery';
 import type { TableQuery } from '../tableQuery';
@@ -25,6 +26,11 @@ const table = (count: number): TableSliceDto =>
 const atLeast = (v: string, sort: TableQuery['sort'] = []): TableQuery => ({ filters: [{ col: 'A', op: 'ge', v }], sort });
 
 afterEach(() => vi.useRealTimers());
+
+// The grid preloads the editor of «+ Filter» when it mounts; here there is only the bar.
+beforeAll(async () => {
+  await filterEditorPiece.get();
+});
 
 describe('useTableQueryView on a long table', () => {
   it('keeps the previous view while busy, then gives the same rows as the plain engine', async () => {

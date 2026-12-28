@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
 import { TableQueryBar } from '../TableQueryBar';
+import { filterEditorPiece } from '../gridPieces';
 import { GridStatusBar } from '../GridStatusBar';
 import { applyQuery, type QueryContext, type QueryFilter, type TableQuery } from '../tableQuery';
 
@@ -107,6 +108,11 @@ const cases: readonly (readonly [string, readonly string[]])[] = [
   ['UNIT', ['REGION', 'NAME', 'DAY']],
   ['ACTIVE', ['PIECES', 'SUM', 'CALC']],
 ];
+
+// The grid preloads the editor of «+ Filter» when it mounts; here there is only the bar.
+beforeAll(async () => {
+  await filterEditorPiece.get();
+});
 
 describe('numbers next to the values of a list filter', () => {
   for (const shape of ['flat', 'groups', 'nested groups'] as const) {

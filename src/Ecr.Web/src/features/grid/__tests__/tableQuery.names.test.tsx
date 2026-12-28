@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { TableQueryBar } from '../TableQueryBar';
+import { filterEditorPiece } from '../gridPieces';
 import type { QueryContext, QueryFilter } from '../tableQuery';
 
 /** The rule of the grid (fx-head-preview-raw-codes) in the filter: a name, a soft «…» while it is on its way, or «Name not available» - never an identifier. */
@@ -30,6 +31,11 @@ const list = async (code: string): Promise<string[]> => {
 };
 const chosen = (col: string, ...vs: string[]): QueryFilter => ({ col, op: 'in', vs });
 afterEach(cleanup);
+
+// The grid preloads the editor of «+ Filter» when it mounts; here there is only the bar.
+beforeAll(async () => {
+  await filterEditorPiece.get();
+});
 
 describe('names in the filter', () => {
   it.each([['REGION', '7525'], ['UNIT', '41']])('%s without a name: said in words on the mark and in the list, never %s', async (code, id) => {
