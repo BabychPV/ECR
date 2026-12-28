@@ -58,6 +58,7 @@ const OneRow: Readonly<Record<string, object>> = {
     id: 1, code: 'E2E_ENTITY', displayName: 'E2E', entityPath: null, dataSourceId: 1, dataSourceCode: 'E2E', transport: 'PiWebApi', isActive: true,
     lastRun: null, oldestGap: null, onMissingInSource: 'Ignore', validFromAttribute: null, validToAttribute: null, validToInclusive: false,
   },
+  '/api/v1/methodologies': { id: 1, code: 'E2E_METHOD', group: null, nameL10n: { values: { en: 'E2E' } }, versions: [] },
   '/api/v1/report-datasets': {
     id: 1, code: 'E2E_SET', name: { en: 'E2E' }, consumer: null, hasDraft: true, isActive: true, publishedAt: null, publishedRevision: null, templates: [],
   },
@@ -69,10 +70,10 @@ test('filter row geometry: the other lists', async ({ page }) => {
   for (const [path, row] of Object.entries(OneRow)) {
     await page.route((url) => url.pathname === path, async (route) => {
       const response = await route.fetch();
-      const answer = (await response.json()) as unknown[] | { items: unknown[]; total?: number };
+      const answer = (await response.json()) as unknown[] | { items: unknown[] };
       const filled = Array.isArray(answer)
         ? (answer.length === 0 ? [row] : answer)
-        : (answer.items.length === 0 ? { ...answer, items: [row], total: 1 } : answer);
+        : (answer.items.length === 0 ? { ...answer, items: [row] } : answer);
       await route.fulfill({ response, json: filled });
     });
   }
