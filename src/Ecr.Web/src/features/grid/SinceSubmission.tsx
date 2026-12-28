@@ -4,9 +4,9 @@ import { Text, VisuallyHidden } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
-import type { DocumentTableDto } from '@/api/types';
 import { useHeadSlot } from '@/features/documents/header/headSlots';
 import { NoticeSlot } from '@/features/documents/notices/NoticeSlot';
+import { periodOfTable, type PageTable } from '@/features/documents/tablesByMonth';
 import { t } from '@/shared/i18n';
 import { requestCellNavigation } from './cellNavigation';
 import { SinceSubmissionButton } from './SinceSubmissionButton';
@@ -37,8 +37,27 @@ export interface SinceSubmissionProps {
   readonly documentId: number;
   readonly periodKey: number;
   /** Tables of the opened sheet, or of one copy of it. */
-  readonly tables: readonly DocumentTableDto[];
+  readonly tables: readonly PageTable[];
 }
+
+/** The marks of one month. A failed read is said with its «Retry»: silence would mean «nothing was changed after the submission». */
+function useChangedCells(documentId: number, periodKey: number, sheetDefId: number, sheetCopyId: number | null, enabled: boolean) {
+  return useQuery({
+    queryKey: sinceSubmissionKey(documentId, periodKey, sheetDefId, sheetCopyId),
+    queryFn: () =>
+      apiFetch<ChangedCells>(
+        `/api/v1/documents/${String(documentId)}/sheets/${String(sheetDefId)}/cells-changed-since-submission`
+          + `?periodKey=${String(periodKey)}${sheetCopyId === null ? '' : `&sheetCopyId=${String(sheetCopyId)}`}`,
+      ),
+    enabled,
+    gcTime: 0,
+    // The server may have worked on it until its time limit: once it has answered, only the person asks again.
+    retry: (failures, error) => !answered(error) && failures < 2,
+    refetchOnWindowFocus: false,
+  });
+}
+
+const cellsOf = (data: ChangedCells | undefined): ChangedCells['cells'] => (Array.isArray(data?.cells) ? data.cells : []);
 
 /**
  * Which cells of the sheet aren't the submitted ones any more: marks for the grids, and a button left of «Discussion» with their number
@@ -50,23 +69,25 @@ export interface SinceSubmissionProps {
 export default function SinceSubmission({ documentId, periodKey, tables }: SinceSubmissionProps): JSX.Element | null {
   const sheetDefId = tables[0]?.sheetDefId ?? 0;
   const sheetCopyId = tables[0]?.sheetCopyId ?? null;
-  // A failed read is said in the line above the tables, with its «Retry»: silence would mean «nothing was changed after the submission».
-  const { data, dataUpdatedAt, errorUpdatedAt, isFetching, refetch } = useQuery({
-    queryKey: sinceSubmissionKey(documentId, periodKey, sheetDefId, sheetCopyId),
-    queryFn: () =>
-      apiFetch<ChangedCells>(
-        `/api/v1/documents/${String(documentId)}/sheets/${String(sheetDefId)}/cells-changed-since-submission`
-          + `?periodKey=${String(periodKey)}${sheetCopyId === null ? '' : `&sheetCopyId=${String(sheetCopyId)}`}`,
-      ),
-    gcTime: 0,
-    // The server may have worked on it until its time limit: once it has answered, only the person asks again.
-    retry: (failures, error) => !answered(error) && failures < 2,
-    refetchOnWindowFocus: false,
-  });
+  const page = useChangedCells(documentId, periodKey, sheetDefId, sheetCopyId, true);
+  // F337: a table of source events may show another month: its marks are those of that month, never of the period of the page.
+  const eventMonth = tables.map((table) => periodOfTable(table, periodKey)).find((own) => own !== periodKey) ?? null;
+  const ofMonth = useChangedCells(documentId, eventMonth ?? periodKey, sheetDefId, sheetCopyId, eventMonth !== null);
+  const month = eventMonth === null ? null : ofMonth;
   const headPlace = useHeadSlot('changes');
   const fullPlace = useHeadSlot('changesFull');
   const place = fullPlace ?? headPlace;
-  const cells = useMemo(() => (Array.isArray(data?.cells) ? data.cells : []), [data]);
+  const pageData = page.data;
+  const monthData = month?.data;
+  const cells = useMemo(() => {
+    if (eventMonth === null) return cellsOf(pageData);
+    const inMonth = new Set(tables.filter((table) => periodOfTable(table, periodKey) !== periodKey).map((table) => table.tableCode));
+
+    return [
+      ...cellsOf(pageData).filter((cell) => !inMonth.has(cell.tableCode)),
+      ...cellsOf(monthData).filter((cell) => inMonth.has(cell.tableCode)),
+    ];
+  }, [pageData, monthData, eventMonth, tables, periodKey]);
 
   useEffect(() => {
     const byTable = new Map<string, Map<string, SinceSubmissionMark>>();
@@ -103,10 +124,11 @@ export default function SinceSubmission({ documentId, periodKey, tables }: Since
   };
 
   // Also while it is read again: the line leaves when an answer has come, not when the person asks for one.
-  if (errorUpdatedAt > dataUpdatedAt) {
+  const failedReads = [page, month].filter((read) => read !== null && read.errorUpdatedAt > read.dataUpdatedAt);
+  if (failedReads.length > 0) {
     const failed = t('grid.sinceSubmission.failed');
     const again = (): void => {
-      if (!isFetching) void refetch();
+      for (const read of failedReads) if (read !== null && !read.isFetching) void read.refetch();
     };
 
     return (
@@ -120,7 +142,7 @@ export default function SinceSubmission({ documentId, periodKey, tables }: Since
       >
         <div data-testid="since-submission-failed">
           <Text size="sm">{failed}</Text>
-          <button type="button" className="ecr-full-btn" aria-busy={isFetching} onClick={again} data-testid="since-submission-retry">
+          <button type="button" className="ecr-full-btn" aria-busy={failedReads.some((read) => read?.isFetching)} onClick={again} data-testid="since-submission-retry">
             {t('common.retry')}
           </button>
         </div>
@@ -128,8 +150,9 @@ export default function SinceSubmission({ documentId, periodKey, tables }: Since
     );
   }
 
-  const notCompared = data?.resultsNotCompared ?? 0;
-  const more = data?.moreCells === true;
+  // Both answers count the results of the month columns: the larger number, not the sum.
+  const notCompared = Math.max(pageData?.resultsNotCompared ?? 0, monthData?.resultsNotCompared ?? 0);
+  const more = pageData?.moreCells === true || monthData?.moreCells === true;
 
   const count = more && cells.length === 0
     ? t('grid.sinceSubmission.newestSame')

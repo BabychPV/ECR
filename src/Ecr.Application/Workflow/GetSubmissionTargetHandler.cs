@@ -113,7 +113,9 @@ public sealed class GetSubmissionTargetHandler(
     IRowStore? rowStore = null,
     IPeriodStore? periodStates = null,
     IMonthColumnRouter? monthRouter = null,
-    IUiStringCatalog? uiStrings = null)
+    IUiStringCatalog? uiStrings = null,
+    // F337: a sheet whose only months are those of its source events; `null` - test factories.
+    IMonthlyEventTables? eventTables = null)
 {
     /// <summary>Право — читання документа (<c>Document.View</c>).</summary>
     public const string Permission = ListDocumentsHandler.Permission;
@@ -218,6 +220,9 @@ public sealed class GetSubmissionTargetHandler(
 
         /// <summary>What this reader may read of the document; <c>null</c> - nothing below the project is closed to them.</summary>
         public DocumentReadScope? ReadScope { get; set; }
+
+        /// <summary>Tables of source events that have their own rows in every month, once for the batch.</summary>
+        public IReadOnlySet<int>? EventTables { get; set; }
 
         /// <summary>Склад документа (<c>GetIncludedSheetIdsAsync</c>); <c>null</c> — питати аркуш окремо.</summary>
         public HashSet<int>? IncludedSheets { get; init; }
@@ -397,6 +402,14 @@ public sealed class GetSubmissionTargetHandler(
 
             months = SubmissionPeriodSelector.MonthColumns(calendar, sheet, key.Year, canReadTable);
             codes = SubmissionPeriodSelector.MonthColumnCodes(sheet, canReadTable);
+
+            // F337: a sheet without month columns still has months when source events are written into it, each into its own month: the strip
+            // of months, and the actions of a month, are the same as for month columns. A sheet with month columns already has them.
+            if (months.Count == 0 && sheetCopyId is null && eventTables is not null && calendar.PeriodKind == PeriodKind.Monthly)
+            {
+                shared.EventTables ??= (await eventTables.ReadAsync(documentId, snapshot, key.Year, ct).ConfigureAwait(false)).TableDefIds;
+                months = SubmissionPeriodSelector.EventTableMonths(calendar, sheet, key.Year, shared.EventTables, canReadTable);
+            }
 
             // ✎ D-6: що САМЕ ЦЯ людина може зробити з кожним місяцем (затвердити/відхилити, відкликати, повернути) —
             // право в річному аркуші своє на кожен місяць (крок маршруту, автор подання), тож клієнт не вгадує його.

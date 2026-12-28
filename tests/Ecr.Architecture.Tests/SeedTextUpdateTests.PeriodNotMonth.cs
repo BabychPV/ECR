@@ -12,7 +12,7 @@ public sealed partial class SeedTextUpdateTests
         ["the year layout, which only a project of months has"] =
         [
             "document.calcIssues.yearNumber.title", "document.formulaErrors.yearNumber", "document.yearLink.unavailable",
-            "documents.migrateRefusalNonMonthConflict", "documents.migrateWarnEffectiveFromJanuary", "documents.migrateWarnMoreDifferences",
+            "export.eventMonths.*", "grid.monthTable.hint", "documents.migrateRefusalNonMonthConflict", "documents.migrateWarnEffectiveFromJanuary", "documents.migrateWarnMoreDifferences",
             "err.ECR-DOC-4091.otherMonthBusy", "err.ECR-DOC-4091.otherMonthBusyHidden", "err.ECR-ROW-0409.sharedValueOfApprovedMonths",
             "err.ECR-ROW-0409.sharedValueOfApprovedMonthsAndHidden", "err.ECR-ROW-0409.sharedValueOfApprovedMonthsHidden",
             "err.ECR-SCHM-0422.migrateNonMonthConflict", "err.ECR-SCHM-0422.migrateNonMonthConflictMore", "grid.calcError.yearNumber",

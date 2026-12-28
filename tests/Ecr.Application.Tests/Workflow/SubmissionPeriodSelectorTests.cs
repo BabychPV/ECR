@@ -164,6 +164,23 @@ public sealed class SubmissionPeriodSelectorTests
             calendar, Sheet(TableLayoutKind.MonthsInColumns, tableId: 7), year: 2026, id => id != 7));
     }
 
+    /// <summary>F337: a sheet of source events has no month columns, but a month of it is submitted and approved like any other.</summary>
+    [Fact]
+    [Trait("Requirement", "F337")]
+    public void A_sheet_of_source_events_has_the_months_of_the_calendar()
+    {
+        var sheet = Sheet(TableLayoutKind.PerPeriodInstance, tableId: 7);
+        var calendar = Calendar((Jan, PeriodState.Grace, DocumentStatus.Submitted), (Feb, PeriodState.Open, DocumentStatus.Draft));
+
+        var months = SubmissionPeriodSelector.EventTableMonths(calendar, sheet, year: 2026, new HashSet<int> { 7 }, _ => true);
+
+        Assert.Equal(
+            [(7, string.Empty, (byte)1, Jan, DocumentStatus.Submitted), (7, string.Empty, (byte)2, Feb, DocumentStatus.Draft)],
+            months.Select(m => (m.TableDefId, m.ColumnCode, m.MonthNumber, m.PeriodKey, m.SheetStatus)));
+        Assert.Empty(SubmissionPeriodSelector.EventTableMonths(calendar, sheet, year: 2026, new HashSet<int>(), _ => true));
+        Assert.Empty(SubmissionPeriodSelector.EventTableMonths(calendar, sheet, year: 2026, new HashSet<int> { 7 }, _ => false));
+    }
+
     /// <summary>
     /// ✎ W15z M4: місяць колонки — факт шаблону, без календаря: річний проєкт (HSE400, <c>PeriodKind.Yearly</c>) статусів
     /// не має (<see cref="SubmissionPeriodSelector.MonthColumns"/> порожній), а коди місячних колонок — є; немісячна колонка

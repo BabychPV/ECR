@@ -60,6 +60,7 @@ import {
   yearAnchors,
 } from '@/features/documents/yearLayout';
 import { SheetStrip } from '@/features/documents/SheetStrip';
+import { instanceInMonth, isByMonth, monthOfInstance, useTablesByMonth, type PageTable } from '@/features/documents/tablesByMonth';
 import { copyFieldsOf, sheetTabKey } from '@/features/documents/sheetCopies/sheetCopyTypes';
 import {
   chatMessageCountOf,
@@ -84,7 +85,7 @@ import { DocumentPeriodContext, periodNameOf } from '@/features/documents/docume
 import { holdScrollPosition } from '@/features/documents/holdScrollPosition';
 import { currentPeriodKey } from '@/shared/format/currentPeriodKey';
 import { monthQuery } from '@/shared/documentMonth';
-import { forgetMonthColumn, showMonthColumn } from '@/features/workflow/decisionTarget';
+import { forgetMonthColumn, publishChosenMonth, showMonthColumn } from '@/features/workflow/decisionTarget';
 import { InlineNotLoaded, PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 import { preloadPart } from '@/shared/ui/partFailures';
 
@@ -572,7 +573,11 @@ function DocumentPageBody(): JSX.Element {
       const own = result.validations.find((validation) => validation.periodKey === periodKey);
       if (own !== undefined) setFresh({ scope, result: own, at: new Date() });
       // Інші періоди документа — застарілі без перезапиту; період екрана — свіжий з відповіді.
-      void queryClient.invalidateQueries({ queryKey: ['document-tables-status', documentId], refetchType: 'none' });
+      // F337: the month of a table of source events is on the screen too, and the answer has the status of the page period only.
+      void queryClient.invalidateQueries({
+        queryKey: ['document-tables-status', documentId],
+        predicate: (query) => query.queryKey[2] !== periodKey,
+      });
       queryClient.setQueryData(tableStatusKey(documentId, periodKey), result.tableStatus);
       // ✎ огляд #1078 (3): новіший знімок (опитування чипа після старту цього запиту) не перезаписується.
       setCalcStatusIfNotNewer(queryClient, documentId, periodKey, result.calcStatus, askedAt);
@@ -679,25 +684,31 @@ function DocumentPageBody(): JSX.Element {
   // таблиці цього періоду прочитано (`heldToReveal`): `tables.data` до того - чужого періоду.
   const heldToReveal = useRef<HeldEdit | null>(null);
 
+  // The month chooser of the page stands below: it needs the sheet on the screen.
+  const chooseMonthLatest = useRef<(month: number) => void>(() => undefined);
+
   // ✎ UAT 08.11 b2: той самий шлях відкриває рядок із банера «рядки без правила» (`columnCode = null` - перша колонка).
   const revealRow = useCallback(
     (tableInstanceId: number, rowKey: string, columnCode: string | null, keepPage = false): void => {
-      const target = tables.data?.find((table) => table.tableInstanceId === tableInstanceId);
+      // F337: a row of a table of source events is in its own month: the page goes to that month, and the request waits for its table.
+      const inMonth = monthOfInstance(tables.data ?? [], tableInstanceId, periodKey);
+      const target = inMonth?.table ?? tables.data?.find((table) => table.tableInstanceId === tableInstanceId);
       if (target === undefined) return;
+      if (inMonth !== null) chooseMonthLatest.current(inMonth.periodKey);
 
       const targetKey = sheetTabKey(target.sheetCode, copyFieldsOf(target).sheetCopyId);
       if (targetKey !== activeCode) setSheet(targetKey);
       void import('@/features/grid/cellNavigation').then((module) =>
         module.requestCellNavigation({
           tableDefId: target.tableDefId,
-          tableInstanceId: target.tableInstanceId,
+          tableInstanceId,
           rowKey,
           columnCode,
           ...(keepPage ? { keepPage: true } : {}),
         }),
       );
     },
-    [tables.data, activeCode, setSheet],
+    [tables.data, periodKey, activeCode, setSheet],
   );
   const revealHeld = useCallback(
     (held: HeldEdit): void => revealRow(held.tableInstanceId, held.edit.rowKey, held.edit.columnCode),
@@ -719,7 +730,7 @@ function DocumentPageBody(): JSX.Element {
   useEffect(
     () =>
       registerHeldEditRevealer((held) => {
-        if (held.periodKey !== periodKey) {
+        if (held.periodKey !== periodKey && monthOfInstance(tables.data ?? [], held.tableInstanceId, periodKey) === null) {
           heldToReveal.current = held;
           setPeriodKey(held.periodKey);
 
@@ -728,7 +739,7 @@ function DocumentPageBody(): JSX.Element {
 
         revealHeld(held);
       }),
-    [periodKey, setPeriodKey, revealHeld],
+    [periodKey, setPeriodKey, revealHeld, tables.data],
   );
 
   useEffect(() => {
@@ -1151,6 +1162,26 @@ function DocumentPageBody(): JSX.Element {
   const knownMonths = focusTarget.data?.monthColumns;
   const monthMissing =
     chosenMonth !== null && Array.isArray(knownMonths) && knownMonths.length > 0 && !knownMonths.some((month) => month.periodKey === chosenMonth);
+  // F338: a table opened later starts on this month.
+  useLayoutEffect(() => {
+    publishChosenMonth(documentId, monthMissing ? null : chosenMonth);
+    return () => publishChosenMonth(documentId, null);
+  }, [documentId, chosenMonth, monthMissing]);
+  // F337: the month a table of source events is shown for is the month of the page: the one in the address, otherwise the one the header names.
+  const [headMonth, setHeadMonth] = useState<number | null>(null);
+  const headMonthOfYear = headMonth !== null && Math.trunc(headMonth / 100) === Math.trunc(periodKey / 100) ? headMonth : periodKey;
+  const monthOfYear = chosenMonth !== null && !monthMissing ? chosenMonth : headMonthOfYear;
+  const tableMonth = yearLayout ? monthOfYear : periodKey;
+  const monthEnd = useCallback((key: number) => yearMonths.find((period) => period.periodKey === key)?.periodEnd ?? null, [yearMonths]);
+  const shown = useTablesByMonth(documentId, periodKey, tables.data, tableMonth, monthEnd);
+  const activeTables = useMemo((): readonly PageTable[] => {
+    if (active === undefined || shown.tables === undefined || shown.tables === tables.data) return active?.tables ?? [];
+
+    return shown.tables.filter((table) => table.sheetDefId === active.sheetDefId && copyFieldsOf(table).sheetCopyId === active.sheetCopyId);
+  }, [active, shown.tables, tables.data]);
+  useEffect(() => {
+    chooseMonthLatest.current = chooseMonth;
+  }, [chooseMonth]);
   /** The person goes to a cell of a month (issue, history): this is the month the page stands on from now on. */
   const chooseMonthOf = (tableDefId: number | undefined, columnCode: string | null | undefined, periodOfFinding?: number | null): void => {
     if (!yearLayout) return;
@@ -1412,6 +1443,7 @@ function DocumentPageBody(): JSX.Element {
             yearLayout={yearLayout}
             decideMonth={decideParam}
             monthInAddress={monthInAddress}
+            onShownMonth={setHeadMonth}
             // ✎ D-6 (п. 9): `?decide` діє один раз — застосовано (чи аркуш змінився) — прибрати з адреси.
             onDecideConsumed={() => setDecideParam(null)}
             workflowOff={document.workflowMode === 'None'}
@@ -1610,7 +1642,7 @@ function DocumentPageBody(): JSX.Element {
           documentId={documentId}
           periodKey={periodKey}
           yearLayout={yearLayout}
-          tables={tables.data ?? []}
+          tables={shown.tables ?? []}
           messages={shownValidation?.messages ?? null}
           checkedAt={validationCheckedAt(!yearDocument && fresh?.scope === scope ? fresh : null, lastValidation.data)}
           validatedSeq={validatedSeq}
@@ -1619,7 +1651,13 @@ function DocumentPageBody(): JSX.Element {
           sheetStates={summary.data?.sheetStates}
           activeSheetKey={active?.key ?? null}
           activeCopyId={active?.sheetCopyId ?? null}
-          onRevealCell={(tableInstanceId, rowKey, columnCode) => {
+          onRevealCell={(tableInstanceId, rowKey, columnCode, month) => {
+            const events = monthOfInstance(tables.data ?? [], tableInstanceId, periodKey);
+            if (events !== null) {
+              // The table of the list is the one on the screen, the cell may be of another month.
+              revealFromIssues(instanceInMonth(events.table, month ?? events.periodKey, periodKey) ?? tableInstanceId, rowKey, columnCode);
+              return;
+            }
             chooseMonthOf(tables.data?.find((table) => table.tableInstanceId === tableInstanceId)?.tableDefId, columnCode);
             revealFromIssues(tableInstanceId, rowKey, columnCode);
           }}
@@ -1641,6 +1679,10 @@ function DocumentPageBody(): JSX.Element {
               (candidate) => candidate.sheetCode === target.sheetCode && candidate.tableCode === target.tableCode,
             );
             if (table === undefined) return;
+            if (isByMonth(table)) {
+              revealRow(instanceInMonth(table, target.periodKey ?? periodKey, periodKey) ?? table.tableInstanceId, target.rowKey, target.columnCode);
+              return;
+            }
 
             chooseMonthOf(table.tableDefId, target.columnCode);
             void import('@/features/grid/cellNavigation').then((module) =>
@@ -1663,6 +1705,11 @@ function DocumentPageBody(): JSX.Element {
             // (`D-132`), і сітки однаково без нього не з'являться.
             const target = tables.data?.find((table) => table.tableDefId === finding.tableDefId);
             if (target === undefined) return;
+            if (isByMonth(target) && finding.rowKey !== null) {
+              revealRow(
+                instanceInMonth(target, finding.periodKey ?? periodKey, periodKey) ?? target.tableInstanceId, finding.rowKey, finding.columnCode);
+              return;
+            }
 
             // ⚠ Лише коли аркуш інший: зміна адреси — це навігація, і на
             // активному аркуші вона нічого не дає, крім зайвого рендеру сторінки.
@@ -1683,7 +1730,7 @@ function DocumentPageBody(): JSX.Element {
           periodKey={periodKey}
           yearLayout={yearLayout}
           tables={tables.data ?? []}
-          activeTables={active?.tables ?? []}
+          activeTables={activeTables}
         />
       </Suspense>
 
@@ -1761,10 +1808,10 @@ function DocumentPageBody(): JSX.Element {
                 <Stack gap="xs">
                   {/* ⚠ `UI-22`: у режимі «одна таблиця» заглушка — теж одна. */}
                   {(viewParam === 'all'
-                    ? active.tables
+                    ? activeTables
                     : // ⚠ Спрощений `resolveTable` (`tableTreeModel.ts`) інлайном: модуль дерева живе в
                       // чанку сітки, статичний імпорт додав би сторінці окремий чанк (`D-132`).
-                      [active.tables.find((table) => table.tableCode === tableParam) ?? active.tables[0]].filter(
+                      [activeTables.find((table) => table.tableCode === tableParam) ?? activeTables[0]].filter(
                         (table) => table !== undefined,
                       )
                   ).map((table) => (
@@ -1780,6 +1827,8 @@ function DocumentPageBody(): JSX.Element {
                 </Stack>
               )}
 
+              {shown.error !== null && <ErrorAlert error={shown.error} onRetry={shown.retry} />}
+
               {gridModule.component !== null && (
                 <gridModule.component
                   documentId={documentId}
@@ -1787,7 +1836,7 @@ function DocumentPageBody(): JSX.Element {
                   periodEnd={periodEnd}
                   readOnly={readOnly}
                   sheetState={state}
-                  tables={active.tables}
+                  tables={activeTables}
                   tableBarEnd={
                     can(session.data, 'Calculation.View') ? (
                       (

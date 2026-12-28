@@ -893,6 +893,7 @@ public static class DependencyInjection
         services.AddScoped<ICollectionStore, CollectionStore>();
         services.AddScoped<ISourceDryRunStore, SourceDryRunStore>(); // integ-pi-source-wizard lane 4
         services.AddScoped<ISourceEventMapStore, SourceEventMapStore>();
+        services.AddScoped<IMonthlyEventTables, MonthlyEventTablesReader>(); // F337
         services.AddScoped<IRowWindowMapStore, RowWindowMapStore>(); // HSE301 A1
         services.AddScoped<ICellSourceBindingStore, CellSourceBindingStore>(); // D-603
         services.AddScoped<IFieldMapConversionStore, FieldMapConversionStore>(); // D-603 крок 10

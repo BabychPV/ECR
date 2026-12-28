@@ -58,7 +58,10 @@ public sealed class ExcelExporter(
     IMonthColumnRouter? monthRouter = null,
 
     // What the page says about its numbers. `null` (tests that construct the exporter by hand) - only the numbers typed over a formula.
-    Ecr.Application.Documents.ExportMarksReader? marks = null) : IExcelExporter
+    Ecr.Application.Documents.ExportMarksReader? marks = null,
+
+    // F337: tables of source events, whose rows stand in every month. `null` (tests that construct the exporter by hand) - none.
+    IMonthlyEventTables? eventTables = null) : IExcelExporter
 {
     /// <summary>Row where the first block of a sheet starts.</summary>
     private const int FirstRow = 1;
@@ -231,6 +234,19 @@ public sealed class ExcelExporter(
                 monthRouter, documentId, periodKey, snapshot.Sheets.SelectMany(s => s.Tables), ct)
             .ConfigureAwait(false);
 
+        // F337: the table of the period stays where it is and is imported back; the other months stand on a sheet of their own.
+        var (eventIds, eventMonths) = await new Ecr.Application.Documents.EventMonthsExport(
+                eventTables, metadata, rowStore, cellStore, registries,
+                methodologies is not null && results is not null
+                    ? new Ecr.Application.Calculations.ShownResults(methodologies, results, monthRouter, archivedCalculations)
+                    : null,
+                marks)
+            .ReadAsync(
+                new Ecr.Application.Documents.EventMonthsRequest(
+                    documentId, options.PeriodKey, snapshot, hiddenTables, options.HiddenColumnDefIds ?? [],
+                    options.NamedMonths ?? Ecr.Application.Security.NamedMonths.None, options.TellsOutOfDate, options.Language),
+                ct).ConfigureAwait(false);
+
         using var workbook = new XLWorkbook();
 
         // Carrier of individual style values: ClosedXML does not let you create an `IXLStyle`
@@ -290,6 +306,11 @@ public sealed class ExcelExporter(
                         OtherPeriodColumns.Of(otherPeriod, table.Id, instance.SheetCopyId),
                         userStyles.GetValueOrDefault(instance.TableInstanceId));
 
+                    if (eventIds.Contains(table.Id) && instance.SheetCopyId is null)
+                    {
+                        NameMonth(worksheet.Cell(row, 1), options.PeriodKey);
+                    }
+
                     foreach (var column in block.Columns)
                     {
                         if (approvedWithout.TryGetValue((instance.TableInstanceId, column.ColumnDefId), out var months))
@@ -329,6 +350,7 @@ public sealed class ExcelExporter(
         }
 
         ExportNotes.Write(workbook, blocks, found);
+        await WriteEventMonthsAsync(workbook, snapshot, eventMonths, lookups, styleSource, options, usedNames, ct).ConfigureAwait(false);
 
         // A2-12 / ✎ D-477 (audit 2026-11 X-2): header fields - a separate VISIBLE sheet, as the FIRST and active tab
         // (like "2. Contract" in Land). Written AFTER the data sheets (their names take priority in `usedNames`: the data
@@ -371,6 +393,61 @@ public sealed class ExcelExporter(
         }
 
         return output;
+    }
+
+    /// <summary>The month a table of source events is written for, next to its name.</summary>
+    private static void NameMonth(IXLCell title, int periodKey)
+        => WriteText(title, $"{title.GetString()} - {Ecr.Application.Documents.HeaderSheetLayout.PeriodLabel(periodKey, null)}");
+
+    /// <summary>
+    /// F337: all months of the tables of source events, one under another, each with its month in the name. The sheet is not in the map: the
+    /// import reads the table of the period on its own sheet and does not look here, and the first line says so.
+    /// </summary>
+    private async Task WriteEventMonthsAsync(
+        XLWorkbook workbook, TemplateVersionSnapshot snapshot, IReadOnlyList<Ecr.Application.Documents.EventTableMonthContent> months,
+        IReadOnlyDictionary<int, IReadOnlyDictionary<long, string>> lookups, StyleSource styleSource, ExcelExportOptions options,
+        HashSet<string> usedNames, CancellationToken ct)
+    {
+        if (months.Count == 0)
+        {
+            return;
+        }
+
+        var labels = await Ecr.Application.Documents.EventMonthsLabels.ResolveAsync(catalog, options.Language, ct).ConfigureAwait(false);
+        var worksheet = workbook.Worksheets.Add(
+            UniqueName(CleanSheetName(labels.Sheet, Ecr.Application.Documents.EventMonthsLabels.Default.Sheet), usedNames));
+        WriteText(worksheet.Cell(FirstRow, 1), labels.Note);
+        worksheet.Cell(FirstRow, 1).Style.Font.Italic = true;
+
+        var row = FirstRow + GapRows;
+        var headerRows = new List<int>(months.Count);
+        var contentLength = new List<int>();
+        var lastColumn = 0;
+        var parts = new Dictionary<int, (IReadOnlyDictionary<int, IReadOnlyDictionary<long, string>> Lookups, IReadOnlyDictionary<int, StyleDef> Styles)>();
+        var order = snapshot.Sheets.OrderBy(s => s.Ordinal).SelectMany(s => s.Tables.OrderBy(t => t.Ordinal)).Select(t => t.Id).ToList();
+        foreach (var month in months.OrderBy(m => order.IndexOf(m.TableDefId)).ThenBy(m => m.PeriodKey))
+        {
+            var version = month.Snapshot.TemplateVersionId;
+            if (!parts.TryGetValue(version, out var part))
+            {
+                part = (
+                    version == snapshot.TemplateVersionId ? lookups : await LookupsAsync(month.Snapshot, ct).ConfigureAwait(false),
+                    options.IncludeStyles ? await styles.GetAsync(version, ct).ConfigureAwait(false) : new Dictionary<int, StyleDef>());
+                parts[version] = part;
+            }
+
+            var block = WriteTable(
+                worksheet, worksheet.Name, month.Table, month.Instance, month.Snapshot, part.Styles, part.Lookups, styleSource,
+                options with { HiddenColumnDefIds = [.. month.HiddenColumns] }, row, month.RowIds, NoVersions, month.Cells,
+                new Dictionary<string, IReadOnlyList<ConditionalFormatRule>>(), contentLength, new HashSet<int>());
+            NameMonth(worksheet.Cell(row, 1), month.PeriodKey);
+            ExportNotes.Write(workbook, [block], month.Marks);
+            headerRows.Add(block.HeaderRow);
+            lastColumn = Math.Max(lastColumn, block.Columns.Count + 1);
+            row = block.HeaderRow + block.Rows.Count + 1 + GapRows;
+        }
+
+        AdjustHeaders(worksheet, headerRows, lastColumn, contentLength);
     }
 
     /// <summary>

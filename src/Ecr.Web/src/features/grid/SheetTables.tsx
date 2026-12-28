@@ -1,8 +1,9 @@
 import { QueryClientContext } from '@tanstack/react-query';
-import { Suspense, useCallback, useContext, useEffect, useRef, useState, type JSX, type ReactNode, type RefObject } from 'react';
+import { Suspense, useCallback, useContext, useEffect, useRef, useState, type ComponentProps, type JSX, type ReactNode, type RefObject } from 'react';
 import { GridHeight, useGridFitHeight } from './gridFitHeight';
 import { Box, Button, Group, Skeleton, Stack, Text } from '@mantine/core';
-import type { DocumentTableDto } from '@/api/types';
+import { usePeriodName } from '@/features/documents/documentPeriod';
+import { isByMonth, periodOfTable, type PageTable } from '@/features/documents/tablesByMonth';
 import { focusSoon } from '@/shared/a11y/focus';
 import { localized } from '@/shared/i18n/localized';
 import { TableChatBadge } from '@/features/tableChat/TableChatBadgeSlot';
@@ -10,6 +11,7 @@ import { t } from '@/shared/i18n';
 import { DocumentGrid } from './DocumentGrid';
 import { tableNumber } from './tableTreeModel';
 import { completeCellNavigation, useCellNavigation } from './cellNavigation';
+import { useSheetStateOfMonth } from './monthColumnStatus';
 import { PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /**
@@ -100,7 +102,7 @@ export interface SheetTablesProps {
    * without hatching) and the row composition (submitted/approved — no adding or deleting rows).
    */
   readonly sheetState?: string | undefined;
-  readonly tables: readonly DocumentTableDto[];
+  readonly tables: readonly PageTable[];
   /**
    * `stack` — all tables of the sheet in a stack with lazy mounting (as before `UI-22`);
    * `single` — only the selected table is on screen (mockup `docs/design/hybrid`, document screen).
@@ -397,6 +399,7 @@ export function SheetTables({
         const id = table.tableInstanceId;
         const isMounted = mounted.has(id);
         const isSelected = id === selectedTableInstanceId;
+        const ownPeriod = periodOfTable(table, periodKey);
 
         // ⚠ `single`: an unselected and unmounted table has no slot at all — in the DOM exactly
         // one visible table plus the hidden mounted ones.
@@ -435,6 +438,7 @@ export function SheetTables({
                     {tableNumber(table, tables)}
                   </Text>
                   {localized(table.tableNameL10n)}
+                  <TableMonth table={table} periodKey={ownPeriod} />
                 </Text>
                 {/* ✎ TC: table chat - the "messages · new" counter in the heading (reads what the header button published). */}
                 <TableChatBadge documentId={documentId} tableCode={table.tableCode} sheetCopyId={table.sheetCopyId ?? null} sheetCode={table.sheetCode} />
@@ -445,13 +449,16 @@ export function SheetTables({
               <Group gap="xs" wrap="nowrap">
                 <Text fw={600} data-table-title tabIndex={-1}>
                   {localized(table.tableNameL10n)}
+                  <TableMonth table={table} periodKey={ownPeriod} />
                 </Text>
                 <TableChatBadge documentId={documentId} tableCode={table.tableCode} sheetCopyId={table.sheetCopyId ?? null} sheetCode={table.sheetCode} />
               </Group>
             )}
 
             {isMounted ? (
-              <DocumentGrid
+              <GridOfTable
+                pagePeriodKey={periodKey}
+                byMonth={isByMonth(table)}
                 documentId={documentId}
                 tableInstanceId={id}
                 tableDefId={table.tableDefId}
@@ -459,8 +466,8 @@ export function SheetTables({
                 sheetCopyId={table.sheetCopyId ?? null}
                 sheetCode={table.sheetCode}
                 tableCode={table.tableCode}
-                periodKey={periodKey}
-                periodEnd={periodEnd}
+                periodKey={ownPeriod}
+                periodEnd={ownPeriod === periodKey ? periodEnd : (table.shownPeriodEnd ?? null)}
                 readOnly={readOnly}
                 sheetState={sheetState}
                 allowsDynamicRows={table.allowsDynamicRows}
@@ -483,6 +490,33 @@ export function SheetTables({
         );
       })}
     </>
+  );
+}
+
+type GridOfTableProps = ComponentProps<typeof DocumentGrid> & { readonly pagePeriodKey: number; readonly byMonth: boolean };
+
+/** A table of source events is looked at and changed by the state its sheet has in the month on the screen, not in the first month of the year. */
+function GridOfTable({ pagePeriodKey, byMonth, ...grid }: GridOfTableProps): JSX.Element {
+  return byMonth ? <GridOfMonth pagePeriodKey={pagePeriodKey} {...grid} /> : <DocumentGrid {...grid} />;
+}
+
+function GridOfMonth({ pagePeriodKey, sheetState, ...grid }: Omit<GridOfTableProps, 'byMonth'>): JSX.Element {
+  const stateOfMonth = useSheetStateOfMonth(grid.documentId, grid.sheetDefId, pagePeriodKey, grid.sheetCopyId ?? null);
+
+  return (
+    <DocumentGrid {...grid} sheetState={stateOfMonth(grid.periodKey) ?? (grid.periodKey === pagePeriodKey ? sheetState : undefined)} ownMonth />
+  );
+}
+
+/** F337: a table of source events shows one month of the year, so its heading always says which one, also when no other month has events. */
+function TableMonth({ table, periodKey }: { readonly table: PageTable; readonly periodKey: number }): JSX.Element | null {
+  const periodName = usePeriodName();
+  if (!isByMonth(table)) return null;
+
+  return (
+    <Text span inherit data-table-month={periodKey} title={t('grid.monthTable.hint')}>
+      {` · ${periodName(periodKey)}`}
+    </Text>
   );
 }
 

@@ -37,7 +37,9 @@ public sealed class GetDocumentTablesHandler(
     IBackgroundJobScheduler? jobs = null,
     // ⛔ CNT-4: період має бути в календарі проєкту ДО створення екземплярів (`DocumentPeriodGuard`). Необов'язковий лише
     // заради тестів, що конструюють обробник вручну; у контейнері розв'язується завжди.
-    IPeriodStore? periods = null)
+    IPeriodStore? periods = null,
+    // F337: tables of source events that hold other rows in every month. Optional for tests that build the handler by hand.
+    IMonthlyEventTables? eventTables = null)
 {
     /// <summary>Право на перегляд документа (`02-contracts.md` §9).</summary>
     public const string Permission = "Document.View";
@@ -119,7 +121,8 @@ public sealed class GetDocumentTablesHandler(
         // ⛔ S6 (ФВ-6.6): таблиця під забороною (своєю чи аркуша) не з'являється
         // в переліку — ні назвою, ні кодом, ні `tableInstanceId`. Зріз на неї
         // однаково дав би 404, а назва в навігації сама розповідала б про неї.
-        var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(key);
+        var limits = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        var readable = limits.InPeriod(key);
 
         // PM-11b: ознака «таблиця з дозволу» - ОДИН запит на всю відповідь, за власною версією документа (не проєкту).
         // Лише код/режим/тип: дані дозволу (номери, ліміти, рядки) лишаються за Registry.View. Права окремо не питаємо -
@@ -156,6 +159,15 @@ public sealed class GetDocumentTablesHandler(
             ? await sheetCopies.ChatMessageCountsAsync(documentId, ct).ConfigureAwait(false)
             : new Dictionary<long, int>();
         var result = new List<DocumentTableDto>(instances.Count);
+
+        // F337: a table of source events has other rows in every month of the year; the page is told which months, each only when its reader
+        // may see the table in it.
+        var events = eventTables is null
+            ? MonthlyEventTables.None
+            : await eventTables.ReadAsync(documentId, snapshot, key.Year, ct).ConfigureAwait(false);
+        var eventMonths = events.Months
+            .Where(m => limits.InPeriod(new PeriodKey(m.PeriodKey)).CanReadTable(m.TableDefId))
+            .ToLookup(m => m.TableDefId, m => new TableMonthInstanceDto(m.PeriodKey, m.TableInstanceId));
 
         foreach (var sheet in snapshot.Sheets.Where(s => !s.IsDeleted).OrderBy(s => s.Ordinal))
         {
@@ -226,6 +238,7 @@ public sealed class GetDocumentTablesHandler(
                     copyKey == 0 ? null : chatCounts.GetValueOrDefault(copyKey))
                     {
                         RowExclusion = Templates.Dto.TableRowExclusionDto.Of(table),
+                        MonthInstances = copyKey == 0 && events.TableDefIds.Contains(table.Id) ? [.. eventMonths[table.Id]] : null,
                     });
                 }
             }
@@ -289,7 +302,18 @@ public sealed record DocumentTableDto(
     /// прибирає/повертає «Required» і показує причину; <c>null</c> — правила немає.
     /// </summary>
     public Templates.Dto.TableRowExclusionDto? RowExclusion { get; init; }
+
+    /// <summary>
+    /// Source events are written into this table of a year document, each into the month it happened in, so every month has its own rows: the
+    /// months that already have an instance and that the reader may see. <c>null</c> - an ordinary table, the same for the whole year.
+    /// </summary>
+    public IReadOnlyList<TableMonthInstanceDto>? MonthInstances { get; init; }
 }
+
+/// <summary>A month of a table that has its own rows in every month.</summary>
+/// <param name="PeriodKey">Month.</param>
+/// <param name="TableInstanceId">The table in that month.</param>
+public sealed record TableMonthInstanceDto(int PeriodKey, long TableInstanceId);
 
 /// <summary>Ознака прив'язки таблиці документа до дозволу (PM-11b): без даних дозволу.</summary>
 /// <param name="Code">Код прив'язки.</param>

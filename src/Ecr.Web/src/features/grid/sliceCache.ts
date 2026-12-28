@@ -76,6 +76,25 @@ function tablesInScope(client: QueryClient, scope: SliceScope): ReadonlySet<numb
 }
 
 /**
+ * F337: the tables of source events of a year document have an instance for every month, and a recalculation, an import or a decision for the
+ * page period changes what the month on the screen shows. Their instances belong to the intent whichever month they are of.
+ */
+function eventMonthsInScope(client: QueryClient, scope: SliceScope): ReadonlySet<number> {
+  const ids = new Set<number>();
+  if (scope.documentId === undefined) return ids;
+  for (const [key, tables] of client.getQueriesData<DocumentTableDto[]>({ queryKey: ['document-tables', scope.documentId] })) {
+    if (!Array.isArray(tables) || Math.trunc(Number(key[2]) / 100) !== Math.trunc(scope.periodKey / 100)) continue;
+    for (const table of tables) {
+      if (!Array.isArray(table.monthInstances) || (scope.sheetDefId !== undefined && table.sheetDefId !== scope.sheetDefId)) continue;
+      ids.add(table.tableInstanceId);
+      for (const month of table.monthInstances) ids.add(month.tableInstanceId);
+    }
+  }
+
+  return ids;
+}
+
+/**
  * Refetches slices within the intent; only marks the rest stale.
  *
  * ⚠ Two calls rather than one with `predicate`: `refetchType` is set for the WHOLE
@@ -190,14 +209,20 @@ async function drainFlight(client: QueryClient, flight: Flight): Promise<void> {
 
 async function runInvalidate(client: QueryClient, scopes: readonly SliceScope[]): Promise<void> {
   // ⚠ Intents from different documents/sheets of the same period are NOT merged by period: each has its own table list.
-  const entries = scopes.map((scope) => ({ periodKey: scope.periodKey, ids: tablesInScope(client, scope) }));
+  const entries = scopes.map((scope) => ({
+    periodKey: scope.periodKey,
+    ids: tablesInScope(client, scope),
+    months: eventMonthsInScope(client, scope),
+  }));
 
   const inScope = (query: Query): boolean => {
     const address = sliceAddressOf(query.queryKey);
     if (address === null) return false;
 
     return entries.some(
-      (entry) => entry.periodKey === address.periodKey && (entry.ids === null || entry.ids.has(address.tableInstanceId)),
+      (entry) =>
+        (entry.periodKey === address.periodKey && (entry.ids === null || entry.ids.has(address.tableInstanceId))) ||
+        entry.months.has(address.tableInstanceId),
     );
   };
 

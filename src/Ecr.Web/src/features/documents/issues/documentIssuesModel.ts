@@ -11,6 +11,7 @@ import { ruleLabel } from '../ruleLabel';
 import { buildIssueCauses, formulaErrorsTruncated, namesOf, type IssueCause, type IssueCauseKind } from '../calculationIssuesPanelModel';
 import { namedJobs } from '../calcStatus/calcStatusModel';
 import { groupBySheet } from '../sheetCopies/sheetGroups';
+import { isByMonth, periodOfTable, type PageTable } from '../tablesByMonth';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 import type { MonthUnmatchedRows, UnmatchedRows } from '../useUnmatchedRows';
 import { isHeaderFinding } from '../inspector/headerFinding';
@@ -53,7 +54,9 @@ export type IssueKind = 'header' | 'gate' | 'source' | 'waiting' | 'required' | 
 /** Where "Go to" leads. */
 export type IssueTarget =
   | { readonly type: 'finding'; readonly finding: ValidationFindingDto }
-  | { readonly type: 'cell'; readonly tableInstanceId: number; readonly rowKey: string; readonly columnCode: string | null }
+  | { readonly type: 'cell'; readonly tableInstanceId: number; readonly rowKey: string; readonly columnCode: string | null;
+      /** Month of the cell in a table that has its own rows in every month. */
+      readonly periodKey?: number }
   // ✎ no-hardcode PR11 (review L #1286): the source-template document; `templateCode` — what the server named (`null` — any source of the document).
   | { readonly type: 'sourceDocument'; readonly periodKey: number; readonly templateCode: string | null }
   | { readonly type: 'source'; readonly documentId: number; readonly periodKey: number };
@@ -191,7 +194,7 @@ export const editedCellKey = (tableDefId: number, rowKey: string, columnCode: st
   `${String(tableDefId)}|${rowKey}|${columnCode ?? '*'}`;
 
 export interface IssueSources {
-  readonly tables: readonly DocumentTableDto[];
+  readonly tables: readonly PageTable[];
   readonly periodKey: number;
   readonly yearLayout: boolean;
   /** Validation findings; `null` — not validated. */
@@ -327,9 +330,8 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   // ── 1. Empty required cells of mounted grids (live) ────────────────────────────────────────────────
   const liveRequired = new Set<number>();
   for (const live of sources.needsInput) {
-    if (live.periodKey !== sources.periodKey) continue;
     const table = byInstance.get(live.tableInstanceId);
-    if (table === undefined) continue;
+    if (table === undefined || live.periodKey !== periodOfTable(table, sources.periodKey)) continue;
     liveRequired.add(table.tableDefId);
     const sheet = sheetOfTable(table);
     const groups = new Map<string, { column: string; level: 'block' | 'warn'; why: string; cells: typeof live.cells[number][] }>();
@@ -691,7 +693,13 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
           !ofYear && (sources.yearLayout || new Set(acc.months).size > 1) ? monthLabel(month) : null,
         ]),
         text: null,
-        target: { type: 'cell', tableInstanceId: cell.tableInstanceId, rowKey: cell.rowKey, columnCode: cell.columnCode },
+        target: {
+          type: 'cell',
+          tableInstanceId: cell.tableInstanceId,
+          rowKey: cell.rowKey,
+          columnCode: cell.columnCode,
+          ...(table !== undefined && isByMonth(table) ? { periodKey: month } : {}),
+        },
         pending: false,
       };
     });

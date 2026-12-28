@@ -23,6 +23,7 @@ import { rowKeyText } from '@/features/grid/rowKeyText';
 import { t } from '@/shared/i18n';
 import type { MonthUnmatchedRows } from '../useUnmatchedRows';
 import { splitIssuesByMonth } from '../yearIssuesByMonth';
+import { periodOfTable, type PageTable } from '../tablesByMonth';
 import {
   buildDocumentIssues,
   calcFreshnessOf,
@@ -326,15 +327,17 @@ export function namesFrom(
   queryClient: QueryClient,
   periodKey: number,
   labels: ReadonlyMap<string, string>,
-  tables: readonly DocumentTableDto[],
+  tables: readonly PageTable[],
 ): IssueNames {
+  const own = new Map(tables.map((table) => [table.tableInstanceId, periodOfTable(table, periodKey)]));
+  const periodOf = (tableInstanceId: number): number => own.get(tableInstanceId) ?? periodKey;
   const frame = (tableInstanceId: number): SliceFrame | undefined =>
-    queryClient.getQueryData<SliceFrame>(queryKeys.slices.frame(tableInstanceId, periodKey));
+    queryClient.getQueryData<SliceFrame>(queryKeys.slices.frame(tableInstanceId, periodOf(tableInstanceId)));
   const defOf = new Map(tables.map((table) => [table.tableInstanceId, table.tableDefId]));
 
   return {
     rowName: (tableInstanceId, rowKey, rowNumber) => {
-      const loaded = loadedSliceOf(queryClient, { tableInstanceId, periodKey });
+      const loaded = loadedSliceOf(queryClient, { tableInstanceId, periodKey: periodOf(tableInstanceId) });
       const label = (loaded === undefined ? undefined : rowIndexOf(loaded).get(rowKey))?.label;
       const index = rowPositionIn(loaded, rowKey);
       const known = labels.get(`${String(defOf.get(tableInstanceId) ?? '')}:${rowKey}`);

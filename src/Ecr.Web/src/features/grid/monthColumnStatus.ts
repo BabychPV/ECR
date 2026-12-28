@@ -48,6 +48,26 @@ export function useAnyMonthSubmitted(documentId: number, sheetDefId: number, per
   return Array.isArray(data?.monthColumns) && data.monthColumns.some((month) => month.sheetStatus === 'Submitted');
 }
 
+/**
+ * State of the sheet in a month of the year, from the same response; `undefined` - not known. F337: the state of the page is that of its first
+ * month, and a table of source events may show another one.
+ */
+export function useSheetStateOfMonth(
+  documentId: number,
+  sheetDefId: number | undefined,
+  periodKey: number,
+  sheetCopyId: number | null,
+): (month: number) => string | undefined {
+  const { data } = useQuery({
+    queryKey: submissionTargetKey(documentId, sheetDefId ?? 0, periodKey, sheetCopyId),
+    queryFn: () => fetchSubmissionTarget(documentId, sheetDefId ?? 0, periodKey, sheetCopyId),
+    enabled: false,
+  });
+
+  return (month) =>
+    Array.isArray(data?.monthColumns) ? data.monthColumns.find((column) => column.periodKey === month)?.sheetStatus : undefined;
+}
+
 /** Column month: number 1..12 and the period it corresponds to. */
 export interface MonthOfColumn {
   readonly monthNumber: number;

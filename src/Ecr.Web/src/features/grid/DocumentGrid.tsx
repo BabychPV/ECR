@@ -322,7 +322,7 @@ import { useRowHeight } from '@/shared/theme/preferences';
 import { language, t } from '@/shared/i18n';
 import { useMonthColumnMonths, useMonthColumnStatuses, type MarkedMonthStatus } from '@/features/grid/monthColumnStatus';
 import { formatPeriodKey } from '@/shared/format/periodKey';
-import { chooseMarkedMonth, monthColumnShown, useDecisionView, useMonthColumnToShow, type DecisionView } from '@/features/workflow/decisionTarget';
+import { chooseMarkedMonth, chosenMonthOf, monthColumnShown, useDecisionView, useMonthColumnToShow, type DecisionView } from '@/features/workflow/decisionTarget';
 // ⚠ Style order preserved: `cell-states.css` (previously in `App.tsx`) comes
 // BEFORE `cellEditors.css`, as it did in the single bundle. The reason the file is
 // here and not in the entry chunk is the route budget (`D-132`).
@@ -425,6 +425,9 @@ interface DocumentGridProps {
    * only values. Not set — as before.
    */
   sheetState?: string | undefined;
+
+  /** F337: the rows are of the month `periodKey` and no other (a table of source events in a year document). */
+  ownMonth?: boolean;
 
   /**
    * Whether the user adds rows.
@@ -589,6 +592,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     periodEnd = null,
     readOnly: pageReadOnly,
     sheetState,
+    ownMonth = false,
     allowsDynamicRows,
     maxDynamicRows,
     navigateTo = null,
@@ -1989,9 +1993,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       order: tableInstanceId,
       labelOffset: labeledForNeeds ? 1 : 0,
       // ✎ DOCUX L9: the column month — so that "Submit: April" counts only its own empty cells.
-      cells: needsCells.map((cell) => ({ ...cell, ownerPeriodKey: columnMonths.get(cell.columnCode)?.periodKey ?? null })),
+      cells: needsCells.map((cell) => ({ ...cell, ownerPeriodKey: columnMonths.get(cell.columnCode)?.periodKey ?? (ownMonth ? periodKey : null) })),
     });
-  }, [needsCells, tableInstanceId, tableDefId, periodKey, labeledForNeeds, columnMonths]);
+  }, [needsCells, tableInstanceId, tableDefId, periodKey, labeledForNeeds, columnMonths, ownMonth]);
   useEffect(() => () => clearNeedsInput(tableInstanceId, periodKey), [tableInstanceId, periodKey]);
   useEffect(() => installNeedsInputKeys(), []);
   const needsHeader = useMemo(
@@ -3746,6 +3750,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // fx-month-link-selects-month: a month chosen in the strip - its column comes into view; focus, selection and rows stay as they are.
   const monthToShow = useMonthColumnToShow(documentId);
   // ⛔ The wish may be older than the table, its rows or the months of its columns: it counts as done only when a column has been shown.
+  const openedOnMonth = useRef(false);
   const shownMonthSeq = useRef(monthToShow?.done === true ? monthToShow.seq : 0);
   useEffect(() => {
     if (monthToShow === null || monthToShow.seq === shownMonthSeq.current || data === undefined || gridContainer.current === null) return;
@@ -3753,9 +3758,22 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     const at = column === undefined ? null : cellCoordinateOf(data, hasRowLabels(data), FirstRowKey, column.code);
     if (at === null) return;
     shownMonthSeq.current = monthToShow.seq;
+    openedOnMonth.current = true;
     monthColumnShown(monthToShow.seq);
     void showGridColumn(gridContainer.current, at.x, pinnedStartRef.current);
   }, [monthToShow, data, columnMonths]);
+
+  // F338: the wish above is carried out by the tables that are there; one opened later starts on the month of the page too. Decided once, with
+  // its first rows and months: after that only the person moves the table. A jump to a cell, a wish on its way or a chosen cell go first.
+  useEffect(() => {
+    if (openedOnMonth.current || data === undefined || columnMonths.size === 0 || gridContainer.current === null) return;
+    openedOnMonth.current = true;
+    const month = chosenMonthOf(documentId);
+    if (month === null || navigateTo !== null || selection.current !== null || monthToShow?.done === false) return;
+    const column = data.columns.find((candidate) => columnMonths.get(candidate.code)?.periodKey === month);
+    const at = column === undefined ? null : cellCoordinateOf(data, hasRowLabels(data), FirstRowKey, column.code);
+    if (at !== null) void showGridColumn(gridContainer.current, at.x, pinnedStartRef.current);
+  }, [documentId, data, columnMonths, navigateTo, monthToShow]);
 
   // ⚠ The timer is separate from the navigation: the request finishes right after focus, and
   // cleaning up the navigation effect would extinguish the highlight before it is seen.
@@ -4165,6 +4183,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           labelProp={RowLabelProp}
           pending={pending}
           columnMonths={columnMonths}
+          ownMonth={ownMonth}
           displayOf={displayOf}
           changedSince={changedSince}
         />
