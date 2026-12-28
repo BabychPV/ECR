@@ -1087,9 +1087,8 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     /// <c>UPDATE</c> по тих самих рядках коштував би зайвого проходу на шляху,
     /// чий бюджет — p95 150 мс на 100 комірок.
     ///
-    /// ⚠ <c>OUTPUT … INTO</c>, а не голий <c>OUTPUT</c>: голий недоступний, щойно
-    /// на таблиці з'явиться тригер або каскадний зовнішній ключ, і зламався б
-    /// не тут, а в проді на першій такій зміні схеми.
+    /// The new versions come from a bare <c>OUTPUT</c>: a table variable for them costs every save about 4 ms of processor time.
+    /// <c>doc.TableRow</c> has no trigger. With one the server refuses this statement (error 334), and every test that saves a cell fails.
     /// </remarks>
     /// <exception cref="ConcurrencyConflictException">
     /// Версія хоч одного рядка змінилася між читанням і записом —
@@ -1227,14 +1226,12 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             // клієнт отримає у відповіді; доти її перечитували окремим запитом
             // після коміту.
             command.CommandText = $"""
-                DECLARE @claimed TABLE (Id bigint PRIMARY KEY, RowVersion binary(8) NOT NULL);
                 UPDATE r SET ModifiedAt = SYSUTCDATETIME()
-                OUTPUT inserted.Id, inserted.RowVersion INTO @claimed (Id, RowVersion)
+                OUTPUT inserted.Id, inserted.RowVersion
                 FROM doc.TableRow AS r
                 INNER JOIN (VALUES {values}) AS source (Id, RowVersion)
                     ON r.Id = source.Id AND r.RowVersion = source.RowVersion
                 {periodFilter};
-                SELECT Id, RowVersion FROM @claimed;
                 """;
 
             hold?.Attach(command);

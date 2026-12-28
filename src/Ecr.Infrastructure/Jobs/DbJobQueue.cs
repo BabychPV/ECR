@@ -1191,6 +1191,14 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         IReadOnlyList<JobEnqueueRequest> requests, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(requests);
+
+        // The usual save has one job. Its target is the only one to lock, and EnqueueSql takes it first, so the order is the same; the tables
+        // of the batch would cost such a save about 11 ms of processor time.
+        if (requests.Count == 1)
+        {
+            return [await EnqueueAsync(requests[0], ct).ConfigureAwait(false)];
+        }
+
         var rows = requests.Select((request, ord) => new
         {
             o = ord, i = $"{ShortCode(request.JobCode)}-{Guid.NewGuid():N}", c = request.JobCode, l = request.Lane,

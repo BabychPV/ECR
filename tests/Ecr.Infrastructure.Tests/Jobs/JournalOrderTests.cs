@@ -327,6 +327,54 @@ public sealed partial class JournalOrderTests(SqlServerFixture sql, Xunit.Abstra
         Assert.Equal((31m, true), await SeenAsync(w));
     }
 
+    /// <summary>
+    /// Entries of one document and year keep the last run in variables, others in a table; both put an entry right after the run. The entry of a
+    /// year without a run keeps its moment.
+    /// </summary>
+    /// <param name="twoYears">The write has an entry of another year too.</param>
+    /// <param name="open">Written in a transaction, as a save does.</param>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task Entry_of_one_year_or_of_several_comes_after_the_run_of_its_year(bool twoYears, bool open)
+    {
+        var w = await WorldAsync();
+        var started = await StartedAsync(w, w.Month);
+        var given = started.AddMinutes(-1);
+        var other = w.Month + 100;
+        int[] months = twoYears ? [w.Month, other] : [w.Month];
+
+        await using var db = sql.CreateContext();
+        await using (var transaction = open ? await db.Database.BeginTransactionAsync() : null)
+        {
+            await new AuditWriter(db).WriteCellChangesAsync(
+                [.. months.Select(month => new CellChangeRecord(
+                    given, new CellAddress(new PeriodKey(month), w.Document.RowIds[0], w.Input), w.Document.DocumentId, "R", null, "1", 1,
+                    CellChangeOrigins.UserEdit, false, null))],
+                CancellationToken.None);
+            if (transaction is not null)
+            {
+                Assert.Equal(1, (await db.Database.SqlQuery<int>($"""
+                    SELECT COUNT(*) AS Value FROM sys.dm_tran_locks
+                     WHERE request_session_id = @@SPID AND resource_type = N'APPLICATION' AND request_mode = N'S'
+                       AND resource_description LIKE N'%ecr:journal:%'
+                    """).ToListAsync()).Single());
+                await transaction.CommitAsync();
+            }
+        }
+
+        Assert.Equal(started.AddMilliseconds(1), await MomentAsync(w.Month));
+        if (twoYears)
+        {
+            Assert.Equal(given, await MomentAsync(other));
+        }
+
+        async Task<DateTime> MomentAsync(int month) => (await db.Database.SqlQuery<DateTime>(
+            $"SELECT ChangedAt AS Value FROM aud.CellChange WHERE DocumentId = {w.Document.DocumentId} AND PeriodKey = {month}").ToListAsync()).Single();
+    }
+
     /// <summary>Moments are stored in milliseconds: the next one is certainly later than the last.</summary>
     private static void LetTheClockPass()
     {

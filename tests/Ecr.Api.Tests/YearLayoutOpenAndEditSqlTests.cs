@@ -158,7 +158,7 @@ public sealed partial class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, 
                         $"{response.StatusCode}\n{await response.Content.ReadAsStringAsync().ConfigureAwait(false)}\n{app.ErrorsText}");
                 }).ConfigureAwait(false);
 
-                return Assert.Single(commands, c => c.Text.Contains("INTO @claimed", StringComparison.Ordinal));
+                return Assert.Single(commands, c => c.Text.Contains("r.RowVersion = source.RowVersion", StringComparison.Ordinal));
             }
 
             var claim = await ClaimAsync(12m).ConfigureAwait(true);
