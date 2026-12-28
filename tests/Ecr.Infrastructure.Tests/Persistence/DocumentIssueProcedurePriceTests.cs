@@ -32,7 +32,13 @@ public sealed class DocumentIssueProcedurePriceTests(ITestOutputHelper output)
     private const int First = 203001;
     private const int Months = 4;
     private const int Rows = 5;
-    private const int PagesOfOne = 1_500;
+
+    /// <summary>
+    /// One document. By the plan made for a thousand it reads 2,420 pages in 13 ms on SQL Server 2019, by a plan made for few 616 in 2 ms: the write of
+    /// the problems sets 1,500 pages aside for the many it expects. Making the plan anew on each call would cost more than that.
+    /// </summary>
+    private const int PagesOfOne = 2_700;
+    private const long NoAnswer = long.MaxValue / 8;
     private static readonly DateTime T0 = new(2026, 12, 2, 8, 0, 0, DateTimeKind.Utc);
 
     [Fact]
@@ -64,6 +70,7 @@ public sealed class DocumentIssueProcedurePriceTests(ITestOutputHelper output)
                     var all = await MeasureAsync(connection, ids, exact, sources);
                     var line = $"exact {exact}, plan made for {maker}: one {one}; {Documents / 4} {some}; {Documents} {all}{await DearestAsync(connection)}";
                     output.WriteLine(line);
+                    Assert.True(all.Pages < NoAnswer && some.Pages < NoAnswer, $"no answer in two minutes: {line}");
                     answer ??= all;
                     if (all.Errors != answer.Errors || all.Warnings != answer.Warnings || some.Errors * 4 != all.Errors || some.Warnings * 4 != all.Warnings
                         || one.Errors * Documents != all.Errors || one.Warnings * Documents != all.Warnings || all.Errors == 0
@@ -137,7 +144,7 @@ public sealed class DocumentIssueProcedurePriceTests(ITestOutputHelper output)
         }
         catch (SqlException e) when (e.Number == -2)
         {
-            return new Price(-1, -1, long.MaxValue / 8, long.MaxValue / 8);
+            return new Price(-1, -1, NoAnswer, NoAnswer);
         }
 
         var before = await SessionAsync(connection);

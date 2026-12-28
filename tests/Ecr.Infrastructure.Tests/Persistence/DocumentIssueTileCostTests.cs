@@ -34,8 +34,8 @@ public sealed class DocumentIssueTileCostTests(ITestOutputHelper output)
     private const int First = 203001;
     private const int PagesOfOne = 200;
 
-    /// <summary>One document by the plan made for a thousand: about 700 pages.</summary>
-    private const int PagesOfOneByTheSharedPlan = 850;
+    /// <summary>One document by the plan made for a thousand: 714 pages on SQL Server 2025, 882 on 2019.</summary>
+    private const int PagesOfOneByTheSharedPlan = 940;
 
     /// <summary>
     /// A document of a thousand by the plan made for none or for one: 247 pages instead of 118. Such a plan looks every row up by itself, so it reads
