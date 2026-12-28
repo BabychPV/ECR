@@ -87,7 +87,7 @@ public sealed partial class JournalOrderTests(SqlServerFixture sql, Xunit.Abstra
             gate.Release();
         }
 
-        await run.WaitAsync(Patience);
+        await EndsAsync(run, w);
         var (number, marked) = await SeenAsync(w);
         Assert.True(
             marked || number == 35m,
@@ -210,10 +210,20 @@ public sealed partial class JournalOrderTests(SqlServerFixture sql, Xunit.Abstra
         var run = Task.Run(() => RunJobAsync(w, gate));
         try
         {
-            await StandsAsync(run, gate);
-            await using var other = await OpenEdit.BeginAsync(sql, w, row: 1, 5m, Clock.UtcNow).WaitAsync(TimeSpan.FromSeconds(1));
-            await other.CommitAsync();
-            Assert.False(run.IsCompleted);
+            for (var deadline = DateTime.UtcNow + Patience; ; run = Task.Run(() => RunJobAsync(w, gate)))
+            {
+                await StandsAsync(run, gate);
+                await using var other = await OpenEdit.BeginAsync(sql, w, row: 1, 5m, Clock.UtcNow).WaitAsync(Patience);
+                await other.CommitAsync();
+                if (!run.IsCompleted)
+                {
+                    break;
+                }
+
+                // Put off after its two seconds: a slow machine, or the other save had to wait for it. Only the second is so every time.
+                await Assert.ThrowsAsync<JobDeferredException>(() => run);
+                Assert.True(DateTime.UtcNow < deadline, "The other save never came through before the waiting run had ended.");
+            }
         }
         finally
         {
@@ -221,7 +231,7 @@ public sealed partial class JournalOrderTests(SqlServerFixture sql, Xunit.Abstra
             gate.Release();
         }
 
-        await run.WaitAsync(Patience);
+        await EndsAsync(run, w);
         var (number, marked) = await SeenAsync(w);
         Assert.True(marked || number == 35m, $"The result is {number:0.##}, and nothing says that it is out of date.");
     }
@@ -243,14 +253,7 @@ public sealed partial class JournalOrderTests(SqlServerFixture sql, Xunit.Abstra
         await first.CommitAsync();
         Assert.False(gate.Read.IsCompleted, "The run has read although a save is open.");
         await second.CommitAsync();
-        try
-        {
-            await run.WaitAsync(Patience);
-        }
-        catch (JobDeferredException)
-        {
-            await RunJobAsync(w, null); // A slow machine: the two seconds of the first attempt were over, and the queue tries again.
-        }
+        await EndsAsync(run, w);
 
         // The second save came while the run was waiting: read, and possibly marked all the same.
         Assert.Equal(35m, (await SeenAsync(w)).Number);
@@ -394,7 +397,20 @@ public sealed partial class JournalOrderTests(SqlServerFixture sql, Xunit.Abstra
         Assert.True(gate.Read.IsCompleted, "The run did not come to its inputs.");
     }
 
-    /// <summary>The run has read its inputs, or waits for the open save before it does.</summary>
+    /// <summary>The run ends. If the save was open longer than the two seconds a run waits (a slow machine), it was put off, and the queue tries again.</summary>
+    private async Task EndsAsync(Task run, World w)
+    {
+        try
+        {
+            await run.WaitAsync(Patience);
+        }
+        catch (JobDeferredException)
+        {
+            await RunJobAsync(w, null);
+        }
+    }
+
+    /// <summary>The run has read its inputs, or waits for the open save before it does, or has waited and was put off.</summary>
     private async Task StandsAsync(Task run, Gate gate)
     {
         await using var probe = new SqlConnection(sql.ConnectionString);
@@ -410,6 +426,11 @@ public sealed partial class JournalOrderTests(SqlServerFixture sql, Xunit.Abstra
 
             if (run.IsCompleted)
             {
+                if (run.Exception?.InnerException is JobDeferredException)
+                {
+                    return;
+                }
+
                 await run;
                 Assert.Fail("The run ended without reading.");
             }

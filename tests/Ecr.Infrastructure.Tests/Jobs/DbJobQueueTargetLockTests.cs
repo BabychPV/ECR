@@ -259,7 +259,7 @@ public sealed class DbJobQueueTargetLockTests(SqlServerFixture sql, ITestOutputH
     public async Task Price_of_the_locks_of_a_batch(int count)
     {
         await using var warm = NewHost();
-        await warm.Queue.EnqueueManyAsync([Request(Target())], CancellationToken.None);
+        await warm.Queue.EnqueueManyAsync([Request(Target()), Request(Target())], CancellationToken.None); // One alone goes another way.
         foreach (var ofCaller in new[] { false, true })
         {
             var batches = new List<double>();
