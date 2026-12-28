@@ -12,6 +12,8 @@ public sealed class DocRunIndexHintTests
 {
     private const string Index = "IX_CalculationResult_DocRun";
 
+    private static readonly string[] Folders = ["src", "tests"];
+
     private static readonly Regex Hint = new($@"FORCESEEK\s*\(\s*{Index}\s*\(([^)]*)\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static readonly Regex Built = new(
@@ -29,7 +31,7 @@ public sealed class DocRunIndexHintTests
 
         var hints = 0;
         var wrong = new List<string>();
-        foreach (var path in new[] { "src", "tests" }.SelectMany(d => Directory.EnumerateFiles(Path.Combine(SourceTree.Root, d), "*.*", SearchOption.AllDirectories))
+        foreach (var path in Folders.SelectMany(d => Directory.EnumerateFiles(Path.Combine(SourceTree.Root, d), "*.*", SearchOption.AllDirectories))
                      .Where(p => Path.GetExtension(p) is ".cs" or ".sql"))
         {
             var relative = Path.GetRelativePath(SourceTree.Root, path).Replace('\\', '/');
