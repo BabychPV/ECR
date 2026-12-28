@@ -204,10 +204,15 @@ public sealed class RptPermitCellCostTests(RptPermitCellWorld world) : IClassFix
         var (shown, read) = await world.RowStatesAsync("DocumentId = @one AND PeriodKey = 202601", others: 400_000, oldStatistics, oneRun: true);
 
         Assert.Equal(400_000 / RptPermitCellWorld.TablesBeside, shown);
-        Assert.True(read is > 0 && read <= shown * 3 + 1_000, $"{read} states read for {shown} rows shown");
+        Assert.True(read is > 0 && read <= shown * 3, $"{read} states read for {shown} rows shown");
     }
 
     /// <summary>F321: everything at once, or by what is no key, reads each state three times at most: to count it, and for the two lists of methodologies.</summary>
+    /// <remarks>
+    /// Two questions read more pages than by the former view, with less processor time (2025, fresh statistics): five other documents without a month
+    /// 142,361 for 79,521 (125 ms for 250), a large project from March on 1,365,960 for 635,950 (641 ms for 750). The states are looked up table by table there
+    /// and not read through once. With old statistics the former view read 28 million pages for everything, this one 6.
+    /// </remarks>
     [Theory]
     [Trait("Requirement", "F321")]
     [InlineData("1 = 1")]
@@ -365,8 +370,10 @@ public sealed class RptPermitCellWorld : IAsyncLifetime
                     }
                     else if (reader.GetValue(0) is string text && text.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
                     {
+                        // By Object, the table a step opens: the list of columns a step passes on names the table too, and a join would count its rows again.
                         read += XDocument.Parse(text).Descendants()
-                            .Where(e => e.Name.LocalName == "RelOp" && e.Elements().Any(o => o.Elements().Any(t => (string?)t.Attribute("Table") == "[CalculationRowStatus]")))
+                            .Where(e => e.Name.LocalName == "RelOp"
+                                && e.Elements().Any(o => o.Elements().Any(t => t.Name.LocalName == "Object" && (string?)t.Attribute("Table") == "[CalculationRowStatus]")))
                             .SelectMany(e => e.Elements().Where(i => i.Name.LocalName == "RunTimeInformation").Elements())
                             .Sum(e => Math.Max((long?)e.Attribute("ActualRowsRead") ?? 0, (long?)e.Attribute("ActualRows") ?? 0));
                     }
