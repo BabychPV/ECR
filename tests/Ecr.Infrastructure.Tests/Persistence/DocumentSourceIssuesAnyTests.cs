@@ -22,12 +22,12 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// «змінено після», «гонитва в межах запасу» й «перелік»; <c>ApprovalRaceMargin</c> → 0 — червона «гонитва»; фільтр колонок
 /// зв'язки прибрано — червона «чужа таблиця»; фільтр <c>CalcError</c> прибрано — червона «позначка помилки».
 /// </remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Directive", "B80")]
 [Trait("Decision", "D-570")]
-public sealed partial class DocumentSourceIssuesAnyTests(SqlServerFixture sql)
+public sealed partial class DocumentSourceIssuesAnyTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>
 {
     private const int March = SourceIssueWorld.March;
     private static readonly DateTime Approved = new(2026, 11, 22, 10, 0, 0, DateTimeKind.Utc);
