@@ -37,11 +37,11 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
 
         // Its own commands are two: the types of permits, then one batch; the others read the profile of the caller and the limits of the documents.
         Assert.Equal(one, ten);
-        Assert.Equal(2, ten.Count(c => c.Contains("PermitTypeDef", StringComparison.Ordinal) || c.Contains("@permit", StringComparison.Ordinal)));
+        Assert.Equal(2, ten.Count(c => c.Contains("PermitTypeDef", StringComparison.Ordinal) || c.Contains("@due", StringComparison.Ordinal)));
         Assert.True(ten.Count <= 6, $"The request sent {ten.Count} commands.");
 
-        // Most of the pages are the temporary tables of the batch.
-        Assert.True(tenPages is > 0 and < 5_000, $"Ten permits read {tenPages} pages.");
+        // About 2,300 pages are the eight table variables themselves, which the server creates in every call (270 to 350 each); the rest is the data.
+        Assert.True(tenPages is > 0 and < 3_500, $"Ten permits read {tenPages} pages.");
         Assert.True(tenPages - onePages < 9 * 200, $"One permit read {onePages} pages, ten read {tenPages}.");
     }
 
@@ -59,10 +59,10 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
         await kit.GrowAsync(versions: 50, documents: 8_000).ConfigureAwait(true);
         var clock = Stopwatch.StartNew();
         var (many, pages) = await CostAsync(kit, 2).ConfigureAwait(true);
-        output.WriteLine($"{many.Count} commands, {pages} pages, {clock.ElapsedMilliseconds} ms with two requests and two readings");
+        output.WriteLine($"{many.Count} commands, {pages} pages, {clock.ElapsedMilliseconds} ms with two requests and four readings");
 
         Assert.Equal(few, many);
-        Assert.True(pages is > 0 and < 8_000, $"Two permits read {pages} pages.");
+        Assert.True(pages is > 0 and < 4_300, $"Two permits read {pages} pages.");
     }
 
     /// <summary>The commands of the second request of a person (the first one reads the profile), and the pages of the batch.</summary>
@@ -107,24 +107,11 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         async Task<int> ReadAsync()
             => (await store.ListAsync([kit.Registry], [kit.Document.ProjectId], today, today.AddDays(30), false, CancellationToken.None).ConfigureAwait(false)).Count;
-        await db.Database.OpenConnectionAsync().ConfigureAwait(false);
-        await ReadAsync().ConfigureAwait(false);
-        var session = (await db.Database.SqlQueryRaw<int>("SELECT CAST(@@SPID AS int) AS Value").ToListAsync().ConfigureAwait(false)).Single();
-        var before = await PagesReadAsync(session).ConfigureAwait(false);
-        Assert.Equal(expected, await ReadAsync().ConfigureAwait(false));
-        var pages = await PagesReadAsync(session).ConfigureAwait(false) - before;
+        var (pages, answer) = await PagesOf.SmallestAsync(db, ReadAsync).ConfigureAwait(false);
+        Assert.Equal(expected, answer);
         lock (commands)
         {
             return ([.. commands], pages);
         }
-    }
-
-    /// <summary>Pages the session has read so far, asked on a connection of its own.</summary>
-    private async Task<long> PagesReadAsync(int session)
-    {
-        await using var other = sql.CreateContext();
-        return (await other.Database
-            .SqlQuery<long>($"SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = {session}")
-            .ToListAsync().ConfigureAwait(false)).Single();
     }
 }

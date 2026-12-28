@@ -33,6 +33,11 @@ namespace Ecr.Infrastructure.Persistence;
 /// A copy of a sheet keeps its months apart, and a row of it has its own permit: it follows only cells and history of the same copy. A row added
 /// after a month was approved counts like the others: it is no part of that month, but the months after it need its permit.
 /// </para>
+/// <para>
+/// The price is the table variables, not the data: outside a stored procedure the server creates and drops each one in every call, also one that
+/// is never touched - about 280 pages of the catalogue of tempdb and some milliseconds of processor time. So another one is added only when
+/// nothing here can hold its rows.
+/// </para>
 /// </remarks>
 public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
 {
@@ -61,58 +66,58 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
         """;
 
     private static readonly string Batch = $"""
-        DECLARE @permit TABLE (Id int NOT NULL PRIMARY KEY, RegistryDefId int NOT NULL, Number nvarchar(1000) NOT NULL, EndsOn date NULL);
-        INSERT @permit (Id, RegistryDefId, Number, EndsOn)
-        SELECT e.Id, e.RegistryDefId, ISNULL(n.ValueString, e.Code),
-               CASE WHEN a.EndsOn < e.ValidTo OR e.ValidTo IS NULL THEN a.EndsOn ELSE e.ValidTo END
-          FROM OPENJSON(@registries) AS j
-          JOIN dic.RegistryEntry AS e ON e.RegistryDefId = CAST(j.[value] AS int) AND e.IsActive = 1 AND e.IsDeleted = 0
-         OUTER APPLY (SELECT TOP (1) NULLIF(LTRIM(RTRIM(v.ValueString)), N'') AS ValueString
-                        FROM cfg.RegistryFieldDef AS f
-                        JOIN dic.RegistryValue AS v ON v.RegistryEntryId = e.Id AND v.RegistryFieldDefId = f.Id
-                       WHERE f.RegistryDefId = e.RegistryDefId AND f.SystemRole = @numberRole) AS n
-         OUTER APPLY (SELECT TOP (1) CAST(v.ValueDate AS date) AS EndsOn
-                        FROM cfg.RegistryFieldDef AS f
-                        JOIN dic.RegistryValue AS v ON v.RegistryEntryId = e.Id AND v.RegistryFieldDefId = f.Id
-                       WHERE f.RegistryDefId = e.RegistryDefId AND f.SystemRole = @endRole) AS a;
-
         -- Due, and no renewal of the same number lasts longer than the time that is asked for: one that has ended, or ends soon too, replaces
-        -- nothing, and it is not named itself when no document has it. LastDay: the last day in force that open work can need.
+        -- nothing, and it is not named itself when no document has it. The lasting ones of a number come first, so the maximum so far is the one of
+        -- all. LastDay: the last day in force that open work can need.
         DECLARE @due TABLE (Id int NOT NULL PRIMARY KEY, RegistryDefId int NOT NULL, Number nvarchar(1000) NOT NULL, EndsOn date NOT NULL,
                             LastDay date NOT NULL);
+        WITH permit AS (
+            SELECT e.Id, e.RegistryDefId, ISNULL(n.ValueString, e.Code) AS Number,
+                   CASE WHEN a.EndsOn < e.ValidTo OR e.ValidTo IS NULL THEN a.EndsOn ELSE e.ValidTo END AS EndsOn
+              FROM OPENJSON(@registries) AS j
+              JOIN dic.RegistryEntry AS e ON e.RegistryDefId = CAST(j.[value] AS int) AND e.IsActive = 1 AND e.IsDeleted = 0
+             OUTER APPLY (SELECT TOP (1) NULLIF(LTRIM(RTRIM(v.ValueString)), N'') AS ValueString
+                            FROM cfg.RegistryFieldDef AS f
+                            JOIN dic.RegistryValue AS v ON v.RegistryEntryId = e.Id AND v.RegistryFieldDefId = f.Id
+                           WHERE f.RegistryDefId = e.RegistryDefId AND f.SystemRole = @numberRole) AS n
+             OUTER APPLY (SELECT TOP (1) CAST(v.ValueDate AS date) AS EndsOn
+                            FROM cfg.RegistryFieldDef AS f
+                            JOIN dic.RegistryValue AS v ON v.RegistryEntryId = e.Id AND v.RegistryFieldDefId = f.Id
+                           WHERE f.RegistryDefId = e.RegistryDefId AND f.SystemRole = @endRole) AS a),
+        lasting AS (
+            SELECT p.Id, p.RegistryDefId, p.Number, p.EndsOn, CASE WHEN p.EndsOn <= @lastEnd THEN 0 ELSE 1 END AS Lasts FROM permit AS p),
+        renewed AS (
+            SELECT p.Id, p.RegistryDefId, p.Number, p.EndsOn,
+                   MAX(p.Lasts) OVER (PARTITION BY p.RegistryDefId, UPPER(p.Number) ORDER BY p.Lasts DESC ROWS UNBOUNDED PRECEDING) AS IsRenewed
+              FROM lasting AS p)
         INSERT @due (Id, RegistryDefId, Number, EndsOn, LastDay)
         SELECT p.Id, p.RegistryDefId, p.Number, p.EndsOn, CASE WHEN p.EndsOn > @today THEN @today ELSE DATEADD(day, -1, p.EndsOn) END
-          FROM @permit AS p
-         WHERE p.EndsOn <= @lastEnd
-           AND NOT EXISTS (SELECT 1 FROM @permit AS x
-                            WHERE x.RegistryDefId = p.RegistryDefId AND UPPER(x.Number) = UPPER(p.Number) AND x.Id <> p.Id
-                              AND (x.EndsOn IS NULL OR x.EndsOn > @lastEnd));
+          FROM renewed AS p
+         WHERE p.EndsOn <= @lastEnd AND p.IsRenewed = 0;
 
         DECLARE @place TABLE (PermitId int NOT NULL, DocumentId bigint NOT NULL, PeriodKey int NULL, ColumnDefId int NULL);
         IF EXISTS (SELECT 1 FROM @due)
         BEGIN
             DECLARE @period TABLE (ProjectId int NOT NULL, PeriodKey int NOT NULL, IsMonthly bit NOT NULL, IsOpen bit NOT NULL, OpenUntil date NOT NULL,
-                                   FirstOfYear int NOT NULL, YearOpenUntil date NULL, PRIMARY KEY (ProjectId, PeriodKey));
-            INSERT @period (ProjectId, PeriodKey, IsMonthly, IsOpen, OpenUntil, FirstOfYear, YearOpenUntil)
-            SELECT x.ProjectId, x.PeriodKey, x.IsMonthly, x.IsOpen, x.OpenUntil, x.FirstOfYear, x.YearOpenUntil
+                                   FirstOfYear int NOT NULL, YearOpenUntil date NULL, IsFirst bit NOT NULL, PRIMARY KEY (ProjectId, PeriodKey));
+            -- IsFirst: one row of each project, for what is asked of the project only.
+            INSERT @period (ProjectId, PeriodKey, IsMonthly, IsOpen, OpenUntil, FirstOfYear, YearOpenUntil, IsFirst)
+            SELECT x.ProjectId, x.PeriodKey, x.IsMonthly, x.IsOpen, x.OpenUntil, x.FirstOfYear, x.YearOpenUntil, x.IsFirst
               FROM (SELECT per.ProjectId, per.PeriodKey, CASE WHEN pr.PeriodKind = @monthly THEN 1 ELSE 0 END AS IsMonthly,
                            CASE WHEN per.State <> @closed THEN 1 ELSE 0 END AS IsOpen,
                            MAX(CASE WHEN per.State <> @closed THEN per.PeriodEnd END) OVER (PARTITION BY per.ProjectId) AS OpenUntil,
                            MIN(per.PeriodKey) OVER (PARTITION BY per.ProjectId, per.PeriodKey / 100) AS FirstOfYear,
-                           MAX(CASE WHEN per.State <> @closed THEN per.PeriodEnd END) OVER (PARTITION BY per.ProjectId, per.PeriodKey / 100) AS YearOpenUntil
+                           MAX(CASE WHEN per.State <> @closed THEN per.PeriodEnd END) OVER (PARTITION BY per.ProjectId, per.PeriodKey / 100) AS YearOpenUntil,
+                           CASE WHEN per.PeriodKey = MIN(per.PeriodKey) OVER (PARTITION BY per.ProjectId) THEN 1 ELSE 0 END AS IsFirst
                       FROM OPENJSON(@projects) AS j
                       JOIN doc.Project AS pr ON pr.Id = CAST(j.[value] AS int) AND pr.Status <> @archived
                       JOIN doc.Period AS per ON per.ProjectId = pr.Id) AS x
              WHERE x.OpenUntil IS NOT NULL;
-            DECLARE @project TABLE (Id int NOT NULL PRIMARY KEY, OpenUntil date NOT NULL);
-            INSERT @project (Id, OpenUntil) SELECT DISTINCT p.ProjectId, p.OpenUntil FROM @period AS p;
-            DECLARE @month TABLE (PeriodKey int NOT NULL PRIMARY KEY);
-            INSERT @month (PeriodKey) SELECT DISTINCT p.PeriodKey FROM @period AS p;
 
             -- The header values between the first and the last of these documents, in one read: no index leads from a permit to them, and a look
             -- for every document costs forty times as much.
             DECLARE @from bigint, @to bigint;
-            SELECT @from = MIN(d.Id), @to = MAX(d.Id) FROM @project AS pr JOIN doc.Document AS d ON d.ProjectId = pr.Id;
+            SELECT @from = MIN(d.Id), @to = MAX(d.Id) FROM @period AS pr JOIN doc.Document AS d ON d.ProjectId = pr.ProjectId WHERE pr.IsFirst = 1;
             DECLARE @header TABLE (DocumentId bigint NOT NULL, HeaderFieldDefId int NOT NULL, PermitId int NOT NULL, LastDay date NOT NULL,
                                    PRIMARY KEY (DocumentId, HeaderFieldDefId));
             INSERT @header (DocumentId, HeaderFieldDefId, PermitId, LastDay)
@@ -126,7 +131,7 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
             SELECT u.PermitId, d.Id
               FROM @header AS u
               JOIN doc.Document AS d ON d.Id = u.DocumentId
-              JOIN @project AS pr ON pr.Id = d.ProjectId AND u.LastDay <= pr.OpenUntil
+              JOIN @period AS pr ON pr.ProjectId = d.ProjectId AND pr.IsFirst = 1 AND u.LastDay <= pr.OpenUntil
               JOIN cfg.HeaderFieldDef AS hf ON hf.Id = u.HeaderFieldDefId AND hf.IsDeleted = 0
              WHERE NOT EXISTS (SELECT 1 FROM doc.PermitSegment AS g
                                  JOIN cfg.HeaderFieldDef AS gf ON gf.Id = g.HeaderFieldDefId AND gf.Code = hf.Code
@@ -141,7 +146,7 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
               FROM doc.PermitSegment AS s
               JOIN @due AS u ON u.Id = s.RegistryEntryId
               JOIN doc.Document AS d ON d.Id = s.DocumentId
-              JOIN @project AS pr ON pr.Id = d.ProjectId AND u.LastDay <= pr.OpenUntil;
+              JOIN @period AS pr ON pr.ProjectId = d.ProjectId AND pr.IsFirst = 1 AND u.LastDay <= pr.OpenUntil;
             INSERT @place (PermitId, DocumentId)
             SELECT s.PermitId, s.DocumentId
               FROM @history AS s
@@ -157,7 +162,7 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
             INSERT @cell (PermitId, DocumentId, ProjectId, PeriodKey, SheetCopyId, RowKey, ColumnDefId, Mode)
             SELECT u.Id, d.Id, d.ProjectId, cv.PeriodKey, ti.SheetCopyId, r.RowKey, cv.ColumnDefId,
                    CASE WHEN k.Mode = 2 AND ti.PeriodKey <> per.FirstOfYear THEN 0 ELSE k.Mode END
-              FROM @month AS m
+              FROM (SELECT DISTINCT p.PeriodKey FROM @period AS p) AS m
              CROSS JOIN @due AS u
              INNER LOOP JOIN doc.CellValue AS cv ON cv.PeriodKey = m.PeriodKey AND cv.ValueRegistryEntryId = u.Id
               JOIN doc.TableRow AS r ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
@@ -186,7 +191,7 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                 IF EXISTS (SELECT 1 FROM cfg.ColumnRenameProject AS r WHERE r.ProjectId IN (SELECT l.ProjectId FROM @linked AS l))
                    OR EXISTS (SELECT 1 FROM cfg.ColumnRename AS r WHERE r.IsLegacyGlobal = 1)
                     INSERT @moved (ProjectId, ColumnDefId, NowId)
-                    SELECT k.ProjectId, k.ColumnDefId, k.NowColumnDefId FROM rpt.fn_PermitColumnsNow() AS k JOIN @project AS pr ON pr.Id = k.ProjectId;
+                    SELECT k.ProjectId, k.ColumnDefId, k.NowColumnDefId FROM rpt.fn_PermitColumnsNow() AS k JOIN @period AS pr ON pr.ProjectId = k.ProjectId AND pr.IsFirst = 1;
                 INSERT @linked (ProjectId, SourceId, Id)
                 SELECT o.ProjectId, o.SourceId, o.Id
                   FROM (SELECT l.ProjectId, l.SourceId, m.NowId AS Id
