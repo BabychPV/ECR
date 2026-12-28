@@ -188,6 +188,9 @@ public sealed class LayerRulesTests
         // One row for each column changed in another month of the year; one left out could name the wrong person.
         ("src/Ecr.Infrastructure/Persistence/ChangedInputStore.cs", "SqlQuery<OtherMonth>", 1),
 
+        // The archived ones of the asked months, each found by its key: at most as many as were asked. One left out would lose its note.
+        ("src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs", "SqlQuery<int>", 1),
+
         // The columns are the parameter; a filler left out would empty numbers that a methodology or a rollup gives.
         ("src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.WithoutFormula.cs", "SqlQuery<int>", 1),
 
