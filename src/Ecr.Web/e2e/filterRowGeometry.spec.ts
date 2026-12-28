@@ -111,14 +111,14 @@ test('filter row geometry: a toast on the header ends before the search, also be
     // The place of the toasts has its size also while it is empty.
     const toasts = page.locator(".mantine-Notifications-root[data-position='top-center']");
     await expect(toasts).toBeAttached();
+    // Both in one reading: the number of tasks comes later, moves the search and the place of the toasts with it.
     const place = await toasts.evaluate((element) => {
       const box = element.getBoundingClientRect();
-      return { left: box.left, right: box.right, top: box.top };
+      const search = document.querySelector(".ecr-app-header [aria-keyshortcuts^='Control+K']")?.getBoundingClientRect().left;
+      return { left: box.left, right: box.right, top: box.top, search: search ?? -1 };
     });
-    const search = await page.locator(".ecr-app-header [aria-keyshortcuts^='Control+K']").boundingBox();
-    expect(search).not.toBeNull();
     expect(place.top).toBe(0);
     expect(place.right - place.left).toBeGreaterThan(300);
-    expect(place.right, `${String(width)}: the toast lies on the search`).toBeLessThanOrEqual(search?.x ?? 0);
+    expect(place.right, `${String(width)}: the toast lies on the search`).toBeLessThanOrEqual(place.search);
   }
 });
