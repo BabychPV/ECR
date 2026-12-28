@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Anchor, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Group, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import type { SourceEntityStatus } from '@/api/types';
 import { t } from '@/shared/i18n';
@@ -48,7 +48,7 @@ export function SourceEntitiesTab({
       {bind.error !== null && <ErrorAlert error={bind.error} />}
 
       <table className="ecr-src-table" data-entities="" data-setup="">
-        <caption className="mantine-visually-hidden">{t('sources.page.columnsSetup')}</caption>
+        <caption><VisuallyHidden>{t('sources.page.columnsSetup')}</VisuallyHidden></caption>
         <thead>
           <tr>
             <Head name={t('sources.page.whatIsRead')} hint={t('piflow.colWhatHint')} />

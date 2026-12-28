@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Button } from '@mantine/core';
+import { Button, VisuallyHidden } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
@@ -63,7 +63,7 @@ export function DeletedSourcesPanel({ readOnly }: {
       )}
       {rows.length > 0 && (
         <table className="ecr-src-table" data-actions={readOnly ? undefined : ''}>
-          <caption className="mantine-visually-hidden">{t('sources.page.trash')}</caption>
+          <caption><VisuallyHidden>{t('sources.page.trash')}</VisuallyHidden></caption>
           <thead>
             <tr>
               <th scope="col">{t('sources.page.trashWhat')}</th>
@@ -73,7 +73,7 @@ export function DeletedSourcesPanel({ readOnly }: {
               <th scope="col">{t('sources.trash.state')}</th>
               {!readOnly && (
                 <th scope="col">
-                  <span className="mantine-visually-hidden">{t('sources.page.colActions')}</span>
+                  <VisuallyHidden>{t('sources.page.colActions')}</VisuallyHidden>
                 </th>
               )}
             </tr>

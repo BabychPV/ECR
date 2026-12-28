@@ -1,5 +1,5 @@
 import { Suspense, useMemo, useState, type JSX } from 'react';
-import { Anchor, Button, Loader, Select, TextInput } from '@mantine/core';
+import { Anchor, Button, Loader, Select, TextInput, VisuallyHidden } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import type { SourceEntityStatus } from '@/api/types';
 import { formatLocale, formatNumber } from '@/shared/format';
@@ -267,7 +267,7 @@ function ReadsTable({
   return (
     <>
       <table className="ecr-src-table" data-reads="" data-actions={mayCollect ? '' : undefined}>
-        <caption className="mantine-visually-hidden">{t('sources.page.whatIsRead')}</caption>
+        <caption><VisuallyHidden>{t('sources.page.whatIsRead')}</VisuallyHidden></caption>
         <thead>
           <tr>
             {head('name', t('sources.page.whatIsRead'))}
@@ -277,7 +277,7 @@ function ReadsTable({
             {head('gap', t('sources.page.colGap'))}
             {mayCollect && (
               <th scope="col">
-                <span className="mantine-visually-hidden">{t('sources.page.colActions')}</span>
+                <VisuallyHidden>{t('sources.page.colActions')}</VisuallyHidden>
               </th>
             )}
           </tr>

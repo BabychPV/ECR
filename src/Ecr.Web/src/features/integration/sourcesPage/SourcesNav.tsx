@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react';
-import { Button, TextInput } from '@mantine/core';
+import { Button, TextInput, VisuallyHidden } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import { formatCount, formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
@@ -139,7 +139,7 @@ function Attention({ count, danger = false }: { readonly count: number; readonly
   return (
     <span className="ecr-src-count" data-tone={danger ? 'danger' : undefined} title={text}>
       <span aria-hidden="true">{formatNumber(count)}</span>
-      <span className="mantine-visually-hidden">{text}</span>
+      <VisuallyHidden>{text}</VisuallyHidden>
     </span>
   );
 }
