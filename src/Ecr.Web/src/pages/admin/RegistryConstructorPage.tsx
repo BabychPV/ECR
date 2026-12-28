@@ -46,6 +46,7 @@ import {
 import { language, t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { can, useSession } from '@/shared/session/useSession';
+import { unitChoices } from '@/features/units/unitChoice';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { DrawerNotLoaded } from '@/shared/ui/drawerNotLoaded';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -258,14 +259,7 @@ export function RegistryConstructorPage(): JSX.Element {
     enabled: needsUnits,
   });
 
-  const unitOptions = useMemo(
-    () =>
-      (units.data ?? []).map((unit) => ({
-        value: String(unit.id),
-        label: `${unit.code} (${unit.dimensionCode})`,
-      })),
-    [units.data],
-  );
+  const unitOptions = useMemo(() => unitChoices(units.data ?? []), [units.data]);
 
   /** The last successful draft save (body and version), until the form seeding consumes it (L9-39). */
   const sentDraft = useRef<{ body: SaveRegistryDraftBody; rowVersion: string } | null>(null);

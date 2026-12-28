@@ -3,11 +3,12 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { UnitRef } from '@/api/types';
+import { unitChoices, type UnitChoice } from '@/features/units/unitChoice';
 
 /** The unit catalogue as choices of a column or a row; it rarely changes, so all forms share one answer for an hour. */
 export function useUnitOptions(enabled: boolean): {
   readonly units: UseQueryResult<UnitRef[]>;
-  readonly unitOptions: { value: string; label: string }[];
+  readonly unitOptions: UnitChoice[];
 } {
   const units = useQuery({
     queryKey: queryKeys.units.all(),
@@ -16,10 +17,7 @@ export function useUnitOptions(enabled: boolean): {
     enabled,
   });
 
-  const unitOptions = useMemo(
-    () => (units.data ?? []).map((unit) => ({ value: String(unit.id), label: `${unit.code} (${unit.dimensionCode})` })),
-    [units.data],
-  );
+  const unitOptions = useMemo(() => unitChoices(units.data ?? []), [units.data]);
 
   return { units, unitOptions };
 }

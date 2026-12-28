@@ -138,7 +138,7 @@ public sealed class ColumnUnitSymbolTests
         var volume = slice.Columns.Single(c => c.Code == "Volume");
 
         Assert.Equal(CubicMetre, volume.UnitId);
-        Assert.Equal("m3", volume.UnitSymbol);
+        Assert.Equal("m³", volume.UnitSymbol);
     }
 
     [Fact]

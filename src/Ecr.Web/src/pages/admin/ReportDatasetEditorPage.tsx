@@ -41,6 +41,7 @@ import { liveCells, type MapChange } from '@/features/reportDatasets/matrixSelec
 import { useMatrixSpec } from '@/features/reportDatasets/useMatrixSpec';
 import { useDatasetEditor } from '@/features/reportDatasets/useDatasetEditor';
 import { lazyPart } from '@/shared/ui/lazyPart';
+import { PartLoading } from '@/features/reportDatasets/PartLoading';
 
 // ⚠ Route budget (D-132, 250 KB gzip): everything not needed for the editor's first screen - the cards under the matrix and
 // dialogs - as separate chunks. A static import of these five gave 260.7 KB.
@@ -317,7 +318,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
           <Title order={2} size="h4">
             {t('reportDatasets.editor.sources')}
           </Title>
-          <Suspense fallback={null}>
+          <Suspense fallback={<PartLoading />}>
           <SourcesPanel
             datasetId={initial.datasetId}
             spec={spec}
@@ -382,7 +383,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                     <Title order={3} size="h5">
                       {t('reportDatasets.editor.cellTitle', { column: selectedColumn.code, source: sourceTitle(spec, editorCell.source) })}
                     </Title>
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<PartLoading />}>
                       <MappingCellEditor
                         column={selectedColumn}
                         source={selectedSource}
@@ -392,6 +393,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                         onChange={changeSelectedMap}
                       />
                     </Suspense>
+                    {schemas[editorCell.source - 1]?.isPending === true && <PartLoading />}
                     {selectedSchema?.exists === false && (
                       <Alert color="statusWarning">{t('reportDatasets.create.viewMissing', { view: `rpt.${selectedSchema.viewName}` })}</Alert>
                     )}
@@ -416,7 +418,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
         </Stack>
       </Card>
 
-      <Suspense fallback={null}>
+      <Suspense fallback={mayPreview ? <CardLoading /> : null}>
         {mayPreview && <DatasetPreviewPanel datasetId={initial.datasetId} spec={spec} dirty={editor.dirty} />}
       </Suspense>
       <Suspense fallback={null}>
@@ -430,13 +432,13 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
         )}
       </Suspense>
 
-      <Suspense fallback={null}>
+      <Suspense fallback={<CardLoading />}>
         {initial.publishedSpec !== null && initial.publishedSpec !== undefined && (
           <CoverageCard datasetId={initial.datasetId} spec={initial.publishedSpec} />
         )}
       </Suspense>
 
-      <Suspense fallback={null}>
+      <Suspense fallback={<CardLoading />}>
         <RevisionsCard datasetId={initial.datasetId} />
       </Suspense>
 
@@ -477,6 +479,15 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
         </Suspense>
       )}
     </Stack>
+  );
+}
+
+/** A card of its own that is on its way. */
+function CardLoading(): JSX.Element {
+  return (
+    <Card withBorder>
+      <PartLoading />
+    </Card>
   );
 }
 

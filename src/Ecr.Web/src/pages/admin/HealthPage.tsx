@@ -19,6 +19,7 @@ import { formatNumber } from '@/shared/format/number';
 import { fetchReadiness, type Readiness } from '@/pages/admin/healthReadiness';
 import { OrphanedAssignmentsBanner } from '@/pages/admin/OrphanedAssignmentsBanner';
 import { ProblemSources } from '@/pages/admin/ProblemSources';
+import { ViewsWithoutNames } from '@/pages/admin/ViewsWithoutNames';
 import './healthPage.css';
 
 type SystemFacts = components['schemas']['SystemFactsResponse'];
@@ -419,6 +420,7 @@ export function HealthPage(): JSX.Element {
                       extra={ScheduledCards.has(check.name) ? <JobWindowsLink /> : undefined}
                     >
                       {check.name === 'sources' && <ProblemSources data={check.data} />}
+                      {check.name === 'reportviews' && <ViewsWithoutNames data={check.data} />}
                     </HealthSection>
                   ))}
               </Stack>

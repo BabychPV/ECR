@@ -24,6 +24,7 @@ import { dataTypeLabel } from './enumLabels';
 import { emptyStyleDraft, styleDraftOf, type StyleDefDto } from './style';
 import { useUnitOptions } from './useUnitOptions';
 import { lazyPart } from '@/shared/ui/lazyPart';
+import { findUnit } from '@/features/units/unitChoice';
 
 /**
  * ⛔ The registry-lookup / cell-style directive, PR B1 — the `D-132` budget gate
@@ -316,6 +317,7 @@ export function ColumnEditor({
           allowDeselect={draft.isNew}
           nothingFoundMessage={t('columns.unitEmpty')}
           data={unitOptions}
+          filter={findUnit}
           value={draft.unitId === null ? null : String(draft.unitId)}
           onChange={(value) => onChange({ ...draft, unitId: value === null ? null : Number(value) })}
         />

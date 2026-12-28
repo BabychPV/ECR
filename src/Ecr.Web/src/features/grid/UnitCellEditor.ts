@@ -1,6 +1,7 @@
 import type { UnitRef } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { createListCellEditor, type ListOption } from './listCellEditor';
+import { unitSymbol } from '@/features/units/unitFormat';
 import { NameOnItsWay } from './LookupCellEditor';
 
 /**
@@ -61,4 +62,12 @@ function codeIndexOf(units: readonly UnitRef[]): ReadonlyMap<number, string> {
   codeCache.set(units, index);
 
   return index;
+}
+
+/** A unit beside a number: its symbol, as in the head of a column. */
+export function unitSymbolDisplay(id: number, units: readonly UnitRef[] | null | undefined): string {
+  if (units === null || units === undefined) return NameOnItsWay;
+  const unit = units.find((known) => known.id === id);
+
+  return unit === undefined ? t('grid.nameUnknown') : unitSymbol(unit);
 }

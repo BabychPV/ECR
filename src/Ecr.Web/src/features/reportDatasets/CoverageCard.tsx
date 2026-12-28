@@ -13,6 +13,7 @@ import {
   type DatasetOutOfRangeRows,
 } from './api';
 import { diagnosticPlace, diagnosticText } from './diagnosticText';
+import { PartLoading } from './PartLoading';
 import type { DatasetSpec } from './draftModel';
 import { sourceTitle } from './MappingMatrix';
 
@@ -95,6 +96,7 @@ export function CoverageCard({
           {t('reportDatasets.coverage.lead')}
         </Text>
         <ErrorAlert error={coverage.error} onRetry={() => void coverage.refetch()} />
+        {coverage.isPending && <PartLoading />}
         {coverage.data !== undefined && items.length === 0 && <Text size="sm">{t('reportDatasets.coverage.clean')}</Text>}
         {items.length > 0 && (
           <List spacing="xs" size="sm" listStyleType="none">

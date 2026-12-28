@@ -164,7 +164,7 @@ export function StructureTab(): JSX.Element {
               columns={shown}
               tables={draft.tables}
               selectedCode={column?.code ?? null}
-              unitCode={units.codeOf}
+              unitCode={units.symbolOf}
               onSelect={(code) => go((next) => next.set(EditorParams.panel, code))}
             />
           )}

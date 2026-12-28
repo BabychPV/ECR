@@ -86,6 +86,12 @@
   --input-height-sm: var(--ecr-ctl-height);
 }
 
+/* A field with several values: one line of them is as high as any other field (Mantine's own padding made it 0.6 px higher). */
+.mantine-Input-wrapper[data-multiline]:has(> .mantine-Input-input > .mantine-PillGroup-group) {
+  --input-padding-y-xs: calc((var(--ecr-ctl-height) - 2px - max(1.6em, 18px)) / 2);
+  --input-padding-y-sm: calc((var(--ecr-ctl-height) - 2px - max(1.6em, 22px)) / 2);
+}
+
 /*
  * Switch (`SegmentedControl`): the OUTER height equals the button of the same
  * size. Mantine computes it from the paddings (4 + 5 + line + 5 + 4 ≈ 37 in `sm`),
@@ -120,10 +126,23 @@
   text-decoration: underline;
 }
 
-/* ✎ P-1124-1: toasts at the top centre - below the application header (40 px), so as not to overlap the page header actions.
-   Only this container: the other five (Mantine renders all positions) stay default. */
+/* ✎ P-1124-1: toasts at the top centre, off the page header actions. Only this container: the other five (Mantine renders all
+   positions) stay default. */
 .mantine-Notifications-root[data-position='top-center'] {
   top: calc(40px + var(--mantine-spacing-xs));
+}
+
+/* A wide window: on the application header, between the path and the search. Under it they lay on the page title and on the title of a
+   dialog, for as long as they stood there. In the middle of the window they covered the search, so they end before it (the search, the
+   tasks, the help and the name take 33rem). Looking with the rights of another person, the header has the button that ends it in that
+   place: then under the header, as in a narrower window. */
+@media (min-width: 85em) {
+  body:not(:has([data-simulation])) .mantine-Notifications-root[data-position='top-center'] {
+    top: 0;
+    right: 34rem;
+    left: auto;
+    transform: none;
+  }
 }
 
 /*

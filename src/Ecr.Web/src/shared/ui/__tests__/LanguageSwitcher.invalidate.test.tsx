@@ -10,7 +10,7 @@ import { language, loadCatalog, setLanguage } from '@/shared/i18n';
 /**
  * CL-29: React Query keys of server responses with localized text do not contain the language, so after
  * switching, responses stayed in the old language (staleTime 30 s). The switcher must refetch
- * the active `health`/`jobs`/`jobs-summary`/`job` queries - now in the new language - and not touch the rest.
+ * the active `health`/`jobs`/`jobs-summary`/`job` queries and template structures - now in the new language - and not touch the rest.
  */
 const LOCALIZED: readonly (readonly unknown[])[] = [
   ['health', 'db'],
@@ -18,6 +18,7 @@ const LOCALIZED: readonly (readonly unknown[])[] = [
   ['jobs', false],
   ['jobs-summary', false],
   ['job', 'j#1'],
+  ['templates', 'version', 7],
 ];
 
 const OTHER_KEY = ['periods', 'list'] as const;

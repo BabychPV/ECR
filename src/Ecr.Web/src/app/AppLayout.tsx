@@ -554,7 +554,7 @@ export function AppLayout(): JSX.Element {
                   доступ, дивлячись не на свої можливості (ФВ-6.16a). */}
               {me.isSimulation && (
                 <>
-                  <Badge color="statusWarning" variant="filled">
+                  <Badge color="statusWarning" variant="filled" data-simulation="">
                     {/* ⚠ Ім'я, а не номер (V-06): «Viewing as 17» нічого не каже. */}
                     {t('app.simulating', { user: me.simulatedForUserName ?? me.simulatedForUserId ?? '—' })}
                   </Badge>

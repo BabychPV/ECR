@@ -1,5 +1,6 @@
 import type { UnitRef } from '@/api/types';
 import { DefaultLanguage, language } from '@/shared/i18n';
+import { unitNames } from '@/features/units/unitChoice';
 import { displayName } from './ops';
 
 /**
@@ -31,10 +32,12 @@ export const MonthSeriesUnitCode = 'thousand_m3';
 
 /** Units to choose: the designation in the user's language, otherwise the code. */
 export function toUnitOptions(units: readonly UnitRef[]): UnitOption[] {
+  const nameOf = unitNames(units);
+
   return units.map((unit) => ({
     id: unit.id,
     code: unit.code,
-    label: unit.symbolL10n != null ? pickName(unit.symbolL10n) || unit.code : unit.code,
+    label: nameOf(unit),
   }));
 }
 
