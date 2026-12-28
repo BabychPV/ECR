@@ -10,6 +10,7 @@ using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -347,7 +348,8 @@ public sealed partial class DocumentPermitHistoryTests
                 services.Remove(registered);
                 services.AddScoped(sp => CountedPeriods.Wrap(
                     (IPeriodStore)(registered.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, registered.ImplementationType!)),
-                    calls));
+                    calls,
+                    sp.GetRequiredService<IHttpContextAccessor>()));
             }));
             using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
             await ChangePermitInSeptemberAsync(client, s).ConfigureAwait(true);
@@ -399,19 +401,25 @@ public sealed partial class DocumentPermitHistoryTests
 
         private IPeriodStore _inner = null!;
         private System.Collections.Concurrent.ConcurrentQueue<string> _calls = null!;
+        private IHttpContextAccessor _request = null!;
 
-        internal static IPeriodStore Wrap(IPeriodStore inner, System.Collections.Concurrent.ConcurrentQueue<string> calls)
+        internal static IPeriodStore Wrap(
+            IPeriodStore inner, System.Collections.Concurrent.ConcurrentQueue<string> calls, IHttpContextAccessor request)
         {
             var proxy = Create<IPeriodStore, CountedPeriods>();
             var self = (CountedPeriods)(object)proxy;
-            (self._inner, self._calls) = (inner, calls);
+            (self._inner, self._calls, self._request) = (inner, calls, request);
             return proxy;
         }
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             ArgumentNullException.ThrowIfNull(targetMethod);
-            if (Counted.Contains(targetMethod.Name))
+
+            // The jobs in the background of the application ask too, whenever they get to it.
+            if (Counted.Contains(targetMethod.Name)
+                && _request.HttpContext?.Request is { Method: "PUT" } request
+                && request.Path.Value?.EndsWith("/splits", StringComparison.Ordinal) == true)
             {
                 _calls.Enqueue(targetMethod.Name);
             }
