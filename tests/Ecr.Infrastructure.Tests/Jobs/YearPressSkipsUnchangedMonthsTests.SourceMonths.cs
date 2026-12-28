@@ -243,7 +243,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     private static async Task<List<int>> NotedAsync(TestDocumentBuilder builder, TestDocument document)
     {
         await using var db = builder.CreateContext();
-        var noted = await new Ecr.Infrastructure.Persistence.DocumentSourceIssues(db, SourceDependencyWorld.Graph(db))
+        var noted = await new Ecr.Infrastructure.Persistence.DocumentSourceIssues(db, SourceDependencyWorld.Graph(db, _graphMemory))
             .ListAsync(document.DocumentId, MiddleQuarters, CancellationToken.None, drafts: true);
         return [.. noted.Select(f => f.Row.PeriodKey).Distinct().Order()];
     }
@@ -256,7 +256,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
             await db.Projects.Where(p => p.Id == document.ProjectId)
                 .ExecuteUpdateAsync(u => u.SetProperty(p => p.PeriodKind, PeriodKind.Quarterly));
             var now = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(
-                await new Ecr.Infrastructure.Persistence.DocumentSourceIssues(db, SourceDependencyWorld.Graph(db))
+                await new Ecr.Infrastructure.Persistence.DocumentSourceIssues(db, SourceDependencyWorld.Graph(db, _graphMemory))
                     .SourceStatesJsonAsync(document.DocumentId, [Year], CancellationToken.None))!;
             var first = now.Single(s => s.Key.EndsWith(":202601", StringComparison.Ordinal));
             int[] oldNumbers = [202601, 202604, 202607, 202610];
