@@ -2469,6 +2469,8 @@ LEFT HASH JOIN (SELECT k.ProjectId, k.DocumentId, k.Yr, k.SourceRowKey' + @orvEx
                          GROUP BY q.ProjectId, q.DocumentId, q.Yr, q.SourceRowKey' + @orvTail + N') AS k' + @orvEnd + N') AS orv
        ON ' + @owner + N' AND orv.ProjectId = d.ProjectId AND orv.DocumentId = ti.DocumentId AND orv.Yr = ti.PeriodKey / 100 AND orv.SourceRowKey = r.RowKey';
 
+        -- The versions of the methodologies are asked for once per table instance. A search for each binding cost two pages: 40 an instance with twenty
+        -- columns, a quarter of the whole report. With ten columns or more their index, a few pages, is read once instead.
         IF @rvIds <> N'' AND @rvPred = 0 AND @n + @extra + 7 <= 250
         BEGIN
             SET @rowApply = N'
@@ -2491,7 +2493,8 @@ CROSS APPLY (SELECT r0.Id, r0.RowKey, r0.Ordinal, r0.PeriodKey' + @rvExprs + N'
                                           INNER LOOP JOIN {CR} AS cr ON cr.PeriodKey = ti.PeriodKey AND cr.DocumentId = d.Id AND cr.CalculationRunId = ru.Id
                                           INNER HASH JOIN (SELECT bb.Id, bb.ColumnDefId, bb.OutputCode, mv.Id AS MvId
                                                              FROM {BND} AS bb
-                                                             JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = bb.MethodologyId
+                                                             ' + CASE WHEN (SELECT COUNT(*) FROM @acc AS a WHERE a.RvIds <> N'') >= 10 THEN N'INNER HASH ' ELSE N'' END
+                + N'JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = bb.MethodologyId
                                                             WHERE bb.IsActive = 1 AND bb.SetId = ' + @held + N'{BPKbb} AND bb.TableDefId = ' + CAST(@id AS nvarchar(10)) + N' AND bb.ColumnDefId IN (' + STUFF(@rvIds, 1, 2, N'') + N')
                                                               AND REPLACE(bb.MatchJson, CHAR(32), N'''') = N''{}'') AS b
                                                ON b.MvId = cr.MethodologyVersionId AND b.OutputCode = cr.OutputCode
@@ -4057,8 +4060,7 @@ OUTER APPLY (' + @scHead + N'SELECT ' + STUFF(@scAggS, 1, 2, N'') + N' FROM doc.
         -- (CalculatedCellOverlay: b.TableDefId == table.TableDefId) and the row's _vN view do. Bindings of every version of the
         -- group joined the same results once per version (Land T3_00, 9 versions: 88 032 results -> 704 256 rows, rv 4,5 s
         -- CPU of 8 s) and let a binding of another version fill a row its own version does not bind.
-        -- The versions of the methodologies are asked for once per table instance. A search for each binding cost two pages: 40 an instance with twenty
-        -- columns, a quarter of the whole report. With ten columns or more their index, a few pages, is read once instead.
+        -- The versions of the methodologies: read once from ten columns on, as in rpt.usp_GenerateTemplateViews.
         IF @rvIds <> N'' AND @rvPred = 0
         BEGIN
             SET @rowApply = N'
