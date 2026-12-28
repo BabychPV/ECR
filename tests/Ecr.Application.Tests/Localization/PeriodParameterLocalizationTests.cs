@@ -96,4 +96,37 @@ public sealed class PeriodParameterLocalizationTests
 
         Assert.Equal("202601", result["sourcePeriodKey"]);
     }
+
+    /// <summary>F314: every name under which a refusal puts a period into its text, one key or a list of them.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Finding", "F314")]
+    [InlineData("month", "Monthly", "202601", "January 2026")]
+    [InlineData("month", "Quarterly", "202601", "Q1 2026")]
+    [InlineData("month", "Yearly", "202601", "2026")]
+    [InlineData("months", "Quarterly", "202601, 202602 (+3)", "Q1 2026, Q2 2026 (+3)")]
+    [InlineData("period", "Quarterly", "202602", "Q2 2026")]
+    [InlineData("periods", "Yearly", "202601", "2026")]
+    public void Each_parameter_of_a_period_is_named_by_the_kind(string name, string kind, string raw, string expected)
+    {
+        var catalog = new UiStringCatalog("en", 1, new Dictionary<string, string>
+        {
+            ["periods.monthOf"] = "{month} {year}", ["periods.month.1"] = "January", ["periods.quarterOf"] = "Q{quarter} {year}",
+        });
+
+        var named = UiStringResolver.WithLocalizedPeriods(
+            catalog, new Dictionary<string, string> { [name] = raw, ["periodKind"] = kind, ["count"] = "202601" });
+
+        Assert.Equal(expected, named[name]);
+        Assert.Equal("202601", named["count"]);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Finding", "F314")]
+    public void A_bare_key_is_found_under_each_name_and_a_named_period_is_not_one()
+    {
+        Assert.Equal("202602", UiStringResolver.PeriodKeyIn(new Dictionary<string, string> { ["months"] = "202602, 202603" }));
+        Assert.Null(UiStringResolver.PeriodKeyIn(new Dictionary<string, string> { ["month"] = "2", ["period"] = "Q2 2026", ["count"] = "202602" }));
+    }
 }
