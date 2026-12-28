@@ -428,7 +428,8 @@
 /*
  * No room in the status row (`useHeadFit` measures it): 1 - the author's name goes, the date stays; 2 - the date, the term that is not
  * urgent and the explanation go; 3 - Issues is its icon and number; 4 - «out of date», «Recalculate» and «Discussion» become icons. Every text stays in
- * the hint and for the screen reader; 5 - «Recalculate» goes (F9 and the mark stay), and the actions get narrower edges; 6 - the
+ * the hint and for the screen reader; 5 - «Recalculate» goes (F9 and the mark stay), the actions get narrower edges and
+ * give up the empty space kept for them (they stand at the right edge, so none of them moves); 6 - the
  * name of the sheet goes (its tab names it); 7 - History goes (a tab of the inspector) and the number of changed cells is without its icon. The month, the state, the «out of date» mark, Issues and the actions are never dropped.
  */
 .ecr-doc-left:not([data-fit='0']) [data-testid='document-progress'],
@@ -484,7 +485,7 @@
 
 /* The way to the next changed cell is in the popover of the number too. */
 .ecr-doc-left:is([data-fit='4'], [data-fit='5'], [data-fit='6'], [data-fit='7']) .ecr-doc-tools [data-testid='since-submission-next'],
-.ecr-doc-left[data-fit='7'] .ecr-doc-tools :is([data-inspector-history], [data-testid='since-submission-button'] .mantine-Button-section) {
+.ecr-doc-left[data-fit='7'] .ecr-doc-tools :is([data-head-history], [data-testid='since-submission-button'] .mantine-Button-section) {
   display: none;
 }
 
@@ -511,6 +512,11 @@
 
 .ecr-doc-left:is([data-fit='5'], [data-fit='6'], [data-fit='7']) + .ecr-doc-right button {
   padding-inline: calc(var(--mantine-spacing-xs) / 2);
+}
+
+.ecr-doc-head .ecr-doc-left:is([data-fit='5'], [data-fit='6'], [data-fit='7']) + .ecr-doc-right,
+.ecr-doc-head .ecr-doc-left:is([data-fit='5'], [data-fit='6'], [data-fit='7']) + .ecr-doc-right > .ecr-doc-actions {
+  min-width: 0;
 }
 
 /* «Approve: January 2026» without its month: the short label comes from the attribute, the whole one stays for the hint and the screen reader. */

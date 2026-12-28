@@ -238,9 +238,22 @@ test('changed cells of a submitted sheet: frame, submitted value, next, and noth
 
       return Math.min(own.right, row.right) - Math.max(own.left, row.left) - text.getBoundingClientRect().width;
     });
+  const middle = [1190, 1240, 1300];
+  const tops = new Map<number, number>();
+  changed = false;
+  for (const width of middle) {
+    await page.setViewportSize({ width, height: 900 });
+    await open();
+    await page.locator('[data-inspector-issues]').click();
+    await expect(page.locator('aside.ecr-insp')).toBeVisible();
+    await page.waitForTimeout(400);
+    await expect(button).toHaveCount(0);
+    tops.set(width, await top());
+  }
+  changed = true;
   for (const many of [false, true]) {
     more = many;
-    for (const width of [1190, 1240, 1300]) {
+    for (const width of middle) {
       const where = `${String(width)} px, ${many ? '50+' : '2'}`;
       await page.setViewportSize({ width, height: 900 });
       await open();
@@ -251,18 +264,24 @@ test('changed cells of a submitted sheet: frame, submitted value, next, and noth
       console.log(`[since] ${where}: fit ${String(await page.locator('.ecr-doc-left').getAttribute('data-fit'))}, month ${String(await monthSeen())}, top ${String(await top())}`);
       await page.screenshot({ path: path.join(Shots, `inspector-${String(width)}-${many ? 'more' : 'two'}.png`) });
       expect.soft(await monthSeen(), `${where}: the month is cut`).toBeGreaterThanOrEqual(-1);
+      expect.soft(await top(), `${where}: the top of the table with the number and without it`).toBe(tops.get(width));
       const overlap = await page.evaluate(() => {
         const [status, tools] = ['document-status', 'document-head-tools'].map((id) => document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect());
         return status !== undefined && tools !== undefined ? status.right - tools.left : 999;
       });
       expect.soft(overlap, `${where}: the state and the tools overlap`).toBeLessThanOrEqual(1);
-      if (width !== 1190 || many) continue;
-      // The check sees a cut month: with the parts that went away put back, it is cut.
-      const back = await page.addStyleTag({
-        content: '.ecr-doc-left .ecr-doc-tools :is([data-testid="since-submission-next"], [data-inspector-history], [data-testid="since-submission-button"] .mantine-Button-section) { display: inline-flex !important }',
+      if (width !== 1190) continue;
+      // The check sees a cut month: with the empty space of the actions kept, read before the row is measured again, it is cut.
+      const cut = await month.evaluate((element) => {
+        const style = document.createElement('style');
+        style.textContent = '.ecr-doc-right, .ecr-doc-right > .ecr-doc-actions { min-width: 22rem !important }';
+        document.head.append(style);
+        const missing = element.scrollWidth - element.clientWidth;
+        style.remove();
+
+        return missing;
       });
-      expect.soft(await monthSeen(), `${where}: with the arrow, the icon and History`).toBeLessThan(-1);
-      await back.evaluate((element) => (element as HTMLElement).remove());
+      expect.soft(cut, `${where}: with the empty space kept`).toBeGreaterThan(1);
     }
   }
   more = false;

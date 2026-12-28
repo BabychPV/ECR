@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 /** The most a status row gives up: 1 - the author's name, 2 - dates and explanations, 3 - the word of Issues, 4 - the other words
- * become icons with a hint, 5 - «Recalculate» (F9 and the mark stay), 6 - the name of the sheet (its tab names it), 7 - History (a tab of the inspector).
+ * become icons with a hint, 5 - «Recalculate» (F9 and the mark stay) and the empty space kept for the actions, 6 - the name of the sheet (its tab names it), 7 - History (a tab of the inspector).
  * The month always stays. */
 const MaxFit = 7;
 
@@ -37,7 +37,10 @@ export function useHeadFit(): RefObject<HTMLDivElement | null> {
         // The sheet's name gives way (with an ellipsis) only after the author, the dates and the word of Issues, but before the other words become icons.
         const name = level < 3 ? texts.querySelector('.ecr-head-sheet') : null;
         const nameCut = name !== null && name.scrollWidth > name.clientWidth + 1;
-        if (!nameCut && texts.scrollWidth <= texts.clientWidth) return level;
+        // The month is cut by its own ellipsis, so the row itself never tells it.
+        const month = texts.querySelector('.ecr-head-month');
+        const monthCut = month !== null && month.scrollWidth > month.clientWidth + 1;
+        if (!nameCut && !monthCut && texts.scrollWidth <= texts.clientWidth) return level;
       }
 
       return MaxFit;
@@ -56,7 +59,7 @@ export function useHeadFit(): RefObject<HTMLDivElement | null> {
       shorten();
     };
     measure();
-    // The width of the left part does not depend on its content, so setting a level cannot start the observer again.
+    // A level can make the left part wider (5: the empty space of the actions); measured again from 0 it comes to the same level, so it ends there.
     const size = new ResizeObserver(measure);
     size.observe(part);
     const content = new MutationObserver(measure);
