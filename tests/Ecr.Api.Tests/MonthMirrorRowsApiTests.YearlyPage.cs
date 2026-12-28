@@ -74,8 +74,8 @@ public sealed partial class MonthMirrorRowsApiTests
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "R4-approved-rows")]
-    [InlineData("M1", "01.2026")]
-    [InlineData("M11", "11.2026")]
+    [InlineData("M1", "January 2026")]
+    [InlineData("M11", "November 2026")]
     public Task Yearly_page_names_the_approved_month_whose_value_a_new_row_has(string column, string month)
         => OnYearlyPageAsync([1, 11], async (s, app, client, page) =>
         {
