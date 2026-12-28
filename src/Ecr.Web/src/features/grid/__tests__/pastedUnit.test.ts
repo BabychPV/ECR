@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import type { ColumnDto, UnitRef } from '@/api/types';
+import { differsInPrefix, pastedIdentifier } from '../pastedIdentifier';
+
+const column = { dataType: 'Unit', lookupRegistryDefId: null } as unknown as ColumnDto;
+const read = (codes: readonly string[], text: string) =>
+  pastedIdentifier(column, { entries: new Map(), units: codes.map((code, i) => ({ id: i + 1, code }) as UnitRef), unlisted: new Map() })(text);
+
+/** F313: `Mg` pasted from Excel became `mg` where the catalog had no megagram: a billion times less, without a word. */
+describe('a pasted unit', () => {
+  it.each([
+    ['Mg', ['mg', 'Mg'], '2'],
+    ['mg', ['mg', 'Mg'], '1'],
+    ['KG', ['kg', 't'], '1'],
+    ['M3', ['m3'], '1'],
+    ['PPM', ['ppm'], '1'],
+    ['MOL', ['mol'], '1'],
+    ['GJ', ['mW', 'MW', 'gj'], '3'],
+  ])('%s of %j is taken', (text, codes, value) => {
+    expect(read(codes, text)).toEqual({ value });
+  });
+
+  it.each([
+    ['Mg', ['mg']],
+    ['mg', ['Mg']],
+    ['MW', ['mW']],
+    ['kg/mJ', ['kg/MJ']],
+    ['pa', ['Pa']],
+  ])('%s is not read as the other unit of %j: the text stays for the person', (text, codes) => {
+    expect(read(codes, text)).toEqual({ value: text });
+  });
+
+  it('is refused with the choice where two units of the catalog differ in case alone', () => {
+    expect(read(['mg', 'Mg'], 'MG')).toHaveProperty('refused');
+  });
+
+  it('is found at once in a big catalog', () => {
+    const codes = Array.from({ length: 1000 }, (_, i) => `u${i}`);
+    expect(read([...codes, 'mg'], 'Mg')).toEqual({ value: 'Mg' });
+    expect(read([...codes, 'mg'], 'U999')).toEqual({ value: '1000' });
+  });
+});
+
+it('differsInPrefix looks at prefixes only', () => {
+  expect(differsInPrefix('Mg', 'mg')).toBe(true);
+  expect(differsInPrefix('KG', 'kg')).toBe(false);
+  expect(differsInPrefix('mg/M3', 'mg/m3')).toBe(false);
+});
