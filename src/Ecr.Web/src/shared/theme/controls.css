@@ -168,3 +168,23 @@
 ol.mantine-List-root > .mantine-List-item > .mantine-List-itemWrapper {
   max-width: calc(100% - 2.5em);
 }
+
+/*
+ * A dropdown that is taller than the free place beside its button (`popoverRoom.ts`): it ends at the edge of the window and scrolls inside.
+ * ⚠ `!important`: some lists have an inline `mah` of their own, which may be more than the place there is.
+ * The arrow lies outside the box, and a box that scrolls cuts it: without it here.
+ */
+[data-ecr-tall] {
+  max-height: var(--ecr-room) !important;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+[data-ecr-tall] > .mantine-Popover-arrow {
+  display: none;
+}
+
+[data-ecr-tall]:focus-visible {
+  outline: 2px solid var(--ecr-focus);
+  outline-offset: -2px;
+}
