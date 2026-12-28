@@ -64,6 +64,44 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(before, await PartAddressesAsync(s).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// F05: a year sheet keeps the number of a column without a month in January, and its parts lie under the month of their row, here March. A move from March
+    /// takes the whole year of such a sheet, so the parts of March are on the version of January, where the number is.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F308")]
+    public async Task A_move_from_a_month_keeps_the_parts_with_the_number_of_the_year()
+    {
+        var s = await ArrangeAsync(Target.OnlyLabels, periodKey: 202601).ConfigureAwait(true);
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        await builder.AddPeriodAsync(s.Doc, new PeriodKey(202512)).ConfigureAwait(true);
+        await AddMonthsAsync(s, 202602, 202603).ConfigureAwait(true);
+        await using (var db = builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                 UPDATE cfg.TemplateVersion SET Layout = {(byte)TemplateLayout.YearWithMonthColumns} WHERE Id IN ({s.Doc.TemplateVersionId}, {s.TargetVersionId});
+                 UPDATE cfg.TableDef SET LayoutKind = {(byte)TableLayoutKind.MonthsInColumns} WHERE Id IN ({s.Doc.TableDefId}, {s.TargetTableDefId});
+                 """).ConfigureAwait(true);
+        }
+
+        await AddPartAsync(s, 202603).ConfigureAwait(true);
+        using var flag = FromMonthOn();
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        var moved = await PostRangeAsync(client, s, dryRun: false, "FromMonth", 202603).ConfigureAwait(true);
+
+        Assert.True(moved.StatusCode == HttpStatusCode.OK, $"{moved.StatusCode}: {await moved.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
+        await using var after = builder.CreateContext();
+        var january = await after.TableInstances.Where(i => i.DocumentId == s.Doc.DocumentId && i.PeriodKeyValue == 202601).Select(i => i.TableDefId)
+            .SingleAsync().ConfigureAwait(true);
+        Assert.Equal(s.TargetTableDefId, january);
+        Assert.Equal([(january, s.TargetColumns["C2"], 202603)], await PartAddressesAsync(s).ConfigureAwait(true));
+    }
+
     /// <summary>What a move of an earlier build left on the old version, the next start brings to the version of the period that keeps the number.</summary>
     [Theory]
     [InlineData(PeriodKind.Quarterly)]
@@ -122,14 +160,21 @@ public sealed partial class DocumentVersionMigrationTests
                                    PeriodEnd = DATEADD(DAY, -1, DATEADD(MONTH, PeriodKey % 100 * {months}, '2026-01-01'))
               WHERE ProjectId = {s.Doc.ProjectId}
              """).ConfigureAwait(false);
+        await AddPartAsync(s, 202600 + month).ConfigureAwait(false);
+        return s;
+    }
+
+    /// <summary>One part of the number of the first row in C2 of the source version, under a month.</summary>
+    private async Task AddPartAsync(Scenario s, int month)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var row = await db.TableRows.Where(r => r.PeriodKeyValue == s.Doc.PeriodKey.Value && r.Id == s.Doc.RowIds[0]).Select(r => r.RowKeyValue)
             .SingleAsync().ConfigureAwait(false);
         var permit = await AnyPermitAsync(db, s.Tag).ConfigureAwait(false);
-        var first = new DateOnly(2026, month, 1);
+        var first = new DateOnly(month / 100, month % 100, 1);
         db.CellPermitParts.Add(new CellPermitPart(
-            202600 + month, s.Doc.DocumentId, s.Doc.TableDefId, null, row, s.Doc.ColumnDefIds[1], 1, permit, first, first.AddDays(9), 3m));
+            month, s.Doc.DocumentId, s.Doc.TableDefId, null, row, s.Doc.ColumnDefIds[1], 1, permit, first, first.AddDays(9), 3m));
         await db.SaveChangesAsync().ConfigureAwait(false);
-        return s;
     }
 
     private static async Task<long> AnyPermitAsync(Ecr.Infrastructure.Persistence.EcrDbContext db, string tag)

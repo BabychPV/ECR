@@ -101,6 +101,43 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
     }
 
     /// <summary>
+    /// F308: the parts of an archived number are read where they lie, in the archive or, of a month that is no period, in the live table. Beside the view that
+    /// knew the archive only, a report of divided cells goes through its parts at most four times as often: the rows, and for a copy in both places the look
+    /// whether the archive has it too.
+    /// </summary>
+    /// <param name="place">Where the parts lie.</param>
+    /// <param name="document">Document; none: the month of a hundred other documents.</param>
+    /// <param name="cells">Divided cells, each in two.</param>
+    [Theory]
+    [Trait("Finding", "F308")]
+    [InlineData("arc", "HUNDRED", 100)]
+    [InlineData("arc", "THOUSAND", 1000)]
+    [InlineData("arc", null, 2000)]
+    [InlineData("doc", "THOUSAND", 1000)]
+    [InlineData("doc", null, 2000)]
+    [InlineData("both", "THOUSAND", 1000)]
+    public async Task The_parts_of_an_archived_number_cost_no_more_than_a_few_times_the_archive_alone(string place, string? document, int cells)
+    {
+        await world.DivideAsync();
+        try
+        {
+            await world.ExpectAsync(fewRows: false);
+            var (formerRows, former, formerTime) = await world.PartsTakenAsync("rpt.v_FormerNumbersByPermit", document);
+            await world.PutPartsAsync(place);
+
+            var (rows, taken, time) = await world.PartsTakenAsync("rpt.v_DocumentNumbersByPermit", document);
+
+            output.WriteLine($"{place} {document ?? "OTHER"}: {taken} rows of parts for {rows} shown, {time} ms; the archive alone {former}, {formerTime} ms");
+            Assert.Equal((2 * cells, 2 * cells), (formerRows, rows));
+            Assert.InRange(taken, 2 * cells, (4 * former) + (8L * cells));
+        }
+        finally
+        {
+            await world.JoinAsync();
+        }
+    }
+
+    /// <summary>
     /// The same for the results of methodologies: the month of the result first, then the other months. Worked out for the whole archive, a report of one
     /// document reserved memory for all of it (85 MB with 780,000 archived rows, now 7 MB) and did not finish in a minute.
     /// </summary>
@@ -305,6 +342,108 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
         }
 
         return answer;
+    }
+
+    /// <summary>
+    /// The numbers of January of HUNDRED, THOUSAND and the hundred others divided in two from the 10th, the parts in the archive; and the view as it was when it
+    /// read the archive only.
+    /// </summary>
+    internal async Task DivideAsync()
+    {
+        await JoinAsync();
+        await ExecuteAsync("""
+            SELECT DISTINCT i.DocumentId, i.TableDefId, r.RowKey, q.Id AS Q, k.Id AS Permit, c.ValueNumeric
+              INTO #cells
+              FROM arc.TableInstance AS i
+              JOIN doc.Document AS d ON d.Id = i.DocumentId AND (d.BusinessKey IN (N'HUNDRED', N'THOUSAND') OR d.BusinessKey LIKE N'OTHER%')
+              JOIN arc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+              JOIN cfg.ColumnDef AS q ON q.TableDefId = i.TableDefId AND q.Code = N'Q'
+              JOIN cfg.ColumnDef AS k ON k.TableDefId = i.TableDefId AND k.Code = N'PERMIT'
+              JOIN arc.CellValue AS c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.ColumnDefId = q.Id
+             WHERE i.PeriodKey = 202601;
+            INSERT INTO doc.PermitSegment (DocumentId, TableDefId, ColumnDefId, RowKey, ValidFrom, RegistryEntryId, CreatedAt, CreatedByUserId)
+            SELECT DocumentId, TableDefId, Permit, RowKey, '20260110', (SELECT MAX(Id) FROM dic.RegistryEntry), '20260110',
+                   (SELECT Id FROM sec.[User] WHERE UserName = N'arcpermit')
+              FROM #cells;
+            INSERT INTO arc.CellPermitPart WITH (TABLOCK) (PeriodKey, Id, DocumentId, TableDefId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric)
+            SELECT 202601, ROW_NUMBER() OVER (ORDER BY c.DocumentId, c.RowKey, x.PartNo), c.DocumentId, c.TableDefId, c.RowKey, c.Q, x.PartNo,
+                   (SELECT MAX(Id) FROM dic.RegistryEntry), x.DayFrom, x.DayTo, c.ValueNumeric / 2
+              FROM #cells AS c CROSS JOIN (VALUES (1, '20260101', '20260109'), (2, '20260110', '20260131')) AS x (PartNo, DayFrom, DayTo);
+            DECLARE @view nvarchar(max) = REPLACE(REPLACE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.v_DocumentNumbersByPermit')),
+                N'rpt.v_DocumentNumbersByPermit', N'rpt.v_FormerNumbersByPermit'), N'rpt.fn_ArchivedParts()', N'arc.CellPermitPart');
+            EXEC (@view);
+            """);
+    }
+
+    /// <summary>The parts in the archive, in the live table, or in both under other ids, as while a year is given back.</summary>
+    internal async Task PutPartsAsync(string place)
+    {
+        if (place != "arc")
+        {
+            await ExecuteAsync("""
+                INSERT INTO doc.CellPermitPart (PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric)
+                SELECT PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric FROM arc.CellPermitPart;
+                UPDATE STATISTICS doc.CellPermitPart WITH FULLSCAN;
+                """);
+        }
+
+        if (place == "doc")
+        {
+            await ExecuteAsync("TRUNCATE TABLE arc.CellPermitPart;");
+        }
+    }
+
+    /// <summary>Nothing is divided, as the world was made.</summary>
+    internal Task JoinAsync()
+        => ExecuteAsync("""
+            DROP VIEW IF EXISTS rpt.v_FormerNumbersByPermit;
+            DELETE FROM doc.PermitSegment WHERE TableDefId IS NOT NULL;
+            TRUNCATE TABLE arc.CellPermitPart;
+            DELETE FROM doc.CellPermitPart;
+            """);
+
+    /// <summary>One report of January of divided numbers: the shown rows, the rows of parts that the steps of its plan take, and its time with the plan made.</summary>
+    internal async Task<(int Shown, long Taken, long Milliseconds)> PartsTakenAsync(string view, string? document)
+    {
+        await using var connection = await OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = $"SET STATISTICS XML ON; SELECT * FROM {view} WHERE "
+                              + (document is null ? "DocumentKey LIKE N'OTHER%'" : "DocumentKey = @document") + " AND PeriodKey = 202601 AND IsPart = 1 OPTION (RECOMPILE);";
+        command.Parameters.AddWithValue("@document", (object?)document ?? DBNull.Value);
+        var (shown, taken, time) = (0, 0L, 0L);
+        await using var reader = await command.ExecuteReaderAsync();
+        do
+        {
+            while (await reader.ReadAsync())
+            {
+                if (reader.FieldCount > 1)
+                {
+                    shown++;
+                }
+                else if (reader.GetValue(0) is string text && text.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
+                {
+                    var plan = XDocument.Parse(text);
+                    time = plan.Descendants().Where(e => e.Name.LocalName == "QueryTimeStats").Sum(e => (long?)e.Attribute("ElapsedTime") ?? 0);
+                    taken += plan.Descendants().Where(e => e.Name.LocalName == "RelOp"
+                            && (string?)e.Elements().SelectMany(x => x.Elements()).FirstOrDefault(x => x.Name.LocalName == "Object")?.Attribute("Table") == "[CellPermitPart]")
+                        .SelectMany(e => e.Elements().Where(x => x.Name.LocalName == "RunTimeInformation").Elements())
+                        .Sum(t => Math.Max((long?)t.Attribute("ActualRowsRead") ?? 0, (long?)t.Attribute("ActualRows") ?? 0));
+                }
+            }
+        }
+        while (await reader.NextResultAsync());
+
+        return (shown, taken, time);
+    }
+
+    private async Task ExecuteAsync(string text)
+    {
+        await using var connection = await OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = text;
+        command.CommandTimeout = 300;
+        await command.ExecuteNonQueryAsync();
     }
 
     /// <summary>All rows of the three tables.</summary>
