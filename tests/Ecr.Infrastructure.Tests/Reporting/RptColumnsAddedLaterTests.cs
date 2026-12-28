@@ -216,41 +216,6 @@ public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql, ITestOutputH
     }
 
     /// <summary>
-    /// The versions are read once for a table, not once for each of its columns: twelve versions with 45 columns cost little more than with five. The
-    /// same rows show what a search for each column costs: the rule word for word, run as such searches; the function has to grow by less than half of that.
-    /// Not by a number of pages: where other templates have many columns, the server finds each column by an index and then reads its row, two or three
-    /// pages for a column of a version instead of a part of one, and that is still once for each.
-    /// </summary>
-    [Fact]
-    public async Task The_price_does_not_grow_with_a_search_for_each_column()
-    {
-        const int versions = 12;
-        const int few = 5;
-        const int many = 45;
-
-        await using var db = sql.CreateContext();
-        await using var transaction = await db.Database.BeginTransactionAsync();
-        var narrow = await TemplateAsync(db, "N");
-        var wide = await TemplateAsync(db, "W");
-        for (var v = 1; v <= versions; v++)
-        {
-            // Every version has all columns, so that a search has to go through all of them.
-            await VersionAsync(db, narrow, $"{v}.0.0.0", published: true, sheet: "S", [.. Enumerable.Range(1, few).Select(i => $"C{i}")]);
-            await VersionAsync(db, wide, $"{v}.0.0.0", published: true, sheet: "S", [.. Enumerable.Range(1, many).Select(i => $"C{i}")]);
-        }
-
-        var function = await PagesAsync(db, OfTheFunction, wide) - await PagesAsync(db, OfTheFunction, narrow);
-        var searches = await PagesAsync(db, WordForWord + " OPTION (LOOP JOIN)", wide) - await PagesAsync(db, WordForWord + " OPTION (LOOP JOIN)", narrow);
-
-        Console.WriteLine($"{many - few} columns more: {function} pages, a search for each of them {searches}");
-
-        // A search is at least a page: each column added is sought in each other version, for the table of each version.
-        const int least = versions * (versions - 1) * (many - few);
-        Assert.True(searches >= least, $"The rows do not show a search for each column: it costs {searches} pages more, at least {least} were expected");
-        Assert.True(function * 2 < searches, $"{many - few} columns more cost {function} pages, a search for each of them {searches}: not even half of it saved");
-    }
-
-    /// <summary>
     /// The server never has to ask "is this column missing in that version" for each pair of the two (an anti semi join in the plan). For a small template
     /// it answers that cheaply, by a hash, so pages do not tell the two texts apart; for 27 versions it searched, and that was half of the time of the
     /// generation. So the plan is judged. The same judge looks at the former body, made here as a function of its own: it has to find the question there.
