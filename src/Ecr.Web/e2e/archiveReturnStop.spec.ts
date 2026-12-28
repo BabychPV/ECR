@@ -122,7 +122,13 @@ test('archiveReturnStop: a return that runs as a job is stopped, the project sta
       await expect(page.locator('[data-unarchive-dialog]')).toBeVisible({ timeout: 30_000 });
       await expect(confirm, 'without a reason').toBeDisabled();
       await page.getByRole('dialog').getByRole('textbox', { name: /^Reason/ }).fill(reason);
-      await confirm.click();
+      const [answer] = await Promise.all([
+        page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/projects/${String(projectId)}/unarchive`), { timeout: 60_000 }),
+        confirm.click(),
+      ]);
+      const told = await answer.text();
+      expect(answer.status(), `the press is answered at once by a job: ${told.slice(0, 800)}`).toBe(202);
+      expect(told).toContain('Returning');
       await expect(page.locator('[data-unarchive-dialog]')).toHaveCount(0, { timeout: 30_000 });
     };
 
