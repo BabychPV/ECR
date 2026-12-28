@@ -276,18 +276,46 @@ public sealed class RawDataPointReadersScanTests(SqlServerFixture sql, ITestOutp
     }
 
     /// <summary>Pages and text of the statements of this database that ran since then, those that read most first.</summary>
+    /// <remarks>
+    /// The plans of this database are picked first (<see cref="PlanCache"/> says why): the text of a foreign plan opens the foreign database.
+    /// </remarks>
     private async Task<string> StatementsSinceAsync(DateTime since)
     {
-        await using var db = sql.CreateContext();
-        var lines = await db.Database.SqlQuery<string>(
-            $"""
-             SELECT TOP (10) CONCAT(q.last_logical_reads, N' pages: ', REPLACE(REPLACE(LEFT(SUBSTRING(t.text, q.statement_start_offset / 2 + 1, 4000), 300), CHAR(13), N' '), CHAR(10), N' ')) AS Value
-               FROM sys.dm_exec_query_stats AS q
-              CROSS APPLY sys.dm_exec_sql_text(q.sql_handle) AS t
-              CROSS APPLY sys.dm_exec_plan_attributes(q.plan_handle) AS a
-              WHERE a.attribute = N'dbid' AND CAST(a.value AS int) = DB_ID() AND q.last_execution_time >= {since}
-              ORDER BY q.last_logical_reads DESC
-             """).ToListAsync();
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SET NOCOUNT ON;
+            DECLARE @own TABLE (plan_handle varbinary(64) PRIMARY KEY);
+            INSERT @own
+            SELECT cp.plan_handle
+            FROM sys.dm_exec_cached_plans AS cp
+            CROSS APPLY sys.dm_exec_plan_attributes(cp.plan_handle) AS a
+            WHERE a.attribute = N'dbid' AND TRY_CONVERT(int, a.value) = DB_ID();
+
+            DECLARE @stats TABLE (sql_handle varbinary(64), statement_start_offset int, last_logical_reads bigint);
+            INSERT @stats
+            SELECT qs.sql_handle, qs.statement_start_offset, qs.last_logical_reads
+            FROM sys.dm_exec_query_stats AS qs
+            JOIN @own AS o ON o.plan_handle = qs.plan_handle
+            WHERE qs.last_execution_time >= @since;
+
+            SELECT TOP (10) CONCAT(s.last_logical_reads, N' pages: ',
+                   REPLACE(REPLACE(SUBSTRING(st.text, s.statement_start_offset / 2 + 1, 300), CHAR(13), N' '), CHAR(10), N' '))
+            FROM @stats AS s
+            CROSS APPLY sys.dm_exec_sql_text(s.sql_handle) AS st
+            WHERE st.text NOT LIKE N'%dm_exec_query_stats%'
+            ORDER BY s.last_logical_reads DESC;
+            """;
+        command.Parameters.Add("@since", System.Data.SqlDbType.DateTime2).Value = since;
+
+        var lines = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            lines.Add(reader.GetString(0));
+        }
+
         return string.Join('\n', lines);
     }
 
