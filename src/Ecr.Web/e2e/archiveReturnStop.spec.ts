@@ -90,8 +90,9 @@ test('archiveReturnStop: a return that runs as a job is stopped, the project sta
     const { projectId, code } = await arrange(admin, stamp);
     made.projectId = projectId;
 
+    // `Period.Configure` opens the pages of a project at all.
     const role = await ok<{ roleId: number }>(await admin.post('/api/v1/roles', {
-      data: { code: `E2EAR${stamp}`, nameL10n: { en: 'E2E return from the archive' }, permissionCodes: ['Document.View', 'Project.Manage', 'Project.Unarchive'] },
+      data: { code: `E2EAR${stamp}`, nameL10n: { en: 'E2E return from the archive' }, permissionCodes: ['Document.View', 'Period.Configure', 'Project.Manage', 'Project.Unarchive'] },
     }), 'role');
     made.roleId = role.roleId;
     const grants = await admin.get(`/api/v1/roles/${String(role.roleId)}/grants`);
