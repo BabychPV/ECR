@@ -228,17 +228,18 @@ SELECT g.DocumentId, g.SheetDefId, MAX(m.Names) AS Names
  GROUP BY g.DocumentId, g.SheetDefId;
 GO
 
--- The same as a table that is filled once per query, on purpose, as rpt.fn_HiddenRows, for a view that asks beside each of its rows: asked there, the
--- names in JSON were read and put together again for every result. The cost follows the number of renamed sheets, and only a report that asks for the names has it.
-CREATE OR ALTER FUNCTION rpt.fn_RenamedSheets ()
-RETURNS @renamed TABLE (DocumentId bigint NOT NULL, SheetDefId int NOT NULL, Names nvarchar(max) NULL,
-                        INDEX IX_RenamedSheets UNIQUE CLUSTERED (DocumentId, SheetDefId))
+-- The same for one sheet of one document, by the key, for a view that asks beside each of its rows: left to choose, the server read the sheets of all
+-- documents for each row. No row: the document has not renamed the sheet. A renamed one has its names put together for each row, about 35 rows of JSON read:
+-- as a table filled once per query a report of one document paid for the renamed sheets of all others (15 % more with 20,000 of them).
+CREATE OR ALTER FUNCTION rpt.fn_OwnSheetName (@DocumentId bigint, @SheetDefId int)
+RETURNS TABLE
 AS
-BEGIN
-    INSERT @renamed (DocumentId, SheetDefId, Names)
-    SELECT o.DocumentId, o.SheetDefId, o.Names FROM rpt.fn_OwnSheetNames() AS o;
-    RETURN;
-END;
+RETURN
+SELECT m.Names
+  FROM doc.DocumentSheet AS g WITH (FORCESEEK (UQ_DocumentSheet (DocumentId, SheetDefId)))
+  JOIN cfg.SheetDef AS s WITH (FORCESEEK) ON s.Id = g.SheetDefId
+ CROSS APPLY rpt.fn_NamesOver(g.NameOverrideL10n, s.NameL10n) AS m
+ WHERE g.DocumentId = @DocumentId AND g.SheetDefId = @SheetDefId AND g.CopyOfId IS NULL AND g.NameOverrideL10n IS NOT NULL;
 GO
 
 -- F170: the kind of a column (Month, YearOfMonths, Common). YearOfMonths: its formula reads a month column of its own table, or a column that does, however
@@ -6161,7 +6162,7 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
   -- asked for 150 MB, however few rows it held; a lookup that also asks for the result (cr.Id <> 0, always true) is of no two rows, and no sort is made.
   -- So each of these lookups asks for it, and so do those of the sheet copy and of the table of today: without it the server kept what they found in a
   -- spool and sorted the results for it in batch mode, 130 and 160 MB for a thousand rows of 600 bytes.
- OUTER APPLY (SELECT TOP (1) ISNULL((SELECT TOP (1) own.Names FROM rpt.fn_RenamedSheets() AS own WHERE own.DocumentId = cr.DocumentId AND own.SheetDefId = td.SheetDefId AND cr.Id <> 0),
+ OUTER APPLY (SELECT TOP (1) ISNULL((SELECT own.Names FROM rpt.fn_OwnSheetName(cr.DocumentId, td.SheetDefId) AS own WHERE cr.Id <> 0),
                                     (SELECT x.NameL10n FROM cfg.SheetDef AS x WITH (FORCESEEK) WHERE x.Id = td.SheetDefId AND cr.Id <> 0)) AS SheetNames,   -- not COALESCE: it looks twice
                      (SELECT x.NameL10n FROM cfg.TableDef AS x WITH (FORCESEEK) WHERE x.Id = td.Id AND cr.Id <> 0) AS TableNames,
                      (SELECT x.LabelL10n FROM cfg.RowDef AS x WITH (FORCESEEK (UQ_RowDef (TableDefId, RowKey)))
