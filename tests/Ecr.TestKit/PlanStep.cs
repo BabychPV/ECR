@@ -1,10 +1,9 @@
-// tests/Ecr.Infrastructure.Tests/Persistence/PlanStep.cs
 using System.Data.Common;
 using System.Xml.Linq;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
-namespace Ecr.Infrastructure.Tests.Persistence;
+namespace Ecr.TestKit;
 
 /// <summary>A seek or scan of an actual plan: what it read, by which index, and which columns it was sought by.</summary>
 /// <remarks>Rows, not pages, tell whether foreign rows are read: an index that gets one more level costs more pages for the same rows.</remarks>
@@ -16,13 +15,15 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <param name="Rows">Rows read, also those a condition then dropped.</param>
 /// <param name="Lookups">How often it ran.</param>
 /// <param name="Pages">Logical reads.</param>
-internal sealed record PlanStep(string Statement, string Kind, string Table, string Index, string SoughtBy, long Rows, long Lookups, long Pages)
+public sealed record PlanStep(string Statement, string Kind, string Table, string Index, string SoughtBy, long Rows, long Lookups, long Pages)
 {
     private static readonly XNamespace Ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
 
     /// <summary>Runs the recorded commands once more, each with its actual plan. What they write is the caller's to roll back.</summary>
     public static async Task<List<PlanStep>> ReplayAsync(SqlConnection connection, SqlTransaction? transaction, PlanRecorder recorder)
     {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(recorder);
         var steps = new List<PlanStep>();
         foreach (var (text, parameters) in recorder.Commands)
         {
@@ -31,10 +32,10 @@ internal sealed record PlanStep(string Statement, string Kind, string Table, str
             command.CommandTimeout = 300;
             command.Parameters.AddRange([.. parameters.Select(p => (SqlParameter)((ICloneable)p).Clone())]);
             command.CommandText = "SET STATISTICS XML ON;\n" + text + "\nSET STATISTICS XML OFF;";
-            await using var reader = await command.ExecuteReaderAsync();
+            await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
             do
             {
-                while (await reader.ReadAsync())
+                while (await reader.ReadAsync().ConfigureAwait(false))
                 {
                     if (reader.FieldCount == 1 && reader.GetValue(0) is string xml && xml.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
                     {
@@ -42,7 +43,7 @@ internal sealed record PlanStep(string Statement, string Kind, string Table, str
                     }
                 }
             }
-            while (await reader.NextResultAsync());
+            while (await reader.NextResultAsync().ConfigureAwait(false));
         }
 
         return steps;
@@ -82,7 +83,7 @@ internal sealed record PlanStep(string Statement, string Kind, string Table, str
 }
 
 /// <summary>Keeps the commands of a context that read, with their parameters, while it is on.</summary>
-internal sealed class PlanRecorder : DbCommandInterceptor
+public sealed class PlanRecorder : DbCommandInterceptor
 {
     public bool IsOn { get; set; }
 
