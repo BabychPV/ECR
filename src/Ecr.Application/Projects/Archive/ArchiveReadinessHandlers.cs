@@ -259,15 +259,17 @@ public sealed class ArchiveReadinessHandlers(
             throw DocumentVisibility.NotFound(request.DocumentId);
         }
 
-        if (!target.SheetIncluded)
+        if (request.DocumentSheetId is { } sheetId
+            && (!target.SheetIncluded || !await SeesSheetAsync(projectId, request, sheetId, profile, ct).ConfigureAwait(false)))
         {
-            throw new BusinessRuleException(
-                ErrorCodes.RequestInvalid,
-                $"Рядка складу {request.DocumentSheetId} у документі {target.BusinessKey} немає.",
+            throw new NotFoundException(
+                ErrorCodes.DocumentNotFound,
+                $"Sheet {sheetId} is not in document {request.DocumentId}.",
                 new Dictionary<string, object?>
                 {
-                    ["messageKey"] = "err.ECR-REQ-0422.waiverSheetNotInDocument",
-                    ["document"] = target.BusinessKey,
+                    ["messageKey"] = "err.ECR-DOC-0404.sheetNotInDocument",
+                    ["documentSheetId"] = sheetId.ToString(CultureInfo.InvariantCulture),
+                    ["documentId"] = request.DocumentId.ToString(CultureInfo.InvariantCulture),
                 });
         }
 
@@ -393,6 +395,18 @@ public sealed class ArchiveReadinessHandlers(
             waiver.Id, waiver.DocumentId, target.BusinessKey, waiver.DocumentSheetId, sheet?.SheetCode,
             sheet?.SheetName.Values ?? new Dictionary<string, string>(), sheet?.CopyOrdinal ?? 1, waiver.PeriodKeyValue,
             waiver.Reason, CreatedByName: null, waiver.CreatedAt);
+    }
+
+    /// <summary>Whether the person sees the sheet of a request: in the period asked for, or in any when the year is asked for or lacks that period.</summary>
+    private async Task<bool> SeesSheetAsync(
+        int projectId, CreateSheetWaiverRequest request, long documentSheetId, AccessProfile profile, CancellationToken ct)
+    {
+        var periodsOfSheet = (await store.DocumentSheetStatesAsync(projectId, request.DocumentId, ct).ConfigureAwait(false))
+            .Where(s => s.DocumentSheetId == documentSheetId)
+            .ToList();
+        var asked = periodsOfSheet.Where(s => s.PeriodKey == request.PeriodKey).ToList();
+        var seen = await ArchiveSheetsSeen.ReadAsync(access, profile, [request.DocumentId], ct).ConfigureAwait(false);
+        return seen.Of(asked.Count > 0 ? asked : periodsOfSheet).Count > 0;
     }
 
     /// <summary>Скасовує зняття з очікування: аркуш знову очікується. Уже скасоване — нічого не робить.</summary>

@@ -8843,7 +8843,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   - `POST /projects/{id}/sheet-waivers` — тіло `{ documentId, documentSheetId|null, periodKey|null, reason }` → 201
     `SheetPeriodWaiverView`. Відмови: поданий/погоджений у межах позначки — 409 `err.ECR-PRD-0409.waiverSubmittedOrApproved`;
     діюча позначка вже є — 409 `waiverExists`; заархівований проєкт — 409 `projectArchivedWaiver`; нічого не очікується —
-    422 `err.ECR-REQ-0422.waiverNothingToWaive`; аркуша немає в складі — 422 `waiverSheetNotInDocument`; період поза
+    422 `err.ECR-REQ-0422.waiverNothingToWaive`; аркуша немає в складі — 404 `err.ECR-DOC-0404.sheetNotInDocument`; період поза
     проєктом — 422 `err.ECR-PRD-0422.waiverPeriodNotInProject`; причина порожня/довша за 400 — 422. Журнал
     `aud.StructureChange` (`SheetPeriodWaiver` / `Waive`).
   - `DELETE /projects/{id}/sheet-waivers/{waiverId}` → 204 (повтор — без змін; `Revoke` у журналі); чужа/невідома — 404.

@@ -160,6 +160,42 @@ public sealed class ArchiveReadinessNamesTests
         Assert.Equal("2", error.Details["count"]);
     }
 
+    /// <summary>A sheet out of sight and a sheet the document does not have get one answer, also when a waiver of it stands or it is approved.</summary>
+    [Theory]
+    [InlineData(102, 202601)]
+    [InlineData(102, null)]
+    [InlineData(102, 209901)]
+    [InlineData(199, 202601)]
+    public async Task A_waiver_of_a_sheet_the_person_does_not_have_is_answered_as_not_in_the_document(long documentSheetId, int? periodKey)
+    {
+        var project = Arrange();
+        _store.DocumentSheetStatesAsync(project.Id, Open, Arg.Any<CancellationToken>()).Returns([Sheet(Open, "F1", 3), Sheet(Open, "F2", 2)]);
+        _store.ActiveWaiverExistsAsync(Open, 102, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns(true);
+        _store.FindTargetAsync(Open, 199, Arg.Any<CancellationToken>()).Returns(new SheetWaiverTarget(Open, 10, "DOC-1", false));
+
+        var error = await Assert.ThrowsAsync<NotFoundException>(
+            () => Panel().CreateAsync(project.Id, new CreateSheetWaiverRequest(Open, documentSheetId, periodKey, "Idle"), CancellationToken.None));
+
+        var id = documentSheetId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal($"Sheet {id} is not in document 1.", error.Message);
+        Assert.Equal(
+            new Dictionary<string, object?> { ["messageKey"] = "err.ECR-DOC-0404.sheetNotInDocument", ["documentSheetId"] = id, ["documentId"] = "1" },
+            error.Details!.ToDictionary(d => d.Key, d => d.Value));
+        _store.DidNotReceive().Add(Arg.Any<SheetPeriodWaiver>());
+    }
+
+    [Fact]
+    public async Task A_waiver_of_a_sheet_the_person_sees_is_stored()
+    {
+        var project = Arrange();
+        _store.DocumentSheetStatesAsync(project.Id, Open, Arg.Any<CancellationToken>()).Returns([Sheet(Open, "F1", 3), Sheet(Open, "F2", 2)]);
+
+        var waiver = await Panel().CreateAsync(project.Id, new CreateSheetWaiverRequest(Open, 101, 202601, "Idle"), CancellationToken.None);
+
+        Assert.Equal("F1", waiver.SheetCode);
+        _store.Received(1).Add(Arg.Any<SheetPeriodWaiver>());
+    }
+
     private ArchiveReadinessHandlers Panel() => new(_periods, _store, _settings, _access, _user, _uow, _audit, _clock);
 
     private void As(AccessBuilder rights)

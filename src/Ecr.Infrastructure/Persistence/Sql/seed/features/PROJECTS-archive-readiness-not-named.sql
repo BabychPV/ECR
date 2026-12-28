@@ -14,4 +14,13 @@ SELECT v.[Key], v.Lang, v.Val
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
+INSERT INTO #UiRemoved ([Key], Lang, OldVal)
+SELECT v.[Key], v.Lang, v.OldVal
+  FROM (VALUES
+    (N'err.ECR-REQ-0422.waiverSheetNotInDocument', N'en', N'This sheet is not part of document {document}.'),
+    (N'err.ECR-REQ-0422.waiverSheetNotInDocument', N'ru', N'Этого листа нет в составе документа {document}.'),
+    (N'err.ECR-REQ-0422.waiverSheetNotInDocument', N'kz', N'Бұл парақ {document} құжатының құрамында жоқ.')
+       ) AS v ([Key], Lang, OldVal)
+OPTION (RECOMPILE);
+GO
 -- PROJECTS:archive-readiness-not-named -- end of the section.
