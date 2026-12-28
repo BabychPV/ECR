@@ -19,6 +19,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <summary>
 /// The price of <c>doc.usp_DocumentIssueCounts</c> follows the documents, whoever asked first. The plan of a procedure is kept, so each of three
 /// makers (no document, one, a thousand) is followed by one document, 250 and 1,000: a document of a thousand costs what one of 250 does.
+/// No document makes no plan for the statements after the first ones, so the plan for few is the one of the call for one document: that maker stays.
 /// Both ways of asking (the exact number, any issue at all), with a source to wait for, checks without the counts at their start, and
 /// problems of the calculation on the same rows as their empty cells.
 /// </summary>
@@ -38,7 +39,6 @@ public sealed class DocumentIssueProcedurePriceTests(ITestOutputHelper output)
     /// the problems sets 1,500 pages aside for the many it expects. Making the plan anew on each call would cost more than that.
     /// </summary>
     private const int PagesOfOne = 2_700;
-    private const long NoAnswer = long.MaxValue / 8;
     private static readonly DateTime T0 = new(2026, 12, 2, 8, 0, 0, DateTimeKind.Utc);
 
     [Fact]
@@ -70,7 +70,6 @@ public sealed class DocumentIssueProcedurePriceTests(ITestOutputHelper output)
                     var all = await MeasureAsync(connection, ids, exact, sources);
                     var line = $"exact {exact}, plan made for {maker}: one {one}; {Documents / 4} {some}; {Documents} {all}{await DearestAsync(connection)}";
                     output.WriteLine(line);
-                    Assert.True(all.Pages < NoAnswer && some.Pages < NoAnswer, $"no answer in two minutes: {line}");
                     answer ??= all;
                     if (all.Errors != answer.Errors || all.Warnings != answer.Warnings || some.Errors * 4 != all.Errors || some.Warnings * 4 != all.Warnings
                         || one.Errors * Documents != all.Errors || one.Warnings * Documents != all.Warnings || all.Errors == 0
@@ -144,7 +143,8 @@ public sealed class DocumentIssueProcedurePriceTests(ITestOutputHelper output)
         }
         catch (SqlException e) when (e.Number == -2)
         {
-            return new Price(-1, -1, NoAnswer, NoAnswer);
+            // The connection is closed with it: nothing more can be measured.
+            Assert.Fail($"{ids.Count} documents, exact {exact}: no answer in two minutes");
         }
 
         var before = await SessionAsync(connection);

@@ -126,13 +126,14 @@ public sealed class DocumentIssueTileCostTests(ITestOutputHelper output)
 
             // One document by the plan made for a thousand. Nothing is read for the others.
             var one = await MeasureAsync(own, [ids[^2]], "one with formula errors");
+            var check = await MeasureAsync(own, [ids[^3]], "one with findings");
             var none = await MeasureAsync(own, [long.MaxValue], "none");
             var clean = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 0)], "clean");
             var found = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 1)], "findings");
             var errors = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 2)], "formula errors");
             var late = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 3)], "late rows");
             Group[] groups = [all, clean, found, errors, late];
-            output.WriteLine(string.Join('\n', groups.Append(none).Append(one).Select(g => g.ToString())));
+            output.WriteLine(string.Join('\n', groups.Append(none).Append(one).Append(check).Select(g => g.ToString())));
             Assert.True(Array.TrueForAll(groups, g => g.Pages <= g.Documents * PagesOfOne), string.Join('\n', groups.Select(g => g.ToString())));
 
             if (one.Found != 1 || one.Pages > PagesOfOneByTheSharedPlan)
