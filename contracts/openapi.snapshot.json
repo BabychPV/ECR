@@ -8502,6 +8502,13 @@
       "CollectionRunStatus": {
         "description": "Підсумок прогону збору.",
         "properties": {
+          "errorMessage": {
+            "description": "F294: why the run did not succeed, as the run log keeps it (an envelope of a key and parameters); `null` - it did. The same right and\nthe same text as in the details of the run.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "finishedAt": {
             "description": "Коли завершився; `null` — ще виконується.",
             "format": "date-time",
@@ -43619,6 +43626,14 @@
               "string"
             ]
           },
+          "gapOverDays": {
+            "description": "F294: the gap is older than the days looked back, so OldestGap is only the edge of the look-back and not the day the\nreading stopped; `null` - the date is the real one.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "id": {
             "description": "Ідентифікатор сутності.",
             "format": "int32",
@@ -43651,7 +43666,7 @@
             ]
           },
           "oldestGap": {
-            "description": "Початок найстарішої непокритої прогалини; `null` — покриття суцільне.",
+            "description": "Початок найстарішої непокритої прогалини; `null` — покриття суцільне. ⚠ F294: the time since the last read is no gap while the next\nread of the schedule is not due yet, and an entity that is not read as points (registry, view, event template) has no gap.",
             "format": "date-time",
             "type": [
               "null",
@@ -43676,6 +43691,17 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "target": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SourceEntityTarget",
+                "description": "Where the entity writes; `null` - nowhere yet (F294)."
+              }
             ]
           },
           "transport": {
@@ -43718,6 +43744,69 @@
           "validToInclusive"
         ],
         "type": "object"
+      },
+      "SourceEntityTarget": {
+        "description": "Where a collection entity writes (F294).",
+        "properties": {
+          "code": {
+            "description": "Its code; `null` - no right.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "description": "Identifier of the calculation or of the registry; `null` - the reader has no right to see it.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SourceEntityTargetKind",
+            "description": "External calculation or registry."
+          },
+          "methodologyCode": {
+            "description": "Code of this methodology.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "methodologyId": {
+            "description": "Methodology of the calculation.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "nameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "Name of the registry; `null` - a calculation, or no right."
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "code"
+        ],
+        "type": "object"
+      },
+      "SourceEntityTargetKind": {
+        "description": "What a collection entity writes to.",
+        "enum": [
+          "Calculation",
+          "Registry"
+        ]
       },
       "SourceEvent": {
         "description": "Подія джерела — нейтральне поняття ядра (V-16); у PI AF це Event Frame.",

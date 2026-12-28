@@ -1017,7 +1017,7 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                     Run = db.CollectionRuns
                         .Where(r => r.SourceEntityId == e.Id)
                         .OrderByDescending(r => r.Id)
-                        .Select(r => new { r.FinishedAt, r.Status, r.PointsRetrieved })
+                        .Select(r => new { r.FinishedAt, r.Status, r.PointsRetrieved, r.ErrorMessage })
                         .FirstOrDefault(),
                 })
                 .ToListAsync(ct)
@@ -1052,6 +1052,14 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 .ConfigureAwait(false))
             .ToDictionary(x => x.Id, x => x.At);
 
+        // F294: only schedules that really stand in the scheduler; the others promise no next read.
+        var cronById = await db.CollectionSchedules
+            .AsNoTracking()
+            .Where(s => ids.Contains(s.SourceEntityId) && s.IsEnabled && s.LastError == null)
+            .Select(s => new { s.SourceEntityId, s.CronExpression })
+            .ToDictionaryAsync(s => s.SourceEntityId, s => s.CronExpression, ct)
+            .ConfigureAwait(false);
+
         var transportById = transports.ToDictionary(s => s.Id, s => s.Transport.ToString());
         var codeById = transports.ToDictionary(s => s.Id, s => s.Code);
 
@@ -1063,7 +1071,16 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             // a second implementation of "what a hole is" would show one thing on the screen
             // and collect another. Merging in SQL does not change the gaps; GapFinder
             // merges the same way.
-            var gaps = Ecr.Application.Integration.GapFinder.Find([.. coverage[entity.Id]], gapWindowFrom, now);
+            var covered = coverage[entity.Id].ToList();
+            var gaps = covered.Count == 0 && !IsReadAsPoints(entity.Kind, entity.RegistryDefId)
+                ? []
+                : Ecr.Application.Integration.GapFinder.Find(covered, gapWindowFrom, now);
+
+            // ⛔ F294: from the last read to this moment there is always something not read, so every entity had a "gap" and the list
+            // could not show which one needs a person. While the next read of the schedule is not due, that time is no gap.
+            var first = gaps.Count == 0 || IsWaitingForSchedule(gaps[0], cronById.GetValueOrDefault(entity.Id), now)
+                ? (DateTime?)null
+                : gaps[0].From;
 
             return new SourceEntityStatus(
                 entity.Id,
@@ -1072,8 +1089,9 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 entity.EntityPath,
                 transportById.GetValueOrDefault(entity.DataSourceId, "—"),
                 entity.IsActive,
-                run is null ? null : new CollectionRunStatus(run.FinishedAt, run.Status, run.PointsRetrieved),
-                gaps.Count > 0 ? gaps[0].From : removalBlocked.TryGetValue(entity.Id, out var blockedAt) ? blockedAt : null,
+                run is null ? null : new CollectionRunStatus(
+                    run.FinishedAt, run.Status, run.PointsRetrieved, run.Status == "Succeeded" ? null : run.ErrorMessage),
+                first ?? (removalBlocked.TryGetValue(entity.Id, out var blockedAt) ? blockedAt : null),
                 entity.DataSourceId,
                 codeById[entity.DataSourceId],
                 entity.OnMissingInSource,
@@ -1083,8 +1101,74 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 entity.RegistryDefId,
                 entity.Kind,
                 entity.OwnerEntityId,
-                entity.KeyAttribute);
+                entity.KeyAttribute,
+                first == gapWindowFrom ? GapLookbackDays : null);
         });
+    }
+
+    /// <summary>
+    /// F294: a registry entity is read by the registry synchronisation, a view and an event template by the calculation or the event
+    /// synchronisation: none of them writes coverage, so its absence says nothing about them.
+    /// </summary>
+    private static bool IsReadAsPoints(SourceEntityKind kind, int? registryDefId)
+        => registryDefId is null
+           && kind is not (SourceEntityKind.TemplateView or SourceEntityKind.ElementTemplate
+               or SourceEntityKind.EventTemplate or SourceEntityKind.EventTemplateAttribute);
+
+    /// <summary>
+    /// F294: the gap is only the time since the last read, and the next read of the schedule is not due yet (with
+    /// <see cref="ScheduledReadGrace"/> for the read itself).
+    /// </summary>
+    private static bool IsWaitingForSchedule((DateTime From, DateTime To) gap, string? cron, DateTime now)
+    {
+        if (cron is null || gap.To != now || !Jobs.QuartzJobScheduler.IsValidCron(cron, out _))
+        {
+            return false;
+        }
+
+        // The end of a read is the moment it started, a little after or before the second of the schedule.
+        var next = new Quartz.CronExpression(cron) { TimeZone = TimeZoneInfo.Local }
+            .GetTimeAfter(new DateTimeOffset(DateTime.SpecifyKind(gap.From, DateTimeKind.Utc)).AddMinutes(1));
+
+        return next is { } due && due.UtcDateTime + ScheduledReadGrace > now;
+    }
+
+    /// <summary>How long a read may take before it counts as late: twice the limit of one run (15 min).</summary>
+    private static readonly TimeSpan ScheduledReadGrace = TimeSpan.FromMinutes(30);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<int, SourceEntityTarget>> ListSourceEntityTargetsAsync(CancellationToken ct)
+    {
+        var targets = (await db.SourceEntities
+                .AsNoTracking()
+                .Where(e => e.DeletedAt == null && e.RegistryDefId != null)
+                .Join(db.RegistryDefs, e => e.RegistryDefId, r => (int?)r.Id, (e, r) => new { e.Id, RegistryId = r.Id, r.Code, r.NameL10n })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToDictionary(
+                x => x.Id,
+                x => new SourceEntityTarget(SourceEntityTargetKind.Registry, x.RegistryId, x.Code, x.NameL10n));
+
+        var calculations = await (
+                from s in db.CalcSubjects.AsNoTracking()
+                where s.SourceEntityId != null && s.DeletedAt == null
+                join m in db.Methodologies.AsNoTracking() on s.MethodologyId equals (int?)m.Id into found
+                from m in found.DefaultIfEmpty()
+
+                // A shadow only repeats the numbers of another calculation, an inactive one takes nothing: they are named last.
+                orderby s.IsActive, s.ShadowOfId == null, s.Id descending
+                select new { SourceEntityId = s.SourceEntityId!.Value, s.Id, s.Code, s.MethodologyId, MethodologyCode = m == null ? null : m.Code })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        // The calculation goes first, as on the page of the entity; of several the last assignment is the one in use.
+        foreach (var x in calculations)
+        {
+            targets[x.SourceEntityId] = new SourceEntityTarget(
+                SourceEntityTargetKind.Calculation, x.Id, x.Code, null, x.MethodologyId, x.MethodologyCode);
+        }
+
+        return targets;
     }
 
     /// <inheritdoc />

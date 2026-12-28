@@ -147,12 +147,28 @@ public sealed class ListSourceEntitiesHandler(
     /// <param name="ct">Скасування.</param>
     public async Task<IReadOnlyList<SourceEntityStatus>> HandleAsync(CancellationToken ct)
     {
-        await PermissionCheck
+        var profile = await PermissionCheck
             .RequireAnyAsync(access, currentUser, [ViewPermission, Permission], ct)
             .ConfigureAwait(false);
 
-        return await sources.ListSourceEntitiesAsync(ct).ConfigureAwait(false);
+        var rows = await sources.ListSourceEntitiesAsync(ct).ConfigureAwait(false);
+        var targets = await sources.ListSourceEntityTargetsAsync(ct).ConfigureAwait(false);
+
+        return [.. rows.Select(row => row with { Target = targets.TryGetValue(row.Id, out var target) ? Visible(target, profile) : null })];
     }
+
+    /// <summary>
+    /// The names of calculations and registries need their own rights, as in their own lists; without them the answer says only that the
+    /// entity writes to one.
+    /// </summary>
+    private static SourceEntityTarget Visible(SourceEntityTarget target, AccessProfile profile)
+        => PermissionCheck.IsGranted(
+            profile,
+            target.Kind == SourceEntityTargetKind.Registry
+                ? Registries.GetRegistryTargetHandler.Permission
+                : Calculations.Subjects.CalcSubjectService.ViewPermission)
+            ? target
+            : new SourceEntityTarget(target.Kind, null, null);
 }
 
 /// <summary>

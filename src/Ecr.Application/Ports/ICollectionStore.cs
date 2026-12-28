@@ -2,6 +2,7 @@
 
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Ports;
 
@@ -274,6 +275,11 @@ public interface ICollectionStore
     /// </remarks>
     public Task<IReadOnlyList<SourceEntityStatus>> ListSourceEntitiesAsync(CancellationToken ct);
 
+    /// <summary>Where the collection entities write, by entity: an external calculation or a registry (F294).</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <remarks>Apart from the list: the health probe reads the list too and does not need the names. Two queries whatever the number.</remarks>
+    public Task<IReadOnlyDictionary<int, SourceEntityTarget>> ListSourceEntityTargetsAsync(CancellationToken ct);
+
     /// <summary>
     /// Collection entity of this kind with this code in a connection — active or disabled
     /// (unique index <c>UQ_SourceEntity</c> — <c>(DataSourceId, Kind, Code)</c>, without <c>IsActive</c>, D-597).
@@ -346,7 +352,10 @@ public interface ICollectionStore
 /// <param name="Transport">Транспорт джерела (ФВ-11.2).</param>
 /// <param name="IsActive">Чи ввімкнено збір.</param>
 /// <param name="LastRun">Останній прогін; <c>null</c> — не збирали жодного разу.</param>
-/// <param name="OldestGap">Початок найстарішої непокритої прогалини; <c>null</c> — покриття суцільне.</param>
+/// <param name="OldestGap">
+/// Початок найстарішої непокритої прогалини; <c>null</c> — покриття суцільне. ⚠ F294: the time since the last read is no gap while the next
+/// read of the schedule is not due yet, and an entity that is not read as points (registry, view, event template) has no gap.
+/// </param>
 /// <param name="DataSourceId">З'єднання, якому належить сутність.</param>
 /// <param name="DataSourceCode">Код цього з'єднання.</param>
 /// <param name="OnMissingInSource">Політика синку: зникнення елемента в джерелі (<c>D-212</c>).</param>
@@ -357,6 +366,11 @@ public interface ICollectionStore
 /// <param name="Kind">Вид сутності в джерелі (<c>D-597</c>).</param>
 /// <param name="OwnerEntityId">Сутність-власник; <c>null</c> — без власника.</param>
 /// <param name="KeyAttribute">Атрибут бізнес-ключа (PI-FLOW-C2, AC-8); <c>null</c> — зіставлення за <c>ID</c>.</param>
+/// <param name="GapOverDays">
+/// F294: the gap is older than the days looked back, so <paramref name="OldestGap"/> is only the edge of the look-back and not the day the
+/// reading stopped; <c>null</c> - the date is the real one.
+/// </param>
+/// <param name="Target">Where the entity writes; <c>null</c> - nowhere yet (F294).</param>
 /// <remarks>
 /// ⚠ The four sync policy fields are mandatory: <c>PUT …/registry/policy</c> is
 /// a full replacement, and the form must start from the CURRENT policy, not from the default
@@ -380,7 +394,34 @@ public sealed record SourceEntityStatus(
     int? RegistryDefId = null,
     SourceEntityKind Kind = SourceEntityKind.Element,
     int? OwnerEntityId = null,
-    string? KeyAttribute = null);
+    string? KeyAttribute = null,
+    int? GapOverDays = null,
+    SourceEntityTarget? Target = null);
+
+/// <summary>What a collection entity writes to.</summary>
+public enum SourceEntityTargetKind
+{
+    /// <summary>An external calculation (<c>calc.CalcSubject</c>).</summary>
+    Calculation = 1,
+
+    /// <summary>A registry (<c>reg.RegistryDef</c>).</summary>
+    Registry = 2,
+}
+
+/// <summary>Where a collection entity writes (F294).</summary>
+/// <param name="Kind">External calculation or registry.</param>
+/// <param name="Id">Identifier of the calculation or of the registry; <c>null</c> - the reader has no right to see it.</param>
+/// <param name="Code">Its code; <c>null</c> - no right.</param>
+/// <param name="NameL10n">Name of the registry; <c>null</c> - a calculation, or no right.</param>
+/// <param name="MethodologyId">Methodology of the calculation.</param>
+/// <param name="MethodologyCode">Code of this methodology.</param>
+public sealed record SourceEntityTarget(
+    SourceEntityTargetKind Kind,
+    int? Id,
+    string? Code,
+    LocalizedText? NameL10n = null,
+    int? MethodologyId = null,
+    string? MethodologyCode = null);
 
 /// <summary>Що джерело вже віддало за одним полем мапінгу (<c>BE-27</c>).</summary>
 /// <param name="Points">Скільки точок у <c>ext.RawDataPoint</c>.</param>
@@ -392,5 +433,9 @@ public sealed record CollectedFieldStats(int Points, DateTime? FirstAt, DateTime
 /// <param name="FinishedAt">Коли завершився; <c>null</c> — ще виконується.</param>
 /// <param name="Status">Статус: <c>Succeeded</c>, <c>Degraded</c>, <c>Failed</c>.</param>
 /// <param name="PointsRetrieved">Скільки точок отримано.</param>
-public sealed record CollectionRunStatus(DateTime? FinishedAt, string Status, int PointsRetrieved);
+/// <param name="ErrorMessage">
+/// F294: why the run did not succeed, as the run log keeps it (an envelope of a key and parameters); <c>null</c> - it did. The same right and
+/// the same text as in the details of the run.
+/// </param>
+public sealed record CollectionRunStatus(DateTime? FinishedAt, string Status, int PointsRetrieved, string? ErrorMessage = null);
 
