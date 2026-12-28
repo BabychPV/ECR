@@ -723,6 +723,8 @@ internal static class MaterializationTargets
         // матеріалізувати» вона й не потрібна.
         // ✎ D-603: «матеріалізований» — і мапінг-якір чинної прив'язки комірки (значення PI закритого періоду
         // зберігається, відповідь 11).
+        // The seek is named with the path: by its statistics the server may also take all points of the entity, or of the table, and
+        // look for the mapped ones among them.
         var hits = await db.Database
             .SqlQueryRaw<RawPointHit>("""
                 SELECT b.SourceEntityId, b.ProjectId, b.PeriodKey
@@ -734,7 +736,7 @@ internal static class MaterializationTargets
                            EndUtc datetime2(7) '$.t') AS b
                 WHERE EXISTS (SELECT 1
                               FROM ext.EntityFieldMap AS m
-                              JOIN ext.RawDataPoint AS r
+                              JOIN ext.RawDataPoint AS r WITH (FORCESEEK (UQ_RawDataPoint (SourceEntityId, SourcePath)))
                                 ON r.SourceEntityId = m.SourceEntityId
                                AND r.SourcePath = m.SourceField
                               WHERE m.SourceEntityId = b.SourceEntityId
