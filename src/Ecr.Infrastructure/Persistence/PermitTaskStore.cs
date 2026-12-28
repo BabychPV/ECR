@@ -150,7 +150,8 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                                  JOIN cfg.HeaderFieldDef AS gf ON gf.Id = g.HeaderFieldDefId AND gf.Code = hf.Code
                                 WHERE g.DocumentId = s.DocumentId AND g.ValidFrom > s.ValidFrom AND g.RegistryEntryId <> s.PermitId);
 
-            -- The cells of live rows that hold these permits, in the months that still need them.
+            -- The cells of live rows that hold these permits, in the months that still need them. The hint keeps the order as written, from the few
+            -- permits to their cells: left to itself the server began with all rows of the documents.
             DECLARE @cell TABLE (PermitId int NOT NULL, DocumentId bigint NOT NULL, ProjectId int NOT NULL, PeriodKey int NOT NULL, SheetCopyId bigint NULL,
                                  RowKey nvarchar(100) NOT NULL, ColumnDefId int NOT NULL, Mode tinyint NOT NULL);
             INSERT @cell (PermitId, DocumentId, ProjectId, PeriodKey, SheetCopyId, RowKey, ColumnDefId, Mode)
@@ -158,7 +159,7 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                    CASE WHEN k.Mode = 2 AND ti.PeriodKey <> per.FirstOfYear THEN 0 ELSE k.Mode END
               FROM @month AS m
              CROSS JOIN @due AS u
-              JOIN doc.CellValue AS cv ON cv.PeriodKey = m.PeriodKey AND cv.ValueRegistryEntryId = u.Id
+             INNER LOOP JOIN doc.CellValue AS cv ON cv.PeriodKey = m.PeriodKey AND cv.ValueRegistryEntryId = u.Id
               JOIN doc.TableRow AS r ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
               JOIN doc.TableInstance AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
               JOIN doc.Document AS d ON d.Id = ti.DocumentId
@@ -171,7 +172,8 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
              WHERE {NeededMonth} AND {ShownSheet};
 
             -- The other ids of these columns, at most one in each version: what the moves of the project renamed as the reports read it, and where no
-            -- rename of the project names the code, the same code in the versions of the template.
+            -- rename of the project names the code, the same code in the versions of the template. The function is silent while the database has no
+            -- permit change at all: then a code that a rename of the project names proves nothing, and nothing is taken away by it.
             DECLARE @linked TABLE (ProjectId int NOT NULL, SourceId int NOT NULL, Id int NOT NULL, PRIMARY KEY (ProjectId, SourceId, Id));
             INSERT @linked (ProjectId, SourceId, Id)
             SELECT x.ProjectId, x.ColumnDefId, x.ColumnDefId FROM @cell AS x
@@ -206,7 +208,9 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                           JOIN cfg.SheetDef AS s2 ON s2.TemplateVersionId = v2.Id AND s2.Code = s.Code
                           JOIN cfg.TableDef AS t2 ON t2.SheetDefId = s2.Id AND t2.Code = t.Code
                           JOIN cfg.ColumnDef AS c2 ON c2.TableDefId = t2.Id AND c2.Code = c.Code
-                         WHERE NOT EXISTS (SELECT 1 FROM @moved AS m WHERE m.ProjectId = l.ProjectId AND m.ColumnDefId IN (l.SourceId, c2.Id))) AS o
+                         WHERE NOT EXISTS (SELECT 1 FROM @moved AS m WHERE m.ProjectId = l.ProjectId AND m.ColumnDefId IN (l.SourceId, c2.Id))
+                           AND NOT EXISTS (SELECT 1 FROM cfg.ColumnRenameProject AS r
+                                            WHERE r.ProjectId = l.ProjectId AND (r.FromColumnDefId IN (l.SourceId, c2.Id) OR r.ToColumnDefId IN (l.SourceId, c2.Id)))) AS o
                  WHERE o.Id <> o.SourceId;
             END;
 

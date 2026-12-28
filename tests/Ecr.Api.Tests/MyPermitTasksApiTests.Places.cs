@@ -5,6 +5,7 @@ using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -158,6 +159,31 @@ public sealed partial class MyPermitTasksApiTests
         Assert.Equal(
             renamedByThisProject ? [("IN-THE-NEW-COLUMN", 5), ("IN-THE-OLD-COLUMN", 6)] : [("IN-THE-NEW-COLUMN", 5)],
             (await kit.TasksAsync(kit.Editor).ConfigureAwait(true)).Tasks);
+    }
+
+    /// <summary>
+    /// The rule of the reports is silent while the database has no permit change at all. A code that a rename of the project names then proves nothing,
+    /// and the permit is rather shown once too often than hidden.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F295")]
+    public async Task A_new_column_under_the_old_code_hides_nothing_without_any_permit_change()
+    {
+        var kit = await Kit.CreateAsync(sql).ConfigureAwait(true);
+        var before = await kit.UseInRowBeforeAsync(await kit.PermitAsync("IN-THE-OLD-COLUMN", 6).ConfigureAwait(true)).ConfigureAwait(true);
+        await kit.MoveCurrentMonthAsync(newColumnUnderOldCode: true).ConfigureAwait(true);
+        await kit.UseInNewColumnAsync(await kit.PermitAsync("NEXT", 400).ConfigureAwait(true), before).ConfigureAwait(true);
+
+        // The changes that other tests left come back with the end of the transaction.
+        await using var db = sql.CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync().ConfigureAwait(true);
+        await db.PermitSegments.ExecuteDeleteAsync().ConfigureAwait(true);
+        var places = await new PermitTaskStore(db).ListAsync(
+            [kit.Registry], [kit.Document.ProjectId], Today, Today.AddDays(30), false, CancellationToken.None).ConfigureAwait(true);
+        await transaction.RollbackAsync().ConfigureAwait(true);
+
+        Assert.Equal(["IN-THE-OLD-COLUMN"], places.Select(p => p.Number));
     }
 
     /// <summary>Only a project of months keeps a table once a year: every quarter has a permit of its own, and a closed one needs none.</summary>
