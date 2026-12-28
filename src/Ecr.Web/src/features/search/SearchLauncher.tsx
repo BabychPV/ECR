@@ -1,6 +1,7 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { Button, Text } from '@mantine/core';
 import { t } from '@/shared/i18n';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 import type { PaletteScreenGroup } from './commandItems';
 import { belongsToSomeoneElse, isPaletteHotkey } from './paletteHotkey';
 
@@ -15,9 +16,9 @@ import { belongsToSomeoneElse, isPaletteHotkey } from './paletteHotkey';
  */
 const loadPalette = () => import('./DataSearchPalette');
 
-const DataSearchPalette = lazy(async () => ({
+const DataSearchPalette = lazyPart(async () => ({
   default: (await loadPalette()).DataSearchPalette,
-}));
+}), DialogNotLoaded);
 
 /** Chunk warm-up on intent (hover/focus on the button); a failure is no reason to crash. */
 function prefetchPalette(): void {

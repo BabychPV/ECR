@@ -55,7 +55,7 @@ export function PanelNotLoaded({ onRetry }: { readonly onRetry: () => void }): J
 /** For a button, a chip or a number in a line: no higher than what it stands for. */
 export function InlineNotLoaded({ onRetry }: { readonly onRetry: () => void }): JSX.Element {
   return (
-    <Button size="compact-xs" variant="default" title={t('common.partNotLoaded')} onClick={onRetry} data-part-not-loaded="">
+    <Button size="xs" variant="default" title={t('common.partNotLoaded')} onClick={onRetry} data-part-not-loaded="">
       {t('common.partNotLoadedShort')}
     </Button>
   );

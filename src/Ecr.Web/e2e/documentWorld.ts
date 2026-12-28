@@ -66,6 +66,9 @@ export async function openDocument(page: Page, world: DocumentWorld, language: L
     if (/^\/tables\/[^/]+\/messages$/.test(own) && world.discussion === true) {
       return { canModerate: false, canWrite: true, hasMoreBefore: false, lastMessageId: 0, lastReadMessageId: 0, messages: [], revision: 0 };
     }
+    // The Info tab of the inspector: nothing is known of the chosen cell and its row.
+    if (/^\/tables\/[^/]+\/cell-source$/.test(own)) return { binding: null, emptyWindow: null, eventSources: [], periodFromUtc: null, periodKey: FirstMonth, periodToUtc: null, sources: [] };
+    if (own === '/calculation-row-status') return { countedBy: [], notCountedBy: [], status: null, statusLabel: '' };
     // The months of a document of a year say it themselves (`monthColumns`).
     if (own === '/approver-edit') return { canApproverEdit: !world.year && world.submittedBy !== undefined };
     if (own === '/discussions/summary' && world.discussion === true) return { canWrite: true, items: [] };
