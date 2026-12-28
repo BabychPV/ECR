@@ -12,14 +12,14 @@ import { AllPane, OrphanPane } from '@/features/integration/sourcesPage/AllPane'
 import { navConnections, needsAttention, type ReadListContext } from '@/features/integration/sourcesPage/model';
 import { forgetPane } from '@/features/integration/sourcesPage/parts';
 import { connectionOf } from '@/features/integration/sourcesPage/place';
-import { LoadingRows } from '@/features/integration/sourcesPage/ReadsState';
+import { answered, LoadingRows, type ReadsQuery } from '@/features/integration/sourcesPage/ReadsState';
 import { SourcesNav } from '@/features/integration/sourcesPage/SourcesNav';
 import { useCollect } from '@/features/integration/sourcesPage/useCollect';
 import { dataSourceName } from '@/features/integration/dataSourceName';
 import { collectionSchedulesKey } from '@/features/integration/useCollectionSchedules';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { lazyPart, PanelNotLoaded } from '@/shared/ui/lazyPart';
 import { preloadPart } from '@/shared/ui/partFailures';
 import { useUrlParamsSetter } from '@/shared/ui/useUrlState';
@@ -64,7 +64,7 @@ export function SourcesPage(): JSX.Element {
   const canSchedule = can(session.data, 'Integration.EditSchedule');
 
   const connections = useQuery({ queryKey: DataSourcesQueryKey, queryFn: listDataSources });
-  const reads = useQuery({
+  const readsQuery = useQuery({
     queryKey: SourceEntitiesQueryKey,
     queryFn: () => apiFetch<SourceEntityStatus[]>('/api/v1/sources'),
   });
@@ -75,19 +75,27 @@ export function SourcesPage(): JSX.Element {
     refetchOnWindowFocus: false,
   });
 
-  const listed = connections.data !== undefined;
+  // F322: a refusal takes the answer away from the whole page, a failure that may pass leaves it.
+  const known = answered(connections);
+  const scheduled = answered(schedules);
+  const { error, isPending, dataUpdatedAt, refetch } = readsQuery;
+  const reads: ReadsQuery = { data: answered(readsQuery), error, isPending, dataUpdatedAt, refetch };
+  const connectionsRead = keptRead(connections);
+  const schedulesRead = keptRead(schedules);
+
+  const listed = known !== undefined;
   useEffect(() => {
     if (listed) preloadPart(loadDataSourcePage);
   }, [listed]);
 
   const context = useMemo<ReadListContext>(
     () => ({
-      connectionNames: new Map((connections.data ?? []).map((source) => [source.id, dataSourceName(source)])),
-      schedules: new Map((schedules.data ?? []).map((schedule) => [schedule.sourceEntityId, schedule])),
+      connectionNames: new Map((known ?? []).map((source) => [source.id, dataSourceName(source)])),
+      schedules: new Map((scheduled ?? []).map((schedule) => [schedule.sourceEntityId, schedule])),
     }),
-    [connections.data, schedules.data],
+    [known, scheduled],
   );
-  const nav = useMemo(() => navConnections(connections.data ?? [], reads.data ?? []), [connections.data, reads.data]);
+  const nav = useMemo(() => navConnections(known ?? [], reads.data ?? []), [known, reads.data]);
   const attention = useMemo(() => (reads.data ?? []).filter(needsAttention).length, [reads.data]);
 
   const trash = params.get('view') === 'trash' && canView;
@@ -95,7 +103,9 @@ export function SourcesPage(): JSX.Element {
   const item = Number.isInteger(itemId) ? reads.data?.find((entity) => entity.id === itemId) : undefined;
   const wanted = Number.isInteger(itemId) ? (item?.dataSourceCode ?? null) : connectionOf(params);
   const chosen = nav.find((entry) => entry.code === wanted);
-  const nothing = connections.data?.length === 0 && (reads.data?.length ?? 0) === 0 && !reads.isPending;
+  const orphan =
+    chosen === undefined || chosen.source !== null ? undefined : reads.data?.find((entity) => entity.dataSourceCode === chosen.code);
+  const nothing = known?.length === 0 && (reads.data?.length ?? 0) === 0 && !reads.isPending;
   const newConnection = (): void => setCreating(true);
 
   const pane = (): JSX.Element => {
@@ -139,7 +149,6 @@ export function SourcesPage(): JSX.Element {
         />
       );
     }
-    const orphan = chosen === undefined ? undefined : reads.data?.find((entity) => entity.dataSourceCode === chosen.code);
     if (orphan !== undefined) {
       return (
         <OrphanPane
@@ -170,7 +179,7 @@ export function SourcesPage(): JSX.Element {
     return (
       <AllPane
         reads={reads}
-        connections={connections.data ?? []}
+        connections={known ?? []}
         context={context}
         simulated={canView && simulated}
         canSchedule={canSchedule}
@@ -198,8 +207,10 @@ export function SourcesPage(): JSX.Element {
         onNew={canManage && !nothing ? newConnection : null}
       />
       <div className="ecr-src-pane" data-sources-pane="">
-        {connections.isError && <ErrorAlert error={connections.error} onRetry={() => void connections.refetch()} />}
-        {schedules.isError && <ErrorAlert error={schedules.error} onRetry={() => void schedules.refetch()} />}
+        {connectionsRead.lost ?? connectionsRead.notice}
+        {schedulesRead.lost ?? schedulesRead.notice}
+        {/* The other panes say it above their list (`ReadsState`). */}
+        {(item !== undefined || orphan !== undefined) && !trash && keptRead(reads).notice}
         {Number.isInteger(itemId) && reads.data !== undefined && item === undefined && (
           <p className="ecr-src-muted" role="status" data-item-not-found="">
             {t('sources.page.itemNotFound')}

@@ -11,7 +11,8 @@ import { DataSourcesQueryKey } from './dataSourcesKey';
 import { SourceEntitiesQueryKey } from './sourceEntityApi';
 import { listOf } from './sourceImpactNames';
 import { PaneHeading, Notice } from './sourcesPage/parts';
-import { LoadingRows } from './sourcesPage/ReadsState';
+import { keptRead } from '@/shared/ui/keptRead';
+import { answered, LoadingRows } from './sourcesPage/ReadsState';
 import {
   listSourceDeletions,
   restoreSourceObject,
@@ -47,16 +48,18 @@ export function DeletedSourcesPanel({ readOnly }: {
   });
   const restoreLoading = usePendingLoading(restore.isPending);
 
-  const rows = (deletions.data ?? []).filter((row) => row.state !== 'Restored');
+  const { lost, notice } = keptRead(deletions);
+  const read = answered(deletions);
+  const rows = (read ?? []).filter((row) => row.state !== 'Restored');
   return (
     <section data-deleted-sources="">
       <PaneHeading>{t('sources.page.trash')}</PaneHeading>
       <span className="ecr-src-muted">{t('sources.page.trashHint')}</span>
       {readOnly && <Notice data-sources-simulation-read-only="">{t('deny.SimulationReadOnly')}</Notice>}
-      {deletions.isError && <ErrorAlert error={deletions.error} onRetry={() => void deletions.refetch()} />}
+      {lost ?? notice}
       {restore.error !== null && <ErrorAlert error={restore.error} />}
       {deletions.isPending && <LoadingRows />}
-      {deletions.data !== undefined && rows.length === 0 && (
+      {read !== undefined && rows.length === 0 && (
         <p className="ecr-src-muted" data-deleted-sources-empty="">
           {t('sources.trash.empty')}
         </p>
