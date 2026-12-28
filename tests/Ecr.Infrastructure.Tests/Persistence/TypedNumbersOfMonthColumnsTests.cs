@@ -20,8 +20,14 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
 {
     private static readonly DateTime At = new(2026, 11, 3, 0, 0, 0, DateTimeKind.Utc);
 
-    /// <summary>Twelve calls for one month each read about as much as one call for the year, and mark the same numbers.</summary>
-    /// <remarks>Mutation: read the journal of the whole year for a month column.</remarks>
+    /// <summary>
+    /// Twelve calls for one month each read about as much as one call for the year, and mark the same numbers. The marks other documents have in
+    /// these months cost neither of them anything: a mark is looked for by its cell, not among all marks of the month.
+    /// </summary>
+    /// <remarks>
+    /// Mutations: read the journal of the whole year for a month column; look for a mark without naming the key. The fifth above the first price is for an
+    /// index that got one more level.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -72,6 +78,31 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
 
         Assert.Equal((12 * rows, 12 * rows), (year.Marks, months.Marks));
         Assert.True(months.Pages < 2 * year.Pages, $"the year at once: {year.Pages} pages, month by month: {months.Pages}");
+
+        // Marks refer to no row, so those of others need no document; the shared database is left as it was.
+        const int others = 5_000;
+        const string reason = "Marks of others";
+        try
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO doc.CellFormulaOverride
+                    (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt, SourceKind, BindingId)
+                SELECT 202600 + m.N, -n.N, {doc.MonthColumnDefIds[0]}, -1, {reason}, {user}, {At}, 0, NULL
+                  FROM (SELECT TOP ({others}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS bigint) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+                 CROSS JOIN (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS m (N)
+                """);
+            var yearBeside = await PriceAsync([(202601, 202612)]);
+            var monthsBeside = await PriceAsync([.. Enumerable.Range(202601, 12).Select(m => (m, m))]);
+
+            Assert.Equal((year.Marks, months.Marks), (yearBeside.Marks, monthsBeside.Marks));
+            Assert.True(
+                yearBeside.Pages <= year.Pages * 1.2 && monthsBeside.Pages <= months.Pages * 1.2,
+                $"beside {others} marks of others in each month: the year {year.Pages} -> {yearBeside.Pages} pages, month by month {months.Pages} -> {monthsBeside.Pages}");
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlAsync($"DELETE FROM doc.CellFormulaOverride WHERE TableRowId < 0 AND Reason = {reason}");
+        }
 
         async Task<(int Marks, long Pages)> PriceAsync((int From, int To)[] ranges)
         {
