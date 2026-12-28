@@ -15,7 +15,7 @@ import { setLanguage } from '@/shared/i18n';
  * (без клієнтського коду) падає на самому імпорті
  * (`Cannot find module '@/features/integration/CollectionRunsPanel'`), тобто
  * ще ДО першого твердження — той самий клас доказу, що в
- * `DataSourcesTable.test.tsx` («не було жодного рядка з'єднання»).
+ * `SourcesNav.test.tsx` («не було жодного рядка з'єднання»).
  */
 
 const Run = {
@@ -129,7 +129,7 @@ describe('CollectionRunsPanel: рядок журналу', () => {
     await screen.findByText('Flow meter #1');
 
     const row = document.querySelector<HTMLElement>('tr[data-row-key="502"]');
-    expect(within(row as HTMLElement).getByText('9')).toBeTruthy();
+    expect(within(row as HTMLElement).getByText('⟦sources.page.user (id=9)⟧')).toBeTruthy();
     expect(within(row as HTMLElement).queryByText('⟦collectionRuns.system⟧')).toBeNull();
 
     // ⛔ Те саме передзавантаження шухляди, що й у тесті вище: дочекатися його `import()`.

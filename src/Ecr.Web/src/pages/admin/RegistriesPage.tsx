@@ -195,7 +195,7 @@ function RegistryOverview(): JSX.Element {
 
   // ⛔ L9-18: under "through the user's eyes" simulation the server rejects EVERY non-GET (`ECR-SIM-0403`), and `can()` sees
   // the TARGET's permissions - without this condition the create/edit buttons stayed active and every action failed with `403`
-  // (same as `SheetActions`, `RegistryDataPage`, `DataSourcesTable`). Reading (`usage`, export) remains.
+  // (same as `SheetActions`, `RegistryDataPage`, `SourcesPage`). Reading (`usage`, export) remains.
   const simulation = session.data?.isSimulation === true;
   const canEditData = can(session.data, 'Registry.EditData') && !simulation;
   const canEditDefinition = can(session.data, 'Registry.EditDefinition') && !simulation;

@@ -1,23 +1,27 @@
 import type { JSX } from 'react';
-import { Button, Group, Stack, Text, Title } from '@mantine/core';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { Button, Select, Text } from '@mantine/core';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   CoverageEventStatuses,
   coverageEventsQueryKey,
   listCoverageEvents,
+  type CoverageEventFilters,
   type CoverageEventStatus,
   type CoverageEventView,
 } from './collectionRunsApi';
 import { collectionRunErrorText } from './collectionRunMessage';
+import { listDataSources } from './dataSourceApi';
+import { dataSourceName } from './dataSourceName';
+import { DataSourcesQueryKey } from './dataSourcesKey';
+import { Everything, type ReadScope } from './sourcesPage/scope';
 import { DataTable } from '@/shared/ui/DataTable';
-import { FilterBar, type FilterOption } from '@/shared/ui/FilterBar';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 
 /**
- * Coverage log events (FR-5.23, ІНТ-3.3, `D-118`) — a section of `/admin/sources`.
+ * "Not applied" (coverage log events, FR-5.23, ІНТ-3.3, `D-118`) — a tab of `/admin/sources` for everything, a connection and an item (F294).
  *
  * ⛔ This is what collection COLLECTED but did NOT put into the cells: the period is closed, a manual
  * value is stored, too many points per field, the row was changed during the write,
@@ -36,12 +40,19 @@ import { t } from '@/shared/i18n';
  */
 const StatusParam = 'coverageStatus';
 
-export function CoverageEventsPanel(): JSX.Element {
-  const [status] = useUrlState(StatusParam);
+export function CoverageEventsPanel({ scope = Everything }: { readonly scope?: ReadScope }): JSX.Element {
+  const [status, setStatus] = useUrlState(StatusParam);
+  const filters: CoverageEventFilters = {
+    status,
+    dataSource: scope.entityId === null ? (scope.connection?.id ?? null) : null,
+    entity: scope.entityId,
+  };
+  const sources = useQuery({ queryKey: DataSourcesQueryKey, queryFn: listDataSources });
+  const connectionNames = new Map((sources.data ?? []).map((source) => [source.code, dataSourceName(source)]));
 
   const events = useInfiniteQuery({
-    queryKey: coverageEventsQueryKey(status),
-    queryFn: ({ pageParam }: { pageParam: string | null }) => listCoverageEvents(status, pageParam),
+    queryKey: coverageEventsQueryKey(filters),
+    queryFn: ({ pageParam }: { pageParam: string | null }) => listCoverageEvents(filters, pageParam),
     initialPageParam: null as string | null,
     // ⚠ `last?.` — for the same reason as in `CollectionRunsPanel`: other tests of the
     // page answer `null` to addresses outside their interest.
@@ -50,38 +61,50 @@ export function CoverageEventsPanel(): JSX.Element {
 
   const rows: readonly CoverageEventView[] = (events.data?.pages ?? []).flatMap((page) => page?.items ?? []);
 
-  const statusOptions: readonly FilterOption[] = CoverageEventStatuses.map((value) => ({
+  const statusOptions = CoverageEventStatuses.map((value) => ({
     value,
     label: statusFilterLabel(value),
   }));
 
   return (
-    <Stack gap="sm" data-coverage-events-panel="">
-      <Title order={2} size="h4">
-        {t('coverageEvents.title')}
-      </Title>
-      <Text size="sm" c="dimmed">
+    <div data-coverage-events-panel="">
+      <Text size="sm" c="dimmed" maw="90ch" mb="xs">
         {t('coverageEvents.hint')}
       </Text>
 
-      <FilterBar filters={[{ id: StatusParam, label: t('coverageEvents.filterStatus'), options: statusOptions }]} />
+      <div className="ecr-src-filters">
+        <Select
+          size="xs"
+          miw={300}
+          aria-label={t('coverageEvents.filterStatus')}
+          placeholder={t('sources.page.allReasons')}
+          data={statusOptions}
+          value={status}
+          onChange={setStatus}
+          clearable
+          clearButtonProps={{ 'aria-label': t('filters.clear') }}
+          data-reason-filter=""
+        />
+      </div>
 
       <DataTable<CoverageEventView>
         columns={[
-          {
-            key: 'entity',
-            label: t('coverageEvents.entity'),
-            minWidth: 200,
-            sortValue: (row) => row.sourceEntityName ?? row.sourceEntityCode,
-            render: (row) => (
-              <Stack gap="xs">
-                <Text size="sm">{row.sourceEntityName ?? row.sourceEntityCode}</Text>
-                <Text size="xs" c="dimmed" ff="monospace">
-                  {row.dataSourceCode}
-                </Text>
-              </Stack>
-            ),
-          },
+          ...(scope.entityId !== null
+            ? []
+            : [
+                {
+                  key: 'entity',
+                  label: t('sources.page.whatWasRead'),
+                  minWidth: 180,
+                  sortValue: (row: CoverageEventView) => row.sourceEntityName ?? row.sourceEntityCode,
+                  render: (row: CoverageEventView) => (
+                    <>
+                      <span className="ecr-src-wrap">{row.sourceEntityName ?? row.sourceEntityCode}</span>
+                      <span className="ecr-src-two">{connectionNames.get(row.dataSourceCode) ?? row.dataSourceCode}</span>
+                    </>
+                  ),
+                },
+              ]),
           {
             key: 'periodKey',
             label: t('coverageEvents.period'),
@@ -120,10 +143,15 @@ export function CoverageEventsPanel(): JSX.Element {
         onRetry={() => void events.refetch()}
         emptyTitle={t('coverageEvents.empty')}
         emptyHint={t('coverageEvents.emptyHint')}
+        filtered={status !== null}
+        noMatchTitle={t('sources.page.nothingMatches')}
+        noMatchHint={t('sources.page.nothingMatchesHint')}
+        clearFiltersLabel={t('sources.page.clearFilters')}
+        onClearFilters={() => setStatus(null)}
       />
 
       {events.hasNextPage && (
-        <Group justify="center">
+        <div className="ecr-src-more">
           <Button
             variant="default"
             loading={events.isFetchingNextPage}
@@ -132,9 +160,9 @@ export function CoverageEventsPanel(): JSX.Element {
           >
             {t('coverageEvents.more')}
           </Button>
-        </Group>
+        </div>
       )}
-    </Stack>
+    </div>
   );
 }
 

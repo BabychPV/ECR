@@ -122,6 +122,14 @@ describe('PiDataPage', () => {
     expect(requested.some((url) => url.startsWith('/api/v1/collection-runs/coverage-events?entity=3'))).toBe(true);
   });
 
+  // F294: `?entity=` alone opens the item page without the list of its reads; the link says "runs" and must lead to them.
+  it('the link to the runs opens the read history of this entity', async () => {
+    show('/admin/pi-data?entity=3');
+
+    const link = await screen.findByRole('link', { name: '⟦piData.runsLink⟧' });
+    expect(link.getAttribute('href')).toBe('/admin/sources?entity=3&tab=runs');
+  });
+
   it('тег і пресет з адреси йдуть у запит; рік — межі року UTC', async () => {
     show('/admin/pi-data?entity=3&tag=Stack01%7CNOx&range=lastYear');
 

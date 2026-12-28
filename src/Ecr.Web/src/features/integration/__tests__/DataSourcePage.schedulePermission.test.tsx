@@ -158,7 +158,7 @@ describe("Сторінка з'єднання: вкладка Schedule і Integra
     const drawer = await readyDrawer();
 
     // Інші вкладки на місці — отже, шухляда повністю намальована, а відсутність саме «Schedule» правдива.
-    await within(drawer).findByRole('tab', { name: /sources\.tabEntities/ });
+    await within(drawer).findByRole('tab', { name: /sources\.page\.whatIsRead/ });
     expect(within(drawer).queryByRole('tab', { name: /sources\.tabSchedule/ })).toBeNull();
     expect(drawer.querySelector('[data-schedule-tab]')).toBeNull();
     expect(scheduleRequests).toEqual([]);
@@ -193,7 +193,7 @@ describe("Сторінка з'єднання: вкладка Schedule і Integra
     const drawer = await readyDrawer();
 
     await within(drawer).findByRole('tab', { name: /sources\.tabSchedule/ });
-    expect(within(drawer).queryByRole('tab', { name: /sources\.tabEntities/ })).toBeNull();
+    expect(within(drawer).queryByRole('tab', { name: /sources\.page\.whatIsRead/ })).toBeNull();
     expect(within(drawer).queryByRole('tab', { name: /sourceEvents\.tab/ })).toBeNull();
   });
 

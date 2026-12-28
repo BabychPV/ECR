@@ -776,7 +776,9 @@ describe("З'єднання: видалення (integ-source-delete-cascade —
 
   async function confirmDeletion(): Promise<HTMLElement> {
     const drawer = await findConnectionPage();
-    fireEvent.click(await within(drawer).findByRole('button', { name: /sources\.deleteConnection/ }));
+    // F294: видалення — у меню «More actions» сторінки з'єднання.
+    fireEvent.click(await within(drawer).findByRole('button', { name: /sources\.page\.moreActions/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /sources\.deleteConnection/ }));
 
     const dialog = await waitFor(() => {
       const node = document.querySelector<HTMLElement>('[data-source-delete-dialog="DataSource"]');
@@ -828,7 +830,9 @@ describe("З'єднання: видалення (integ-source-delete-cascade —
     show('/admin/sources?panel=PI-MAIN');
 
     const drawer = await findConnectionPage();
-    fireEvent.click(await within(drawer).findByRole('button', { name: /sources\.deleteConnection/ }));
+    // F294: видалення — у меню «More actions» сторінки з'єднання.
+    fireEvent.click(await within(drawer).findByRole('button', { name: /sources\.page\.moreActions/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /sources\.deleteConnection/ }));
 
     const dialog = await waitFor(() => {
       const node = document.querySelector<HTMLElement>('[data-source-delete-dialog="DataSource"]');

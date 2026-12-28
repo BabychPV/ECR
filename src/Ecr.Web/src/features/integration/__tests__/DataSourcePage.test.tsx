@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fireEvent, render, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -107,7 +107,7 @@ describe("DataSourcePage: вкладка Connection", () => {
     expect(within(drawer).getAllByText('https://pi.example.invalid/piwebapi').length).toBeGreaterThan(0);
     expect(within(drawer).getByText('ProdAF')).toBeTruthy();
     // Транспорт — і в шапці сторінки, і в парах вкладки.
-    expect(within(drawer).getAllByText('PiWebApi').length).toBeGreaterThan(0);
+    expect(within(drawer).getAllByText('PI Web API').length).toBeGreaterThan(0);
 
     // ⛔ `secondaryEndpoint: null` — пари немає зовсім, а не прочерк.
     expect(labelsIn(drawer).some((label) => label.includes('sources.secondaryEndpoint'))).toBe(false);
@@ -219,7 +219,9 @@ describe("DataSourcePage: видалення з'єднання — діалог 
 
   async function openDialog(): Promise<HTMLElement> {
     const page = await findPage();
-    const button = await within(page).findByRole<HTMLButtonElement>('button', { name: /sources\.deleteConnection/ });
+    // F294: видалення — у меню «More actions» сторінки з'єднання.
+    fireEvent.click(await within(page).findByRole('button', { name: /sources\.page\.moreActions/ }));
+    const button = await screen.findByRole<HTMLButtonElement>('menuitem', { name: /sources\.deleteConnection/ });
 
     // ⛔ Раніше кнопку вимикали, щойно є сутності/розклади; тепер усе, що зачепить, показує діалог.
     expect(button.disabled).toBe(false);

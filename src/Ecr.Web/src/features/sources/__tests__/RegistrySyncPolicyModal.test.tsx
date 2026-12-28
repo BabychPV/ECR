@@ -7,8 +7,8 @@ import { SourcesPage } from '@/pages/admin/SourcesPage';
 import { findConnectionPage } from '@/features/integration/__tests__/connectionPage';
 
 /**
- * Reference sync policy from AF (`D-212` PR-8): a button in the Entities tab
- * of the connection drawer → form → `PUT /api/v1/sources/{id}/registry/policy`.
+ * Reference sync policy from AF (`D-212` PR-8): a button in the
+ * setup columns of the connection's items → form → `PUT /api/v1/sources/{id}/registry/policy`.
  *
  * ⛔ Requests are caught at the `fetch` level with method and body: the proof is that
  * exactly the chosen policy went to the server, not that the form showed something.
@@ -176,7 +176,13 @@ function show(): void {
 
 async function openEntitiesTab(): Promise<HTMLElement> {
   const drawer = await findConnectionPage();
-  fireEvent.click(await within(drawer).findByRole('tab', { name: /sources\.tabEntities/ }));
+  fireEvent.click(
+    await waitFor(() => {
+      const setup = drawer.querySelector<HTMLElement>('[data-columns="setup"]');
+      expect(setup).not.toBeNull();
+      return setup as HTMLElement;
+    }),
+  );
   await waitFor(() => expect(drawer.querySelector('[data-entity-row="STACK-1"]')).not.toBeNull());
 
   return drawer;

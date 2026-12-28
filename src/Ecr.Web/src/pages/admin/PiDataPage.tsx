@@ -212,7 +212,7 @@ export function PiDataPage(): JSX.Element {
                   title={t('piData.eventsTitle')}
                   hint={t('piData.eventsHint')}
                   extra={
-                    <Anchor component={Link} to={`/admin/sources?entity=${String(loaded.sourceEntityId)}`} size="sm">
+                    <Anchor component={Link} to={`/admin/sources?entity=${String(loaded.sourceEntityId)}&tab=runs`} size="sm">
                       {t('piData.runsLink')}
                     </Anchor>
                   }
