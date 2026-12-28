@@ -43,6 +43,13 @@ BEGIN
         WHERE (@issueProjects IS NULL OR d.ProjectId IN (SELECT CAST(j.value AS int) FROM OPENJSON(@issueProjects) j))
           AND NOT EXISTS (SELECT 1 FROM @docs x WHERE x.d = d.Id);
 
+    -- Nothing is asked: no statement below gets a plan made for no document, which would be kept for the next thousand.
+    IF NOT EXISTS (SELECT 1 FROM @docs)
+    BEGIN
+        SELECT CAST(0 AS bigint) AS DocumentId, 0 AS Errors, 0 AS Warnings, CAST(0 AS bit) AS AtLeast, CAST(0 AS bit) AS HasLateRows WHERE 1 = 0;
+        RETURN;
+    END;
+
     -- The latest check of each document and month.
     DECLARE @checks TABLE (d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, found int NOT NULL, PRIMARY KEY (d, p));
     INSERT INTO @checks (d, p, id, found)
@@ -114,8 +121,9 @@ BEGIN
     DECLARE @findings TABLE (
         d bigint NOT NULL, p int NOT NULL, t int NOT NULL, r nvarchar(100) COLLATE DATABASE_DEFAULT NULL,
         isError int NOT NULL, isInput int NOT NULL, isEmpty int NOT NULL, isShared int NOT NULL,
-        n int NOT NULL);   -- how many issues the finding stands for
-    IF EXISTS (SELECT 1 FROM @saved s JOIN @checks c ON c.id = s.id WHERE s.counts IS NULL AND c.found > 0)
+        n int NOT NULL,   -- how many issues the finding stands for
+        INDEX ix CLUSTERED (d, p, t, r));   -- a kept plan may be one made for no document: each look-up has to be a seek
+    IF EXISTS (SELECT 1 FROM @saved s JOIN @checks c ON c.d = s.d AND c.p = s.p WHERE s.counts IS NULL AND c.found > 0)
     BEGIN
         INSERT INTO @findings (d, p, t, r, isError, isInput, isEmpty, isShared, n)
         SELECT q.d, q.p, m.TableDefId, m.RowKey, CASE WHEN m.Severity = 2 THEN 1 ELSE 0 END,
@@ -325,7 +333,7 @@ BEGIN
     DECLARE @errors TABLE (
         d bigint NOT NULL, p int NOT NULL, copy bigint NOT NULL, t int NOT NULL, r nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL,
         c int NOT NULL, isRoot bit NOT NULL, isMark bit NOT NULL,
-        sp int NULL, st int NULL, sr nvarchar(100) COLLATE DATABASE_DEFAULT NULL, sc int NULL, INDEX ix (d, p, t));
+        sp int NULL, st int NULL, sr nvarchar(100) COLLATE DATABASE_DEFAULT NULL, sc int NULL, INDEX ix (d, p, t, r));
     INSERT INTO @errors (d, p, copy, t, r, c, isRoot, isMark, sp, st, sr, sc)
     SELECT e.DocumentId, e.PeriodKey, ISNULL(e.SheetCopyId, 0), e.TableDefId, e.RowKey, e.ColumnDefId,
            CASE WHEN e.Kind = N'Error' THEN 1 ELSE 0 END,

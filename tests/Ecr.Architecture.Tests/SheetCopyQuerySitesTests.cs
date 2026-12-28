@@ -27,6 +27,9 @@ namespace Ecr.Architecture.Tests;
 [Trait("Category", "LaneGuard")]
 public sealed partial class SheetCopyQuerySitesTests
 {
+    /// <summary>A query of a page that is a stored procedure: read as the files of the program are.</summary>
+    private const string IssueCountsScript = "src/Ecr.Infrastructure/Persistence/Sql/18-document-issue-counts.sql";
+
     /// <summary>Переглянуті місця: що файл робить із копією.</summary>
     private static readonly Dictionary<string, string> Reviewed = new(StringComparer.Ordinal)
     {
@@ -307,6 +310,9 @@ public sealed partial class SheetCopyQuerySitesTests
             "кампанія по документах (campaign-attention): стан СВОГО рядка складу (a.SheetCopyId = s.Id або обидва NULL), копія — окремий аркуш у лічильниках; хто діє — стани без копій не відрізняються (подавач/відхилений будь-якого рядка)",
         ["src/Ecr.Infrastructure/Persistence/ArchiveReadinessStore.cs"] =
             "готовність року (project-window §10.1): стан СВОГО рядка складу (a.SheetCopyId = s.Id або обидва NULL), копія — окремий рядок з номером",
+        [IssueCountsScript] =
+            "Issues of the document list: findings of a check are about originals, so their sheet state is the original's "
+            + "(SheetCopyId IS NULL); a calculation problem takes the state of its own copy.",
         ["src/Ecr.Infrastructure/Persistence/DocumentListSummaryStore.cs"] =
             "смуга переліку: копія — окремий аркуш складу зі своїм станом",
 
@@ -402,6 +408,10 @@ public sealed partial class SheetCopyQuerySitesTests
                         && QueriesCopyTables(f.Text))
             .Select(f => f.Path)
             .ToHashSet(StringComparer.Ordinal);
+        if (QueriesCopyTables(File.ReadAllText(Path.Combine(SourceTree.Root, IssueCountsScript))))
+        {
+            querying.Add(IssueCountsScript);
+        }
 
         var known = Reviewed.Keys.Concat(PendingReviewCommits5To7.Keys).Concat(PendingReviewCommit8.Keys).ToList();
 

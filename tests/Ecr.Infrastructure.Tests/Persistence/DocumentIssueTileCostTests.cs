@@ -11,6 +11,7 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 using Xunit.Abstractions;
@@ -33,7 +34,7 @@ public sealed class DocumentIssueTileCostTests(ITestOutputHelper output)
     private const int First = 203001;
     private const int PagesOfOne = 200;
 
-    /// <summary>One document by the plan made for a thousand: 630 pages more than none.</summary>
+    /// <summary>One document by the plan made for a thousand: about 700 pages.</summary>
     private const int PagesOfOneByTheSharedPlan = 1_000;
 
     /// <summary>
@@ -134,16 +135,23 @@ public sealed class DocumentIssueTileCostTests(ITestOutputHelper output)
             output.WriteLine(string.Join('\n', groups.Append(none).Append(one).Select(g => g.ToString())));
             Assert.True(Array.TrueForAll(groups, g => g.Pages <= g.Documents * PagesOfOne), string.Join('\n', groups.Select(g => g.ToString())));
 
-            Assert.True(one.Found == 1 && one.Pages - none.Pages <= PagesOfOneByTheSharedPlan, $"{one}\n{none}");
+            if (one.Found != 1 || one.Pages > PagesOfOneByTheSharedPlan)
+            {
+                Assert.Fail($"{one}\n{none}\n{await ReadsAsync(own, ids[^2])}");
+            }
 
             // The plan is kept with the procedure, whoever asked first: made for no document or for one, it serves a thousand, and back.
             foreach (var first in new[] { ("none", new List<long> { long.MaxValue }), ("one", [ids[^2]]) })
             {
                 await db.Database.ExecuteSqlRawAsync($"EXEC sys.sp_recompile N'{DocumentIssueCounts.Procedure}'");
                 _ = await MeasureAsync(own, first.Item2, first.Item1);
+                var quarter = await MeasureAsync(own, ids[..(Documents / 4)], $"a quarter by the plan made for {first.Item1}");
                 var many = await MeasureAsync(own, ids, $"all by the plan made for {first.Item1}");
-                output.WriteLine(many.ToString());
+                output.WriteLine($"{quarter}\n{many}");
                 Assert.True(many.Found == 750 && many.Pages <= many.Documents * PagesOfOneByAPlanForFew, many.ToString());
+
+                // Twice the pages, but no more of them for a document when there are four times as many documents.
+                Assert.True(many.Pages <= quarter.Pages * 4 * 1.1, $"{quarter}\n{many}");
             }
 
             // A thousand together cost no more than their four kinds apart: nothing is read for each pair of documents.
@@ -201,6 +209,28 @@ public sealed class DocumentIssueTileCostTests(ITestOutputHelper output)
         return new Group(
             name, ids.Count, JsonSerializer.Deserialize<List<long>>(json)!.Count, after.Pages - before.Pages,
             string.Join('\n', statements.Select(s => $"{s.Pages,8} pages {s.Cpu,5} ms  {s.Text}")));
+    }
+
+    /// <summary>What the server says it read for one document, statement by statement, with its work tables; and the plan of the dearest statement.</summary>
+    private static async Task<string> ReadsAsync(SqlServerFixture own, long id)
+    {
+        await using var db = own.CreateContext();
+        await db.Database.OpenConnectionAsync();
+        var said = new List<string>();
+        ((SqlConnection)db.Database.GetDbConnection()).InfoMessage += (_, e) => said.AddRange(
+            e.Message.Split('\n').Where(l => !l.Contains("logical reads 0,", StringComparison.Ordinal)));
+        await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO ON;");
+        _ = await DocumentIssueCounts.WithIssuesJsonAsync(db, new NoRule(), null, [], [id], IssueMonths.Year(First / 100), CancellationToken.None);
+        await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO OFF;");
+        var plan = await db.Database.SqlQueryRaw<string>("""
+            SELECT TOP (1) CAST(p.query_plan AS nvarchar(max)) AS Value
+              FROM sys.dm_exec_procedure_stats AS s
+              JOIN sys.dm_exec_query_stats AS q ON q.sql_handle = s.sql_handle AND q.plan_handle = s.plan_handle
+             CROSS APPLY sys.dm_exec_text_query_plan(s.plan_handle, q.statement_start_offset, q.statement_end_offset) AS p
+             WHERE s.database_id = DB_ID() AND s.object_id = OBJECT_ID({0})
+             ORDER BY q.last_logical_reads DESC
+            """, DocumentIssueCounts.Procedure).ToListAsync();
+        return string.Join('\n', said.Concat(plan));
     }
 
     private static Task<Session> SessionAsync(EcrDbContext db)

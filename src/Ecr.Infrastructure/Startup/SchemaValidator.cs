@@ -160,7 +160,8 @@ public sealed class SchemaValidator(
         var names = System.Text.Json.JsonSerializer.Serialize(RequiredProcedures);
         var missing = await db.Database
             .SqlQueryRaw<string>(
-                "SELECT n.value AS Value FROM OPENJSON({0}) n WHERE OBJECT_ID({1}, N'U') IS NOT NULL AND OBJECT_ID(n.value, N'P') IS NULL",
+                "SELECT n.value AS Value FROM OPENJSON({0}) n WHERE OBJECT_ID({1}, N'U') IS NOT NULL " +
+                "AND ISNULL(HAS_PERMS_BY_NAME(n.value, N'OBJECT', N'EXECUTE'), 0) = 0",
                 names, MetadataCanary)
             .ToListAsync(ct).ConfigureAwait(false);
         if (missing.Count > 0)
