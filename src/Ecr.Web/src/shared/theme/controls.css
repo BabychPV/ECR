@@ -133,13 +133,24 @@
 }
 
 /* A wide window: on the application header, between the path and the search. Under it they lay on the page title and on the title of a
-   dialog, for as long as they stood there. In the middle of the window they covered the search, so they end before it (the search, the
-   tasks, the help and the name take 33rem). Looking with the rights of another person, the header has the button that ends it in that
+   dialog, for as long as they stood there. In the middle of the window they covered the search, so they end before it: the
+   browser measures where it begins (34rem for one that cannot). Looking with the rights of another person, the header has the button that ends it in that
    place: then under the header, as in a narrower window. */
+.ecr-app-header [aria-keyshortcuts^='Control+K'] {
+  anchor-name: --ecr-header-search;
+}
+
+/* A long name does not push the search over the path; the whole of it is in the title. */
+.ecr-user-name {
+  display: block;
+  max-width: 12rem;
+}
+
 @media (min-width: 85em) {
   body:not(:has([data-simulation])) .mantine-Notifications-root[data-position='top-center'] {
     top: 0;
     right: 34rem;
+    right: calc(anchor(--ecr-header-search left, 33.5rem) + 0.5rem);
     left: auto;
     transform: none;
   }
