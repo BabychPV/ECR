@@ -203,12 +203,13 @@ public sealed partial class MethodologyScriptEndToEndTests
         while (true)
         {
             await using var db = s.Builder.CreateContext();
-            var publications = await db.MethodologyVersions.AsNoTracking()
+            var versions = await db.MethodologyVersions.AsNoTracking()
                 .Where(v => db.CalculationBindings.Any(b => b.MethodologyId == v.MethodologyId
                     && db.TableDefs.Any(t => t.Id == b.TableDefId
                         && db.SheetDefs.Any(d => d.Id == t.SheetDefId && d.TemplateVersionId == s.Document.TemplateVersionId))))
-                .Select(v => "version" + v.Id.ToString())
+                .Select(v => v.Id)
                 .ToListAsync().ConfigureAwait(false);
+            var publications = versions.ConvertAll(id => "version" + id.ToString(CultureInfo.InvariantCulture));
             var waiting = await db.RecalcOutbox.AsNoTracking()
                 .Where(i => i.DispatchedAt == null
                             && ((i.Kind == RecalcIntents.MethodologyPublished && publications.Contains(i.DedupKey)) // Not divided into documents yet.
