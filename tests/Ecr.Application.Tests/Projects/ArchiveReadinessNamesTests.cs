@@ -222,6 +222,25 @@ public sealed class ArchiveReadinessNamesTests
         Assert.Equal(!over, waiver.IsActive);
     }
 
+    /// <summary>A waiver that names a sheet the document has no more is not one of the whole document: it is not listed and not taken back.</summary>
+    [Fact]
+    public async Task A_waiver_of_a_sheet_that_is_gone_is_not_a_waiver_of_the_document()
+    {
+        var project = Arrange();
+        var waiver = SheetPeriodWaiver.Create(Open, 199, 202601, "Idle", 9, Now);
+        _store.FindWaiverAsync(5, Arg.Any<CancellationToken>()).Returns(waiver);
+        _store.FindTargetAsync(Open, 199, Arg.Any<CancellationToken>()).Returns(new SheetWaiverTarget(Open, 10, "DOC-1", false));
+        _store.ListActiveWaiversAsync(project.Id, Arg.Any<CancellationToken>())
+            .Returns([Waiver(5, Open, null) with { DocumentSheetId = 199 }, Waiver(6, Open, null)]);
+
+        var view = await Panel().GetAsync(project.Id, CancellationToken.None);
+        var error = await Assert.ThrowsAsync<NotFoundException>(() => Panel().RevokeAsync(project.Id, 5, CancellationToken.None));
+
+        Assert.Equal(6, Assert.Single(view.Waivers).Id);
+        Assert.Equal("err.ECR-DOC-0404.waiverNotFound", error.Details!["messageKey"]);
+        Assert.True(waiver.IsActive);
+    }
+
     /// <summary>F1 is closed in one month: a waiver for the year is given, listed and taken back, one for that month is none of these.</summary>
     [Theory]
     [InlineData(null, true)]

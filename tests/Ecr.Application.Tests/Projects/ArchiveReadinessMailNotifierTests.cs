@@ -511,6 +511,20 @@ public sealed class ArchiveReadinessMailNotifierTests
         Assert.Empty(access.ReceivedCalls());
     }
 
+    /// <summary>Nobody has an address: no rights to sheets are read, and the notice is not recorded, so that the mail goes once an address is entered.</summary>
+    [Fact]
+    public async Task Without_an_address_no_rights_are_read_and_nothing_is_recorded()
+    {
+        var (notifier, access) = WithoutF1();
+        _mailboxes.MailboxesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns([]);
+
+        await notifier.NotReadyAsync(ProjectId, "P", Readiness([Sheet(0, 1, 100)]), CancellationToken.None);
+
+        Assert.Empty(access.ReceivedCalls());
+        Assert.Empty(_queued);
+        Assert.Empty(_notices.Rows);
+    }
+
     /// <summary>The owner named in the project is always written to, by the same rule: the sheets the owner sees and the number of the others.</summary>
     [Theory]
     [InlineData("F2", "Sheets (2):\n- DOC-2 / F2 (202601): submitted, not approved - /documents/2?periodKey=202601\n... and 1 more, not shown to you\nOpen")]

@@ -232,7 +232,7 @@ public sealed class ArchiveReadinessHandlers(
             readiness.WaivedSheets,
             readiness.RecalculationsActive,
             readiness.StreamSyncsActive,
-            [.. waivers.Where(w => seen.SeesWaiver(w.DocumentId, w.SheetCode, w.PeriodKey, projectPeriods))],
+            [.. waivers.Where(w => seen.SeesWaiver(w.DocumentId, w.DocumentSheetId, w.SheetCode, w.PeriodKey, projectPeriods))],
             project.Status != ProjectStatus.Archived && !project.IsArchiving,
             ReturnedNotNamed: readiness.Returned.Count - returned.Count,
             SubmittedNotNamed: readiness.SubmittedNotApproved.Count - submitted.Count);
@@ -266,7 +266,7 @@ public sealed class ArchiveReadinessHandlers(
         if (request.DocumentSheetId is { } sheetId
             && (!target.SheetIncluded
                 || !(await ArchiveSheetsSeen.ReadAsync(access, profile, [request.DocumentId], ct).ConfigureAwait(false))
-                    .SeesWaiver(request.DocumentId, target.SheetCode, request.PeriodKey, projectPeriods)))
+                    .SeesWaiver(request.DocumentId, sheetId, target.SheetCode, request.PeriodKey, projectPeriods)))
         {
             throw new NotFoundException(
                 ErrorCodes.DocumentNotFound,
@@ -421,7 +421,8 @@ public sealed class ArchiveReadinessHandlers(
             if (waiver is null || target is null || target.ProjectId != projectId
                 || !(await ArchiveSheetsSeen.ReadAsync(access, profile, [waiver.DocumentId], innerCt).ConfigureAwait(false))
                     .SeesWaiver(
-                        waiver.DocumentId, target.SheetCode, waiver.PeriodKeyValue, [.. project.Periods.Select(p => p.PeriodKeyValue)]))
+                        waiver.DocumentId, waiver.DocumentSheetId, target.SheetCode, waiver.PeriodKeyValue,
+                        [.. project.Periods.Select(p => p.PeriodKeyValue)]))
             {
                 throw new NotFoundException(
                     ErrorCodes.DocumentNotFound,

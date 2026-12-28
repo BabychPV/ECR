@@ -178,12 +178,20 @@ public sealed class ArchiveReadinessMailNotifier(
         var sheets = readiness.SubmittedNotApproved.Concat(readiness.Returned).ToList();
         var blockers = readiness.Blockers(ArchiveMode.Automatic);
         var recipients = await resolver.ResolveOwnerOrManagersAsync(projectId, ct).ConfigureAwait(false);
+        var users = recipients.Users.Where(u => u.Email).Select(u => u.UserId).ToList();
+        var reachable = users.Count == 0 ? [] : await mailboxes.MailboxesAsync(users, ct).ConfigureAwait(false);
+        if (reachable.Count == 0)
+        {
+            // Nobody has an address: no rights to sheets are read, and nothing is recorded, so that the mail goes as soon as an address is entered.
+            return;
+        }
+
         var queued = 0;
-        foreach (var (users, seen) in await BySheetsSeenAsync(recipients, sheets, ct).ConfigureAwait(false))
+        foreach (var (group, seen) in await BySheetsSeenAsync([.. reachable.Select(m => m.UserId)], sheets, ct).ConfigureAwait(false))
         {
             queued += await ProjectMailQueue
                 .EnqueueAsync(
-                    mailboxes, catalog, outbox, NotReadyEventCode, NotReadySubjectKey, NotReadyBodyKey, users,
+                    mailboxes, catalog, outbox, NotReadyEventCode, NotReadySubjectKey, NotReadyBodyKey, group,
                     texts => NotReadyArgs(texts, projectId, projectCode, readiness, blockers, seen, sheets.Count), ct)
                 .ConfigureAwait(false);
         }
@@ -200,10 +208,10 @@ public sealed class ArchiveReadinessMailNotifier(
     /// told of the sheets that person sees and of how many more hold the year. Who sees none of them is told the reasons and the number.
     /// </summary>
     private async Task<List<(List<int> Users, IReadOnlyList<SheetPeriodStatus> Sheets)>> BySheetsSeenAsync(
-        ProjectRolloverRecipients recipients, List<SheetPeriodStatus> sheets, CancellationToken ct)
+        List<int> users, List<SheetPeriodStatus> sheets, CancellationToken ct)
     {
         var groups = new List<(List<int> Users, IReadOnlyList<SheetPeriodStatus> Sheets)>();
-        foreach (var user in recipients.Users.Where(u => u.Email).Select(u => u.UserId))
+        foreach (var user in users)
         {
             var seen = await resolver.SheetsSeenAsync(user, sheets, ct).ConfigureAwait(false);
             var same = groups.FindIndex(g => g.Sheets.SequenceEqual(seen));

@@ -48,17 +48,23 @@ public sealed class ArchiveSheetsSeen
     /// the sheet in any of its periods.
     /// </summary>
     /// <param name="documentId">Document.</param>
-    /// <param name="sheetCode">Sheet; <c>null</c> - the whole document.</param>
+    /// <param name="documentSheetId">Sheet the waiver names; <c>null</c> - the whole document.</param>
+    /// <param name="sheetCode">Code of that sheet; <c>null</c> - the document has no such sheet any more, and nobody sees it.</param>
     /// <param name="periodKey">Period; <c>null</c> - the whole year. A period the project lacks is judged as the year.</param>
     /// <param name="periodKeys">Periods of the project.</param>
-    public bool SeesWaiver(long documentId, string? sheetCode, int? periodKey, IReadOnlyCollection<int> periodKeys)
+    public bool SeesWaiver(
+        long documentId, long? documentSheetId, string? sheetCode, int? periodKey, IReadOnlyCollection<int> periodKeys)
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
-        return sheetCode is null
-            ? _scopes.ContainsKey(documentId)
-            : periodKey is { } key && periodKeys.Contains(key)
-                ? Sees(documentId, sheetCode, key)
-                : periodKeys.Any(k => Sees(documentId, sheetCode, k));
+        if (documentSheetId is null)
+        {
+            return _scopes.ContainsKey(documentId);
+        }
+
+        return sheetCode is not null
+               && (periodKey is { } key && periodKeys.Contains(key)
+                   ? Sees(documentId, sheetCode, key)
+                   : periodKeys.Any(k => Sees(documentId, sheetCode, k)));
     }
 
     private bool Sees(long documentId, string sheetCode, int periodKey)
