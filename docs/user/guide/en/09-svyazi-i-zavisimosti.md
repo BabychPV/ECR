@@ -9,7 +9,7 @@ Some numbers in the system are taken from others. For example, emissions in a La
 |---|---|---|
 | A formula in a table | From other tables and sheets of the same document and from registries | The cell is calculated, and you cannot change it by hand (section 4.8). It recalculates by itself after saving |
 | A link between tables inside a template | From another table of the same document and period: a total by rows (the Rollup kind) or a reconciliation of two columns (the Check kind) | The total column is filled in by the system. A reconciliation mismatch is shown in “Issues” |
-| A methodology | From the rows of a table whose columns the methodology is bound to, and from registries | The calculation results are on the “Calculation results” page (section 9.6). They are recalculated by a separate action (section 4.10) |
+| A methodology | From the rows of a table whose columns the methodology is bound to, and from registries | The calculation results are on the “Calculation results” page (section 9.6). They are recalculated by themselves after an edit, or with the “Recalculate” button (section 4.10) |
 | A registry | The registry entries that a formula or a methodology reads | If a registry entry was changed, the results are marked “These results are out of date” |
 | A direct reference to another document | A value from the source document of the same project, the same year and the same month | “Issues” shows which month of the source is missing. Example — HSE400 → Land |
 
