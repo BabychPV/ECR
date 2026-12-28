@@ -11,6 +11,7 @@ import { PageHeader } from '@/shared/ui/PageHeader';
 import { useUrlNumber } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 import { lazyPart, PanelNotLoaded } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * The entity pipeline is a separate chunk (`D-132`): without a selected entity the screen shows only the selection, and the pipeline would pull into
@@ -53,7 +54,7 @@ export function PipelinePage(): JSX.Element {
   // Pipeline chunk - in advance: the entity is already selected in the URL or the list to choose from has arrived.
   const likely = entityId !== null || sources.data !== undefined;
   useEffect(() => {
-    if (likely) void loadEntityPipeline();
+    if (likely) preloadPart(loadEntityPipeline);
   }, [likely]);
 
   return (

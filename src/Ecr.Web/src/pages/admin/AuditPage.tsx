@@ -36,7 +36,7 @@ import { useUrlNumber, useUrlParamsSetter, useUrlState } from '@/shared/ui/useUr
 import { t } from '@/shared/i18n';
 import { todayDateOnly } from '@/shared/format';
 import { InlineNotLoaded, lazyPart, PanelNotLoaded } from '@/shared/ui/lazyPart';
-import { claimPartFailure } from '@/shared/ui/partFailures';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 export { auditValueText } from '@/features/audit/CellChangesTable';
 
@@ -74,10 +74,10 @@ const WorkflowEventsPanel = lazyPart(async () => ({
 
 /** Chunks of the "Structure"/"Security" tabs - in advance, so the switcher does not wait for the network. */
 function preloadAuditTabs(): void {
-  void loadStructureChangesPanel().catch(claimPartFailure);
-  void loadStructureExportButton().catch(claimPartFailure);
-  void loadSecurityEventsPanel().catch(claimPartFailure);
-  void loadWorkflowEventsPanel().catch(claimPartFailure);
+  preloadPart(loadStructureChangesPanel);
+  preloadPart(loadStructureExportButton);
+  preloadPart(loadSecurityEventsPanel);
+  preloadPart(loadWorkflowEventsPanel);
 }
 
 /**

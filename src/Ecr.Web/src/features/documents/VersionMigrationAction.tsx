@@ -6,6 +6,7 @@ import { t } from '@/shared/i18n';
 import { hasDocumentGrant } from './projectGrant';
 import { MigrateDocumentVersionPermission } from './versionMigrationApi';
 import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * The dialog itself — a separate chunk.
@@ -68,7 +69,7 @@ export function useVersionMigrationAction({ documentId, document }: VersionMigra
         trigger.current = menu == null ? null : window.document.getElementById(menu);
         setOpened(true);
       }}
-      onPointerEnter={() => void loadVersionMigrationHost()}
+      onPointerEnter={() => preloadPart(loadVersionMigrationHost)}
       data-migrate-version=""
     >
       {t('documents.migrateVersion')}

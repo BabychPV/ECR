@@ -7,6 +7,7 @@ import { hasProjectGrant, roleGrantsApply } from './projectGrant';
 import { t } from '@/shared/i18n';
 import { ChangeDocumentKeyPermission } from './documentActionsApi';
 import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * Mutation, form fields and dialog — a separate chunk (`D-132`, `BusinessKeyChangeHost`); loaded on first open,
@@ -146,7 +147,7 @@ export function useBusinessKeyChangeAction({
       aria-label={t('documents.changeKey')}
       aria-describedby={locked ? lockedReasonId : undefined}
       onClick={() => setOpened(true)}
-      onPointerEnter={() => void loadBusinessKeyChangeHost()}
+      onPointerEnter={() => preloadPart(loadBusinessKeyChangeHost)}
       data-change-business-key=""
     >
       {/* ⚠ Only `span`s: a menu item is a `<button>`, and a block `div`/`p`

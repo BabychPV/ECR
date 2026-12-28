@@ -1,12 +1,16 @@
-import { Component, lazy, useEffect, useLayoutEffect, useRef, type ComponentProps, type ComponentType, type ErrorInfo, type JSX, type LazyExoticComponent, type ReactNode } from 'react';
+import { Component, lazy, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type JSX, type LazyExoticComponent, type ReactNode } from 'react';
 import { Alert, Button, Group, Portal, Stack, Text } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { useReturnFocusOnUnmount } from '@/shared/a11y/focusHooks';
+import { pageReload } from './pageReload';
 import { claimPartFailure } from './partFailures';
+import { flushUnsaved, hasUnsavedChanges, unsavedCount } from './unsavedSources';
 
 /** What stands in the place of a part that was not loaded. */
 export interface NotLoadedProps<P> {
   readonly onRetry: () => void;
+  /** «Try again» was pressed and did not help. */
+  readonly again?: boolean;
   /** The props the part would have got. */
   readonly part: P;
 }
@@ -75,27 +79,90 @@ export function PanelNotLoaded({ onRetry }: { readonly onRetry: () => void }): J
   );
 }
 
-/** For a button, a chip or a number in a line: no higher than what it stands for. */
-export function InlineNotLoaded({ onRetry }: { readonly onRetry: () => void }): JSX.Element {
+/**
+ * For a button, a chip or a number in a line: no higher than what it stands for.
+ *
+ * ⛔ After a new version «Try again» never helps (the file is gone), so after a failed one the whole advice is on the screen, with the button for it.
+ */
+export function InlineNotLoaded({ onRetry, again = false }: { readonly onRetry: () => void; readonly again?: boolean }): JSX.Element {
+  const button = useRef<HTMLButtonElement>(null);
+  const [closed, setClosed] = useState(false);
+
   return (
-    <Button size="xs" variant="default" title={t('common.partNotLoaded')} onClick={onRetry} data-part-not-loaded="">
-      {t('common.partNotLoadedShort')}
-    </Button>
+    <>
+      <Button ref={button} size="xs" variant="default" title={t('common.partNotLoaded')} onClick={onRetry} data-part-not-loaded="">
+        {t('common.partNotLoadedShort')}
+      </Button>
+      {again && !closed && (
+        <FloatingNotLoaded
+          onRetry={onRetry}
+          reload
+          onClose={() => {
+            setClosed(true);
+            button.current?.focus();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** Esc is for the message that has the focus: a dialog or a drawer under it (Mantine listens on the window) stays open. */
+const OwnKeys = { 'data-mantine-stop-propagation': 'true' };
+
+/** Reloads the page, first saving what can be saved; what was not saved is said, and only the next press reloads. */
+function ReloadButton(): JSX.Element {
+  const [saving, setSaving] = useState(false);
+  const [left, setLeft] = useState<number | null>(null);
+  const press = async (): Promise<void> => {
+    if (left === null && hasUnsavedChanges()) {
+      setSaving(true);
+      const saved = await flushUnsaved().catch(() => false);
+      setSaving(false);
+      if (!saved) {
+        setLeft(unsavedCount());
+        return;
+      }
+    }
+    pageReload.run();
+  };
+
+  return (
+    <>
+      <Button variant="default" loading={saving} onClick={() => void press()} {...OwnKeys}>{t('common.reloadPage')}</Button>
+      {left !== null && <Text size="sm" fw={600} role="status">{t('unsaved.staleFailed', { count: left })}</Text>}
+    </>
   );
 }
 
 /** For a dialog the person has asked for: over the page, as the dialog would be; it takes the focus and gives it back. */
-export function FloatingNotLoaded({ onRetry, onClose }: { readonly onRetry: () => void; readonly onClose?: (() => void) | undefined }): JSX.Element {
+export function FloatingNotLoaded({ onRetry, onClose, reload = false }: {
+  readonly onRetry: () => void;
+  readonly onClose?: (() => void) | undefined;
+  readonly reload?: boolean;
+}): JSX.Element {
   useReturnFocusOnUnmount();
 
   return (
     <Portal>
-      <Alert color="statusWarning" data-part-not-loaded="" style={{ position: 'fixed', insetInlineEnd: 16, bottom: 16, maxWidth: 420, zIndex: 300 }}>
+      <Alert
+        color="statusWarning"
+        data-part-not-loaded=""
+        tabIndex={-1}
+        {...OwnKeys}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || onClose === undefined) return;
+          event.stopPropagation();
+          onClose();
+        }}
+        style={{ position: 'fixed', insetInlineEnd: 16, bottom: 16, maxWidth: 420, zIndex: 300 }}
+      >
         <Stack gap="xs">
           <Text size="sm">{t('common.partNotLoaded')}</Text>
           <Group gap="sm">
-            <Button variant="default" autoFocus onClick={onRetry}>{t('common.partTryAgain')}</Button>
-            {onClose !== undefined && <Button variant="default" onClick={onClose}>{t('common.close')}</Button>}
+            <Button variant="default" autoFocus onClick={onRetry} {...OwnKeys}>{t('common.partTryAgain')}</Button>
+            {reload && <ReloadButton />}
+            {onClose !== undefined && <Button variant="default" onClick={onClose} {...OwnKeys}>{t('common.close')}</Button>}
           </Group>
         </Stack>
       </Alert>
@@ -104,10 +171,10 @@ export function FloatingNotLoaded({ onRetry, onClose }: { readonly onRetry: () =
 }
 
 /** A dialog that is closed says nothing; an open one is closed the way it closes itself. */
-export function DialogNotLoaded({ onRetry, part }: NotLoadedProps<object>): JSX.Element | null {
+export function DialogNotLoaded({ onRetry, again = false, part }: NotLoadedProps<object>): JSX.Element | null {
   if ((part as DialogLike).opened === false) return null;
 
-  return <FloatingNotLoaded onRetry={onRetry} onClose={closeOf(part)} />;
+  return <FloatingNotLoaded onRetry={onRetry} reload={again} onClose={closeOf(part)} />;
 }
 
 /** `DialogNotLoaded` for a dialog that is not opened by `opened`, but by what it is about. */
@@ -186,7 +253,7 @@ export function lazyPart<T extends ComponentType<any>>(
       const props = this.props as ComponentProps<T>;
       const Part = this.state.Part as ComponentType<ComponentProps<T>>;
       if (thrown !== null && !failures.has(thrown.error)) throw thrown.error;
-      const shown = thrown === null ? <Part {...props} /> : <NotLoaded onRetry={this.retry} part={props} />;
+      const shown = thrown === null ? <Part {...props} /> : <NotLoaded onRetry={this.retry} again={retries > 0} part={props} />;
 
       return retries === 0 ? shown : <AfterRetry key={`${String(retries)}${thrown === null ? '' : ' failed'}`}>{shown}</AfterRetry>;
     }

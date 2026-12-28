@@ -86,6 +86,7 @@ import { currentPeriodKey } from '@/shared/format/currentPeriodKey';
 import { monthQuery } from '@/shared/documentMonth';
 import { forgetMonthColumn, showMonthColumn } from '@/features/workflow/decisionTarget';
 import { InlineNotLoaded, PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * Панелі нижче — за `import()`, а не статичним імпортом (`D-132`).
@@ -171,7 +172,7 @@ const TableChatHost = lazyPart(async () => ({ default: (await loadTableChat()).T
  * чанк не прийшов, місце тримає `Skeleton` того ж розміру — шапка не стрибає.
  */
 const loadPeriodPicker = () => import('@/shared/ui/PeriodPicker');
-void loadPeriodPicker();
+preloadPart(loadPeriodPicker);
 const PeriodPicker = lazyPart(async () => ({ default: (await loadPeriodPicker()).PeriodPicker }), InlineNotLoaded);
 // ✎ LAND-YEAR L7a: вибір місяця для «Reopen … for this document» документа «рік» — лише коли є що відкривати (D-132).
 const YearMonthReopen = lazyPart(async () => ({
@@ -199,7 +200,7 @@ const loadDocumentActionBar = () => import('@/features/documents/DocumentActionB
 const DocumentMenuActionsHost = lazyPart(async () => ({
   default: (await import('@/features/documents/DocumentMenuActionsHost')).DocumentMenuActionsHost,
 }), InlineNotLoaded);
-void loadDocumentActionBar();
+preloadPart(loadDocumentActionBar);
 const DocumentActionBar = lazyPart(async () => ({ default: (await loadDocumentActionBar()).DocumentActionBar }), PanelNotLoaded);
 
 // ✎ D-442 / AN-129: банер невідповідних рядків (D-14) — окремий чанк: він малюється лише за наявності таких

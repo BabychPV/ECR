@@ -6,6 +6,7 @@ import { t } from '@/shared/i18n';
 import { useUrlState } from '@/shared/ui/useUrlState';
 import type { ParticipantSheet } from './ParticipantDialogs';
 import { InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * The drawer itself (and the wizard, matrix) — as a separate chunk: `DocumentPage` is under the budget limit (`D-132`),
@@ -63,7 +64,7 @@ export function useEditAssignmentsAction({ documentId, document, sheets }: EditA
   if (open && !everOpened) setEverOpened(true);
 
   const menuItem = allowed ? (
-    <Menu.Item onClick={() => setPanel(PanelId)} onPointerEnter={() => void loadDrawer()} data-edit-access="">
+    <Menu.Item onClick={() => setPanel(PanelId)} onPointerEnter={() => preloadPart(loadDrawer)} data-edit-access="">
       {t('editAssign.menu')}
     </Menu.Item>
   ) : null;

@@ -17,6 +17,11 @@ export function onPartFailureClaimed(listener: (error: unknown) => void): () => 
   return () => void listeners.delete(listener);
 }
 
+/** Loads a part in advance. A failure is silent: the part says it itself in its place, when it is shown. */
+export function preloadPart(load: () => Promise<unknown>): void {
+  void load().catch(claimPartFailure);
+}
+
 /** Two attempts, then the failure goes on: for a part that has an empty form of its own. */
 export function loadTwice<T>(load: () => Promise<T>): Promise<T> {
   const attempt = (): Promise<T> =>

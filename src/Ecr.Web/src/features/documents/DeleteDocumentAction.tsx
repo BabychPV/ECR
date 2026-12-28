@@ -5,6 +5,7 @@ import { localized } from '@/shared/i18n/localized';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { t } from '@/shared/i18n';
 import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * ✎ b18 D-132: the mutation and the confirmation dialog — a separate chunk (`DeleteDocumentHost`); the menu item stays in the route.
@@ -118,7 +119,7 @@ export function useDeleteDocumentAction({
       color="statusError"
       data-delete-document=""
       onClick={() => setOpened(true)}
-      onPointerEnter={() => void loadDeleteDocumentHost()}
+      onPointerEnter={() => preloadPart(loadDeleteDocumentHost)}
     >
       {t('documents.delete')}
     </Menu.Item>

@@ -4,7 +4,7 @@ import { t } from '@/shared/i18n';
 import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 import type { PaletteScreenGroup } from './commandItems';
 import { belongsToSomeoneElse, isPaletteHotkey } from './paletteHotkey';
-import { claimPartFailure } from '@/shared/ui/partFailures';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * Entry to the command palette from the shell: a header button and `Ctrl+K`/`⌘K`.
@@ -23,7 +23,7 @@ const DataSearchPalette = lazyPart(async () => ({
 
 /** Chunk warm-up on intent (hover/focus on the button); a failure is no reason to crash. */
 function prefetchPalette(): void {
-  loadPalette().catch(claimPartFailure);
+  preloadPart(loadPalette);
 }
 
 /** Stable empty list: a new `[]` on every render would reset the palette memo. */

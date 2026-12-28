@@ -377,7 +377,7 @@ import { useToolbarFit } from './toolbarFit';
 import { asViewOf, useTableQueryView, wholeTableOf } from './useTableQueryView';
 import type { QueryContext } from './tableQuery';
 import { EmptyQuery, isEmptyQuery, loadTableQueryEngine, nextSort, NoStaleRows, useTableQueryEngine } from './tableQueryBasics';
-import { claimPartFailure } from '@/shared/ui/partFailures';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /** Grid properties. */
 interface DocumentGridProps {
@@ -636,14 +636,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const earlyFilter = useEarlyFilterShortcut();
   const queryEngine = useTableQueryEngine(!isEmptyQuery(tableQuery));
   useEffect(() => {
-    void loadTableQueryBar();
-    void loadNeedsInputCounter();
+    preloadPart(loadTableQueryBar);
+    preloadPart(loadNeedsInputCounter);
     pastePiece.preload();
     listEditorPiece.preload();
     filterEditorPiece.preload();
     revealPiece.preload();
     preloadRefreshIssues();
-    void loadStickyGroupLabels().catch(claimPartFailure);
+    preloadPart(loadStickyGroupLabels);
   }, []);
   useEffect(() => {
     if (longTable) copyPiece.preload();
@@ -1204,7 +1204,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // every new period. The hook resets its state itself when the table changes.
   const { widths, onResize: saveColumnWidths, reset: resetColumnWidths } = useColumnWidths(tableDefId);
   useEffect(() => {
-    void loadCellColorMenu();
+    preloadPart(loadCellColorMenu);
   }, []);
   // ✎ Frozen key columns: the user's choice per table (`frozenColumnsSync.ts`); `undefined` - the default rule.
   const { count: frozenOverride, setCount: setFrozenOverride } = useFrozenColumns(tableDefId);

@@ -100,7 +100,7 @@ import { VersionStateLine } from '@/features/templates/ctor/VersionStateLine';
 import { VersionMoreMenu } from '@/features/templates/ctor/VersionMoreMenu';
 import { CtorIcon as Icon } from '@/features/templates/ctor/CtorIcon';
 import { lazyPart } from '@/shared/ui/lazyPart';
-import { claimPartFailure } from '@/shared/ui/partFailures';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * Editors that open ONLY by an action — behind `import()`.
@@ -306,9 +306,9 @@ const RowExclusionEditor = lazyPart(async () => ({ default: (await loadRowExclus
 
 /** Preloading dialog chunks; a failure is silent — `lazy` will try itself on open. */
 function preloadDialogs(): void {
-  void loadReasonModal().catch(claimPartFailure);
-  void loadConfirmModal().catch(claimPartFailure);
-  void loadRowExclusionEditor().catch(claimPartFailure);
+  preloadPart(loadReasonModal);
+  preloadPart(loadConfirmModal);
+  preloadPart(loadRowExclusionEditor);
 }
 
 /**

@@ -53,6 +53,7 @@ import {
 import { ReadersQuestionAlert } from '@/features/registries/readers/ReadersQuestionAlert';
 import { DrawerNotLoaded } from '@/shared/ui/drawerNotLoaded';
 import { lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 const DateInput = lazyPart(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
 
@@ -357,7 +358,7 @@ export function RegistryDataPage(): JSX.Element {
   // The drawer chunk — in advance, as soon as there are rows: the first click on a row opens it without waiting for the network.
   const hasRows = rows.data !== undefined;
   useEffect(() => {
-    if (hasRows) void loadEntryDrawer();
+    if (hasRows) preloadPart(loadEntryDrawer);
   }, [hasRows]);
 
   const name = registry ? localized(registry.nameL10n) : code;

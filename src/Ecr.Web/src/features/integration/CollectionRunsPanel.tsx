@@ -22,6 +22,7 @@ import { useUrlNumber, useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 import { DrawerNotLoaded } from '@/shared/ui/drawerNotLoaded';
 import { InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * Collection run log (FR-5.23) — a section of the `/admin/sources` page.
@@ -154,7 +155,7 @@ export function CollectionRunsPanel(): JSX.Element {
   // The run drawer chunk — in advance, as soon as there are rows: the first click opens it without waiting for the network.
   const hasRows = rows.length > 0;
   useEffect(() => {
-    if (hasRows) void loadRunDetailDrawer();
+    if (hasRows) preloadPart(loadRunDetailDrawer);
   }, [hasRows]);
 
   /*

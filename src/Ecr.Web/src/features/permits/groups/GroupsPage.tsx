@@ -15,6 +15,7 @@ import { NewGroupPanel, filterGroups, groupName, groupsStatParam, groupsStats } 
 import { usePermitGroups } from './useGroups';
 import { DrawerNotLoaded } from '@/shared/ui/drawerNotLoaded';
 import { lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * The group drawer is a separate chunk (`D-132`): opened by clicking a row or "New group", and it pulled into the route
@@ -58,7 +59,7 @@ export function GroupsPage(): JSX.Element {
   // The drawer chunk — in advance, as soon as the list exists: the first click opens it without waiting for the network.
   const listed = groups.data !== undefined;
   useEffect(() => {
-    if (listed) void loadGroupDrawer();
+    if (listed) preloadPart(loadGroupDrawer);
   }, [listed]);
 
   // A click on a row of ANOTHER record on a wide screen (no dimming) would remount the drawer `key={code}` and silently

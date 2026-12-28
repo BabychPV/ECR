@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { ColumnRegular } from '@revolist/revogrid';
 import type { TableSliceDto } from '@/api/types';
 import type { PendingEdit } from '@/features/grid/cellPatchRequest';
+import { loadOnce, useLoadedOnce } from '@/shared/ui/loadOnce';
 import type { DocumentPermitHistory } from './api';
 import type { SplitTarget } from './splitRequest';
 
@@ -13,12 +14,10 @@ import type { SplitTarget } from './splitRequest';
  */
 type Marks = typeof import('./gridPermitMarks') & typeof import('./splitModel');
 
-let loaded: Marks | null = null;
-let loading: Promise<Marks> | null = null;
-
-function loadMarks(): Promise<Marks> {
-  return (loading ??= Promise.all([import('./gridPermitMarks'), import('./splitModel')]).then(([grid, model]) => (loaded = { ...grid, ...model })));
-}
+const marksPiece = loadOnce<Marks>(async () => {
+  const [grid, model] = await Promise.all([import('./gridPermitMarks'), import('./splitModel')]);
+  return { ...grid, ...model };
+});
 
 export interface GridPermitMarks {
   readonly mark: (columns: readonly ColumnRegular[], slice: TableSliceDto, rowKeyOf: (model: unknown) => string) => ColumnRegular[];
@@ -41,11 +40,7 @@ export function usePermitGridMarks(
   tableDefId: number | undefined,
   sheetCopyId: number | null,
 ): { readonly marks: GridPermitMarks | null; readonly ready: boolean } {
-  const [marks, setMarks] = useState(loaded);
-  const needed = tableDefId !== undefined;
-  useEffect(() => {
-    if (needed && marks === null) void loadMarks().then(setMarks);
-  }, [needed, marks]);
+  const marks = useLoadedOnce(marksPiece, tableDefId !== undefined);
 
   const found = useMemo<GridPermitMarks | null>(() => {
     if (tableDefId === undefined) return null;

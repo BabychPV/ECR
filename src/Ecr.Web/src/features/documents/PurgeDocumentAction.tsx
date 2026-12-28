@@ -2,6 +2,7 @@ import { Suspense, useState, type JSX } from 'react';
 import { Menu } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /** /** ✎ 29.11 (document-purge): the dialog is a separate chunk; only the menu item stays in the route (D-132). */
 const loadPurgeDocumentModal = () => import('./PurgeDocumentModal');
@@ -41,7 +42,7 @@ export function usePurgeDocumentAction({ documentId, businessKey, allowed }: Pur
       color="statusError"
       data-purge-document=""
       onClick={() => setOpened(true)}
-      onPointerEnter={() => void loadPurgeDocumentModal()}
+      onPointerEnter={() => preloadPart(loadPurgeDocumentModal)}
     >
       {t('documents.purge.menu')}
     </Menu.Item>

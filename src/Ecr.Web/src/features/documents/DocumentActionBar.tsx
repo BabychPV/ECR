@@ -29,6 +29,7 @@ import { publishIssueRecalcAction } from './issues/issueRecalcAction';
 import { SourceRefreshItem, SourceRefreshLine } from './sourceRefresh/SourceRefresh';
 import { t } from '@/shared/i18n';
 import { InlineNotLoaded, PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 // ⚠ `import()` — the same chunk as before in `DocumentPage` (`D-132`): the import
 // is not needed at the moment of the first paint of the page.
@@ -387,7 +388,7 @@ export function DocumentActionBar({
             <Menu.Item
               key={`export-${option.value}`}
               onClick={() => startExport.start(option.value)}
-              onPointerEnter={() => void loadExportButton()}
+              onPointerEnter={() => preloadPart(loadExportButton)}
             >
               {option.label}
             </Menu.Item>

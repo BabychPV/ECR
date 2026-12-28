@@ -12,7 +12,7 @@ import type { StatusNotice } from './SheetLiveBanners';
 import { useSheetChanges, type StatusChange } from './useSheetChanges';
 import './liveRefresh.css';
 import { PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
-import { claimPartFailure } from '@/shared/ui/partFailures';
+import { claimPartFailure, preloadPart } from '@/shared/ui/partFailures';
 
 // Grid chunk budget (185 KB gzip): the banners appear only after a poll found another user's change; the live region stays.
 const SheetLiveBanners = lazyPart(() => import('./SheetLiveBanners'), PanelNotLoaded);
@@ -161,7 +161,7 @@ function useStatusTransition(
   /** ✎ fx-livestatus-409: the state the user was last told about (or saw) — a fast follow-up transition is compared to it. */
   const known = useRef<{ readonly state: string; readonly at: number } | null>(null);
 
-  useEffect(() => void loadTransition().catch(claimPartFailure), []);
+  useEffect(() => preloadPart(loadTransition), []);
 
   useEffect(() => {
     setNotice(null);
@@ -195,7 +195,10 @@ function useStatusTransition(
           if (next !== null) setNotice(next);
         },
         // The part did not load: everything on the screen is read again, so the old state does not stay in silence.
-        () => void client.invalidateQueries(),
+        (error: unknown) => {
+          claimPartFailure(error);
+          void client.invalidateQueries();
+        },
       );
   }, [client, documentId, periodKey, sheetDefId, sheetCode, sheetCopyId, transition]);
 

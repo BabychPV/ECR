@@ -1,10 +1,12 @@
-import { useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { MantineProvider } from '@mantine/core';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { GridDialogsNotLoaded } from '@/features/grid/gridDialogsNotLoaded';
 import type { GridDialogsProps } from '@/features/grid/GridDialogs';
-import { DialogNotLoaded } from '../lazyPart';
+import { DialogNotLoaded, InlineNotLoaded, lazyPart } from '../lazyPart';
+import { pageReload } from '../pageReload';
+import { registerUnsavedSource } from '../unsavedSources';
 
 /** What stands in the place of a dialog that was not loaded: it can always be closed, and a closed one is not on the screen. */
 beforeEach(() => void vi.spyOn(console, 'error').mockImplementation(() => undefined));
@@ -56,4 +58,44 @@ it('the rare dialogs of the grid: silent while none is open; an edit that waits 
   fireEvent.click(close());
   expect(none.onCancelConfirm).toHaveBeenCalledTimes(1);
   expect(none.onConfirmEdit).not.toHaveBeenCalled();
+});
+
+it('Esc closes the message of a dialog, and what is under it stays open', () => {
+  const close = vi.fn();
+  const under = vi.fn();
+  render(<MantineProvider><div onKeyDown={under}><DialogNotLoaded onRetry={() => undefined} part={{ onClose: close }} /></div></MantineProvider>);
+  const focused = document.activeElement as HTMLElement;
+  expect(focused.getAttribute('data-mantine-stop-propagation'), 'a dialog of Mantine under it listens on the window').toBe('true');
+  fireEvent.keyDown(focused, { key: 'Escape' });
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(under).not.toHaveBeenCalled();
+});
+
+it('a button in a line, after a new version: the first message is short, after «Try again» the advice and «Reload the page» are on the screen', async () => {
+  let kept = false; // What the reload saves first.
+  const reloaded = vi.spyOn(pageReload, 'run').mockImplementation(() => undefined);
+  const flush = vi.fn(async () => kept);
+  const forget = registerUnsavedSource('test', { hasUnsaved: () => !kept, unsavedCount: () => 3, flush });
+  const Part = lazyPart(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')), InlineNotLoaded);
+  render(<MantineProvider><Suspense fallback="loading"><Part /></Suspense></MantineProvider>);
+  const short = await screen.findByRole('button', { name: /common\.partNotLoadedShort/ });
+  expect(screen.queryByText(/common\.partNotLoaded⟧/)).toBeNull();
+
+  fireEvent.click(short);
+  expect(await screen.findByText(/common\.partNotLoaded⟧/)).toBeDefined();
+  const reload = screen.getByRole('button', { name: /common\.reloadPage/ });
+
+  // Not saved: it is said, and the page is not reloaded over it.
+  fireEvent.click(reload);
+  expect(await screen.findByText(/unsaved\.staleFailed/)).toBeDefined();
+  expect(flush).toHaveBeenCalledTimes(1);
+  expect(reloaded).not.toHaveBeenCalled();
+
+  kept = true;
+  fireEvent.click(reload);
+  expect(reloaded).toHaveBeenCalledTimes(1);
+  forget();
+  fireEvent.keyDown(screen.getByRole('button', { name: /common\.partTryAgain/ }), { key: 'Escape' });
+  expect(screen.queryByText(/common\.partNotLoaded⟧/)).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: /common\.partNotLoadedShort/ }));
 });

@@ -15,7 +15,7 @@ import { InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 const DateInput = lazyPart(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }), DateNotLoaded);
 
 /** In the cell, with the focus the field would have: Esc leaves the cell as from the field. */
-function DateNotLoaded({ onRetry, part }: { readonly onRetry: () => void; readonly part: { readonly onBlur?: unknown } }): JSX.Element {
+function DateNotLoaded({ onRetry, again = false, part }: { readonly onRetry: () => void; readonly again?: boolean; readonly part: { readonly onBlur?: unknown } }): JSX.Element {
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => box.current?.querySelector('button')?.focus(), []);
 
@@ -26,7 +26,7 @@ function DateNotLoaded({ onRetry, part }: { readonly onRetry: () => void; readon
         if (event.key === 'Escape' && typeof part.onBlur === 'function') commitKeys(event, () => undefined, part.onBlur as () => void);
       }}
     >
-      <InlineNotLoaded onRetry={onRetry} />
+      <InlineNotLoaded onRetry={onRetry} again={again} />
     </span>
   );
 }

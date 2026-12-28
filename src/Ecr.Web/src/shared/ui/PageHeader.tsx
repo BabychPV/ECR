@@ -10,8 +10,8 @@ import { interactedSinceRouteStart } from '@/shared/a11y/routeInteraction';
 import { InlineNotLoaded, lazyPart, type NotLoadedProps } from './lazyPart';
 
 /** The buttons the page gave itself stay, as while the part is loading. */
-function ActionsNotLoaded({ onRetry, part }: NotLoadedProps<{ readonly actions?: ReactNode }>): JSX.Element {
-  return <>{part.actions}<InlineNotLoaded onRetry={onRetry} /></>;
+function ActionsNotLoaded({ onRetry, again = false, part }: NotLoadedProps<{ readonly actions?: ReactNode }>): JSX.Element {
+  return <>{part.actions}<InlineNotLoaded onRetry={onRetry} again={again} /></>;
 }
 
 /**

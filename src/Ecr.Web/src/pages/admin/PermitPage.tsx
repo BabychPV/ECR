@@ -20,6 +20,7 @@ import { permitImportPath, PermitsPaths } from '@/features/permits/shell/permitP
 import { PermitStateBadge } from '@/features/permits/ui/PermitStateBadge';
 import { airOwnTables, airSchemaOf } from '@/features/permits/air/airSchema';
 import { lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 // Lifecycle dialogs — a separate chunk: on first display `?dialog=` is empty (route budget, D-132).
 const LifecycleDialogs = lazyPart(() =>
@@ -150,7 +151,7 @@ function PermitScreen({ permit }: { readonly permit: Permit }): JSX.Element {
 
   const hasTables = tables.length > 0;
   useEffect(() => {
-    if (hasTables) void loadTableTab();
+    if (hasTables) preloadPart(loadTableTab);
   }, [hasTables]);
 
   const typeName = localName(permit.typeNameL10n) || permit.typeCode;
