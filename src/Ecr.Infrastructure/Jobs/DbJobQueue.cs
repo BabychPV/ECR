@@ -1022,6 +1022,23 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// </summary>
     internal static readonly string EnqueueBatchSql = BuildEnqueueBatchSql();
 
+    /// <summary>
+    /// <see cref="EnqueueSql"/> as a command of its own: it ends at the first error. Without that a lock that was not had in time
+    /// (error 1222) ends one statement only; the next one waits for the same row again, and a person gets "database busy" after the time
+    /// of the command instead of the quick "the data are busy". What the command began is undone; the transaction of a caller is the caller's.
+    /// </summary>
+    internal static readonly string EnqueueOneSql = $"""
+        DECLARE @tranAtStart int = @@TRANCOUNT;
+        BEGIN TRY
+        {EnqueueSql}
+        END TRY
+        BEGIN CATCH
+            IF @tranAtStart = 0 AND @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+            IF XACT_STATE() = 1 AND @@TRANCOUNT > @tranAtStart COMMIT TRANSACTION;
+            THROW;
+        END CATCH
+        """;
+
     /// <summary>Рядків в одному зверненні <see cref="EnqueueBatchSql"/> (більше — кілька звернень).</summary>
     internal const int EnqueueBatchSize = 500;
 
@@ -1151,7 +1168,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         {
             try
             {
-                return await RunAsync(EnqueueSql, p =>
+                return await RunAsync(EnqueueOneSql, p =>
                 {
                     p.Add("@newId", SqlDbType.NVarChar, 100).Value = newId;
                     p.Add("@code", SqlDbType.NVarChar, 64).Value = request.JobCode;
