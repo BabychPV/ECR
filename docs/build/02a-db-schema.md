@@ -11,6 +11,12 @@
 > * локалізовані назви — одна колонка `…L10n nvarchar(max)` з JSON;
 > * емісії й обчислені величини — `decimal(34,16)` (`D-148`); **`float` заборонений**;
 > * soft delete — `IsDeleted bit` + `DeletedAt` + `DeletedByUserId`.
+>
+> **Чого тут немає.** Таблиці й індекси, додані пізніше, описано лише там, де їх створено, наприклад `doc.CellPermitPart` та індекси для читання (`SP01ReadIndexes`):
+> * таблиці й індекси моделі - `src/Ecr.Infrastructure/Persistence/Configurations/` і міграції в `Persistence/Migrations/`;
+> * партиції, архів, аудит, представлення, процедури й тригери - `src/Ecr.Infrastructure/Persistence/Sql/`.
+>
+> Повний перелік дає розгорнута база: `SELECT OBJECT_SCHEMA_NAME(object_id), OBJECT_NAME(object_id), name FROM sys.indexes`.
 
 ## Зміст
 
@@ -3663,8 +3669,8 @@ CREATE TABLE arc.CalculationResult
 ) ON [DATA_ARCHIVE];
 GO
 -- ✎ F-11 (17.12): знімок результатів актуальних прогонів документів заархівованого періоду (P4). Після запису маркера
--- arc.CalcSnapshotPeriod гарячі копії в calc.CalculationResult видаляє arc.usp_PurgeArchivedCalcResults — у транзакції
--- кроку 2 usp_ArchiveYear і лише рядки з тотожним двійником тут (ключ PeriodKey, Id + усі колонки); usp_RestoreYear
+-- arc.CalcSnapshotPeriod гарячі копії в calc.CalculationResult видаляє arc.usp_PurgeArchivedCalcResults — окремо, малими
+-- порціями (нічна задача, H04) і лише рядки з тотожним двійником тут (ключ PeriodKey, Id + усі колонки); usp_RestoreYear
 -- повертає їх з тими самими Id перед прибиранням знімка. Читачі року з маркером — arc.v_CalcResultEff.
 
 CREATE TABLE arc.CalculationStep
@@ -3691,8 +3697,8 @@ GO
 -- `IF COL_LENGTH(...) IS NULL ALTER TABLE … ADD` — CREATE на розгорнутій базі не
 -- виконується. Дзеркало стереже ArchiveMirrorTests (кожна колонка
 -- calc.CalculationResult / calc.CalculationStep має двійника того самого типу).
--- ⚠ arc.usp_ArchiveYear (03-archive-proc.sql) переносить лише doc.*; calc.* у
--- архів поки не копіює жодна процедура.
+-- arc.usp_ArchiveYear (03-archive-proc.sql) переносить doc.* і знімок результатів чинних прогонів (arc.CalculationResult);
+-- arc.CalculationStep поки не заповнює жодна процедура.
 ```
 
 ---
@@ -3826,146 +3832,14 @@ GO
 
 ## 16. Процедура архівації
 
-```sql
--- src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql
--- Виконується SQL Agent під окремим principal: у застосунку немає ані DDL-прав,
--- ані права запису в arc.* (D-66, B01 §6.4).
-CREATE OR ALTER PROCEDURE arc.usp_ArchiveYear
-    @ProjectId     int,
-    @FromPeriodKey int,
-    @ToPeriodKey   int,
-    @BatchSize     int = 500000
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SET XACT_ABORT ON;
+Тексту процедур тут немає навмисно: копія старіє. Чинний текст - у файлах `src/Ecr.Infrastructure/Persistence/Sql/`:
 
-    -- Масштаб сум — як у джерела (D-148). З 10 знаками обидві суми округлилися б
-    -- однаково, збіг лишився б, і знаки 11–16 перестали б доводити будь-що.
-    DECLARE @RunId bigint, @k int, @srcCount bigint, @srcChk bigint, @srcSum decimal(38,16);
-    DECLARE @dstCount bigint, @dstChk bigint, @dstSum decimal(38,16);
+| Процедура | Файл |
+|---|---|
+| `arc.usp_ArchiveYear`, `arc.usp_RestoreYear`, `arc.usp_PurgeArchivedCalcResults`, `arc.usp_RestoreArchiveConstraints` | `03-archive-proc.sql` |
+| `arc.usp_EnsurePartitions`, `arc.usp_EnsureAuditPartitions`, `arc.usp_ArchiveAuditBefore`, `arc.usp_ArchiveAudit` | `04-partition-maintenance.sql` |
 
-    INSERT INTO itg.ArchiveRun (ProjectId, Direction, FromPeriodKey, ToPeriodKey, StartedAt, Status)
-    VALUES (@ProjectId, N'ToArchive', @FromPeriodKey, @ToPeriodKey, SYSUTCDATETIME(), N'Running');
-    SET @RunId = SCOPE_IDENTITY();
-
-    UPDATE doc.Project SET IsArchiving = 1 WHERE Id = @ProjectId;
-
-    -- Відновлення після збою: продовжуємо з партиції, на якій зупинилися (АРХ-3a)
-    SELECT @k = ISNULL(MAX(LastDonePeriodKey) + 1, @FromPeriodKey)
-    FROM itg.ArchiveRun
-    WHERE ProjectId = @ProjectId AND Direction = N'ToArchive' AND Status = N'Failed';
-
-    IF @k IS NULL OR @k < @FromPeriodKey SET @k = @FromPeriodKey;
-
-    WHILE @k <= @ToPeriodKey
-    BEGIN
-        -- 1. Три контрольні суми на джерелі
-        SELECT @srcCount = COUNT_BIG(*),
-               @srcChk   = CHECKSUM_AGG(BINARY_CHECKSUM(*)),
-               @srcSum   = ISNULL(SUM(ValueNumeric), 0)
-        FROM doc.CellValue WHERE PeriodKey = @k;
-
-        -- 2. Копіювання. TABLOCK → мінімальне логування і прямий запис
-        --    у columnstore rowgroups.
-        INSERT INTO arc.CellValue WITH (TABLOCK)
-            (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric,
-             ValueDate, ValueBool, ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
-        SELECT PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric,
-               ValueDate, ValueBool, ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty
-        FROM doc.CellValue WHERE PeriodKey = @k;
-
-        INSERT INTO arc.TableRow WITH (TABLOCK)
-            (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
-        SELECT PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt
-        FROM doc.TableRow WHERE PeriodKey = @k;
-
-        INSERT INTO arc.TableInstance WITH (TABLOCK)
-            (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
-        SELECT PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt
-        FROM doc.TableInstance WHERE PeriodKey = @k;
-
-        -- 3. Ті самі суми на приймачі
-        SELECT @dstCount = COUNT_BIG(*),
-               @dstChk   = CHECKSUM_AGG(BINARY_CHECKSUM(*)),
-               @dstSum   = ISNULL(SUM(ValueNumeric), 0)
-        FROM arc.CellValue WHERE PeriodKey = @k;
-
-        -- 4. Розбіжність → СТОП. ДАНІ З ДЖЕРЕЛА НЕ ВИДАЛЯЮТЬСЯ —
-        --    це головне правило процедури.
-        IF (@srcCount <> @dstCount OR @srcSum <> @dstSum)
-        BEGIN
-            INSERT INTO aud.ConsistencyIssue (DetectedAt, Severity, RuleCode, EntityType, EntityId, Message)
-            VALUES (SYSUTCDATETIME(), 2, N'ARCHIVE_CHECKSUM', N'Period', @k,
-                    N'Розбіжність контрольних сум при архівації; дані джерела збережено.');
-
-            UPDATE itg.ArchiveRun
-               SET Status = N'Failed', FinishedAt = SYSUTCDATETIME(), LastDonePeriodKey = @k - 1,
-                   ErrorMessage = N'Checksum mismatch'
-             WHERE Id = @RunId;
-
-            UPDATE doc.Project SET IsArchiving = 0 WHERE Id = @ProjectId;
-            THROW 50010, N'Розбіжність контрольних сум при архівації.', 1;
-        END
-
-        -- 5. Збіг → звільнення партиції. TRUNCATE … WITH (PARTITIONS) звільняє
-        --    майже миттєво і мінімально логується; DELETE на 108 млн роздув би журнал.
-        DECLARE @part int = $PARTITION.pf_ByPeriodKey(@k);
-        DECLARE @sql nvarchar(400);
-        SET @sql = N'TRUNCATE TABLE doc.CellValue    WITH (PARTITIONS (' + CAST(@part AS nvarchar(10)) + N'));';
-        EXEC sp_executesql @sql;
-        SET @sql = N'TRUNCATE TABLE doc.TableRow     WITH (PARTITIONS (' + CAST(@part AS nvarchar(10)) + N'));';
-        EXEC sp_executesql @sql;
-        SET @sql = N'TRUNCATE TABLE doc.TableInstance WITH (PARTITIONS (' + CAST(@part AS nvarchar(10)) + N'));';
-        EXEC sp_executesql @sql;
-
-        UPDATE itg.ArchiveRun
-           SET RowsMoved = RowsMoved + @srcCount, LastDonePeriodKey = @k
-         WHERE Id = @RunId;
-
-        SET @k = @k + 1;
-    END
-
-    UPDATE itg.ArchiveRun SET Status = N'Completed', FinishedAt = SYSUTCDATETIME() WHERE Id = @RunId;
-    UPDATE doc.Project SET IsArchiving = 0, Status = 4 WHERE Id = @ProjectId;
-END;
-GO
-```
-
-```sql
--- src/Ecr.Infrastructure/Persistence/Sql/04-partition-maintenance.sql
--- Працює НА ВИПЕРЕДЖЕННЯ: SPLIT порожньої останньої партиції — операція
--- метаданих; SPLIT непорожньої переміщує дані з блокуванням.
-CREATE OR ALTER PROCEDURE arc.usp_EnsurePartitions
-    @MonthsAhead int = 6
-AS
-BEGIN
-    SET NOCOUNT ON;
-    DECLARE @d date = DATEADD(MONTH, 1, GETUTCDATE());
-    DECLARE @i int = 0, @key int, @sql nvarchar(400);
-
-    WHILE @i < @MonthsAhead
-    BEGIN
-        SET @key = YEAR(@d) * 100 + MONTH(@d);
-
-        IF NOT EXISTS (SELECT 1 FROM sys.partition_range_values rv
-                       JOIN sys.partition_functions pf ON pf.function_id = rv.function_id
-                       WHERE pf.name = N'pf_ByPeriodKey' AND CAST(rv.value AS int) = @key)
-        BEGIN
-            ALTER PARTITION SCHEME ps_ByPeriodKey NEXT USED [DATA_HOT];
-            SET @sql = N'ALTER PARTITION FUNCTION pf_ByPeriodKey() SPLIT RANGE (' + CAST(@key AS nvarchar(10)) + N');';
-            EXEC sp_executesql @sql;
-        END
-
-        SET @d = DATEADD(MONTH, 1, @d);
-        SET @i = @i + 1;
-    END
-
-    INSERT INTO itg.MaintenanceRun (JobCode, StartedAt, FinishedAt, Status)
-    VALUES (N'EnsurePartitions', SYSUTCDATETIME(), SYSUTCDATETIME(), N'Completed');
-END;
-GO
-```
+Як ними користуватися - `docs/admin/operations-runbook.md`, розділ 7. Сторож - `SchemaDocumentCopiesTests`.
 
 ---
 

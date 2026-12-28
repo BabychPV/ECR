@@ -58,16 +58,16 @@
   > запуститься і рік-два працюватиме, а потім почне мовчки псувати дані.
   > Ланцюг перевірено в коді:
   >
-  > 1. `src/Ecr.Infrastructure/Persistence/Sql/02-partitions.sql:24-32` —
-  >    межі `pf_ByPeriodKey` виписані наперед рівно до `202712`
-  >    (`RANGE RIGHT FOR VALUES (202601 … 202712)`);
+  > 1. `src/Ecr.Infrastructure/Persistence/Sql/02-partitions.sql` рахує межі
+  >    `pf_ByPeriodKey` під час розгортання: від `202601` до січня року
+  >    розгортання + 2 (не раніше `202801`);
   > 2. рухає межі вперед лише `arc.usp_EnsurePartitions`
-  >    (`04-partition-maintenance.sql:15`), і єдиний її викликач у всьому
+  >    (`04-partition-maintenance.sql`), і єдиний її викликач у всьому
   >    репозиторії — завдання SQL Server Agent `ECR: Partitions ahead`
-  >    (`14-agent-jobs.sql:61,69`; перевірено `git grep usp_EnsurePartitions`
+  >    (`14-agent-jobs.sql`; перевірено `git grep usp_EnsurePartitions`
   >    по `src/`, `tools/`, `installer/` — третього викликача немає);
-  > 3. SQL Server Express **не має Agent взагалі**, тож із січня 2028 усі
-  >    періоди лягають в останню партицію — без помилки, без запису в журнал.
+  > 3. SQL Server Express **не має Agent взагалі**, тож із січня року
+  >    розгортання + 2 усі періоди лягають в останню партицію — без помилки, без запису в журнал.
   >
   > ⛔ Сторож, який мав би це зупинити, не спрацює:
   > `14-agent-jobs.sql:29-30` перевіряє `IF DB_ID('msdb') IS NULL`, а `msdb`
