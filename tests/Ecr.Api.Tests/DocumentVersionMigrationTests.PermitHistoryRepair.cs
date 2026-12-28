@@ -46,6 +46,7 @@ public sealed partial class DocumentVersionMigrationTests
 
         // Стан, який лишав перенос до D-7: історія на Id вихідної версії; плюс рядок на колонці без відповідника.
         long orphanId;
+        long orphanPartId;
         await using (var arrange = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
         {
             var documentId = s.Doc.DocumentId;
@@ -62,8 +63,13 @@ public sealed partial class DocumentVersionMigrationTests
             var orphan = PermitSegment.ForRow(
                 s.Doc.DocumentId, s.Doc.TableDefId, null, h.RowKey, orphanColumn, PermitFrom, h.EntryId, s.UserId, Now);
             arrange.PermitSegments.Add(orphan);
+
+            // F308: a part of a month on that column as well.
+            var orphanPart = new CellPermitPart(
+                202601, s.Doc.DocumentId, s.Doc.TableDefId, null, h.RowKey, orphanColumn, 1, h.EntryId, new(2026, 1, 1), new(2026, 1, 9), 3m);
+            arrange.CellPermitParts.Add(orphanPart);
             await arrange.SaveChangesAsync().ConfigureAwait(true);
-            orphanId = orphan.Id;
+            (orphanId, orphanPartId) = (orphan.Id, orphanPart.Id);
         }
 
         // Передумова: читач цільової версії історії не бачить — саме це й дефект J01 після переносу.
@@ -75,7 +81,7 @@ public sealed partial class DocumentVersionMigrationTests
 
         var first = await RunSeedRepairAsync().ConfigureAwait(true);
         Assert.True(first.Rows >= 4, $"очікувалось ≥ 4 рядки (сегмент, дві частини, шапка): {first.Line}");
-        Assert.True(first.Unmatched >= 1, first.Line);
+        Assert.True(first.Unmatched >= 2, first.Line);
 
         await AssertHistoryOnTargetAsync(s, h).ConfigureAwait(true);
 
@@ -84,25 +90,29 @@ public sealed partial class DocumentVersionMigrationTests
         {
             var orphan = await check.PermitSegments.AsNoTracking().SingleAsync(x => x.Id == orphanId).ConfigureAwait(true);
             Assert.Equal((s.Doc.TableDefId, orphanColumn), (orphan.TableDefId!.Value, orphan.ColumnDefId!.Value));
+            var part = await check.CellPermitParts.AsNoTracking().SingleAsync(x => x.PeriodKeyValue == 202601 && x.Id == orphanPartId).ConfigureAwait(true);
+            Assert.Equal((s.Doc.TableDefId, orphanColumn, 3m), (part.TableDefId, part.ColumnDefId, part.ValueNumeric ?? 0m));
         }
 
         // Адміністратор бачить його в журналі узгодженості — рівно одна відкрита знахідка на рядок.
         Assert.Equal(1, await OpenStaleIssuesAsync(orphanId).ConfigureAwait(true));
+        Assert.Equal(1, await OpenStaleIssuesAsync(orphanPartId, "doc.CellPermitPart").ConfigureAwait(true));
 
         var second = await RunSeedRepairAsync().ConfigureAwait(true);
         Assert.Equal(0, second.Rows);
 
         // Повторний старт знахідку не дублює.
         Assert.Equal(1, await OpenStaleIssuesAsync(orphanId).ConfigureAwait(true));
+        Assert.Equal(1, await OpenStaleIssuesAsync(orphanPartId, "doc.CellPermitPart").ConfigureAwait(true));
     }
 
-    private async Task<int> OpenStaleIssuesAsync(long permitSegmentId)
+    private async Task<int> OpenStaleIssuesAsync(long entityId, string entityType = "doc.PermitSegment")
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         return await db.Database.SqlQuery<int>($"""
                 SELECT COUNT(*) AS Value FROM aud.ConsistencyIssue
-                WHERE  RuleCode = N'PERMIT_HISTORY_STALE_VERSION' AND EntityType = N'doc.PermitSegment'
-                  AND  EntityId = {permitSegmentId} AND ResolvedAt IS NULL
+                WHERE  RuleCode = N'PERMIT_HISTORY_STALE_VERSION' AND EntityType = {entityType}
+                  AND  EntityId = {entityId} AND ResolvedAt IS NULL
                 """).SingleAsync().ConfigureAwait(false);
     }
 
