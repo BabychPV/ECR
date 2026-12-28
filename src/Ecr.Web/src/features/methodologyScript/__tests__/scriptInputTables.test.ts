@@ -101,7 +101,6 @@ describe('контекст підказок із наявних API', () => {
       outline: outline({ tables: [outlineTable('T1')] }),
       sources: [{ templateCode: 'HSE', structure }],
       functions: [],
-      headerFields: [],
     });
 
     expect(base.tables[0]?.columns.map((c) => [c.code, c.isMonthColumn, c.monthNumber])).toEqual([
@@ -129,7 +128,6 @@ describe('контекст підказок із наявних API', () => {
       outline: o,
       sources: [source('HSE', { T1: ['Land_Fuel'] })],
       functions: [{ name: 'Round', resultType: 'Number', minArgs: 1, maxArgs: 2 }],
-      headerFields: ['Company'],
     });
 
     const afterRow = scriptCompletions({ ...base, text: 'var x = row.', offset: 12 });
@@ -137,9 +135,6 @@ describe('контекст підказок із наявних API', () => {
 
     const top = scriptCompletions({ ...base, text: 'var x = ', offset: 8 });
     expect(top.find((i) => i.label === 'Round')?.detail).toBe('Round(1…2) → Number');
-
-    const header = scriptCompletions({ ...base, text: 'var x = header.', offset: 15 });
-    expect(header.map((i) => i.label)).toEqual(['Company']);
   });
 });
 
@@ -200,10 +195,10 @@ describe('колонки з script/tables', () => {
       { requested: 'Fuel', templateCode: 'ECO', tableCode: 'Fuel', columns: [column('B')], monthAliases: [] },
     ]);
     const o = outline({ tables: [outlineTable('Fuel')] });
-    const base = assembleCompletionBase({ outline: o, sources: [], functions: [], headerFields: [], liveTables });
+    const base = assembleCompletionBase({ outline: o, sources: [], functions: [], liveTables });
     const text = 'rows from Fuel where row.';
     const items = scriptCompletions({
-      text, offset: text.length, outline: base.outline, tables: base.tables, functions: [], headerFields: [],
+      text, offset: text.length, outline: base.outline, tables: base.tables, functions: [],
     });
     expect(items.map((i) => i.label).sort()).toEqual(['A', 'B', 'Run']);
     const run = items.find((i) => i.label === 'Run');
@@ -212,7 +207,7 @@ describe('колонки з script/tables', () => {
 
     const aliased = 'table F = Fuel; var x = Sum(F.';
     const viaAlias = scriptCompletions({
-      text: aliased, offset: aliased.length, outline: base.outline, tables: base.tables, functions: [], headerFields: [],
+      text: aliased, offset: aliased.length, outline: base.outline, tables: base.tables, functions: [],
     });
     expect(viaAlias.map((i) => i.label).sort()).toEqual(['A', 'B', 'Run']);
   });
@@ -221,12 +216,12 @@ describe('колонки з script/tables', () => {
     const o = outline({ tables: [outlineTable('Fuel')] });
     const sources = [source('HSE', { Fuel: ['FromStructure'] })];
     const live = assembleCompletionBase({
-      outline: o, sources, functions: [], headerFields: [], liveTables: inputTablesFromDtos(dtos),
+      outline: o, sources, functions: [], liveTables: inputTablesFromDtos(dtos),
     });
     expect(live.tables[0]?.columns.map((c) => c.code)).toEqual(['Hours', 'Jan']);
 
     const fallback = assembleCompletionBase({
-      outline: o, sources, functions: [], headerFields: [], liveTables: [],
+      outline: o, sources, functions: [], liveTables: [],
     });
     expect(fallback.tables[0]?.columns.map((c) => c.code)).toEqual(['FromStructure']);
   });

@@ -27,6 +27,9 @@ public static class ScriptEnvironmentCodes
 
     /// <summary>The same for a column of another table, read through its alias.</summary>
     public const string AliasReadByMonth = "aliasReadByMonth";
+
+    /// <summary>The script reads the document header, which a methodology does not get (<see cref="HeaderReads"/>).</summary>
+    public const string HeaderNotAvailable = "headerNotAvailable";
 }
 
 /// <summary>Пошук місця згадки в тексті скрипта для діагностик, у яких компілятор не дав позиції.</summary>

@@ -43,6 +43,11 @@ describe('що доповнюється в позиції', () => {
     expect(completionAt(text, text.length)?.kind).toBe(kind);
   });
 
+  it('the document header is offered in a template formula and not in a methodology', () => {
+    expect(completionAt('1 + HDR.', 8, 'Template')?.kind).toBe('header');
+    expect(completionAt('1 + HDR.', 8, 'Methodology')).toBeNull();
+  });
+
   it('уже набране ім’я віддається окремо — за ним фільтрують перелік', () => {
     const context = completionAt('@Fuel', 5);
 

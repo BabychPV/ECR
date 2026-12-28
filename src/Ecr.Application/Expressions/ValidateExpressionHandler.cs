@@ -83,6 +83,12 @@ public sealed class ValidateExpressionHandler(
             scope,
             diagnostics);
 
+        // F333: the editor says what the publication of the methodology will say.
+        if (request.Dialect == Ecr.Domain.Enums.ExpressionDialect.Methodology && result is not null)
+        {
+            diagnostics.AddRange(Calculations.HeaderReads.Diagnostics(result.Expression.Root));
+        }
+
         // ✎ AC-15 (b25): посилання DOCVALUE від версії шаблону не залежать (шаблони-джерела спільні, їх же дають метадані
         // редактора), тож без версії вони перевіряються так само, як у публікації методології; решта — пропущена, як і була.
         if (request.TemplateVersionId is null

@@ -5688,6 +5688,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `expr.ref.methodologyResultColumn` | 422 | F332: a template formula reads a column that a methodology fills (`column`, `table`); code `ECR-TMPL-0422`. The same answer at saving, in the editor, at import and publication |
 | `expr.ref.methodologyResultRow` | 422 | F332: the same for a month cell of a calculated row (`row`, `column`, `table`) |
 | `err.ECR-TMPL-0422.relationReadsMethodologyResult` | 422 | F332: a relation of the kind `Rollup` sums or matches by such a column (`relationCode`, `column`, `table`) |
+| `publish.problem.headerInFormula` | 422 | F333: a formula or the category rule of a methodology reads the document header (`formula`, `field`); code `ECR-CALC-0422`. In a script it is the diagnostic `script.headerNotAvailable` (`field`), in the editor of expressions `expr.headerInMethodology` (`field`). A version published before is not touched |
 | `expr.sourceTableResultColumns` | 422 | F332: `DOCVALUE` over a source table whose month columns a methodology fills (`function`, `template`, `table`, `columns`); code `ECR-TMPL-4222` |
 | `err.ECR-INT-0404.eventMap` | 404 | мапінг подій PI (`source-event-maps`) не знайдено |
 | `err.ECR-INT-0404.rowWindowMap` | 404 | прив'язку вікна рядка (`row-window-maps`) не знайдено |

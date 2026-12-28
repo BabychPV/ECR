@@ -52,6 +52,7 @@ public sealed class ScriptEnvironmentChecker(
 
         CheckUnits(script, catalog, diagnostics);
         CheckOutputCodes(script, text, diagnostics);
+        CheckHeaderReads(script, text, diagnostics);
         await CheckSubstancesAsync(script, text, methodologyId, diagnostics, ct).ConfigureAwait(false);
 
         var (resolved, streams) = await ResolveTablesAsync(script, methodologyId, diagnostics, ct).ConfigureAwait(false);
@@ -104,6 +105,15 @@ public sealed class ScriptEnvironmentChecker(
                 ("code", output.Code)));
         }
     }
+
+    /// <summary>F333: <c>header.X</c> gives an error in every row; the text names the way that works.</summary>
+    private static void CheckHeaderReads(CompiledScript script, string text, List<ScriptDiagnostic> diagnostics)
+        => diagnostics.AddRange(ScriptRegistryScopes.Roots(script)
+            .SelectMany(HeaderReads.In)
+            .DistinctBy(h => (h.Position, h.Name))
+            .Select(h => ScriptDiagnostic.At(
+                ScriptEnvironmentCodes.HeaderNotAvailable, SpanAt(text, h.Position, "header.".Length + h.Name.Length),
+                HeaderReads.Text(h.Name), ("field", h.Name))));
 
     private async Task CheckSubstancesAsync(
         CompiledScript script, string text, int methodologyId, List<ScriptDiagnostic> diagnostics, CancellationToken ct)

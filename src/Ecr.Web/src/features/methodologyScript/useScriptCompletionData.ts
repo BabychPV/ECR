@@ -27,7 +27,7 @@ const StaleMs = 5 * 60_000;
  * Data for editor completion:
  *  • table columns: one request `GET /api/v1/methodologies/script/tables?codes=`;
  *  • FALLBACK path (only when the endpoint returned nothing or failed): template list → current versions → version structure;
- *  • expression metadata of the `Methodology` dialect (built-in functions, header fields).
+ *  • expression metadata of the `Methodology` dialect (built-in functions).
  * Everything is read only when the script already names tables.
  */
 export function useScriptCompletionData(
@@ -114,7 +114,6 @@ export function useScriptCompletionData(
   }, [live, ...structures.map((query) => query.data)]);
 
   const functions = metadata.data?.functions;
-  const headers = metadata.data?.headers;
 
   // ✎ hse400-direct-ref P1 (AC-5): DOCVALUE source templates come from the same metadata.
   const sourceTemplates = metadata.data?.sources;
@@ -125,10 +124,9 @@ export function useScriptCompletionData(
         outline,
         sources,
         functions: functions ?? [],
-        headerFields: (headers ?? []).map((header) => header.name),
         liveTables,
         sourceTemplates: sourceTemplates ?? [],
       }),
-    [outline, sources, functions, headers, liveTables, sourceTemplates],
+    [outline, sources, functions, liveTables, sourceTemplates],
   );
 }

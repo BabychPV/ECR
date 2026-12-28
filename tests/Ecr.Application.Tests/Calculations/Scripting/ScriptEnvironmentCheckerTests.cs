@@ -46,6 +46,24 @@ public sealed class ScriptEnvironmentCheckerTests
         Assert.Equal(table.TableDefId, Assert.Single(environment.RowTables).TableDefId);
     }
 
+    /// <summary>F333: every place of the script that reads the document header, once each, with the way round.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Finding", "F333")]
+    public async Task A_script_that_reads_the_document_header_is_refused_with_the_way_round()
+    {
+        var table = ScriptTestKit.Table("T1", [ScriptTestKit.Column(1, "Hours")]);
+
+        var environment = await CheckAsync(
+            "rows from T1;\nfunction f(a) = a * header.Factor;\nvar h = row.Hours > 0 ? header.Region : 0;\noutput OUT_A : t = f(h);",
+            Checker(table));
+
+        Assert.Equal(
+            [(ScriptEnvironmentCodes.HeaderNotAvailable, 2, "Factor"), (ScriptEnvironmentCodes.HeaderNotAvailable, 3, "Region")],
+            environment.Diagnostics.Select(d => (d.Code, d.Line, d.Params["field"])));
+        Assert.Contains("a column to the template with the formula HDR.Factor", environment.Diagnostics[0].Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     [Trait("Requirement", "MS-T3.1")]
