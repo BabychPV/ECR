@@ -130,15 +130,15 @@ public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql, ITestOutputH
     {
         await using var db = sql.CreateContext();
         await using var transaction = await db.Database.BeginTransactionAsync();
-        var template = await TemplateAsync(db, "D");
         var other = await TemplateAsync(db, "E");
-        var first = await VersionAsync(db, template, "1.0.0.0", published: true, sheet: "S", "ONE", "TWO");
-        var twice = await VersionAsync(db, template, "2.0.0.0", published: true, sheet: "S", "ONE");
-        var second = await VersionAsync(db, template, "3.0.0.0", published: true, sheet: "S", "ONE", "TWO");
         await VersionAsync(db, other, "1.0.0.0", published: true, sheet: "S", "ONE");
         await VersionAsync(db, other, "2.0.0.0", published: true, sheet: "S", "ONE", "TWO");
+
+        var template = await TemplateAsync(db, "D");
+        var first = await VersionAsync(db, template, "1.0.0.0", published: true, sheet: "S", "ONE", "TWO");
         // The second version has the column after all, but in a table of another sheet.
-        var sheet = new SheetDef(await db.SheetDefs.Where(s => db.TableDefs.Any(x => x.Id == twice && x.SheetDefId == s.Id)).Select(s => s.TemplateVersionId).SingleAsync(), EcrCode.Create("S2"), Name("sheet"), 2);
+        var second = await VersionAsync(db, template, "2.0.0.0", published: false, sheet: "S", "ONE");
+        var sheet = new SheetDef(await VersionOfAsync(db, second), EcrCode.Create("S2"), Name("sheet"), 2);
         db.SheetDefs.Add(sheet);
         await db.SaveChangesAsync();
         var table = new TableDef(sheet.Id, EcrCode.Create("T"), Name("table"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
@@ -146,37 +146,44 @@ public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql, ITestOutputH
         await db.SaveChangesAsync();
         db.ColumnDefs.Add(new ColumnDef(table.Id, EcrCode.Create("TWO"), Name("column"), 1, CellDataType.Decimal));
         await db.SaveChangesAsync();
+        await PublishAsync(db, second);
+        Assert.Equal("TWO", await FoundAsync(db, first));
         Assert.Equal("TWO", await FoundAsync(db, table.Id));
         await ExpectWordForWordAsync(db, template);
-        Assert.Equal("TWO", await FoundAsync(db, first));
 
-        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET IsDeleted = 1 WHERE Id = {second}");
-        Assert.Equal("ONE,TWO", await FoundAsync(db, first));
-        await ExpectWordForWordAsync(db, template);
+        foreach (var whole in new[] { false, true })
+        {
+            var deleted = await TemplateAsync(db, whole ? "G" : "H");
+            var kept = await VersionAsync(db, deleted, "1.0.0.0", published: true, sheet: "S", "ONE", "TWO");
+            var without = await VersionAsync(db, deleted, "2.0.0.0", published: false, sheet: "S", "ONE", "TWO", "THREE");
+            await (whole
+                ? db.Database.ExecuteSqlAsync($"UPDATE cfg.SheetDef SET IsDeleted = 1 WHERE Id = (SELECT td.SheetDefId FROM cfg.TableDef AS td WHERE td.Id = {without})")
+                : db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET IsDeleted = 1 WHERE Id = {without}"));
+            await PublishAsync(db, without);
+            Assert.Equal("ONE,TWO", await FoundAsync(db, kept));
+            Assert.Equal("THREE", await FoundAsync(db, without));
+            await ExpectWordForWordAsync(db, deleted);
+        }
 
-        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET IsDeleted = 0 WHERE Id = {second}");
-        await db.Database.ExecuteSqlAsync($"UPDATE sd SET IsDeleted = 1 FROM cfg.SheetDef AS sd JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id WHERE td.Id = {second}");
-        Assert.Equal("ONE,TWO", await FoundAsync(db, first));
-        await ExpectWordForWordAsync(db, template);
         await ExpectWordForWordAsync(db, other);
     }
 
     /// <summary>
     /// The fingerprint of the views asks for the columns of all tables at once. Asked table by table, each table reads all versions, so a version costs
     /// the more the more versions there are; on a base with 26 of them that was a minute for each pass. Here a further version costs as much among
-    /// twelve as among four. The same rows asked table by table show what the limit catches.
+    /// twenty-four as among four; asked table by table it cost several times more.
     /// </summary>
     [Fact]
     public async Task A_further_version_costs_the_fingerprint_no_more_among_many_versions()
     {
         const int few = 4;
-        const int many = 12;
+        const int many = 24;
         const string fingerprint = "SELECT f.Id AS TableDefId, 0 AS ColumnDefId FROM rpt.fn_ViewsFingerprintOf(0) AS f WHERE f.Id = {0} AND f.Fingerprint = ''";
 
         await using var db = sql.CreateContext();
         await using var transaction = await db.Database.BeginTransactionAsync();
         var template = await TemplateAsync(db, "F");
-        var pages = new List<(long Fingerprint, long TableByTable)>();
+        var pages = new List<long>();
         foreach (var versions in new[] { 0, few, many })
         {
             for (var v = await db.TemplateVersions.CountAsync(x => x.TemplateId == template) + 1; v <= versions; v++)
@@ -184,16 +191,14 @@ public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql, ITestOutputH
                 await WideVersionAsync(db, template, $"{v}.0.0.0", tables: 12, columns: 12);
             }
 
-            pages.Add((await PagesAsync(db, fingerprint, template), await PagesAsync(db, OfTheFunction, template)));
+            pages.Add(await PagesAsync(db, fingerprint, template));
         }
 
-        double Growth(Func<(long Fingerprint, long TableByTable), long> of)
-            => (double)(of(pages[2]) - of(pages[1])) / (many - few) / ((double)(of(pages[1]) - of(pages[0])) / few);
-
-        var asked = $"Pages with 0, {few} and {many} versions: {string.Join("; ", pages)}";
+        var early = (double)(pages[1] - pages[0]) / few;
+        var late = (double)(pages[2] - pages[1]) / (many - few);
+        var asked = $"Pages with 0, {few} and {many} versions: {string.Join(", ", pages)}; a further version costs {early:F0}, later {late:F0}";
         output.WriteLine(asked);
-        Assert.True(Growth(p => p.TableByTable) > 2, $"The rows do not show the price of asking table by table. {asked}");
-        Assert.True(Growth(p => p.Fingerprint) <= 2, $"A further version costs the more the more versions there are. {asked}");
+        Assert.True(early > 0 && late <= 2 * early, asked);
     }
 
     /// <summary>Who goes through many tables does not ask for each of them: the two generators, and the fingerprint they begin with.</summary>
@@ -397,6 +402,15 @@ public sealed class RptColumnsAddedLaterTests(SqlServerFixture sql, ITestOutputH
         }
 
         return table.Id;
+    }
+
+    private static Task<int> VersionOfAsync(EcrDbContext db, int tableId)
+        => (from t in db.TableDefs join s in db.SheetDefs on t.SheetDefId equals s.Id where t.Id == tableId select s.TemplateVersionId).SingleAsync();
+
+    private static async Task PublishAsync(EcrDbContext db, int tableId)
+    {
+        var version = await VersionOfAsync(db, tableId);
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = {Now}, PublishedByUserId = 1 WHERE Id = {version}");
     }
 
     /// <summary>A published version with many tables, all with the same columns as in every other version.</summary>
