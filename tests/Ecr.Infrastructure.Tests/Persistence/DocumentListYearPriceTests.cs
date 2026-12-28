@@ -24,8 +24,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <c>doc.Document</c> without <c>@pssProjects</c>: the small project pays for the 1,000 documents, on SQL Server 2025 (88 pages for a cell).
 /// The same for one month: two or three pages for each of the 1,000, on SQL Server 2019 too.
 /// Take <c>FORCESEEK</c> off <c>doc.DocumentSheet</c> in the strip, or its index: the same project beside them costs 78 pages for a cell instead of 19, there too.
-/// Take <c>FORCESEEK</c> off <c>doc.Document</c> in <c>PeriodSheetScope.YearSheetTables</c>: beside 3,000 documents the sheets of all of them are read, about
-/// four pages for each, and beside 1,000 not yet, on SQL Server 2025.
+/// Take <c>FORCESEEK</c> off <c>doc.Document</c> in <c>PeriodSheetScope.YearSheetTables</c>: beside ONE project of 3,000 documents the sheets of all of them are
+/// read, about four pages for each, on SQL Server 2025. Spread over three projects they are not: the server goes by the average size of a project.
 /// Take <c>NameOverrideL10n</c> out of the index: the archive looks each cell's sheet up in the table, 10 pages for a cell instead of 8, on SQL Server 2025.
 /// </remarks>
 [Collection("SqlServer")]
@@ -84,10 +84,12 @@ public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
             var project = await ArrangeAsync(own, documents: 3, sheets: 20, otherVersions: 0);
             var alone = await MeasureProjectAsync(own, project, documents: 3, sheets: 20);
             alone.Add(await MonthAsync(own, project));
-            await ArrangeAsync(own, documents: 1000, sheets: 20, otherVersions: 0);
+            var large = await ArrangeAsync(own, documents: 1000, sheets: 20, otherVersions: 0);
             var beside = await MeasureProjectAsync(own, project, documents: 3, sheets: 20);
             beside.Add(await MonthAsync(own, project));
-            await ArrangeAsync(own, documents: 2000, sheets: 20, otherVersions: 0);
+
+            // Into the same project: with two projects, one of them large, the average one looks large to the server.
+            await GrowAsync(own, large, documents: 2000);
             var besideMore = await MeasureProjectAsync(own, project, documents: 3, sheets: 20);
             besideMore.Add(await MonthAsync(own, project));
             var numbers = string.Join('\n', alone.Concat(beside).Concat(besideMore));
@@ -202,6 +204,23 @@ public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
         await db.Periods.Where(p => p.ProjectId == project.Id).ExecuteUpdateAsync(u => u.SetProperty(p => p.State, PeriodState.Open));
         await db.Database.ExecuteSqlRawAsync("EXEC sys.sp_updatestats;");
         return project.Id;
+    }
+
+    /// <summary>More documents of a project, with the sheets of those it has.</summary>
+    private static async Task GrowAsync(SqlServerFixture own, int project, int documents)
+    {
+        await using var db = own.CreateContext();
+        var first = await db.Documents.AsNoTracking().Where(d => d.ProjectId == project).OrderBy(d => d.Id).FirstAsync();
+        var sheets = await db.Set<DocumentSheet>().Where(s => s.DocumentId == first.Id).OrderBy(s => s.Id).Select(s => s.SheetDefId).ToListAsync();
+        for (var i = 0; i < documents; i++)
+        {
+            var document = new Document(project, $"G{i:D4}{project}", 1, DocumentListLoadWorld.Now, first.TemplateId);
+            sheets.ForEach(s => document.IncludeSheet(s));
+            db.Documents.Add(document);
+        }
+
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlRawAsync("EXEC sys.sp_updatestats;");
     }
 
     private sealed record Cost(string Name, int Documents, int Sheets, int Commands, long Pages)
