@@ -6030,7 +6030,8 @@ BEGIN
           FROM (SELECT 0 AS ProjectId UNION SELECT x.ProjectId FROM @pair AS x) AS w
           JOIN @name AS n ON n.ProjectId IN (0, w.ProjectId)
           JOIN @pair AS q ON q.ProjectId IN (0, w.ProjectId) AND q.OneSheet = n.SheetCode AND q.OneTable = n.TableCode
-         WHERE NOT EXISTS (SELECT 1 FROM @name AS z WHERE z.ProjectId IN (0, w.ProjectId) AND z.SheetCode = q.OtherSheet AND z.TableCode = q.OtherTable);
+         WHERE w.ProjectId IN (n.ProjectId, q.ProjectId)   -- a name for everybody is not found once more for a project
+           AND NOT EXISTS (SELECT 1 FROM @name AS z WHERE z.ProjectId IN (0, w.ProjectId) AND z.SheetCode = q.OtherSheet AND z.TableCode = q.OtherTable);
         SET @found = @@ROWCOUNT;
     END
 
@@ -6061,14 +6062,15 @@ BEGIN
     INSERT INTO @pair (ProjectId, OneCode, OtherCode)
     SELECT DISTINCT o.ProjectId, y.OneCode, y.OtherCode
       FROM cfg.ColumnRename AS r
-     CROSS APPLY (SELECT 0 AS ProjectId WHERE r.IsLegacyGlobal = 1
+     -- A rename for everybody holds in the tables that only a project has under this name, too.
+     CROSS APPLY (SELECT s.ProjectId FROM (SELECT DISTINCT x.ProjectId FROM @column AS x) AS s WHERE r.IsLegacyGlobal = 1
                   UNION ALL
                   SELECT b.ProjectId FROM cfg.ColumnRenameProject AS b
                    WHERE r.IsLegacyGlobal = 0 AND b.FromColumnDefId = r.FromColumnDefId AND b.ToColumnDefId = r.ToColumnDefId) AS o
       JOIN @column AS f ON f.ColumnDefId = r.FromColumnDefId AND f.ProjectId IN (0, o.ProjectId)
       JOIN @column AS t ON t.ColumnDefId = r.ToColumnDefId AND t.ProjectId IN (0, o.ProjectId)
      CROSS APPLY (VALUES (f.Name, t.Name), (t.Name, f.Name)) AS y (OneCode, OtherCode)
-     WHERE f.Name <> t.Name;
+     WHERE f.Name <> t.Name AND (r.IsLegacyGlobal = 0 OR o.ProjectId IN (f.ProjectId, t.ProjectId));
     DECLARE @found int = @@ROWCOUNT;
     WHILE @found > 0
     BEGIN
@@ -6077,7 +6079,8 @@ BEGIN
           FROM (SELECT DISTINCT x.ProjectId FROM @pair AS x) AS w
           JOIN @column AS c ON c.ProjectId IN (0, w.ProjectId)
           JOIN @pair AS q ON q.ProjectId IN (0, w.ProjectId) AND q.OneCode = c.Name
-         WHERE NOT EXISTS (SELECT 1 FROM @column AS z WHERE z.ColumnDefId = c.ColumnDefId AND z.Name = q.OtherCode AND z.ProjectId IN (0, w.ProjectId));
+         WHERE w.ProjectId IN (c.ProjectId, q.ProjectId)
+           AND NOT EXISTS (SELECT 1 FROM @column AS z WHERE z.ColumnDefId = c.ColumnDefId AND z.Name = q.OtherCode AND z.ProjectId IN (0, w.ProjectId));
         SET @found = @@ROWCOUNT;
     END
     RETURN;

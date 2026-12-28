@@ -363,12 +363,22 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             .ToList();
         var items = page.Select(p => p.Item).ToList();
 
+        // A record of the history has the column of one version; a month of the document may be on another.
+        var asked = page.Where(p => p.Item.Kind == PermitUsageKinds.History && p.Column != null)
+            .SelectMany(p => (p.Periods ?? []).Select(month => (p.Item.DocumentId, PeriodKey: month, ColumnDefId: p.Column!.Value)))
+            .Distinct().ToList();
+        List<ArchivedEntryUsage.MonthColumn> monthColumns = asked.Count > 0 && PermitHistoryUsage.HasOtherVersions(tables)
+            ? await ArchivedEntryUsage.MonthColumnsAsync(db, asked, tables, ct).ConfigureAwait(false)
+            : [];
+
         return new PermitUsagePage(
             new PermitUsageDto(
                 permitId, documentCount, headerCount + cellCount, headerCount + cellCount + historyLinkCount > items.Count, items,
                 historyDocumentCount, historyLinkCount),
             [.. page.Select(p => p.Periods)],
-            [.. page.Select(p => p.Column)]);
+            [.. page.Select(p => p.Column)],
+            monthColumns.GroupBy(m => (m.DocumentId, m.PeriodKey, m.ColumnDefId))
+                .ToDictionary(g => g.Key, g => (IReadOnlyList<int>)[.. g.Select(m => m.HeldColumnId)]));
     }
 
     /// <inheritdoc />

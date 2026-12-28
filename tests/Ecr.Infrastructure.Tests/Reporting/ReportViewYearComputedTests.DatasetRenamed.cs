@@ -93,6 +93,30 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
+    /// <summary>
+    /// Table T2 is known to the source of T by a rename of this project only. The next version gave the month column another code by a rename for
+    /// everybody: that one counts in T2 as well, so the value of September stays outside of a source that ends in August.
+    /// </summary>
+    [Theory]
+    [InlineData("T", "N_M09")]
+    [InlineData("T2", "N_M09")]
+    [InlineData("T2", "N3_M09")]
+    [Trait("Requirement", "F326")]
+    public async Task Bounds_of_a_source_know_a_column_renamed_for_everybody_in_a_table_renamed_for_one_project(string asked, string september)
+    {
+        try
+        {
+            var (tpl, moved, _) = await RenamedTableAsync(layoutBefore: 0, movedFrom: 1, columnsToo: false, sharedEntered: true, oneMore: true);
+            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, september, "SHARED", from: 209901, to: 209908, table: asked);
+
+            Assert.Equal("1 rows, 11, -", await YearSumsAsync(view, moved));
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
     private async Task<string> YearSumsAsync(string view, long document)
     {
         var sums = Assert.Single(await QueryAsync(
@@ -102,14 +126,17 @@ public sealed partial class ReportViewYearComputedTests
 
     /// <summary>Two projects of one template: one moved from version 1 (table T) to version 2 (table T2) from a month on, one that stays.</summary>
     private async Task<(string Template, long Moved, long Beside)> RenamedTableAsync(
-        int layoutBefore, int movedFrom, bool columnsToo, bool sharedEntered = false)
+        int layoutBefore, int movedFrom, bool columnsToo, bool sharedEntered = false, bool oneMore = false)
     {
         var (templateId, tpl) = await NewTemplateAsync();
         var before = await AddMixedVersionAsync(templateId);
         var after = await AddMixedVersionAsync(templateId, number: "2");
         await SetLayoutAsync(before.VersionId, layoutBefore);
         await SetLayoutAsync(after.VersionId, 1);
-        var moved = await NewDocumentAsync(after.VersionId, PeriodKind.Monthly);
+        // oneMore: the project goes on to version 3, where a rename for everybody gave the month column another code.
+        var last = oneMore ? await AddMixedVersionAsync(templateId, number: "3") : after;
+        await SetLayoutAsync(last.VersionId, 1);
+        var moved = await NewDocumentAsync(last.VersionId, PeriodKind.Monthly);
         var beside = await NewDocumentAsync(before.VersionId, PeriodKind.Monthly);
         int projectId;
         await using (var db = _sql.CreateContext())
@@ -120,7 +147,7 @@ public sealed partial class ReportViewYearComputedTests
                 db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(projectId, templateId, 209901, before.VersionId));
             }
 
-            db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(projectId, templateId, 209900 + movedFrom, after.VersionId));
+            db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(projectId, templateId, 209900 + movedFrom, last.VersionId));
             await db.SaveChangesAsync();
         }
 
@@ -143,12 +170,23 @@ public sealed partial class ReportViewYearComputedTests
             UPDATE cfg.TemplateVersion SET Status = 1 WHERE Id = {after.VersionId};
             {pairs}
             """);
+        if (oneMore)
+        {
+            await ExecuteAsync($"""
+                UPDATE cfg.TemplateVersion SET Status = 0 WHERE Id = {last.VersionId};
+                UPDATE cfg.TableDef SET Code = N'T2' WHERE Id = {last.TableId};
+                UPDATE cfg.ColumnDef SET Code = N'N3_M09' WHERE Id = {last.Cols["N_M09"]};
+                UPDATE cfg.FormulaDef SET IsDeleted = 1 WHERE ColumnDefId = {last.Cols["SHARED"]};
+                UPDATE cfg.TemplateVersion SET Status = 1 WHERE Id = {last.VersionId};
+                INSERT INTO cfg.ColumnRename (FromColumnDefId, ToColumnDefId, IsLegacyGlobal) VALUES ({after.Cols["N_M09"]}, {last.Cols["N_M09"]}, 1);
+                """);
+        }
 
         foreach (var (doc, from) in new[] { (moved, movedFrom), (beside, 13) })
         {
             for (var month = 1; month <= 12; month++)
             {
-                var v = month < from ? before : after;
+                var v = month < from ? before : last;
                 var row = (await InstanceAsync(doc, 209900 + month, v.TableId)).R1;
                 if (month is 1 or 9)
                 {
@@ -162,6 +200,11 @@ public sealed partial class ReportViewYearComputedTests
 
         await GenerateAsync(before.VersionId, routing: false);
         await GenerateAsync(after.VersionId, routing: false);
+        if (oneMore)
+        {
+            await GenerateAsync(last.VersionId, routing: false);
+        }
+
         return (tpl, moved, beside);
     }
 }

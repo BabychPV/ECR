@@ -94,7 +94,7 @@ internal static class PermitHistoryUsage
                      WHERE NOT EXISTS (SELECT 1 FROM @linked AS k WHERE k.SourceId = x.SourceId AND k.Id = x.Id);
                     SELECT @added = @@ROWCOUNT, @step += 1;
                 END;
-                SELECT DISTINCT l.SourceId AS ColumnDefId, c.TableDefId
+                SELECT DISTINCT l.SourceId AS ColumnDefId, c.TableDefId, c.Id AS HeldColumnId
                   FROM @linked AS l
                   JOIN cfg.ColumnDef AS c ON c.Id = l.Id
                   JOIN cfg.TableDef AS t ON t.Id = c.TableDefId
@@ -107,7 +107,7 @@ internal static class PermitHistoryUsage
     /// <summary>The pairs of <see cref="TablesOfEntriesAsync"/> as a table.</summary>
     public static IQueryable<ColumnTable> Pairs(EcrDbContext db, string tables)
         => db.Database.SqlQuery<ColumnTable>(
-            $"SELECT j.ColumnDefId, j.TableDefId FROM OPENJSON({tables}) WITH (ColumnDefId int, TableDefId int) AS j");
+            $"SELECT j.ColumnDefId, j.TableDefId, j.HeldColumnId FROM OPENJSON({tables}) WITH (ColumnDefId int, TableDefId int, HeldColumnId int) AS j");
 
     /// <summary>
     /// Сегменти, чия ціль жива: поле шапки або рядок, невидалений у періоді, де сегмент ЧИННИЙ (правило B128:
@@ -177,6 +177,10 @@ internal static class PermitHistoryUsage
                     && r.RowKeyValue == p.RowKey && !r.IsDeleted)));
     }
 
-    /// <summary>A column of the permit history and a table that holds it in one of the template versions.</summary>
-    internal sealed record ColumnTable(int ColumnDefId, int TableDefId);
+    /// <summary>Whether a column of the history is held by tables of more than one version: only then a month can have another column.</summary>
+    public static bool HasOtherVersions(string tables)
+        => JsonSerializer.Deserialize<List<ColumnTable>>(tables)!.Exists(p => p.HeldColumnId != p.ColumnDefId);
+
+    /// <summary>A column of the permit history and a table that holds it in one of the template versions, as the column <c>HeldColumnId</c>.</summary>
+    internal sealed record ColumnTable(int ColumnDefId, int TableDefId, int HeldColumnId);
 }

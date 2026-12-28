@@ -63,8 +63,40 @@ public sealed partial class PermitUsagesHttpTests
         Assert.Equal(1, usages.GetProperty("linkCount").GetInt32());
     }
 
-    /// <summary>Version 2 with the same sheet, table and columns but for what was renamed, the pairs a move keeps, and a later permit of the first row on it.</summary>
-    private async Task MoveFromNextMonthAsync(Scenario s, string renamed)
+    /// <summary>The history of a row is read in each month by the column of the version that month is on, as the page of the document is.</summary>
+    /// <param name="renamed">What the move renamed.</param>
+    /// <param name="closedNow">The column of version 2 is the closed one; otherwise that of version 1, the version of both months.</param>
+    [Theory]
+    [InlineData("nothing", false)]
+    [InlineData("column", false)]
+    [InlineData("table", false)]
+    [InlineData("nothing", true)]
+    [InlineData("column", true)]
+    [InlineData("table", true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F327")]
+    public async Task The_history_of_a_row_follows_the_column_of_each_month(string renamed, bool closedNow)
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var reader = await RestrictedReaderAsync(s, "column").ConfigureAwait(true);
+        var columnNow = await MoveFromNextMonthAsync(s, renamed).ConfigureAwait(true);
+        if (closedNow)
+        {
+            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+                $"UPDATE sec.ResourceGrant SET ResourceId = {columnNow} WHERE ResourceId = {s.PermitColumnId} AND ResourceKind = {(byte)ResourceKind.Column} AND IsDeny = 1").ConfigureAwait(true));
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var restricted = await SignedInAsync(app, reader).ConfigureAwait(true);
+
+        var history = await GetAsync(restricted, app, $"/api/v1/permits/{s.Unused}/usages").ConfigureAwait(true);
+
+        Assert.Equal(closedNow ? ["history"] : [], Kinds(history));
+    }
+
+    /// <summary>Version 2 with the same sheet, table and columns but for what was renamed, the pairs a move keeps, and a later permit of the first row on it. Its permit column.</summary>
+    private async Task<int> MoveFromNextMonthAsync(Scenario s, string renamed)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var now = DateTime.UtcNow;
@@ -114,5 +146,6 @@ public sealed partial class PermitUsagesHttpTests
             UPDATE doc.ProjectTemplate SET CurrentTemplateVersionId = {version.Id} WHERE ProjectId = {old.ProjectId} AND TemplateId = {old.TemplateId};
             UPDATE doc.Project SET TemplateVersionId = {version.Id} WHERE Id = {old.ProjectId};
             """).ConfigureAwait(false);
+        return after[before.FindIndex(c => c.Id == s.PermitColumnId)].Id;
     }
 }

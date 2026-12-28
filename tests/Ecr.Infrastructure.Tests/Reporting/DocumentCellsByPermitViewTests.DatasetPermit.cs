@@ -60,6 +60,7 @@ public sealed partial class DocumentCellsByPermitViewTests
     {
         var kit = await CalculatedAsync();
         await MoveAsync(kit, "T2");
+        var beside = await ProjectOnTheVersionAfterAsync(kit);
         var template = (string)Assert.Single(await QueryAsync($"""
             SELECT t.Code FROM cfg.TableDef AS d JOIN cfg.SheetDef AS s ON s.Id = d.SheetDefId JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
               JOIN cfg.Template AS t ON t.Id = v.TemplateId WHERE d.Id = {kit.T}
@@ -76,6 +77,38 @@ public sealed partial class DocumentCellsByPermitViewTests
 
         Assert.NotEmpty(expected);
         Assert.Equal(expected, await LinesAsync($"SELECT _RowKey, ColumnCode, Permit_Id, SUM([Value]) FROM rpt.[{schema.ViewName}] WHERE _DocumentId = {kit.DocumentId} GROUP BY _RowKey, ColumnCode, Permit_Id ORDER BY _RowKey, ColumnCode, Permit_Id"));
+        // The rename is the first project's own: the numbers of the second are under the code of its table only.
+        Assert.Equal(
+            table == "T" ? [] : [$"N1|M02|{kit.A}|9"],
+            await LinesAsync($"SELECT _RowKey, ColumnCode, Permit_Id, SUM([Value]) FROM rpt.[{schema.ViewName}] WHERE _DocumentId = {beside} GROUP BY _RowKey, ColumnCode, Permit_Id"));
+    }
+
+    /// <summary>A project that began on version 2 of <see cref="MoveAsync"/>: one row in T2, 9 of permit A.</summary>
+    private async Task<long> ProjectOnTheVersionAfterAsync(Kit kit)
+    {
+        var after = Assert.Single(await QueryAsync($"""
+            SELECT v.Id, t.Id, p.Id, m.Id
+              FROM doc.Document AS d JOIN doc.Project AS pr ON pr.Id = d.ProjectId JOIN cfg.TemplateVersion AS v ON v.Id = pr.TemplateVersionId
+              JOIN cfg.SheetDef AS s ON s.TemplateVersionId = v.Id JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id AND t.Code = N'T2'
+              JOIN cfg.ColumnDef AS p ON p.TableDefId = t.Id AND p.Code = N'PERMIT2' JOIN cfg.ColumnDef AS m ON m.TableDefId = t.Id AND m.Code = N'M02'
+             WHERE d.Id = {kit.DocumentId}
+            """));
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        await using var db = sql.CreateContext();
+        var project = new Ecr.Domain.Entities.Documents.Project(
+            EcrCode.Create("PRJ" + tag), Name(tag), new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), (int)after[0]!, PeriodKind.Monthly,
+            await db.PeriodPolicies.Select(p => p.Id).FirstAsync(), "Asia/Atyrau");
+        db.Projects.Add(project);
+        await db.SaveChangesAsync();
+        db.Periods.Add(new Period(project.Id, new PeriodKey(Period), 1, new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31)));
+        var document = new Document(project.Id, "DOC" + tag, 1, Now);
+        db.Documents.Add(document);
+        await db.SaveChangesAsync();
+        var table = (int)after[1]!;
+        var row = await RowAsync(kit with { DocumentId = document.Id }, table, "N1", 1);
+        await CellAsync(table, row, (int)after[2]!, permit: kit.A);
+        await CellAsync(table, row, (int)after[3]!, 9m);
+        return document.Id;
     }
 
     /// <summary>

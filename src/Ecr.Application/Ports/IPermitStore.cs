@@ -90,6 +90,11 @@ public sealed record PermitRowStat(int Count, decimal? Total);
 /// </summary>
 /// <param name="Usage">Відповідь (без фільтра меж читання).</param>
 /// <param name="ItemPeriods">Періоди перевірки для <c>Usage.Items[i]</c>; <c>null</c> — рядок не залежить від періоду (шапка).</param>
-/// <param name="ItemColumns">The column (id) of <c>Usage.Items[i]</c>, in the version its month is on; <c>null</c> - a header field.</param>
+/// <param name="ItemColumns">The column (id) of <c>Usage.Items[i]</c>, in the version its month is on (a record of the history: in the version it was written in); <c>null</c> - a header field.</param>
+/// <param name="MonthColumns">
+/// For the records of the history of rows: the document, a month of <c>ItemPeriods</c> and the column of the record to the same column in the version
+/// that month is on. A month without a line has the column of the record.
+/// </param>
 public sealed record PermitUsagePage(
-    Permits.Dto.PermitUsageDto Usage, IReadOnlyList<IReadOnlyList<int>?> ItemPeriods, IReadOnlyList<int?> ItemColumns);
+    Permits.Dto.PermitUsageDto Usage, IReadOnlyList<IReadOnlyList<int>?> ItemPeriods, IReadOnlyList<int?> ItemColumns,
+    IReadOnlyDictionary<(long DocumentId, int PeriodKey, int ColumnDefId), IReadOnlyList<int>> MonthColumns);

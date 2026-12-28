@@ -40,6 +40,9 @@ internal static class ArchivedEntryUsage
     /// <summary>A permit of the history of a row in an archived month in which it is in force and the row stands.</summary>
     internal sealed record SegmentMonth(int SegmentId, int PeriodKey);
 
+    /// <summary>The column <c>HeldColumnId</c> that holds the column of the history in the version a month of the document is on.</summary>
+    internal sealed record MonthColumn(long DocumentId, int PeriodKey, int ColumnDefId, int HeldColumnId);
+
     /// <summary>
     /// Values in the archive that name each of the entries, deleted rows included: they hold the entry as a live cell does. An entry that nothing
     /// names is not in the answer.
@@ -181,6 +184,29 @@ internal static class ArchivedEntryUsage
                 """,
                 tables, entryId, periodKey))
             .ToListAsync(ct);
+
+    /// <summary>The columns of the history in the months asked for, live or archived: a record of the history has the column of one version only.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="asked">Document, month and column of the history.</param>
+    /// <param name="tables">The pairs of <see cref="PermitHistoryUsage.TablesOfEntriesAsync"/>.</param>
+    /// <param name="ct">Cancellation.</param>
+    public static Task<List<MonthColumn>> MonthColumnsAsync(
+        EcrDbContext db, IReadOnlyCollection<(long DocumentId, int PeriodKey, int ColumnDefId)> asked, string tables, CancellationToken ct)
+    {
+        var months = JsonSerializer.Serialize(asked.Select(a => new { a.DocumentId, a.PeriodKey, a.ColumnDefId }));
+        return db.Database
+            .SqlQuery<MonthColumn>($"""
+                SELECT DISTINCT a.DocumentId, a.PeriodKey, a.ColumnDefId, h.HeldColumnId
+                  FROM OPENJSON({months}) WITH (DocumentId bigint, PeriodKey int, ColumnDefId int) AS a
+                  JOIN OPENJSON({tables}) WITH (ColumnDefId int, TableDefId int, HeldColumnId int) AS h ON h.ColumnDefId = a.ColumnDefId
+                 WHERE EXISTS (SELECT 1 FROM doc.TableInstance AS i
+                                WHERE i.PeriodKey = a.PeriodKey AND i.DocumentId = a.DocumentId AND i.TableDefId = h.TableDefId
+                                UNION ALL
+                               SELECT 1 FROM arc.TableInstance AS i
+                                WHERE i.PeriodKey = a.PeriodKey AND i.DocumentId = a.DocumentId AND i.TableDefId = h.TableDefId)
+                """)
+            .ToListAsync(ct);
+    }
 
     /// <summary>Documents that name the entry in the header (or its history) and have the month in the archive.</summary>
     public static Task<List<long>> HeaderDocumentsAsync(EcrDbContext db, long entryId, int periodKey, CancellationToken ct)
