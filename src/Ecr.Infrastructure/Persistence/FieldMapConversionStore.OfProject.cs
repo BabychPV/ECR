@@ -65,7 +65,7 @@ public sealed partial class FieldMapConversionStore
           JOIN @place AS a ON a.TableDefId = i.TableDefId AND a.PeriodKey = i.PeriodKey
           JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = a.RowKey AND r.IsDeleted = 0
           JOIN doc.CellValue AS v ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = a.ColumnDefId AND v.IsEmpty = 0 AND v.IsCalculated = 0
-          LEFT JOIN doc.CellFormulaOverride AS o ON o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = a.ColumnDefId
+          LEFT JOIN doc.CellFormulaOverride AS o WITH ({ByCell}) ON o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = a.ColumnDefId
          WHERE d.ProjectId = @projectId
            AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS held
                             WHERE held.DocumentId = d.Id AND held.SheetDefId = a.ApprovalSheetId AND held.PeriodKey BETWEEN a.HeldFrom AND a.HeldTo

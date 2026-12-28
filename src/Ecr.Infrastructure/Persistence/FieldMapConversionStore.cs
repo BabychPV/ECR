@@ -122,7 +122,7 @@ public sealed partial class FieldMapConversionStore(
          INNER LOOP JOIN doc.CellValue AS v
             ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = a.ColumnDefId
            AND v.IsEmpty = 0 AND v.IsCalculated = 0
-          LEFT JOIN doc.CellFormulaOverride AS o
+          LEFT JOIN doc.CellFormulaOverride AS o WITH ({ByCell})
             ON o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = a.ColumnDefId
         OPTION (RECOMPILE);
 
@@ -189,6 +189,12 @@ public sealed partial class FieldMapConversionStore(
          WHERE m.Place BETWEEN @from AND @from + @portion - 1
         """;
 
+    /// <summary>
+    /// ⛔ The key is named: left to choose, the server took <c>IX_CellFormulaOverride_Instance (PeriodKey, TableInstanceId)</c> by the month alone, read all marks
+    /// of the month, those of other documents too, for each cell.
+    /// </summary>
+    private const string ByCell = "FORCESEEK (PK_CellFormulaOverride (PeriodKey, TableRowId, ColumnDefId))";
+
     private const string SameMarkSql = "o.PeriodKey = m.PeriodKey AND o.TableRowId = m.TableRowId AND o.ColumnDefId = m.ColumnDefId";
 
     /// <summary>Marks them as manual values instead of PI, those that have no mark yet; answers how many numbers stay for each binding.</summary>
@@ -217,11 +223,11 @@ public sealed partial class FieldMapConversionStore(
         BEGIN
             IF @@TRANCOUNT = 0
                 {InsertMarksSql}
-                   AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o WITH (UPDLOCK, HOLDLOCK, ROWLOCK, FORCESEEK) WHERE {SameMarkSql})
+                   AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o WITH (UPDLOCK, HOLDLOCK, ROWLOCK, {ByCell}) WHERE {SameMarkSql})
                  ORDER BY m.Place;
             ELSE
                 {InsertMarksSql}
-                   AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o WITH (UPDLOCK, ROWLOCK, FORCESEEK) WHERE {SameMarkSql})
+                   AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o WITH (UPDLOCK, ROWLOCK, {ByCell}) WHERE {SameMarkSql})
                  ORDER BY m.Place;
             IF @@ERROR <> 0 BREAK;
             SET @from += @portion;
