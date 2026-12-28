@@ -480,6 +480,40 @@ public sealed class ArchiveReadinessMailNotifierTests
         Assert.Single(_notices.Rows);
     }
 
+    /// <summary>Who sees none of the sheets gets no mail, and it does not count as sent; the owner named in the project is told of all of them.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_person_who_sees_none_of_the_sheets_gets_no_mail_unless_it_is_the_owner(bool isOwner)
+    {
+        const int Person = 11;
+        _projects.OwnerAsync(ProjectId, Arg.Any<CancellationToken>()).Returns(isOwner ? (int?)Person : null);
+        _projects.RolesWithPermissionAsync(ProjectRolloverRecipientResolver.ManagePermission, Arg.Any<CancellationToken>()).Returns([40]);
+        _projects.RoleHoldersAsync(Arg.Any<IReadOnlyCollection<int>>(), ProjectId, Arg.Any<CancellationToken>()).Returns([Person]);
+        _mailboxes.MailboxesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<IReadOnlyCollection<int>>(0).Select(id => new SheetMailbox(id, $"u{id}@example.test", "en")).ToList());
+        var access = Substitute.For<IAccessDecisionService>();
+        access.BuildProfileAsync(Person, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = Person }
+                .Grant(ResourceKind.Project, ProjectId, GrantLevel.Manage).Deny(ResourceKind.Sheet, ReadableSheets.F1).Build());
+        ReadableSheets.Arrange(access, ProjectId);
+        var notifier = new ArchiveReadinessMailNotifier(
+            new ProjectRolloverRecipientResolver(_projects, access), _projects, _mailboxes, _catalog, _outbox, _notices, _clock);
+
+        await notifier.NotReadyAsync(ProjectId, "P", Readiness([Sheet(0, 1, 100), Sheet(1, 2, 200)]), CancellationToken.None);
+
+        if (isOwner)
+        {
+            Assert.Contains("Sheets (2):", Assert.Single(_queued).Body, StringComparison.Ordinal);
+            Assert.Single(_notices.Rows);
+        }
+        else
+        {
+            Assert.Empty(_queued);
+            Assert.Empty(_notices.Rows);
+        }
+    }
+
     private static TemplateVersionSnapshot TwoSheets()
     {
         static SheetDef Of(string code, int id)

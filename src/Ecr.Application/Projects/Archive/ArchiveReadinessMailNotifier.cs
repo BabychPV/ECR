@@ -194,7 +194,7 @@ public sealed class ArchiveReadinessMailNotifier(
 
     /// <summary>
     /// People with the same list of sheets get one mail. The mail follows the visibility rule of the page: a person is told of the sheets that
-    /// person sees, and their number is the number of these. The owner named in the project is told of all of them, as of the project itself.
+    /// person sees, and their number is the number of these; who sees none of them gets no mail. The owner named in the project is told of all of them, as of the project itself.
     /// </summary>
     private async Task<IReadOnlyList<(List<int> Users, IReadOnlyList<SheetPeriodStatus> Sheets)>> BySheetsSeenAsync(
         ProjectRolloverRecipients recipients, IReadOnlyList<SheetPeriodStatus> sheets, CancellationToken ct)
@@ -209,6 +209,11 @@ public sealed class ArchiveReadinessMailNotifier(
         foreach (var user in users)
         {
             var seen = await resolver.SheetsSeenAsync(user, sheets, ct).ConfigureAwait(false);
+            if (seen.Count == 0 && sheets.Count > 0)
+            {
+                continue;
+            }
+
             var same = groups.FindIndex(g => g.Sheets.SequenceEqual(seen));
             if (same < 0)
             {
