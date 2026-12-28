@@ -36,7 +36,8 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
     {
         var document = await db.Documents.AsNoTracking()
             .Where(d => d.Id == documentId)
-            .Select(d => new { d.ProjectId, d.BusinessKey, d.NameL10n, d.CreatedByUserId })
+            .Join(db.Projects.AsNoTracking(), d => d.ProjectId, p => p.Id,
+                (d, p) => new { d.ProjectId, d.BusinessKey, d.NameL10n, d.CreatedByUserId, p.PeriodKind })
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         if (document is null)
         {
@@ -77,7 +78,8 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
             sheet.NameL10n,
             label,
             document.CreatedByUserId,
-            actor ?? actorUserId.ToString(CultureInfo.InvariantCulture));
+            actor ?? actorUserId.ToString(CultureInfo.InvariantCulture),
+            document.PeriodKind.ToString());
     }
 
     /// <inheritdoc />

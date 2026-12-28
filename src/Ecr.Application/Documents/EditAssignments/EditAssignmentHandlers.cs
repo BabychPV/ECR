@@ -248,7 +248,7 @@ internal static class EditAssignmentMapper
     }
 
     /// <summary>Текст листа: подробиці зрізу людською мовою (англійська — базова мова каталогу).</summary>
-    public static string DescribeSlice(EditAssignment a)
+    public static string DescribeSlice(EditAssignment a, Domain.Enums.PeriodKind periodKind)
     {
         var parts = new List<string>();
         if (a.MonthNumber is { } m)
@@ -258,7 +258,7 @@ internal static class EditAssignmentMapper
 
         if (a.PeriodKeyValue is { } p)
         {
-            parts.Add($"period {p.ToString(CultureInfo.InvariantCulture)}");
+            parts.Add($"period {HeaderSheetLayout.PeriodLabel(p, periodKind.ToString())}");
         }
 
         if (a.SheetCode is not null)
@@ -663,8 +663,8 @@ public sealed class UpsertEditAssignmentHandler(
                     {
                         await outbox.EnqueueAsync(
                             AssignedNotification,
-                            $"ECR: {document.BusinessKey} — please fill in {EditAssignmentMapper.DescribeSlice(result)}",
-                            BuildAssignedBody(document.BusinessKey, result, note),
+                            $"ECR: {document.BusinessKey} — please fill in {EditAssignmentMapper.DescribeSlice(result, document.PeriodKind)}",
+                            BuildAssignedBody(document, result, note),
                             u.Email, innerCt).ConfigureAwait(false);
                     }
                 }
@@ -736,10 +736,10 @@ public sealed class UpsertEditAssignmentHandler(
     private static BusinessRuleException RecipientInvalid()
         => EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentRecipientInvalid", "One of the executors cannot be assigned to this document.");
 
-    private static string BuildAssignedBody(string documentKey, EditAssignment a, string? note)
+    private static string BuildAssignedBody(EditAssignmentDocumentRef document, EditAssignment a, string? note)
     {
-        var text = $"Document {WebUtility.HtmlEncode(documentKey)}: you are assigned to fill in "
-            + $"{WebUtility.HtmlEncode(EditAssignmentMapper.DescribeSlice(a))}.";
+        var text = $"Document {WebUtility.HtmlEncode(document.BusinessKey)}: you are assigned to fill in "
+            + $"{WebUtility.HtmlEncode(EditAssignmentMapper.DescribeSlice(a, document.PeriodKind))}.";
         return string.IsNullOrWhiteSpace(note) ? text : text + " Note: " + WebUtility.HtmlEncode(note);
     }
 }
@@ -922,9 +922,9 @@ public sealed class FillEditAssignmentHandler(
             {
                 await outbox.EnqueueAsync(
                     FilledNotification,
-                    $"ECR: {document.BusinessKey} — {EditAssignmentMapper.DescribeSlice(assignment)} filled",
+                    $"ECR: {document.BusinessKey} — {EditAssignmentMapper.DescribeSlice(assignment, document.PeriodKind)} filled",
                     $"Document {WebUtility.HtmlEncode(document.BusinessKey)}: "
-                        + $"{WebUtility.HtmlEncode(EditAssignmentMapper.DescribeSlice(assignment))} is filled and awaits your validation.",
+                        + $"{WebUtility.HtmlEncode(EditAssignmentMapper.DescribeSlice(assignment, document.PeriodKind))} is filled and awaits your validation.",
                     owner.Email, innerCt).ConfigureAwait(false);
             }
 
@@ -1109,9 +1109,9 @@ public sealed class ValidateEditAssignmentHandler(
                 {
                     await outbox.EnqueueAsync(
                         ValidatedNotification,
-                        $"ECR: {document.BusinessKey} — {EditAssignmentMapper.DescribeSlice(assignment)} validated",
+                        $"ECR: {document.BusinessKey} — {EditAssignmentMapper.DescribeSlice(assignment, document.PeriodKind)} validated",
                         $"Document {WebUtility.HtmlEncode(document.BusinessKey)}: "
-                            + $"{WebUtility.HtmlEncode(EditAssignmentMapper.DescribeSlice(assignment))} is validated.",
+                            + $"{WebUtility.HtmlEncode(EditAssignmentMapper.DescribeSlice(assignment, document.PeriodKind))} is validated.",
                         u.Email, innerCt).ConfigureAwait(false);
                 }
             }
@@ -1251,9 +1251,9 @@ public sealed class ReturnEditAssignmentHandler(
                 {
                     await outbox.EnqueueAsync(
                         ReturnedNotification,
-                        $"ECR: {document.BusinessKey} — {EditAssignmentMapper.DescribeSlice(assignment)} returned",
+                        $"ECR: {document.BusinessKey} — {EditAssignmentMapper.DescribeSlice(assignment, document.PeriodKind)} returned",
                         $"Document {WebUtility.HtmlEncode(document.BusinessKey)}: "
-                            + $"{WebUtility.HtmlEncode(EditAssignmentMapper.DescribeSlice(assignment))} is returned for rework: "
+                            + $"{WebUtility.HtmlEncode(EditAssignmentMapper.DescribeSlice(assignment, document.PeriodKind))} is returned for rework: "
                             + WebUtility.HtmlEncode(reason),
                         u.Email, innerCt).ConfigureAwait(false);
                 }

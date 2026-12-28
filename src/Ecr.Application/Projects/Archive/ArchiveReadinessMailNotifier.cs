@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Application.Projects.Rollover;
 using Ecr.Domain.Abstractions;
@@ -177,13 +178,13 @@ public sealed class ArchiveReadinessMailNotifier(
 
         var queued = await EnqueueAsync(
             NotReadyEventCode, NotReadySubjectKey, NotReadyBodyKey, projectId,
-            strings =>
+            texts =>
             {
-                string Text(string key) => strings.GetValueOrDefault(key, key);
+                string Text(string key) => texts.Strings.GetValueOrDefault(key, key);
                 var lines = listed.Select(s => Text(SheetLineKey)
                     .Replace("{document}", s.DocumentName, StringComparison.Ordinal)
                     .Replace("{sheet}", SheetLabel(s), StringComparison.Ordinal)
-                    .Replace("{period}", s.PeriodKey.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+                    .Replace("{period}", PeriodName(texts, readiness, s.PeriodKey), StringComparison.Ordinal)
                     .Replace(
                         "{status}",
                         Text(s.IsSubmittedNotApproved ? StatusSubmittedKey : StatusReturnedKey),
@@ -312,6 +313,12 @@ public sealed class ArchiveReadinessMailNotifier(
 
     private static string Count(int value) => value.ToString(CultureInfo.InvariantCulture);
 
+    private static string PeriodName(UiStringCatalog texts, ArchiveReadiness readiness, int periodKey)
+    {
+        var key = periodKey.ToString(CultureInfo.InvariantCulture);
+        return UiStringResolver.PeriodName(texts, readiness.PeriodKind.ToString(), key) ?? key;
+    }
+
     private static string SheetLabel(SheetPeriodStatus sheet)
         => sheet.CopyOrdinal > 1
             ? string.Create(CultureInfo.InvariantCulture, $"{sheet.SheetCode} #{sheet.CopyOrdinal}")
@@ -319,7 +326,7 @@ public sealed class ArchiveReadinessMailNotifier(
 
     private async Task<int> EnqueueAsync(
         string eventCode, string subjectKey, string bodyKey, int projectId,
-        Func<IReadOnlyDictionary<string, string>, Dictionary<string, string>> args, CancellationToken ct)
+        Func<UiStringCatalog, Dictionary<string, string>> args, CancellationToken ct)
     {
         var recipients = await resolver.ResolveOwnerOrManagersAsync(projectId, ct).ConfigureAwait(false);
         var mailUsers = recipients.Users.Where(u => u.Email).Select(u => u.UserId).ToList();

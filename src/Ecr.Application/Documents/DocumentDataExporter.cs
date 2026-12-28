@@ -217,8 +217,12 @@ public sealed class DocumentDataExporter(
         var header = await DocumentHeaderExport
             .ReadAsync(headers, registries, snapshot, documentId, language, ct, groups).ConfigureAwait(false);
 
+        // Only the list of the columns added after an approval names periods.
+        var periodKind = periods is not null && tables.Exists(t => t.ApprovedMonthsWithout.Count > 0)
+            ? (await periods.FindPeriodKindAsync(documentId, ct).ConfigureAwait(false))?.ToString()
+            : null;
         return format == DocumentExportFormat.Csv
-            ? Zip(tables, header)
+            ? Zip(tables, header, periodKind)
             : Json(documentId, periodKey, snapshot.TemplateVersionId, tables, header);
     }
 
@@ -358,14 +362,16 @@ public sealed class DocumentDataExporter(
     internal const string LateColumnsCsvName = "000-columns-added-after-approval.csv";
 
     /// <summary>The columns added after an approval, a line for each; <c>null</c> - there are none.</summary>
-    internal static string? LateColumnsCsv(IReadOnlyList<ExportTable> tables)
+    /// <param name="tables">Tables of the file.</param>
+    /// <param name="periodKind">Kind of the periods of the project; <c>null</c> - not known.</param>
+    internal static string? LateColumnsCsv(IReadOnlyList<ExportTable> tables, string? periodKind)
     {
         var lines = tables
             .SelectMany(t => t.Columns
                 .Where(c => t.ApprovedMonthsWithout.ContainsKey(c.Code))
                 .Select(c => CsvFormat.Row(
                     t.Sheet, t.Table, c.Code,
-                    string.Join(", ", t.ApprovedMonthsWithout[c.Code].Select(m => HeaderSheetLayout.PeriodLabel(m, periodKind: null))))))
+                    string.Join(", ", t.ApprovedMonthsWithout[c.Code].Select(m => HeaderSheetLayout.PeriodLabel(m, periodKind))))))
             .ToList();
         return lines.Count == 0 ? null : string.Concat(lines.Prepend(CsvFormat.Row("sheet", "table", "column", "approvedMonthsWithout")));
     }
@@ -385,7 +391,7 @@ public sealed class DocumentDataExporter(
         return text.ToString();
     }
 
-    private static byte[] Zip(List<ExportTable> tables, IReadOnlyList<HeaderExportRow> header)
+    private static byte[] Zip(List<ExportTable> tables, IReadOnlyList<HeaderExportRow> header, string? periodKind)
     {
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
@@ -398,7 +404,7 @@ public sealed class DocumentDataExporter(
                 writer.Write(HeaderCsv(header));
             }
 
-            if (LateColumnsCsv(tables) is { } lateColumns)
+            if (LateColumnsCsv(tables, periodKind) is { } lateColumns)
             {
                 var entry = zip.CreateEntry(LateColumnsCsvName, CompressionLevel.Optimal);
                 using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));

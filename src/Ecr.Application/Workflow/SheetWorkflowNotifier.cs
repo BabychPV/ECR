@@ -1,6 +1,7 @@
 // src/Ecr.Application/Workflow/SheetWorkflowNotifier.cs
 using System.Globalization;
 using Ecr.Application.Errors;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Notifications;
@@ -523,8 +524,9 @@ public sealed partial class SheetWorkflowNotifier(
 
         foreach (var group in mailboxes.GroupBy(m => m.Language, StringComparer.OrdinalIgnoreCase))
         {
-            var strings = (await catalog.GetAsync(group.Key, ct).ConfigureAwait(false)).Strings;
-            var args = Args(facts, group.Key, at, reason, link);
+            var texts = await catalog.GetAsync(group.Key, ct).ConfigureAwait(false);
+            var strings = texts.Strings;
+            var args = UiStringResolver.WithLocalizedPeriods(texts, Args(facts, group.Key, at, reason, link));
 
             string Fill(string key)
                 => args.Aggregate(
@@ -573,6 +575,7 @@ public sealed partial class SheetWorkflowNotifier(
             ["document"] = document,
             ["sheet"] = sheet,
             ["period"] = facts.PeriodLabel,
+            [UiStringResolver.PeriodKindDetail] = facts.PeriodKind ?? nameof(PeriodKind.Monthly),
             ["by"] = facts.ActorName,
             ["at"] = at.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC",
             ["reason"] = reason?.Trim() ?? string.Empty,

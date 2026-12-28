@@ -999,12 +999,17 @@ public sealed partial class AuditReader(
             ["RegistryDef"] = ("cfg.RegistryDef", "Code"),
             ["VersionPath"] = ("doc.Project", "Code"), // F187: Project.VersionPath
 
-            // Acceptance 08.11 (i5): "Document period reopen · 1" said nothing — the caption is "document number · 2026-01".
+            // Acceptance 08.11 (i5): "Document period reopen · 1" said nothing — the caption is "document number · 2026-01", for a project of
+            // quarters "· Q1 2026", of years "· 2026" (as `HeaderSheetLayout.PeriodLabel`).
             // The number is a subquery by the row key (not a join, to keep the query shape shared); CONCAT does not produce NULL.
             ["DocumentPeriodReopen"] = (
                 "doc.DocumentPeriodReopen r",
                 "CONCAT((SELECT d.BusinessKey FROM doc.Document d WHERE d.Id = r.DocumentId), N' · ', "
-                + "r.PeriodKey / 100, N'-', RIGHT(CONCAT(N'0', r.PeriodKey % 100), 2))"),
+                + "(SELECT CASE p.PeriodKind "
+                + "WHEN 1 THEN CONCAT(N'Q', r.PeriodKey % 100, N' ', r.PeriodKey / 100) "
+                + "WHEN 2 THEN CONCAT(N'', r.PeriodKey / 100) "
+                + "ELSE CONCAT(r.PeriodKey / 100, N'-', RIGHT(CONCAT(N'0', r.PeriodKey % 100), 2)) END "
+                + "FROM doc.Document d JOIN doc.Project p ON p.Id = d.ProjectId WHERE d.Id = r.DocumentId))"),
             ["Project"] = ("doc.Project", "Code"),
             ["VersionMove"] = ("doc.Project", "Code"), // F191: Project.VersionMove
         };

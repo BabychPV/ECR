@@ -2161,12 +2161,13 @@ public sealed class MigrateDocumentVersionHandler(
         if (yearTransition && marks.Count > lostOverrides.Count)
         {
             var lost = lostOverrides.ToHashSet();
+            var kindOfPeriods = await periods.FindPeriodKindAsync(documentId, ct).ConfigureAwait(false);
             plan = plan with
             {
                 Items =
                 [
                     .. plan.Items,
-                    .. FormulaOverrideMigration.NotOnYearSheet([.. marks.Where(m => !lost.Contains(m))], overrideMap, to, range.PeriodKeys, from),
+                    .. FormulaOverrideMigration.NotOnYearSheet([.. marks.Where(m => !lost.Contains(m))], overrideMap, to, range.PeriodKeys, from, kindOfPeriods),
                 ],
             };
         }

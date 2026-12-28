@@ -194,7 +194,7 @@ public static class FormulaOverrideMigration
     /// <param name="source">Source version.</param>
     public static IEnumerable<VersionMigrationItem> NotOnYearSheet(
         IReadOnlyList<ProjectFormulaOverride> kept, IReadOnlyDictionary<int, int> columnMap, TemplateVersionSnapshot target,
-        IReadOnlyList<int> periodKeys, TemplateVersionSnapshot source)
+        IReadOnlyList<int> periodKeys, TemplateVersionSnapshot source, Domain.Enums.PeriodKind? kind = null)
     {
         ArgumentNullException.ThrowIfNull(kept);
         ArgumentNullException.ThrowIfNull(columnMap);
@@ -216,7 +216,7 @@ public static class FormulaOverrideMigration
             .Select(g => new VersionMigrationItem(
                 source.ColumnsById.TryGetValue(g.First().Mark.Address.ColumnDefId, out var column) ? PathOf(source, column) : PathOf(target, target.ColumnsById[g.Key]),
                 NotOnYearSheetKind, ChangeClass.Presentation, g.LongCount(),
-                NewValue: Permits.Validity.PermitMonthCoverage.DescribePeriods(g.Select(m => m.Mark.Address.PeriodKey.Value).Distinct().Order())));
+                NewValue: Permits.Validity.PermitMonthCoverage.DescribePeriods(g.Select(m => m.Mark.Address.PeriodKey.Value).Distinct().Order(), kind)));
     }
 
     /// <summary>Path of a column by codes, <c>SHEET.TABLE.COLUMN</c>.</summary>

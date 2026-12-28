@@ -137,7 +137,7 @@ function catalogDetailOf(problem: EcrApiError['problem']): string | null {
   const kind = problem.extensions2?.['periodKind'];
   for (const [name, value] of Object.entries(problem.extensions2 ?? {})) {
     // The periods and the rows a sentence names, as on the server (`WithLocalizedPeriods`, `RowKeyText.ListOf`).
-    if ((name === 'periods' || name === 'periodKey') && typeof value === 'string' && typeof kind === 'string') {
+    if (KindedPeriods.has(name) && typeof value === 'string' && typeof kind === 'string') {
       params[name] = value.replace(PeriodKeyInList, (key) => formatPeriodKey(Number(key), kind) || key);
       continue;
     }
@@ -163,6 +163,9 @@ function catalogDetailOf(problem: EcrApiError['problem']): string | null {
 
   return t(key, params);
 }
+
+/** The names under which a refusal may put the keys of periods into its text, as on the server (`KindedPeriodParameters`). */
+const KindedPeriods: ReadonlySet<string> = new Set(['periods', 'periodKey', 'period', 'month', 'months']);
 
 /** A period key (`202603`) in a list; not the number of the others (`(+202603)`). */
 const PeriodKeyInList = /(?<![\d+])\d{6}(?!\d)/g;

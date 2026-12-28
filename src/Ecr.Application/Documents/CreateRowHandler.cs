@@ -349,16 +349,17 @@ public sealed class CreateRowHandler(
         if (statuses[instance.PeriodKey] == DocumentStatus.Approved
             && monthRouter?.RoutesComputedVersion(instance.TemplateVersionId) != true)
         {
-            var month = string.Create(
-                System.Globalization.CultureInfo.InvariantCulture, $"{instance.PeriodKey % 100:00}.{instance.PeriodKey / 100}");
+            // The key: with the document beside it the answer names the month, the quarter or the year (`ReadableNames`).
+            var month = instance.PeriodKey.ToString(System.Globalization.CultureInfo.InvariantCulture);
             throw new Errors.AccessDeniedException(
                 "ECR-ACCS-0403",
-                $"No row can be added while {month} is shown: the sheet is approved for that month.",
+                $"No row can be added while period {month} is shown: the sheet is approved for it.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-ACCS-0403.addRowMonthApproved",
                     ["reason"] = nameof(EditDenyReason.DocumentApproved),
                     ["month"] = month,
+                    ["documentId"] = instance.DocumentId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 });
         }
 

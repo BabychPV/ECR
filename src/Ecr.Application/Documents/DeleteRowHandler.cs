@@ -349,6 +349,9 @@ public sealed class DeleteRowHandler(
             var visible = months.Where(m => scope.InPeriod(new PeriodKey(m.Period)).CanReadSheetCode(m.Sheet)).ToList();
             var sheetNames = (await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false)).Sheets
                 .DistinctBy(s => s.Code).ToDictionary(s => s.Code, s => s.NameL10n, StringComparer.Ordinal);
+            var kind = periods is null || visible.Count == 0
+                ? null
+                : await periods.FindPeriodKindAsync(instances[0].DocumentId, ct).ConfigureAwait(false);
             throw new Errors.BusinessRuleException(
                 "ECR-ROW-0409",
                 "The row cannot be deleted: approved months show its shared values.",
@@ -361,8 +364,8 @@ public sealed class DeleteRowHandler(
                         ["messageKey"] = visible.Count == months.Count
                             ? "err.ECR-ROW-0409.sharedValueOfApprovedMonths"
                             : "err.ECR-ROW-0409.sharedValueOfApprovedMonthsAndHidden",
-                        ["months"] = DependentMonthsRule.Describe(visible),
-                        ["sheetMonths"] = DependentMonthsRule.Describe(visible, sheetNames),
+                        ["months"] = DependentMonthsRule.Describe(visible, kind),
+                        ["sheetMonths"] = DependentMonthsRule.Describe(visible, sheetNames, kind),
                     });
         }
     }

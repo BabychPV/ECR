@@ -93,7 +93,8 @@ public interface IEditAssignmentManagementStore
 /// <param name="ProjectStatus">Стан проєкту (архів — лише читання).</param>
 /// <param name="IsArchiving">Проєкт архівується.</param>
 public sealed record EditAssignmentDocumentRef(
-    long Id, int ProjectId, string BusinessKey, int CreatedByUserId, ProjectStatus ProjectStatus, bool IsArchiving);
+    long Id, int ProjectId, string BusinessKey, int CreatedByUserId, ProjectStatus ProjectStatus, bool IsArchiving,
+    PeriodKind PeriodKind = PeriodKind.Monthly);
 
 /// <summary>Користувач для відображення в передачі (без SID і без даних автентифікації).</summary>
 /// <param name="Id">Ідентифікатор.</param>
