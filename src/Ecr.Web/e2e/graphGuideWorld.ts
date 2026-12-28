@@ -32,3 +32,17 @@ export async function serveGuideGraph(page: Page): Promise<void> {
   await page.route(/\/api\/v1\/dependency-graph(\?|$)/, (route) => route.fulfill({ json: graph }));
   await page.route(/\/api\/v1\/document-sources(\?|$)/, (route) => route.fulfill({ json: sources }));
 }
+
+/** The list of units as an editor of the catalog sees it; the user of the pictures has no such right, and only the reading answers are changed. */
+export async function serveUnitsOfEditor(page: Page): Promise<void> {
+  await page.route(/\/api\/v1\/me(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const me = await response.json() as { permissions: string[] };
+    await route.fulfill({ response, json: { ...me, permissions: [...me.permissions, 'Uom.EditCatalog'] } });
+  });
+  await page.route(/\/api\/v1\/units(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const units = await response.json() as Record<string, unknown>[];
+    await route.fulfill({ response, json: units.map((unit, index) => ({ ...unit, usedIn: index % 3 === 0 ? 12 + index : 0 })) });
+  });
+}

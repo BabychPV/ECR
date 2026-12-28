@@ -4,7 +4,7 @@ import path from 'node:path';
 import { expect, test, type APIRequestContext, type APIResponse, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { waitsForRecalculation } from './calcIdle';
 import { openDocumentMore } from './documentMore';
-import { GuideGraphPanel, serveGuideGraph } from './graphGuideWorld';
+import { GuideGraphPanel, serveGuideGraph, serveUnitsOfEditor } from './graphGuideWorld';
 import { openNoticeDetails } from './notices';
 import { overSeen, type SeenRow } from './seenCell';
 import { serveGuideSources } from './sourcesGuideWorld';
@@ -538,9 +538,16 @@ for (const language of Languages) {
         if (!(await page.locator('details li').first().isVisible())) await page.locator('details summary').click();
         await expect(page.locator('details li')).toHaveCount(3);
       });
-      await view(page, language, ['user/admin_units', 'admin/admin_units'], async () => {
+      const units = async (): Promise<void> => {
         await page.goto('/admin/units');
         await expect(page.locator('table tbody tr').nth(5)).toBeVisible({ timeout: 60_000 });
+      };
+      await view(page, language, 'user/admin_units', units);
+      await serveUnitsOfEditor(page);
+      await view(page, language, 'admin/admin_units', async () => {
+        await units();
+        // The columns of a reader are five.
+        await expect(page.locator('table thead th')).toHaveCount(6);
       });
     } finally {
       await setLanguage(context, null);
