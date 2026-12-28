@@ -95,6 +95,8 @@ public sealed class GetPermitUsagesHandler(
     /// чинний і в доступному.
     /// ⛔ B136: запис історії рядка несе <see cref="PermitUsageItemDto.LinkPeriodKey"/> — найраніший з цих періодів, де колонку
     /// видно цьому читачу (ті самі дані сторінки, без нових запитів).
+    /// F327: the column is asked for by its id, as on the page of the document. By code only the version of today is known, and a month before
+    /// a move that renamed the column has the old code: its places were left out.
     /// </summary>
     private async Task<PermitUsageDto> WithoutHiddenCellsAsync(
         Security.AccessProfile profile, PermitUsagePage page, CancellationToken ct)
@@ -123,7 +125,7 @@ public sealed class GetPermitUsagesHandler(
 
             var periods = page.ItemPeriods[i] ?? [];
             var readable = item.TableCode is { } table
-                ? periods.Where(p => scope.CanReadColumnCodeIn(table, item.FieldCode, new PeriodKey(p))).ToList()
+                ? periods.Where(p => scope.CanReadColumnIn(page.ItemColumns[i], table, item.FieldCode, new PeriodKey(p))).ToList()
                 : [];
             if (readable.Count > 0)
             {

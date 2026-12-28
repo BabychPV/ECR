@@ -114,6 +114,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                 TableName = table.NameL10n,
                 RowKey = r.RowKeyValue,
                 RowOrdinal = r.Ordinal,
+                ColumnDefId = col.Id,
                 FieldCode = col.Code,
                 FieldLabel = col.HeaderL10n,
             };
@@ -228,6 +229,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                 placeTables[a.TableDefId].TableName,
                 a.RowKey,
                 RowOrdinal = a.Ordinal,
+                a.ColumnDefId,
                 a.FieldCode,
                 FieldLabel = labels[a.ColumnDefId],
             }));
@@ -330,11 +332,11 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         // ⚠ Порядок злиття в межах кожного джерела = порядок його вибірки в БД (інакше Take після злиття взяв би не ті рядки):
         // історія — документ, період (сегмент 0, частина — свій), ValidFrom, Id.
         var page = headers
-            .Select(x => (Order: (x.DocumentId, 0, 0, string.Empty, string.Empty, 0L, x.FieldCode), Periods: (IReadOnlyList<int>?)null, Item: new PermitUsageItemDto(
+            .Select(x => (Order: (x.DocumentId, 0, 0, string.Empty, string.Empty, 0L, x.FieldCode), Periods: (IReadOnlyList<int>?)null, Column: (int?)null, Item: new PermitUsageItemDto(
                 PermitUsageKinds.Header, x.DocumentId, x.DocumentKey, x.ProjectId, x.ProjectCode, null,
                 null, null, null, null, null, null, x.FieldCode, Copy(x.FieldLabel))))
             .Concat(cells.Select(x => (Order: (x.DocumentId, 1, x.PeriodKey, x.SheetCode, x.TableCode, (long)x.RowOrdinal, x.FieldCode),
-                Periods: (IReadOnlyList<int>?)[x.PeriodKey], Item: new PermitUsageItemDto(
+                Periods: (IReadOnlyList<int>?)[x.PeriodKey], Column: (int?)x.ColumnDefId, Item: new PermitUsageItemDto(
                 PermitUsageKinds.Cell, x.DocumentId, x.DocumentKey, x.ProjectId, x.ProjectCode, x.PeriodKey,
                 x.SheetCode, Copy(x.SheetName), x.TableCode, Copy(x.TableName), x.RowKey, x.RowOrdinal,
                 x.FieldCode, Copy(x.FieldLabel)))))
@@ -350,6 +352,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                 return (Order: (x.DocumentId, 2, x.PeriodKey ?? 0, string.Empty, string.Empty,
                         (long)x.ValidFrom.DayNumber, x.Id.ToString("D20", System.Globalization.CultureInfo.InvariantCulture)),
                     Periods: periods,
+                    Column: x.ColumnDefId,
                     Item: new PermitUsageItemDto(
                         PermitUsageKinds.History, x.DocumentId, x.DocumentKey, x.ProjectId, x.ProjectCode, x.PeriodKey,
                         table?.SheetCode, table is null ? null : Copy(table.SheetName), table?.TableCode,
@@ -364,7 +367,8 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             new PermitUsageDto(
                 permitId, documentCount, headerCount + cellCount, headerCount + cellCount + historyLinkCount > items.Count, items,
                 historyDocumentCount, historyLinkCount),
-            [.. page.Select(p => p.Periods)]);
+            [.. page.Select(p => p.Periods)],
+            [.. page.Select(p => p.Column)]);
     }
 
     /// <inheritdoc />
