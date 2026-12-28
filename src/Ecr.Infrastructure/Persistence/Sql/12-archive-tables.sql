@@ -755,6 +755,12 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'arc.CellValue') AND name = N'IX_arc_CellValue_Row')
     CREATE NONCLUSTERED INDEX IX_arc_CellValue_Row ON arc.CellValue (PeriodKey, TableRowId, ColumnDefId) ON [DATA_ARCHIVE];
 GO
+-- E09: the cells that hold a link to a register, and the link beside the key: the permit of a row is one of them. Few cells have a link, so the index is
+-- small; without it each permit was fetched from the columnstore, which the server opened anew for each row.
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'arc.CellValue') AND name = N'IX_arc_CellValue_Link')
+    CREATE NONCLUSTERED INDEX IX_arc_CellValue_Link ON arc.CellValue (PeriodKey, TableRowId, ColumnDefId) INCLUDE (ValueRegistryEntryId, IsEmpty)
+        WHERE ValueRegistryEntryId IS NOT NULL ON [DATA_ARCHIVE];
+GO
 
 -- E09: the key of the row and Id with it. The permit of a number may stand in the same row of another month (rpt.v_DocumentNumbersByPermit): it is looked for
 -- in the instances of the document in that year (the second index), and in each of them by the key of the row. Without them the view worked out the permits

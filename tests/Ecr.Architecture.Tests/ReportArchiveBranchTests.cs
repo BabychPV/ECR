@@ -82,8 +82,6 @@ public sealed class ReportArchiveBranchTests
     private static void AssertRepeats(string hot, string archived, string[] archivedTables, string source, string notArchived, string isArchived)
     {
         Assert.Contains("CAST(0 AS bit) AS IsArchived", hot, StringComparison.Ordinal);
-        (hot, archived) = WithoutPermitOfRow(hot, archived);
-
         Assert.EndsWith(notArchived, hot, StringComparison.Ordinal);
         Assert.Contains(source, hot, StringComparison.Ordinal);
 
@@ -106,38 +104,6 @@ public sealed class ReportArchiveBranchTests
         foreach (var (from, _) in archivedTables.Select(Mapping))
         {
             Assert.DoesNotContain(from, archive, StringComparison.Ordinal);
-        }
-    }
-
-    /// <summary>
-    /// F171: the one passage that is not repeated: how the permit written in the row, or in another month of the year, is found. The live tables are searched
-    /// by a unique key for each cell; the archive has other keys (12-archive-tables.sql) and may hold a row twice. That both give the same permit is held by
-    /// DocumentCellsByPermitViewTests and RptArchivedPermitCellTests, the price by RptPermitCellCostTests and RptArchivedPermitCellTests. Each passage reads its own tables only; both begin at a named comment and end at the same line.
-    /// </summary>
-    private static (string Hot, string Archived) WithoutPermitOfRow(string hot, string archived)
-    {
-        const string Searched = "-- The cell of the row itself is asked first";
-        const string ByKeys = "-- The same permit in the archive, looked for by the keys";
-        if (!hot.Contains(Searched, StringComparison.Ordinal))
-        {
-            return (hot, archived);
-        }
-
-        var (live, livePassage) = Cut(hot, Searched);
-        var (stored, storedPassage) = Cut(archived, ByKeys);
-        Assert.DoesNotContain("arc.", livePassage, StringComparison.Ordinal);
-        Assert.DoesNotContain("doc.", storedPassage, StringComparison.Ordinal);
-        return (live, stored);
-
-        static (string Others, string Passage) Cut(string part, string from)
-        {
-            const string To = " AS BaseId) AS bs\n";
-            var start = part.IndexOf(from, StringComparison.Ordinal);
-            Assert.True(start >= 0 && part.IndexOf(from, start + 1, StringComparison.Ordinal) < 0, $"Once: {from}");
-            var end = part.IndexOf(To, start, StringComparison.Ordinal);
-            Assert.True(end > start, $"After it: {To}");
-            end += To.Length;
-            return (part[..start] + part[end..], part[start..end]);
         }
     }
 

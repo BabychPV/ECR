@@ -1200,7 +1200,9 @@ SERVICE_ACCOUNT=<той самий> WORKER_ENABLED=<1 або 0>` (звичайн
 версії до #898 так само офлайн будує два індекси архіву `IX_arc_CellValue_Row` і `IX_arc_TableRow_Instance`
 (`12-archive-tables.sql`; columnstore-таблиці `arc.*` не дозволяють `ONLINE` на жодній редакції): на порожньому
 архіві — секунди, на наповненому — пропорційно до обсягу `arc.CellValue`, вікно — за пробним прогоном (runbook
-§8.2, «Індекси `arc.*` з `12-archive-tables.sql`»). ✎ 2026-12-13 (fx-calc-issues-purge AC-5): оновлення на версію з
+§8.2, «Індекси `arc.*` з `12-archive-tables.sql`»). ✎ 2026-12-27 (E09): оновлення на пачку 23 один раз, **з будь-якої версії**, перебудовує
+`IX_arc_TableRow_Instance` і будує `IX_arc_TableInstance_Document` та `IX_arc_CellValue_Link`, теж офлайн; заміряно на 780 тис. архівних рядків:
+2 с, 0,1 с і 0,3 с (SQL Server Express 2025). ✎ 2026-12-13 (fx-calc-issues-purge AC-5): оновлення на версію з
 міграцією `20261209161815_CalcSubjectStandalone` будує фільтрований індекс `IX_CalculationResult_Subject` на всій
 `calc.CalculationResult`: на Enterprise/Developer — `ONLINE`, **на Standard/Express — офлайн** (читання й запис результатів
 чекають; тривалість ≈ одне читання таблиці) — закладайте у вікно за пробним прогоном. Після вікна, у тихий час, — необов'язковий

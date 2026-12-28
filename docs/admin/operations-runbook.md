@@ -2544,6 +2544,7 @@ Enterprise; Standard і Express переписують таблицю. Коже�
 | `IX_arc_CellValue_Row` (✎ 2026-11-14, R-1 аудиту 2026-11, `D-498`, #898) | `12-archive-tables.sql` | `(PeriodKey, TableRowId, ColumnDefId)` на `arc.CellValue`, файлова група `DATA_ARCHIVE`: seek архівної гілки вʼюх SSRS | **офлайн** | офлайн |
 | `IX_arc_TableRow_Instance` (✎ 2026-11-14, R-1, `D-498`, #898; ✎ 2026-12-27, E09: додано `RowKey` та `INCLUDE (Id, IsDeleted)`, наявний індекс перебудовується один раз) | `12-archive-tables.sql` | `(PeriodKey, TableInstanceId, RowKey)` на `arc.TableRow`, `DATA_ARCHIVE` | **офлайн** | офлайн |
 | `IX_arc_TableInstance_Document` (✎ 2026-12-27, E09) | `12-archive-tables.sql` | `(DocumentId, TableDefId, PeriodKey)` на `arc.TableInstance`, `DATA_ARCHIVE`: дозвіл архівного рядка в інших місяцях року | **офлайн** | офлайн |
+| `IX_arc_CellValue_Link` (✎ 2026-12-27, E09) | `12-archive-tables.sql` | `(PeriodKey, TableRowId, ColumnDefId)` з `INCLUDE (ValueRegistryEntryId, IsEmpty)` на `arc.CellValue`, лише комірки з посиланням на довідник, `DATA_ARCHIVE` | **офлайн** | офлайн |
 
 На відміну від U1, B18 і `IX_CellChange_LateEdit`, `07-partition-tables.sql` редакції сервера не
 визначає для `IX_CalculationResult_DocRun`/`IX_CalculationResult_Version`: `CREATE NONCLUSTERED INDEX` іде без
