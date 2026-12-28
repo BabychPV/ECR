@@ -4,6 +4,8 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'health.reportviews.namesOmitted', N'ru', N'В некоторых широких представлениях отчётов нет колонок с названиями ссылок, единиц и листов, потому что в одной строке для них не хватает места; все числа и идентификаторы на месте.'),
     (N'health.reportviews.namesOmitted', N'kz', N'Кейбір кең есеп көріністерінде сілтемелердің, бірліктердің және парақтардың атау бағандары жоқ, өйткені бір жолда оларға орын жетпейді; барлық сандар мен идентификаторлар орнында.'),
+    (N'units.codeInFormulas', N'ru', N'Код для формул'),
+    (N'units.codeInFormulas', N'kz', N'Формулаларға арналған код'),
     (N'health.reportviews.withoutNames', N'ru', N'Представления без части названий: {count}'),
     (N'health.reportviews.withoutNames', N'kz', N'Атауларының бір бөлігі жоқ көріністер: {count}'),
     (N'health.reportviews.namesMissing', N'ru', N'не добавлено колонок с названиями: {count}'),
@@ -23,6 +25,7 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'health.reportviews.namesOmitted', N'en', N'Some wide report views have no columns with the names of links, units and sheets, because one row has no room for them; all numbers and ids are there.', 1),
+    (N'units.codeInFormulas', N'en', N'Code in formulas', 1),
     (N'health.reportviews.withoutNames', N'en', N'Views without some of the names: {count}', 1),
     (N'health.reportviews.namesMissing', N'en', N'name columns left out: {count}', 1),
     (N'health.reportviews.showAll', N'en', N'Show all {count}', 1),

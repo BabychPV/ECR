@@ -164,7 +164,7 @@
 
 /* A total whose whole part does not fit its column (`totalIsTight`): smaller, and up to the left edge. */
 :root revo-grid[theme] revogr-data .rgCell.ecr-total-tight {
-  padding-left: 4px;
+  padding-left: 2px;
   font-size: calc(12px * var(--ecr-fs, 1));
 }
 

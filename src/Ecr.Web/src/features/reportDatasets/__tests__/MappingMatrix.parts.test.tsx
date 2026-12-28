@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TestProviders } from '@/test/render';
 import type { DatasetSpec } from '../draftModel';
 import { MappingMatrix } from '../MappingMatrix';
@@ -52,11 +52,13 @@ afterEach(cleanup);
 const cells = (): number => document.querySelectorAll('[data-matrix-cell]').length;
 
 describe('the matrix of a wide dataset', () => {
-  it('comes in parts, says how many rows are there, and ends with all of them', () => {
+  it('comes in parts, says how many rows are there, and ends with all of them', async () => {
     render(<Matrix columns={60} />);
+    expect(cells()).toBe(24);
+    expect(screen.getByText(/rowsComing/)).toBeTruthy();
 
+    await waitFor(() => expect(cells()).toBe(60));
     expect(said.parts).toEqual([{ drawn: 24, total: 60 }, { drawn: 48, total: 60 }]);
-    expect(cells()).toBe(60);
     expect(document.querySelector('[data-matrix-rest]')).toBeNull();
   });
 

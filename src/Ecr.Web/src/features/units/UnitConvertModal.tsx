@@ -40,6 +40,10 @@ export default function UnitConvertModal({
   const inputKey = `${value.trim()}|${fromUnit ?? ''}|${toUnit ?? ''}`;
   const result = answer !== null && answer.key === inputKey ? answer.response : null;
 
+  const symbolOf = (code: string): string => {
+    const unit = units.find((known) => known.code === code);
+    return unit === undefined ? code : unitSymbol(unit);
+  };
   const source = units.find((unit) => unit.code === fromUnit);
   const targets = source === undefined ? [] : units.filter((u) => u.dimensionId === source.dimensionId);
 
@@ -110,7 +114,7 @@ export default function UnitConvertModal({
           // ⛔ `X-36`: the result goes through the canonical `formatDecimal`, not as a raw
           // `decimal(28,16)` string. `?? result.value` — degradation toward display.
           <Text size="sm" fw={600} role="status" data-testid="unit-convert-result">
-            {formatDecimal(result.value) ?? result.value} {result.unit}
+            {formatDecimal(result.value) ?? result.value} {symbolOf(result.unit)}
           </Text>
         )}
 

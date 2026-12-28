@@ -445,7 +445,7 @@ export function UnitsPage(): JSX.Element {
           ? undefined
           : {
               panelId: unitPanelId(openUnit.id),
-              title: openUnit.code,
+              title: unitSymbol(openUnit),
               subtitle: dimensionLabel(openUnit.dimensionCode),
               closeLabel: t('common.close'),
               // ⚠ Edit and delete — here, not as buttons in the row (UI-21,
@@ -477,6 +477,7 @@ export function UnitsPage(): JSX.Element {
                   <UnitDetailBody
                     unit={openUnit}
                     baseCode={bases.get(openUnit.dimensionId) ?? null}
+                    baseSymbol={baseSymbol(openUnit.dimensionId)}
                     canEdit={canEdit}
                   />
                 </Suspense>

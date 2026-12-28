@@ -378,6 +378,17 @@ const AddColumnRow = memo(function AddColumnRow({
 const RowsAtOnce = 24;
 const RowHeight = 39;
 
+/** Runs the work when the browser has nothing else to do, at the latest in 200 ms; the answer calls it off. */
+function whenIdle(work: () => void): () => void {
+  if (typeof window.requestIdleCallback === 'function') {
+    const idle = window.requestIdleCallback(work, { timeout: 200 });
+    return () => window.cancelIdleCallback(idle);
+  }
+
+  const timer = window.setTimeout(work, 0);
+  return () => window.clearTimeout(timer);
+}
+
 /**
  * How many rows are drawn. A dataset of five hundred columns took seconds in one piece, and the page had neither its headings nor an
  * answer to a click until the last row; now the rows come in parts, and a click goes between them.
@@ -386,7 +397,10 @@ function useDrawnRows(total: number): number {
   const [drawn, setDrawn] = useState(RowsAtOnce);
   const waiting = drawn < total;
   useEffect(() => {
-    if (waiting) startTransition(() => setDrawn(drawn + RowsAtOnce));
+    if (!waiting) return undefined;
+
+    // Not at once after the last part: the other cards of the page come at a lower priority than a transition and would wait for every row.
+    return whenIdle(() => startTransition(() => setDrawn(drawn + RowsAtOnce)));
   }, [waiting, drawn]);
 
   // Once everything is there, a column added later is drawn at once with the others.
