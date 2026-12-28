@@ -6502,16 +6502,21 @@ SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS Docum
                  FOR XML PATH('')), 1, 2, N'') AS NotCountedBy,
        g.CalculationRunId,
        CAST(0 AS bit) AS IsArchived
-  FROM (SELECT s.CalculationRunId, run.DocumentId AS RunDocumentId, s.DocumentId, s.PeriodKey, s.TableInstanceId, s.RowKey,
-               COUNT(*) AS Total,
-               SUM(CASE WHEN s.Reason = 0 THEN 1 ELSE 0 END) AS Counted,
-               SUM(CASE WHEN s.Reason = 1 THEN 1 ELSE 0 END) AS Inactive
-          FROM calc.CalculationRowStatus AS s
-          JOIN calc.CalculationRun       AS run ON run.Id = s.CalculationRunId AND run.Status = N'Current'
-         GROUP BY s.CalculationRunId, run.DocumentId, s.DocumentId, s.PeriodKey, s.TableInstanceId, s.RowKey) AS g
-  JOIN doc.Document              AS d   ON d.Id = g.DocumentId
+  -- F321: from the document by its tables to the runs, of the document or of the whole project, of the month or of the year, and only then to the states, by
+  -- the first two columns of their key. Grouped first and joined afterwards, the states of all projects were read for one. A run belongs to the project
+  -- of its documents (CK_CalculationRun_Owner). TOP, all there are: it keeps the server from making a join of the grouping again.
+  FROM doc.Document              AS d
   JOIN doc.Project               AS pr  ON pr.Id = d.ProjectId
-  JOIN doc.TableInstance         AS ti  ON ti.PeriodKey = g.PeriodKey AND ti.Id = g.TableInstanceId
+  JOIN doc.TableInstance         AS ti  ON ti.DocumentId = d.Id
+  JOIN calc.CalculationRun AS run ON run.ProjectId = pr.Id AND run.Status = N'Current'
+                                      AND (run.PeriodKey = ti.PeriodKey OR run.PeriodKey IS NULL) AND (run.DocumentId = d.Id OR run.DocumentId IS NULL)
+ CROSS APPLY (SELECT TOP (9223372036854775807) run.Id AS CalculationRunId, run.DocumentId AS RunDocumentId, d.Id AS DocumentId, ti.PeriodKey, ti.Id AS TableInstanceId, s.RowKey,
+                     COUNT(*) AS Total,
+                     SUM(CASE WHEN s.Reason = 0 THEN 1 ELSE 0 END) AS Counted,
+                     SUM(CASE WHEN s.Reason = 1 THEN 1 ELSE 0 END) AS Inactive
+                FROM calc.CalculationRowStatus AS s
+               WHERE s.CalculationRunId = run.Id AND s.TableInstanceId = ti.Id AND s.PeriodKey = ti.PeriodKey
+               GROUP BY s.RowKey) AS g
   LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
   JOIN cfg.TableDef              AS td  ON td.Id = ti.TableDefId
   JOIN cfg.SheetDef              AS sd  ON sd.Id = td.SheetDefId
@@ -6549,16 +6554,21 @@ SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS Docum
                  FOR XML PATH('')), 1, 2, N'') AS NotCountedBy,
        g.CalculationRunId,
        CAST(1 AS bit) AS IsArchived
-  FROM (SELECT s.CalculationRunId, run.DocumentId AS RunDocumentId, s.DocumentId, s.PeriodKey, s.TableInstanceId, s.RowKey,
-               COUNT(*) AS Total,
-               SUM(CASE WHEN s.Reason = 0 THEN 1 ELSE 0 END) AS Counted,
-               SUM(CASE WHEN s.Reason = 1 THEN 1 ELSE 0 END) AS Inactive
-          FROM calc.CalculationRowStatus AS s
-          JOIN arc.v_CalcRunEff       AS run ON run.Id = s.CalculationRunId AND run.Status = N'Current'
-         GROUP BY s.CalculationRunId, run.DocumentId, s.DocumentId, s.PeriodKey, s.TableInstanceId, s.RowKey) AS g
-  JOIN doc.Document              AS d   ON d.Id = g.DocumentId
+  -- F321: from the document by its tables to the runs, of the document or of the whole project, of the month or of the year, and only then to the states, by
+  -- the first two columns of their key. Grouped first and joined afterwards, the states of all projects were read for one. A run belongs to the project
+  -- of its documents (CK_CalculationRun_Owner). TOP, all there are: it keeps the server from making a join of the grouping again.
+  FROM doc.Document              AS d
   JOIN doc.Project               AS pr  ON pr.Id = d.ProjectId
-  JOIN arc.TableInstance         AS ti  ON ti.PeriodKey = g.PeriodKey AND ti.Id = g.TableInstanceId
+  JOIN arc.TableInstance         AS ti  ON ti.DocumentId = d.Id
+  JOIN arc.v_CalcRunEff AS run ON run.ProjectId = pr.Id AND run.Status = N'Current'
+                                      AND (run.PeriodKey = ti.PeriodKey OR run.PeriodKey IS NULL) AND (run.DocumentId = d.Id OR run.DocumentId IS NULL)
+ CROSS APPLY (SELECT TOP (9223372036854775807) run.Id AS CalculationRunId, run.DocumentId AS RunDocumentId, d.Id AS DocumentId, ti.PeriodKey, ti.Id AS TableInstanceId, s.RowKey,
+                     COUNT(*) AS Total,
+                     SUM(CASE WHEN s.Reason = 0 THEN 1 ELSE 0 END) AS Counted,
+                     SUM(CASE WHEN s.Reason = 1 THEN 1 ELSE 0 END) AS Inactive
+                FROM calc.CalculationRowStatus AS s
+               WHERE s.CalculationRunId = run.Id AND s.TableInstanceId = ti.Id AND s.PeriodKey = ti.PeriodKey
+               GROUP BY s.RowKey) AS g
   LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.PeriodKey = ti.PeriodKey
   JOIN cfg.TableDef              AS td  ON td.Id = ti.TableDefId
   JOIN cfg.SheetDef              AS sd  ON sd.Id = td.SheetDefId
