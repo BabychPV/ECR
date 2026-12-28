@@ -4715,6 +4715,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("UQ_DocumentSheet_Copy")
                         .HasFilter("[CopyOfId] IS NOT NULL");
 
+                    b.HasIndex("DocumentId")
+                        .HasDatabaseName("IX_DocumentSheet_Document");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId"), new[] { "SheetDefId", "IsIncluded", "CopyOfId", "CopyOrdinal" });
+
                     b.HasIndex("DocumentId", "SheetDefId")
                         .IsUnique()
                         .HasDatabaseName("UQ_DocumentSheet")

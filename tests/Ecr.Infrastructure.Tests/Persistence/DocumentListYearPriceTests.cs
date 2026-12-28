@@ -18,10 +18,11 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// (sheet × month), however many sheets a document has and however many documents there are, in its project or in others.
 /// </summary>
 /// <remarks>
-/// Pages decide, counted by the server for the session; processor time is written out only, it follows the load of the machine. Mutation: work the rule out per row again
+/// Pages decide, the smallest of several calls (<see cref="PagesOf"/>): it counts the worktables of a statement too, which its plan does not name. Mutation: work the rule out per row again
 /// (<c>SqlStateSheetDefIdForVersion</c> in <c>PeriodSheetScope.SqlStateSheetDefIdYearTable</c>): a cell costs 30 to 38 pages at every size,
 /// so its limit turns red, not the comparison of sizes. Read the documents of the strip from
 /// <c>doc.Document</c> without <c>@pssProjects</c>: the small project pays for the 1,000 documents, on SQL Server 2025 (88 pages for a cell).
+/// Take <c>FORCESEEK</c> off <c>doc.DocumentSheet</c> in the strip, or its index: the same project beside them costs 78 pages for a cell instead of 19, there too.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -71,8 +72,10 @@ public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
         {
             var project = await ArrangeAsync(own, documents: 3, sheets: 20, otherVersions: 0);
             var alone = await MeasureProjectAsync(own, project, documents: 3, sheets: 20);
+            alone.Add(await MonthAsync(own, project));
             await ArrangeAsync(own, documents: 1000, sheets: 20, otherVersions: 0);
             var beside = await MeasureProjectAsync(own, project, documents: 3, sheets: 20);
+            beside.Add(await MonthAsync(own, project));
             var numbers = string.Join('\n', alone.Concat(beside));
             for (var i = 0; i < alone.Count; i++)
             {
@@ -106,40 +109,29 @@ public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
         ];
     }
 
+    /// <summary>The strip for one month; its cells are counted as if they were a year's, so only the comparison says something about it.</summary>
+    private Task<Cost> MonthAsync(SqlServerFixture own, int project)
+        => CostAsync(own, "month", documents: 3, sheets: 20, async db =>
+            Assert.Equal(60, (await new DocumentListSummaryStore(db).SummarizeAsync(project, 202603, null, null, null, CancellationToken.None)).SheetsTotal));
+
     private async Task<Cost> CostAsync(SqlServerFixture own, string name, int documents, int sheets, Func<EcrDbContext, Task> read)
     {
         var counter = new CommandCounter();
         await using var db = own.CreateContext(counter);
         db.Database.SetCommandTimeout(180);
-        await db.Database.OpenConnectionAsync();
-        var (pages, cpu) = (long.MaxValue, long.MaxValue);
-        var commands = 0;
-        for (var run = 0; run < 3; run++)
+        var (pages, commands) = await PagesOf.SmallestAsync(db, async () =>
         {
-            // The first run also pays for the plans.
             db.ChangeTracker.Clear();
-            var before = await SpentAsync(db);
             counter.Count = 0;
             await read(db);
-            commands = counter.Count;
-            var after = await SpentAsync(db);
-            (pages, cpu) = (Math.Min(pages, after.Pages - before.Pages), Math.Min(cpu, after.Cpu - before.Cpu));
-        }
+            return counter.Count;
+        });
 
         // Asked here, not at the end: the rule per row takes minutes for the larger sizes.
-        var cost = new Cost(name, documents, sheets, commands, pages, cpu);
+        var cost = new Cost(name, documents, sheets, commands, pages);
         output.WriteLine(cost.ToString());
         Assert.True(cost.PerCell <= PagesOfCell, cost.ToString());
         return cost;
-    }
-
-    private static async Task<(long Pages, long Cpu)> SpentAsync(EcrDbContext db)
-    {
-        await using var command = db.Database.GetDbConnection().CreateCommand();
-        command.CommandText = "SELECT logical_reads, CAST(cpu_time AS bigint) FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
-        await using var reader = await command.ExecuteReaderAsync();
-        await reader.ReadAsync();
-        return (reader.GetInt64(0), reader.GetInt64(1));
     }
 
     /// <summary>A project whose documents move to a second version of the template in July: every sheet is matched by its code in both halves.</summary>
@@ -193,11 +185,11 @@ public sealed class DocumentListYearPriceTests(ITestOutputHelper output)
         return project.Id;
     }
 
-    private sealed record Cost(string Name, int Documents, int Sheets, int Commands, long Pages, long Cpu)
+    private sealed record Cost(string Name, int Documents, int Sheets, int Commands, long Pages)
     {
         public double PerCell => (double)Pages / (Documents * Sheets * Months);
 
-        public override string ToString() => $"{Name}: {Documents} documents x {Sheets} sheets, {Commands} commands, {Pages} pages, {PerCell:F1} for a cell, {Cpu} ms";
+        public override string ToString() => $"{Name}: {Documents} documents x {Sheets} sheets, {Commands} commands, {Pages} pages, {PerCell:F1} for a cell";
     }
 
     private sealed class CommandCounter : DbCommandInterceptor

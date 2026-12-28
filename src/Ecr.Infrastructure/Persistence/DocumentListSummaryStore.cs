@@ -527,7 +527,7 @@ public sealed class DocumentListSummaryStore(
                                 THEN 1 ELSE 0 END AS HasIssues
                     FROM @pssProjects pj   -- F304: from the asked projects, not from all documents: the OR below is no way into an index
                     JOIN doc.Document d ON d.ProjectId = pj.v
-                    LEFT JOIN doc.DocumentSheet s
+                    LEFT JOIN doc.DocumentSheet s WITH (FORCESEEK)   -- F304: else the sheets of all documents are read, and each is written to a worktable
                       ON s.DocumentId = d.Id AND s.IsIncluded = 1
                      AND NOT EXISTS (SELECT 1
                                      FROM cfg.SheetDef sd
