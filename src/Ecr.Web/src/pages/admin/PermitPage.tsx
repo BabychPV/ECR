@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, type JSX } from 'react';
+import { Suspense, useEffect, type JSX } from 'react';
 import { Badge, Button, Menu, Skeleton, Stack, Tabs } from '@mantine/core';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { NotFoundPage } from '@/app/NotFoundPage';
@@ -19,9 +19,11 @@ import { PermitEditorHead, PermitStateStepper } from '@/features/permits/shell/P
 import { permitImportPath, PermitsPaths } from '@/features/permits/shell/permitPaths';
 import { PermitStateBadge } from '@/features/permits/ui/PermitStateBadge';
 import { airOwnTables, airSchemaOf } from '@/features/permits/air/airSchema';
+import { lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 // Lifecycle dialogs — a separate chunk: on first display `?dialog=` is empty (route budget, D-132).
-const LifecycleDialogs = lazy(() =>
+const LifecycleDialogs = lazyPart(() =>
   import('@/features/permits/permit/LifecycleDialogs').then((module) => ({ default: module.LifecycleDialogs })),
 );
 
@@ -32,18 +34,18 @@ const LifecycleDialogs = lazy(() =>
  * The chunk is pulled in right after a permit with tables is shown, so switching tabs usually does not wait for it.
  */
 const loadTableTab = () => import('@/features/permits/permit/TableTab');
-const TableTab = lazy(() => loadTableTab().then((module) => ({ default: module.TableTab })));
+const TableTab = lazyPart(() => loadTableTab().then((module) => ({ default: module.TableTab })));
 
 // "Sources & parameters" (NAE plan N3, AIR-ON-AIR) — a separate chunk: needed only for a permit whose type has emission tables (human 02.11:
 // the parameter table belongs to the location and region permit, "not as a separate type").
-const AirLimitsTab = lazy(() => import('@/features/permits/air/AirLimitsTab').then((module) => ({ default: module.AirLimitsTab })));
+const AirLimitsTab = lazyPart(() => import('@/features/permits/air/AirLimitsTab').then((module) => ({ default: module.AirLimitsTab })));
 const AirTabId = 'air';
 // P1 07.11 (human): for an AIR permit the source and substance tables are shown by "Sources & parameters" (all fields, row editing), so
 // their generic tabs with Add row / Paste / Import file are redundant and hidden. Data and API are the same; other types unchanged.
 // ✎ no-hardcode-templates PR9c: codes of these tables come from the server (`useAirSchema`); until they arrive, AIR tables are not shown.
 
 // "Used in" (PERMIT-USAGE): where the permit is chosen as a header or document column value — a separate chunk, like the other tabs.
-const PermitUsageTab = lazy(() =>
+const PermitUsageTab = lazyPart(() =>
   import('@/features/permits/usage/PermitUsageTab').then((module) => ({ default: module.PermitUsageTab })),
 );
 const UsageTabId = 'usage';
@@ -149,7 +151,7 @@ function PermitScreen({ permit }: { readonly permit: Permit }): JSX.Element {
 
   const hasTables = tables.length > 0;
   useEffect(() => {
-    if (hasTables) void loadTableTab();
+    if (hasTables) preloadPart(loadTableTab);
   }, [hasTables]);
 
   const typeName = localName(permit.typeNameL10n) || permit.typeCode;

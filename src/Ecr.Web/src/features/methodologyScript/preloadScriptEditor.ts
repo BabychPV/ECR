@@ -1,3 +1,5 @@
+import { loadOnce } from '@/shared/ui/loadOnce';
+import { preloadPart } from '@/shared/ui/partFailures';
 /**
  * Monaco loading for the script editor: ONE per tab session (✎ P-1124-1, measured 25.11).
  *
@@ -7,18 +9,11 @@
  */
 type Loaded = readonly [typeof import('../expressions/monaco'), typeof import('monaco-editor/editor/editor.api')];
 
-let pending: Promise<Loaded> | null = null;
+const modules = loadOnce<Loaded>(() => Promise.all([import('../expressions/monaco'), import('monaco-editor/editor/editor.api')]));
 
 /** Monaco and theme chunks; a repeated call returns the same request. A failure resets the cache; the next call retries. */
 export function loadScriptEditorModules(): Promise<Loaded> {
-  pending ??= Promise.all([import('../expressions/monaco'), import('monaco-editor/editor/editor.api')]).catch(
-    (error: unknown) => {
-      pending = null;
-      throw error;
-    },
-  );
-
-  return pending;
+  return modules.load();
 }
 
 /**
@@ -29,7 +24,7 @@ export function preloadScriptEditorWhenIdle(): () => void {
   if (typeof window === 'undefined' || typeof window.requestIdleCallback !== 'function') return () => undefined;
 
   const handle = window.requestIdleCallback(() => {
-    void loadScriptEditorModules().catch(() => undefined);
+    preloadPart(loadScriptEditorModules);
   });
 
   return () => window.cancelIdleCallback(handle);

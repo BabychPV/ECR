@@ -215,7 +215,7 @@ const NavbarIconsOnlyWidth = 64;
  * вхідний чанк увесь `SimulationPanel` разом із `ReasonModal` — до КОЖНОГО
  * маршруту. Групи меню коштували вхідному чанку +0.8 КБ; цей винос їх покриває.
  */
-const EndSimulationButton = lazy(() =>
+const EndSimulationButton = lazyWithReload(() =>
   import('@/features/security/SimulationPanel').then((module) => ({ default: module.EndSimulationButton })),
 );
 

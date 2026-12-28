@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Badge, Button, Checkbox, Group, Paper, Table, Text } from '@mantine/core';
 import type { TemplateColumnDto } from '@/api/types';
 import { columnOffersFormula } from '@/features/templates/column';
@@ -9,12 +9,13 @@ import { hasTotal } from '@/features/grid/totalTypes';
 import { t } from '@/shared/i18n';
 import { groupPath } from './columnGroupPath';
 import type { TemplateTable } from './ctorModel';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * ⚠ A lazy chunk (route budget D-132, 250 KB gzip): the dialog is needed only after "Edit selected…", and a static
  * import added it to the `TemplateVersionPage` graph (251.5 KB). The same technique as in the page editors.
  */
-const BulkGroupDialog = lazy(async () => ({
+const BulkGroupDialog = lazyPart(async () => ({
   default: (await import('./BulkGroupDialog')).BulkGroupDialog,
 }));
 

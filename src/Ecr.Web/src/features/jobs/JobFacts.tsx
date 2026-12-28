@@ -1,7 +1,8 @@
-import { lazy, Suspense, type JSX } from 'react';
+import { Suspense, type JSX } from 'react';
 import { Anchor, Button, Group, Stack, Text } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import { t } from '@/shared/i18n';
+import { InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 import { localized, type LocalizedText } from '@/shared/i18n/localized';
 import { useRestartJob } from './api';
 
@@ -13,7 +14,7 @@ import { useRestartJob } from './api';
 
 // ⚠ Lazy import — for the same reason as in `AsyncBoundary`: `CopyButton`
 // is needed only by failures, and a static import would add it to every render.
-const CorrelationCopy = lazy(() => import('@/shared/ui/CorrelationCopy'));
+const CorrelationCopy = lazyPart(() => import('@/shared/ui/CorrelationCopy'), InlineNotLoaded);
 
 /**
  * Attempt label, or `null` when there is nothing to show.

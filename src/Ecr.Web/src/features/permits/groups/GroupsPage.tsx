@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { Box, Button, Stack, Text } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { DataTable } from '@/shared/ui/DataTable';
@@ -13,6 +13,9 @@ import type { PermitGroupDto } from './groupsApi';
 import { groupColumns } from './GroupsColumns';
 import { NewGroupPanel, filterGroups, groupName, groupsStatParam, groupsStats } from './groupsModel';
 import { usePermitGroups } from './useGroups';
+import { DrawerNotLoaded } from '@/shared/ui/drawerNotLoaded';
+import { lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * The group drawer is a separate chunk (`D-132`): opened by clicking a row or "New group", and it pulled into the route
@@ -21,7 +24,7 @@ import { usePermitGroups } from './useGroups';
  * `BusinessKeyChangeAction.tsx`.
  */
 const loadGroupDrawer = () => import('./GroupDrawer');
-const GroupDrawer = lazy(async () => ({ default: (await loadGroupDrawer()).GroupDrawer }));
+const GroupDrawer = lazyPart(async () => ({ default: (await loadGroupDrawer()).GroupDrawer }), DrawerNotLoaded);
 
 /**
  * Permit type groups (`/admin/permits/groups`): a named set of PUBLISHED types that becomes the target choice list
@@ -56,7 +59,7 @@ export function GroupsPage(): JSX.Element {
   // The drawer chunk — in advance, as soon as the list exists: the first click opens it without waiting for the network.
   const listed = groups.data !== undefined;
   useEffect(() => {
-    if (listed) void loadGroupDrawer();
+    if (listed) preloadPart(loadGroupDrawer);
   }, [listed]);
 
   // A click on a row of ANOTHER record on a wide screen (no dimming) would remount the drawer `key={code}` and silently

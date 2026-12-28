@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
 import type { TableSliceDto } from '@/api/types';
 import type { components } from '@/api/schema';
 import { t } from '@/shared/i18n';
+import { loadOnce, useLoadedOnce } from '@/shared/ui/loadOnce';
 import { manualCellOf, type FormulaManualCell } from './formulaOverride';
 
 /**
@@ -25,17 +25,16 @@ export type PiSourceCell = components['schemas']['CellSourceSliceDto'];
 /** Lazy module of PI texts. */
 export type PiText = typeof import('./piCellText');
 
-let loaded: PiText | null = null;
-let loading: Promise<PiText> | null = null;
+const piText = loadOnce<PiText>(() => import('./piCellText'));
 
 /** PI texts if the module is already loaded (module cache), otherwise `null`. */
 export function loadedPiText(): PiText | null {
-  return loaded;
+  return piText.now();
 }
 
 /** Loads PI texts (once per app). */
 export function loadPiText(): Promise<PiText> {
-  return (loading ??= import('./piCellText').then((module) => (loaded = module)));
+  return piText.load();
 }
 
 /** A manual value replaces exactly PI (not a formula). */
@@ -48,14 +47,7 @@ export function isPiManual(cell: FormulaManualCell | null): boolean {
  * a repaint. A manual-instead-of-PI cell with no active binding before that has the general manual-value hint.
  */
 export function usePiText(sources: TableSliceDto['sourceCells']): PiText | null {
-  const needed = sources !== null && sources !== undefined;
-  const [text, setText] = useState(loaded);
-
-  useEffect(() => {
-    if (needed && text === null) void loadPiText().then(setText);
-  }, [needed, text]);
-
-  return text;
+  return useLoadedOnce(piText, sources !== null && sources !== undefined);
 }
 
 /** A cell's PI binding (aggregation, window, last value) or `null`. */
@@ -76,12 +68,13 @@ export function overrideKindOf(
 ): OverrideKind {
   if (cells.length > 0 && cells.every((cell) => manualCellOf(slice, cell.rowKey, cell.columnCode)?.source === 'None')) return 'None';
 
-  return loaded === null ? 'Formula' : loaded.overrideKindOf(slice, cells);
+  return piText.now()?.overrideKindOf(slice, cells) ?? 'Formula';
 }
 
 /** Revert button label: "Clear the typed value" / "Revert formula" / "Revert to PI value" / "Revert calculated values (N)". */
 export function restoreLabelOf(kind: OverrideKind, count: number): string {
   if (kind === 'None') return count > 1 ? t('grid.typed.clearMany', { count }) : t('grid.typed.clear');
+  const loaded = piText.now();
   if (kind !== 'Formula' && loaded !== null) return loaded.piRestoreLabel(kind, count);
 
   return count > 1 ? t('grid.formulaOverride.restoreMany', { count }) : t('grid.formulaOverride.restore');

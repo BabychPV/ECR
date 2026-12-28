@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useMediaQuery } from '@mantine/hooks';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTableStatus } from '@/features/documents/api';
@@ -20,9 +20,10 @@ import { TableNavigator } from './TableNavigatorSlot';
 import { buildTableTree, findByKey, lastTableStorageKey, resolveTable, tableUrlKey } from './tableTreeModel';
 import type { DocumentTableDto } from '@/api/types';
 import { publishShownTable } from './shownTable';
+import { PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 // Only a sheet with something submitted needs it.
-const SinceSubmission = lazy(() => import('./SinceSubmission'));
+const SinceSubmission = lazyPart(() => import('./SinceSubmission'), PanelNotLoaded);
 
 /** Width from which the tree is a layer over the table (mockup: `@media (max-width:900px)`). */
 export const NarrowNavigatorQuery = '(max-width: 900px)';

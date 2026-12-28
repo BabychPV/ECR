@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Button, Group, Modal, NumberInput, Stack } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
@@ -28,9 +28,10 @@ import { PageHeader, type HeaderAction } from '@/shared/ui/PageHeader';
 import { useUrlState } from '@/shared/ui/useUrlState';
 import { showApiError, showDone, showUndo } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /* ✎ B155: the "Approval" section — behind `import()`, like the other page panels (route budget). */
-const ApprovalRouteSection = lazy(async () => ({
+const ApprovalRouteSection = lazyPart(async () => ({
   default: (await import('@/features/approvalRoutes/ApprovalRouteSection')).ApprovalRouteSection,
 }));
 

@@ -1,4 +1,4 @@
-import { Fragment, lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { Fragment, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { ActionIcon, Badge, Button, Group, Popover, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { RevoGrid } from '@revolist/react-datagrid';
@@ -107,6 +107,8 @@ import {
   useRowFindings,
   type RowLookupProblem,
 } from './rowAttention';
+import { DialogNotLoaded, InlineNotLoaded, PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { GridDialogsNotLoaded } from './gridDialogsNotLoaded';
 
 /**
  * ✎ D-461: history step with the "manual value / formula" state before and after (`annotateOverrideHistory`) — Undo/Redo
@@ -140,21 +142,21 @@ function withOverrideHistory<S extends { edits: CellEdit[] }>(
 
 // ✎ D-461: manual-value reason dialog — a lazy module (`D-132`): needed only when the person really
 // replaces a formula.
-const ConflictPanel = lazy(async () => ({ default: (await import('./ConflictPanel')).ConflictPanel }));
-const FormulaOverrideReasonDialog = lazy(() => import('./FormulaOverrideReasonDialog'));
+const ConflictPanel = lazyPart(async () => ({ default: (await import('./ConflictPanel')).ConflictPanel }), PanelNotLoaded);
+const FormulaOverrideReasonDialog = lazyPart(() => import('./FormulaOverrideReasonDialog'), DialogNotLoaded);
 // ⛔ Grid chunk budget: rarely used dialogs and the "View ▾" menu content go into separate chunks.
-const GridDialogs = lazy(() => import('./GridDialogs'));
-const GridRowActions = lazy(() => import('./GridRowActions'));
-const GridViewMenu = lazy(() => import('./GridViewMenu'));
-const RestoreFormulaButton = lazy(() => import('./RestoreFormulaButton'));
-const SaveErrorAlert = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).SaveErrorAlert }));
-const RoundedNotice = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).RoundedNotice }));
-const PatchNoticesAlert = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).PatchNoticesAlert }));
+const GridDialogs = lazyPart(() => import('./GridDialogs'), GridDialogsNotLoaded);
+const GridRowActions = lazyPart(() => import('./GridRowActions'), InlineNotLoaded);
+const GridViewMenu = lazyPart(() => import('./GridViewMenu'), InlineNotLoaded);
+const RestoreFormulaButton = lazyPart(() => import('./RestoreFormulaButton'), InlineNotLoaded);
+const SaveErrorAlert = lazyPart(async () => ({ default: (await import('./GridNoticeBlocks')).SaveErrorAlert }), PanelNotLoaded);
+const RoundedNotice = lazyPart(async () => ({ default: (await import('./GridNoticeBlocks')).RoundedNotice }), PanelNotLoaded);
+const PatchNoticesAlert = lazyPart(async () => ({ default: (await import('./GridNoticeBlocks')).PatchNoticesAlert }), PanelNotLoaded);
 const NoReasons: readonly RejectedCellReason[] = [];
 /** The right of “Bind to PI…” — the same as in the builder's “PI” tab (`TemplateVersionPage` → `canManagePiBindings`). */
 const PiBindPermission = 'Integration.Manage';
 // ✎ D-603: "Bind to PI…" — the dialog host loads with the first click.
-const GridBindingHost = lazy(() => import('@/features/piBinding/GridBindingHost'));
+const GridBindingHost = lazyPart(() => import('@/features/piBinding/GridBindingHost'), InlineNotLoaded);
 // ✎ doc-header-1366-4 (PSS-20 budget, the RowLockDialog chunk pulls in the grid): colour palette is a lazy module; while loading -
 // a placeholder with the same markup and size (buttons disabled), so the panel does not jump. Loading starts when the grid mounts.
 // ✎ integ-table-filter-sort: the query bar and the filter engine are lazy (grid chunk budget); preloaded on grid mount.
@@ -162,15 +164,15 @@ const loadTableQueryBar = async (): Promise<{ default: typeof import('./TableQue
   const [bar] = await Promise.all([import('./TableQueryBar'), loadTableQueryEngine()]);
   return { default: bar.TableQueryBar };
 };
-const TableQueryBar = lazy(loadTableQueryBar);
-const RequiredInputsBlockedAlert = lazy(async () => ({ default: (await import('./requiredInputsAlert')).RequiredInputsBlockedAlert }));
+const TableQueryBar = lazyPart(loadTableQueryBar, InlineNotLoaded);
+const RequiredInputsBlockedAlert = lazyPart(async () => ({ default: (await import('./requiredInputsAlert')).RequiredInputsBlockedAlert }), PanelNotLoaded);
 // Grid chunk budget: the counter shows only when required cells are empty; preloaded on grid mount, its row has a constant height.
 const loadNeedsInputCounter = () => import('./NeedsInputCounter');
-const NeedsInputCounter = lazy(async () => ({ default: (await loadNeedsInputCounter()).NeedsInputCounter }));
+const NeedsInputCounter = lazyPart(async () => ({ default: (await loadNeedsInputCounter()).NeedsInputCounter }), InlineNotLoaded);
 const loadStickyGroupLabels = () => import('./stickyGroupLabels');
 // Grid chunk budget: the colour menu with everything it needs - which cells, whether they may be painted, the write.
 const loadCellColorMenu = () => import('./GridCellColour');
-const GridCellColour = lazy(loadCellColorMenu);
+const GridCellColour = lazyPart(loadCellColorMenu, InlineNotLoaded);
 
 function CellColorMenuPlaceholder({ scope }: { scope: StyleScope }): JSX.Element {
   return (
@@ -375,6 +377,7 @@ import { useToolbarFit } from './toolbarFit';
 import { asViewOf, useTableQueryView, wholeTableOf } from './useTableQueryView';
 import type { QueryContext } from './tableQuery';
 import { EmptyQuery, isEmptyQuery, loadTableQueryEngine, nextSort, NoStaleRows, useTableQueryEngine } from './tableQueryBasics';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /** Grid properties. */
 interface DocumentGridProps {
@@ -633,14 +636,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const earlyFilter = useEarlyFilterShortcut();
   const queryEngine = useTableQueryEngine(!isEmptyQuery(tableQuery));
   useEffect(() => {
-    void loadTableQueryBar();
-    void loadNeedsInputCounter();
+    preloadPart(loadTableQueryBar);
+    preloadPart(loadNeedsInputCounter);
     pastePiece.preload();
     listEditorPiece.preload();
     filterEditorPiece.preload();
     revealPiece.preload();
     preloadRefreshIssues();
-    void loadStickyGroupLabels().catch(() => undefined);
+    preloadPart(loadStickyGroupLabels);
   }, []);
   useEffect(() => {
     if (longTable) copyPiece.preload();
@@ -1201,7 +1204,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // every new period. The hook resets its state itself when the table changes.
   const { widths, onResize: saveColumnWidths, reset: resetColumnWidths } = useColumnWidths(tableDefId);
   useEffect(() => {
-    void loadCellColorMenu();
+    preloadPart(loadCellColorMenu);
   }, []);
   // ✎ Frozen key columns: the user's choice per table (`frozenColumnsSync.ts`); `undefined` - the default rule.
   const { count: frozenOverride, setCount: setFrozenOverride } = useFrozenColumns(tableDefId);

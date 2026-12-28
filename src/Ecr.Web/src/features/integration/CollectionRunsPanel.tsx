@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, type JSX } from 'react';
+import { Suspense, useEffect, type JSX } from 'react';
 import { Badge, Button, Group, Stack, Text, Title } from '@mantine/core';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -20,6 +20,9 @@ import { FilterBar, type FilterOption, FilterRow } from '@/shared/ui/FilterBar';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { useUrlNumber, useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
+import { DrawerNotLoaded } from '@/shared/ui/drawerNotLoaded';
+import { InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * Collection run log (FR-5.23) — a section of the `/admin/sources` page.
@@ -80,20 +83,20 @@ function formatDurationMs(durationMs: number | null): string {
  * route budget (`D-132`), and the date filter is opened not by everyone who comes to
  * `/admin/sources` (the same technique as `SnapshotsPage.tsx`).
  */
-const DateInput = lazy(async () => {
+const DateInput = lazyPart(async () => {
   const module = await import('@/shared/dates/DateInputWithStyles');
 
   return { default: module.DateInput };
-});
+}, InlineNotLoaded);
 
 /**
  * The run drawer — as a separate chunk (`D-132`): it is opened by a click on a log row, and it pulled Mantine
  * `Drawer` and `DetailDrawer` into the route. It loads in advance as soon as the log has rows (see `useEffect` below).
  */
 const loadRunDetailDrawer = () => import('./CollectionRunDetailDrawer');
-const CollectionRunDetailDrawer = lazy(async () => ({
+const CollectionRunDetailDrawer = lazyPart(async () => ({
   default: (await loadRunDetailDrawer()).CollectionRunDetailDrawer,
-}));
+}), DrawerNotLoaded);
 
 /** Prefix of the run drawer's `panelId` — see the comment at the top of the file. */
 const RunPanelPrefix = 'run:';
@@ -152,7 +155,7 @@ export function CollectionRunsPanel(): JSX.Element {
   // The run drawer chunk — in advance, as soon as there are rows: the first click opens it without waiting for the network.
   const hasRows = rows.length > 0;
   useEffect(() => {
-    if (hasRows) void loadRunDetailDrawer();
+    if (hasRows) preloadPart(loadRunDetailDrawer);
   }, [hasRows]);
 
   /*

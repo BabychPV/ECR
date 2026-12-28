@@ -441,10 +441,13 @@ function isLatestRequest(scope: Scope, requestId: number): boolean {
  * відкриття сторінки тягнуло б кілька тисяч рядків заради того, щоб отримати
  * ті самі.
  */
-export function loadCatalog(lang: Language, scope: Scope): Promise<void> {
+export function loadCatalog(lang: Language, scope: Scope, unlessJustLoaded = false): Promise<void> {
   // The profile and the saved settings name the same language in the usual case, and both ask for its texts: one request answers both.
   const running = inFlight.get(scope);
   if (running?.lang === lang) return running.done;
+  // The same when the first answer came before the second one asked. Not while another language is on its way: its answer would win.
+  const age = Date.now() - (answeredAt.get(`${lang}:${scope}`) ?? -Infinity);
+  if (unlessJustLoaded && running === undefined && current === lang && age >= 0 && age < JustLoadedMs) return Promise.resolve();
 
   const done = loadCatalogOnce(lang, scope).finally(() => {
     if (inFlight.get(scope)?.done === done) inFlight.delete(scope);
@@ -456,6 +459,10 @@ export function loadCatalog(lang: Language, scope: Scope): Promise<void> {
 
 /** The last load of each scope while it is on its way; an older one has lost its turn anyway (`isLatestRequest`). */
 const inFlight = new Map<Scope, { readonly lang: Language; readonly done: Promise<void> }>();
+
+/** When the server last answered about the texts of a language and scope. */
+const answeredAt = new Map<string, number>();
+const JustLoadedMs = 10_000;
 
 async function loadCatalogOnce(lang: Language, scope: Scope): Promise<void> {
   // ⚠ Лічильник живих завантажень — сигнал для `report()` нижче: доки він не
@@ -533,6 +540,7 @@ async function loadCatalogInto(lang: Language, scope: Scope): Promise<void> {
     // попередня відмова вже не описує поточний стан.
     failed.delete(cacheKey);
     failures.delete(cacheKey);
+    answeredAt.set(cacheKey, Date.now());
 
     if (fresh === null) {
       // ⛔ `304`: сервер підтвердив, що збережене — чинне. Вміст НЕ

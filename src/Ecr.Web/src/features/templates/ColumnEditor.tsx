@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, type JSX } from 'react';
+import { Suspense, useEffect, useMemo, type JSX } from 'react';
 import { Alert, Button, Group, NumberInput, Select, Skeleton, Stack, Switch, TextInput } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -23,6 +23,7 @@ import { ColumnResultField } from './ColumnResultField';
 import { dataTypeLabel } from './enumLabels';
 import { emptyStyleDraft, styleDraftOf, type StyleDefDto } from './style';
 import { useUnitOptions } from './useUnitOptions';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * ⛔ The registry-lookup / cell-style directive, PR B1 — the `D-132` budget gate
@@ -37,7 +38,7 @@ import { useUnitOptions } from './useUnitOptions';
  * the static graph of `check-bundle-budget.mjs` — the browser loads it only
  * when the switch actually opens the panel.
  */
-const StyleEditor = lazy(async () => ({
+const StyleEditor = lazyPart(async () => ({
   default: (await import('./StyleEditor')).StyleEditor,
 }));
 

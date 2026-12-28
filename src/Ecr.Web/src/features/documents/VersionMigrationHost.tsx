@@ -1,6 +1,7 @@
-import { lazy, Suspense, useState, type JSX, type RefObject } from 'react';
+import { Suspense, useState, type JSX, type RefObject } from 'react';
 import { isActiveJob } from '@/features/jobs/myTasks';
 import { useMigrationJobCompletion } from './useMigrationJobCompletion';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * ✎ b18 D-132: the template version migration task, its completion and the dialog (D-2) — a separate chunk on first open
@@ -8,9 +9,9 @@ import { useMigrationJobCompletion } from './useMigrationJobCompletion';
  * closing the dialog.
  */
 const loadVersionMigrationDialog = () => import('./VersionMigrationDialog');
-const VersionMigrationDialog = lazy(async () => ({
+const VersionMigrationDialog = lazyPart(async () => ({
   default: (await loadVersionMigrationDialog()).VersionMigrationDialog,
-}));
+}), DialogNotLoaded);
 
 export interface VersionMigrationHostProps {
   readonly documentId: number;

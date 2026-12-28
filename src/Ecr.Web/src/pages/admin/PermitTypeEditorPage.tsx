@@ -1,4 +1,4 @@
-import { lazy, Suspense, type JSX } from 'react';
+import { Suspense, type JSX } from 'react';
 import { Skeleton } from '@mantine/core';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { t } from '@/shared/i18n';
@@ -10,10 +10,11 @@ import { TypeEditorContext, type TypeEditorApi } from '@/features/permits/typeEd
 import { TypeEditorHeader } from '@/features/permits/typeEditor/TypeEditorHeader';
 import { TypeEditorTabs } from '@/features/permits/typeEditor/TypeEditorTabs';
 import { useTypeEditor } from '@/features/permits/typeEditor/useTypeEditor';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 // Dialogs and wizards are the heavy part of the route, and they are absent on first display (`?dialog=` is empty):
 // the chunk loads only when the URL asks for a dialog (route budget, D-132).
-const DialogsHost = lazy(() =>
+const DialogsHost = lazyPart(() =>
   import('@/features/permits/typeEditor/dialogs/DialogsHost').then((module) => ({ default: module.DialogsHost })),
 );
 

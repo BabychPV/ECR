@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import type { RegistryDefinitionDto } from '@/api/types';
-import { RegistryFields, RegistryRules } from '../RegistryConstructor';
+import { RegistryRules } from '../RegistryConstructor';
+import { RegistryFields } from '../RegistryFields';
 import { emptyField, emptyRule, type FieldDraft, type RuleDraft } from '../definition';
 
 /**

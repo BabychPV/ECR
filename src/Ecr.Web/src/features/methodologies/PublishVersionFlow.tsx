@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { MethodologyPublicationDiff, PublishMethodologyRequest } from '@/api/types';
@@ -7,8 +7,9 @@ import { t } from '@/shared/i18n';
 import { showDone } from '@/shared/ui/notify';
 import { publishMethodologyVersion } from './api';
 import { showPublishError } from './publishError';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
-const PublishVersionDialogs = lazy(async () => ({
+const PublishVersionDialogs = lazyPart(async () => ({
   default: (await import('./PublishVersionDialogs')).PublishVersionDialogs,
 }));
 

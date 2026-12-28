@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Anchor, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -17,12 +17,13 @@ import {
 import { MaxRangeDays, dateOf, piDataHref, rangeOfDates } from './cellSourceRange';
 import { RawPointsTable } from './RawPointsTable';
 import { SeriesChart } from './SeriesChart';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * The date field (`yyyy-MM-dd`) is behind `import()` (`D-132`): `@mantine/dates` weighs enough to count against the budget, and the
  * range is opened only by a person with the integration right. ⛔ Not native `type="date"` (`D15-09`).
  */
-const DateOnlyInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput }));
+const DateOnlyInput = lazyPart(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput }));
 
 /**
  * Raw points the cell value was built from (`D-463`): a collapsed period chart and a points table.

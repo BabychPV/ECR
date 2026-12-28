@@ -1,17 +1,19 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Menu } from '@mantine/core';
 import type { DocumentSummary } from '@/api/types';
 import { can, useSession, type MeDto } from '@/shared/session/useSession';
 import { t } from '@/shared/i18n';
 import { useUrlState } from '@/shared/ui/useUrlState';
 import type { ParticipantSheet } from './ParticipantDialogs';
+import { InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * The drawer itself (and the wizard, matrix) — as a separate chunk: `DocumentPage` is under the budget limit (`D-132`),
  * needed only by someone who opened «Edit access». Style — as `VersionMigrationAction`.
  */
 const loadDrawer = () => import('./EditAssignmentsDrawer');
-const EditAssignmentsDrawer = lazy(async () => ({ default: (await loadDrawer()).EditAssignmentsDrawer }));
+const EditAssignmentsDrawer = lazyPart(async () => ({ default: (await loadDrawer()).EditAssignmentsDrawer }), InlineNotLoaded);
 
 /** The drawer's `?panel=`; the constant is duplicated deliberately, so as not to pull the chunk into the page's static graph. */
 const PanelId = 'edit-assignments';
@@ -62,7 +64,7 @@ export function useEditAssignmentsAction({ documentId, document, sheets }: EditA
   if (open && !everOpened) setEverOpened(true);
 
   const menuItem = allowed ? (
-    <Menu.Item onClick={() => setPanel(PanelId)} onPointerEnter={() => void loadDrawer()} data-edit-access="">
+    <Menu.Item onClick={() => setPanel(PanelId)} onPointerEnter={() => preloadPart(loadDrawer)} data-edit-access="">
       {t('editAssign.menu')}
     </Menu.Item>
   ) : null;

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type JSX, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { Suspense, useEffect, useId, useMemo, useRef, useState, type JSX, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Menu, Text, UnstyledButton } from '@mantine/core';
 import type { InputClosedMark } from './sheetCopies/sheetGroups';
@@ -28,15 +28,17 @@ import { publishIssueReopenAction } from './issues/issueReopenAction';
 import { publishIssueRecalcAction } from './issues/issueRecalcAction';
 import { SourceRefreshItem, SourceRefreshLine } from './sourceRefresh/SourceRefresh';
 import { t } from '@/shared/i18n';
+import { InlineNotLoaded, PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 // ⚠ `import()` — the same chunk as before in `DocumentPage` (`D-132`): the import
 // is not needed at the moment of the first paint of the page.
-const ImportPanel = lazy(async () => ({ default: (await import('@/features/import/ImportPanel')).ImportPanel }));
+const ImportPanel = lazyPart(async () => ({ default: (await import('@/features/import/ImportPanel')).ImportPanel }), PanelNotLoaded);
 // ✎ DOCUX L4: calculation state chip (instead of the «Calculation results are out of date» banner) — a separate chunk (`D-132`).
-const CalcStatusChip = lazy(async () => ({ default: (await import('./calcStatus/CalcStatusChip')).CalcStatusChip }));
+const CalcStatusChip = lazyPart(async () => ({ default: (await import('./calcStatus/CalcStatusChip')).CalcStatusChip }), InlineNotLoaded);
 // Export (task, polling, toast with a link) — a separate chunk, loaded with the first run (`D-132`).
 const loadExportButton = () => import('@/features/export/ExportButton');
-const ExportButton = lazy(async () => ({ default: (await loadExportButton()).ExportButton }));
+const ExportButton = lazyPart(async () => ({ default: (await loadExportButton()).ExportButton }), InlineNotLoaded);
 
 /** What the page knows about the document and the sheet for the actions row. */
 interface DocumentActionBarProps {
@@ -386,7 +388,7 @@ export function DocumentActionBar({
             <Menu.Item
               key={`export-${option.value}`}
               onClick={() => startExport.start(option.value)}
-              onPointerEnter={() => void loadExportButton()}
+              onPointerEnter={() => preloadPart(loadExportButton)}
             >
               {option.label}
             </Menu.Item>

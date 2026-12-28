@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type JSX, type KeyboardEvent, type MouseEvent } from 'react';
 import type { DiscardPrompt as DiscardPromptType } from './DiscardPrompt';
+import { loadOnce, loadWithSecondTry } from './loadOnce';
 
 /**
  * «Discard changes?» for a dialog with UNSAVED input (G1, tester 06.12: «Esc/backdrop silently loses what was typed»).
@@ -48,13 +49,7 @@ export interface DialogGuard {
 }
 
 /** The question row module - one per app, loaded at the first opening of a guarded dialog. */
-let promptModule: Promise<typeof DiscardPromptType> | null = null;
-
-function loadPrompt(): Promise<typeof DiscardPromptType> {
-  promptModule ??= import('./DiscardPrompt').then((module) => module.DiscardPrompt);
-
-  return promptModule;
-}
+const promptPiece = loadOnce(async () => (await import('./DiscardPrompt')).DiscardPrompt);
 
 export function useDialogGuard({ opened, onClose, guard, dirty }: DialogGuardOptions): DialogGuard {
   const [typed, setTyped] = useState(false);
@@ -65,7 +60,7 @@ export function useDialogGuard({ opened, onClose, guard, dirty }: DialogGuardOpt
   useEffect(() => {
     if (!opened || !guard || Prompt !== null) return undefined;
     let live = true;
-    void loadPrompt().then((component) => {
+    void loadWithSecondTry(promptPiece).then((component) => {
       if (live) setPrompt(() => component);
     });
 

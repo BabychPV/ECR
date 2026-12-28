@@ -1,8 +1,10 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { Button, Text } from '@mantine/core';
 import { t } from '@/shared/i18n';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 import type { PaletteScreenGroup } from './commandItems';
 import { belongsToSomeoneElse, isPaletteHotkey } from './paletteHotkey';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * Entry to the command palette from the shell: a header button and `Ctrl+K`/`⌘K`.
@@ -15,13 +17,13 @@ import { belongsToSomeoneElse, isPaletteHotkey } from './paletteHotkey';
  */
 const loadPalette = () => import('./DataSearchPalette');
 
-const DataSearchPalette = lazy(async () => ({
+const DataSearchPalette = lazyPart(async () => ({
   default: (await loadPalette()).DataSearchPalette,
-}));
+}), DialogNotLoaded);
 
 /** Chunk warm-up on intent (hover/focus on the button); a failure is no reason to crash. */
 function prefetchPalette(): void {
-  loadPalette().catch(() => undefined);
+  preloadPart(loadPalette);
 }
 
 /** Stable empty list: a new `[]` on every render would reset the palette memo. */

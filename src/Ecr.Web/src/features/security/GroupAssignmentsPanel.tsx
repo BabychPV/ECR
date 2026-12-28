@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import {
   Alert,
   Button,
@@ -38,13 +38,14 @@ import {
   useProjectSheets,
   type ScopeEntry,
 } from './roleScope';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * The date field is behind `import()` (`D-132`), as everywhere in the product. A1-02: until then there was a static import of
  * `@mantine/dates` here, and the strict-parse field (`StrictDateInput`) became a separate shared chunk, whose
  * name settled in the preload map of every route with a date field.
  */
-const DateInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
+const DateInput = lazyPart(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
 
 type Assignment = components['schemas']['GroupRoleAssignmentView'];
 type AssignRequest = components['schemas']['AssignGroupRoleRequest'];

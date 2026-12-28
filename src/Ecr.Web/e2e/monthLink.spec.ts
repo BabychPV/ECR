@@ -211,8 +211,9 @@ test('monthLink: a month chosen in the strip while the table is still on its way
 });
 
 // The month names another period than the anchor of the year, and the layout is known only with the first answer about the document: the card and
-// the tables of the month named are the two requests more than a link to the anchor asks (36 and 34, as before batch 23). Opening without a month
-// is no measure for this: it has a read of its own since C06 (`/opening`) and got cheaper by three.
+// the tables of the month named are the two requests more than a link to the anchor asks (35 and 33; they were 36 and 34, by chance, while the texts of
+// the interface were asked for twice when the settings came later than they). Opening without a month is no measure for this: it has a read of its own
+// since C06 (`/opening`) and got cheaper by three.
 test('monthLink: opening by a link to a month asks the card and the tables once more than opening by the anchor, nothing else', async ({ page }) => {
   await ok(await page.request.post('/api/v1/login/local', { data: Admin }), 'sign-in');
   const world = await arrange(page.request, true);

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Badge, Box, Button, Group, Stack, Text, Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { isHumanOrigin } from '@/features/audit/api';
@@ -8,6 +8,7 @@ import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
 import { formatMonthYear } from '@/shared/format/period';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 import { ListPartNote } from '@/shared/ui/ListPartNote';
 import type { ListPart } from '@/shared/ui/listPart';
 import { fetchCellSource, type CellFoldView, type CellRef, type CellSourceItem, type CellSourceView } from './api';
@@ -18,7 +19,7 @@ import { exactDecimal } from './RawPointsTable';
 import { CellBindingBlock } from './CellBindingBlock';
 
 /** Window with the chart and points — a separate lazy chunk: it is opened rarely, while the section is seen in every cell. */
-const CellSourceModal = lazy(async () => ({ default: (await import('./CellSourceModal')).CellSourceModal }));
+const CellSourceModal = lazyPart(async () => ({ default: (await import('./CellSourceModal')).CellSourceModal }), DialogNotLoaded);
 
 /**
  * «Where this value comes from» (`D-463`) — a section of the document inspector's Info tab for a cell fed by a PI mapping.

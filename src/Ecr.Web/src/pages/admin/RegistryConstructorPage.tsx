@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { Badge, Group, Skeleton, Tabs, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
@@ -12,18 +12,11 @@ import type {
   SaveRegistryDefinitionDto,
   UnitRef,
 } from '@/api/types';
-import {
-  RegistryFields,
-  RegistryHistory,
-  RegistryMappings,
-  RegistryRelations,
-  RegistryRules,
-} from '@/features/registries/RegistryConstructor';
+import { RegistryFields } from '@/features/registries/RegistryFields';
 import { RegistryDraftPanel, type SaveRegistryDraftBody } from '@/features/registries/RegistryDraftPanel';
 import { CompositionEditorLink } from '@/features/registries/rc816/CompositionEditorLink';
 import { getRegistryHierarchy } from '@/features/registries/tree/treeApi';
-import { RegistryUsagePanel } from '@/features/registries/RegistryUsage';
-import { fieldPanelId, RegistryFieldPanel } from '@/features/registries/retirement/RegistryFieldPanel';
+import { fieldPanelId } from '@/features/registries/retirement/fieldPanelId';
 import { RegistryDeletionPanel } from '@/features/registries/deletion/RegistryDeletionPanel';
 import {
   buildSaveRequest,
@@ -54,10 +47,29 @@ import { language, t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { can, useSession } from '@/shared/session/useSession';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
-import { useDetailPanel } from '@/shared/ui/DetailDrawer';
+import { DrawerNotLoaded } from '@/shared/ui/drawerNotLoaded';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { lazyPart } from '@/shared/ui/lazyPart';
 import { PageHeader } from '@/shared/ui/PageHeader';
+import { preloadPart } from '@/shared/ui/partFailures';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
+import { useUrlState } from '@/shared/ui/useUrlState';
+
+// Budget D-132: the page opens on «Fields»; the other tabs and the panel of a field are loaded after its first screen.
+const loadTabs = () => import('@/features/registries/RegistryConstructor');
+const RegistryRelations = lazyPart(async () => ({ default: (await loadTabs()).RegistryRelations }));
+const RegistryRules = lazyPart(async () => ({ default: (await loadTabs()).RegistryRules }));
+const RegistryMappings = lazyPart(async () => ({ default: (await loadTabs()).RegistryMappings }));
+const RegistryHistory = lazyPart(async () => ({ default: (await loadTabs()).RegistryHistory }));
+const loadUsage = () => import('@/features/registries/RegistryUsage');
+const RegistryUsagePanel = lazyPart(async () => ({ default: (await loadUsage()).RegistryUsagePanel }));
+const loadFieldPanel = () => import('@/features/registries/retirement/RegistryFieldPanel');
+const RegistryFieldPanel = lazyPart(async () => ({ default: (await loadFieldPanel()).RegistryFieldPanel }), DrawerNotLoaded);
+
+/** In the place of a tab until it is loaded. */
+function TabWaits(): JSX.Element {
+  return <Skeleton height={120} radius="sm" />;
+}
 
 /** A short line "what the tab shows and why" above its content. */
 function TabHint({ children }: { readonly children: string }): JSX.Element {
@@ -117,7 +129,7 @@ export function RegistryConstructorPage(): JSX.Element {
   const [levelEdits, setLevelEdits] = useState<LevelEdits>({});
   const [roleEdits, setRoleEdits] = useState<RoleEdits>({});
   const [tab, setTab] = useState('fields');
-  const [, setPanel] = useDetailPanel();
+  const [panel, setPanel] = useUrlState('panel');
 
   const definition = useQuery({
     queryKey: queryKeys.registries.definition(code),
@@ -407,6 +419,15 @@ export function RegistryConstructorPage(): JSX.Element {
   if (mayView) available.add('usage');
   const activeTab = available.has(tab) ? tab : 'fields';
 
+  const firstScreen = definition.data !== undefined;
+  useEffect(() => {
+    if (!firstScreen) return;
+    preloadPart(loadTabs);
+    if (!mayView) return;
+    preloadPart(loadUsage);
+    preloadPart(loadFieldPanel);
+  }, [firstScreen, mayView]);
+
   return (
     <>
       <PageHeader
@@ -518,60 +539,70 @@ export function RegistryConstructorPage(): JSX.Element {
                 />
               </Tabs.Panel>
 
-              {mayView && <RegistryFieldPanel code={loaded.code} fields={loaded.fields} blocked={retireBlocked} />}
+              {mayView && loaded.fields.some((field) => fieldPanelId(field.code) === panel) && (
+                <Suspense fallback={null}>
+                  <RegistryFieldPanel code={loaded.code} fields={loaded.fields} blocked={retireBlocked} />
+                </Suspense>
+              )}
 
               <Tabs.Panel value="relations" pt="sm">
                 {/* The same as on the Fields tab: without the list of registries there is nothing to choose a target from. */}
                 {registries.error !== null && (
                   <ErrorAlert error={registries.error} onRetry={() => void registries.refetch()} />
                 )}
-                <RegistryRelations
-                  definition={loaded}
-                  canEdit={mayEdit}
-                  registryOptions={registryOptions}
-                  linkEdits={linkEdits}
-                  onChangeLink={(fieldId, target) =>
-                    setLinkEdits((all) => ({ ...all, [fieldId]: target }))
-                  }
-                  newFields={newFields}
-                  entryCount={entryCount}
-                  levelOptions={levelOptions}
-                  recordsPath={`/admin/registries/${encodeURIComponent(loaded.code)}/entries`}
-                  onAddRelation={() => setNewFields((all) => [...all, emptyField('Lookup')])}
-                  onChangeField={(index, field) =>
-                    setNewFields((all) => all.map((item, i) => (i === index ? field : item)))
-                  }
-                  onRemoveField={(index) =>
-                    setNewFields((all) => all.filter((_, i) => i !== index))
-                  }
-                />
+                <Suspense fallback={<TabWaits />}>
+                  <RegistryRelations
+                    definition={loaded}
+                    canEdit={mayEdit}
+                    registryOptions={registryOptions}
+                    linkEdits={linkEdits}
+                    onChangeLink={(fieldId, target) =>
+                      setLinkEdits((all) => ({ ...all, [fieldId]: target }))
+                    }
+                    newFields={newFields}
+                    entryCount={entryCount}
+                    levelOptions={levelOptions}
+                    recordsPath={`/admin/registries/${encodeURIComponent(loaded.code)}/entries`}
+                    onAddRelation={() => setNewFields((all) => [...all, emptyField('Lookup')])}
+                    onChangeField={(index, field) =>
+                      setNewFields((all) => all.map((item, i) => (i === index ? field : item)))
+                    }
+                    onRemoveField={(index) =>
+                      setNewFields((all) => all.filter((_, i) => i !== index))
+                    }
+                  />
+                </Suspense>
               </Tabs.Panel>
 
               <Tabs.Panel value="rules" pt="sm">
-                <RegistryRules
-                  rules={rules}
-                  sums={{
-                    registryId: loaded.id,
-                    limitOf: loaded.incompleteSum,
-                    forms: sums,
-                    onChange: (index, values) =>
-                      setSums((all) => {
-                        const { [index]: _, ...others } = all;
-                        return values === null ? others : { ...others, [index]: values };
-                      }),
-                  }}
-                  canEdit={mayEdit}
-                  onChange={(index, rule) =>
-                    setRules((all) => all.map((item, i) => (i === index ? rule : item)))
-                  }
-                  onAdd={() => setRules((all) => [...all, emptyRule('Expression')])}
-                />
+                <Suspense fallback={<TabWaits />}>
+                  <RegistryRules
+                    rules={rules}
+                    sums={{
+                      registryId: loaded.id,
+                      limitOf: loaded.incompleteSum,
+                      forms: sums,
+                      onChange: (index, values) =>
+                        setSums((all) => {
+                          const { [index]: _, ...others } = all;
+                          return values === null ? others : { ...others, [index]: values };
+                        }),
+                    }}
+                    canEdit={mayEdit}
+                    onChange={(index, rule) =>
+                      setRules((all) => all.map((item, i) => (i === index ? rule : item)))
+                    }
+                    onAdd={() => setRules((all) => [...all, emptyRule('Expression')])}
+                  />
+                </Suspense>
               </Tabs.Panel>
 
               {showMapping && (
                 <Tabs.Panel value="mapping" pt="sm">
                   <TabHint>{t('registries.tabHint.mapping')}</TabHint>
-                  <RegistryMappings definition={loaded} />
+                  <Suspense fallback={<TabWaits />}>
+                    <RegistryMappings definition={loaded} />
+                  </Suspense>
                 </Tabs.Panel>
               )}
 
@@ -599,19 +630,23 @@ export function RegistryConstructorPage(): JSX.Element {
                 )}
 
                 {history.error === null && !history.isPending && (
-                  <RegistryHistory
-                    entries={history.data.items}
-                    part={history.data.part}
-                    userNames={userNames}
-                    usersResolved={!users.isPending}
-                  />
+                  <Suspense fallback={<TabWaits />}>
+                    <RegistryHistory
+                      entries={history.data.items}
+                      part={history.data.part}
+                      userNames={userNames}
+                      usersResolved={!users.isPending}
+                    />
+                  </Suspense>
                 )}
               </Tabs.Panel>
 
               {mayView && (
                 <Tabs.Panel value="usage" pt="sm">
                   <TabHint>{t('registries.tabHint.usage')}</TabHint>
-                  <RegistryUsagePanel code={loaded.code} />
+                  <Suspense fallback={<TabWaits />}>
+                    <RegistryUsagePanel code={loaded.code} />
+                  </Suspense>
                 </Tabs.Panel>
               )}
             </Tabs>

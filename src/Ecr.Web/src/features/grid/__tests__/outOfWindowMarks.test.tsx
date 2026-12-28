@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import type {
   ColumnDto,
@@ -22,7 +22,7 @@ import {
  * `FR-2.16`, `D-239`: the "edit outside the window" badge on a grid cell.
  *
  * ⚠ The chain is proven from the `PATCH` response to the cell attributes: addresses from
- * `PatchCellsResponse.outOfWindow` → `outOfWindowMarks.ts` (via `import()` in
+ * `PatchCellsResponse.outOfWindow` → `outOfWindowMarks.ts` (in
  * `applyPatchLocally`) → class, attribute and hint in `gridColumns`.
  */
 
@@ -151,25 +151,21 @@ describe('gridColumns — значок правки поза вікном (ФВ-
 });
 
 describe('applyPatchLocally → позначки поза вікном', () => {
-  it('адреси з PatchCellsResponse.outOfWindow стають позначками свого зрізу', async () => {
+  it('адреси з PatchCellsResponse.outOfWindow стають позначками свого зрізу', () => {
     applyPatchLocally(new QueryClient(), request, response(['R1:C1']));
 
-    await waitFor(() =>
-      expect(outOfWindowMarksOf(7, 202609).has('R1:C1')).toBe(true),
-    );
+    // At once: nothing is loaded for it, so there is no load that can fail and lose the mark.
+    expect(outOfWindowMarksOf(7, 202609).has('R1:C1')).toBe(true);
     expect(outOfWindowMarksOf(7, 202610).size).toBe(0);
     expect(outOfWindowMarksOf(8, 202609).size).toBe(0);
   });
 
-  it('відповідь без outOfWindow (порожня, null чи старіший сервер) нічого не позначає', async () => {
+  it('відповідь без outOfWindow (порожня, null чи старіший сервер) нічого не позначає', () => {
     const client = new QueryClient();
     applyPatchLocally(client, request, response([]));
     applyPatchLocally(client, request, response(null));
     applyPatchLocally(client, request, response(undefined));
 
-    // ⚠ Give a probable `import()` a chance to finish before asserting "nothing".
-    await import('../outOfWindowMarks');
-    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(outOfWindowMarksOf(7, 202609).size).toBe(0);
   });
 });

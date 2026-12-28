@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState, type JSX, type ReactNode } from 'react';
+import { Suspense, useEffect, useState, type JSX, type ReactNode } from 'react';
 import { Alert, Badge, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -32,11 +32,12 @@ import { can, MeQueryKey, useSession } from '@/shared/session/useSession';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { statusKey } from '@/shared/ui/StatusBadge';
 import './projects.css';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /* ✎ P8b: діалог «Повернути з архіву» (з полем дати) — за `import()` (бюджет маршруту `D-132`): потрібен лише після кліку. */
-const UnarchiveDialog = lazy(async () => ({
+const UnarchiveDialog = lazyPart(async () => ({
   default: (await import('@/features/projects/archive/UnarchiveDialog')).UnarchiveDialog,
-}));
+}), DialogNotLoaded);
 
 /**
  * Документів у проєкті за його роки (зведення сервера за рік — та сама межа видимості, що й перелік).

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useRef, useState, type JSX, type KeyboardEvent } from 'react';
+import { Suspense, useEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import { Select, TextInput } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { formatDateOnly, parseDateOnly } from '@/shared/format';
@@ -6,12 +6,30 @@ import { t } from '@/shared/i18n';
 import { lookupLabel, useLookupOptions, useUnits } from './data';
 import { truncatedOption } from '@/shared/ui/truncatedOption';
 import type { RegistryField } from './rowModel';
+import { InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * The date field — behind `import()`, as on `PeriodsPage`: `@mantine/dates` pulls `dayjs`, and not everyone
  * who opened the registry edits a date.
  */
-const DateInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
+const DateInput = lazyPart(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }), DateNotLoaded);
+
+/** In the cell, with the focus the field would have: Esc leaves the cell as from the field. */
+function DateNotLoaded({ onRetry, again = false, part }: { readonly onRetry: () => void; readonly again?: boolean; readonly part: { readonly onBlur?: unknown } }): JSX.Element {
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => box.current?.querySelector('button')?.focus(), []);
+
+  return (
+    <span
+      ref={box}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && typeof part.onBlur === 'function') commitKeys(event, () => undefined, part.onBlur as () => void);
+      }}
+    >
+      <InlineNotLoaded onRetry={onRetry} again={again} />
+    </span>
+  );
+}
 
 /** Where to go after confirming: `Enter` — down, `Tab` — right/left. */
 export type CommitMove = 'down' | 'right' | 'left' | 'none';

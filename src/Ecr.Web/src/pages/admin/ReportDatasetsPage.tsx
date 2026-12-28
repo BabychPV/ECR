@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type JSX } from 'react';
+import { Suspense, useEffect, useMemo, useState, type JSX } from 'react';
 import { Anchor, Badge, Box, Button, Checkbox, Group, Stack } from '@mantine/core';
 import { Link, useNavigate } from 'react-router-dom';
 import { t } from '@/shared/i18n';
@@ -20,11 +20,12 @@ import {
   lifecycleAction,
   type DatasetListState,
 } from '@/features/reportDatasets/listModel';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 // The create dialog opens rarely, yet pulls in a form, table picker and LocalizedInput - not into the route chunk (budget D-132).
-const CreateDatasetModal = lazy(async () => ({
+const CreateDatasetModal = lazyPart(async () => ({
   default: (await import('@/features/reportDatasets/CreateDatasetModal')).CreateDatasetModal,
-}));
+}), DialogNotLoaded);
 
 /** State color; `null` — neutral badge (Mantine's gray `light` does not pass AA contrast). */
 const StateColor: Record<DatasetListState, string | null> = {

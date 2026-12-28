@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState, type JSX } from 'react';
+import { Suspense, useEffect, useState, type JSX } from 'react';
 import { Anchor, Text } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
@@ -25,11 +25,12 @@ import { useProjectCalendars } from '@/shared/ui/periodStates';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { TwoLine } from '@/shared/ui/TwoLine';
 import { showDone } from '@/shared/ui/notify';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /** Діалог створення — за `import()` (`D-132`): тягне `NumberInput`, а потрібен лише після кліку. */
-const CreateProjectModal = lazy(async () => ({
+const CreateProjectModal = lazyPart(async () => ({
   default: (await import('@/features/projects/CreateProjectModal')).CreateProjectModal,
-}));
+}), DialogNotLoaded);
 
 interface Row {
   readonly project: ProjectSummary;

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { DocumentSummary, DocumentTableDto } from '@/api/types';
@@ -11,9 +11,11 @@ import { refreshSheetTables } from './refreshSheet';
 import type { StatusNotice } from './SheetLiveBanners';
 import { useSheetChanges, type StatusChange } from './useSheetChanges';
 import './liveRefresh.css';
+import { PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { claimPartFailure, preloadPart } from '@/shared/ui/partFailures';
 
 // Grid chunk budget (185 KB gzip): the banners appear only after a poll found another user's change; the live region stays.
-const SheetLiveBanners = lazy(() => import('./SheetLiveBanners'));
+const SheetLiveBanners = lazyPart(() => import('./SheetLiveBanners'), PanelNotLoaded);
 // What a transition re-reads: asked for once the sheet is on the screen, long before a poll can find one.
 const loadTransition = () => import('./statusTransition');
 
@@ -159,7 +161,7 @@ function useStatusTransition(
   /** ✎ fx-livestatus-409: the state the user was last told about (or saw) — a fast follow-up transition is compared to it. */
   const known = useRef<{ readonly state: string; readonly at: number } | null>(null);
 
-  useEffect(() => void loadTransition().catch(() => undefined), []);
+  useEffect(() => preloadPart(loadTransition), []);
 
   useEffect(() => {
     setNotice(null);
@@ -193,7 +195,10 @@ function useStatusTransition(
           if (next !== null) setNotice(next);
         },
         // The part did not load: everything on the screen is read again, so the old state does not stay in silence.
-        () => void client.invalidateQueries(),
+        (error: unknown) => {
+          claimPartFailure(error);
+          void client.invalidateQueries();
+        },
       );
   }, [client, documentId, periodKey, sheetDefId, sheetCode, sheetCopyId, transition]);
 

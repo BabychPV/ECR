@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import {
   Badge,
   Button,
@@ -35,13 +35,15 @@ import { useFieldDraft } from '@/shared/ui/useFieldDraft';
 import { useUrlNumber, useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 import { todayDateOnly } from '@/shared/format';
+import { InlineNotLoaded, lazyPart, PanelNotLoaded } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 export { auditValueText } from '@/features/audit/CellChangesTable';
 
 /** A1-02: the date field is behind `import()` (`D-132`), the same technique as `DocumentHeaderPanel`. */
-const DateOnlyInput = lazy(async () => ({
+const DateOnlyInput = lazyPart(async () => ({
   default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput,
-}));
+}), InlineNotLoaded);
 
 /*
  * The "Structure" and "Security" tabs as lazy chunks (D-132, route budget of `AuditPage`): opened by a click on
@@ -56,26 +58,26 @@ const loadStructureChangesPanel = () => import('@/features/audit/StructureChange
 const loadStructureExportButton = () => import('@/features/audit/StructureExportButton');
 const loadSecurityEventsPanel = () => import('@/features/audit/SecurityEventsPanel');
 
-const StructureChangesPanel = lazy(async () => ({
+const StructureChangesPanel = lazyPart(async () => ({
   default: (await loadStructureChangesPanel()).StructureChangesPanel,
-}));
-const StructureExportButton = lazy(async () => ({
+}), PanelNotLoaded);
+const StructureExportButton = lazyPart(async () => ({
   default: (await loadStructureExportButton()).StructureExportButton,
-}));
-const SecurityEventsPanel = lazy(async () => ({
+}), InlineNotLoaded);
+const SecurityEventsPanel = lazyPart(async () => ({
   default: (await loadSecurityEventsPanel()).SecurityEventsPanel,
-}));
+}), PanelNotLoaded);
 const loadWorkflowEventsPanel = () => import('@/features/audit/WorkflowEventsPanel');
-const WorkflowEventsPanel = lazy(async () => ({
+const WorkflowEventsPanel = lazyPart(async () => ({
   default: (await loadWorkflowEventsPanel()).WorkflowEventsPanel,
-}));
+}), PanelNotLoaded);
 
 /** Chunks of the "Structure"/"Security" tabs - in advance, so the switcher does not wait for the network. */
 function preloadAuditTabs(): void {
-  void loadStructureChangesPanel().catch(() => undefined);
-  void loadStructureExportButton().catch(() => undefined);
-  void loadSecurityEventsPanel().catch(() => undefined);
-  void loadWorkflowEventsPanel().catch(() => undefined);
+  preloadPart(loadStructureChangesPanel);
+  preloadPart(loadStructureExportButton);
+  preloadPart(loadSecurityEventsPanel);
+  preloadPart(loadWorkflowEventsPanel);
 }
 
 /**

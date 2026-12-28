@@ -1,12 +1,13 @@
-import { lazy, Suspense, useCallback, useRef, useState, type JSX } from 'react';
+import { Suspense, useCallback, useRef, useState, type JSX } from 'react';
 import { Popover, UnstyledButton } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import './gridKeyHint.css';
 import { usePopoverEscape } from './usePopoverEscape';
 import { CellLegend } from './CellLegend';
+import { InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 // ⛔ Grid chunk budget: the key list is loaded only when the help is opened.
-const GridKeyHintList = lazy(() => import('./GridKeyHintList'));
+const GridKeyHintList = lazyPart(() => import('./GridKeyHintList'), InlineNotLoaded);
 
 /**
  * Visible key hint under the table and the "Keyboard shortcuts" help (`UI-41`).

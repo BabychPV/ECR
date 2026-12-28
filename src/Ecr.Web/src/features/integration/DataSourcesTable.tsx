@@ -11,6 +11,7 @@ import { DataSourceFormModal } from './lazyDataSourceForm';
 import { listDataSources, type DataSource } from './dataSourceApi';
 import { CredentialsStateBadge } from './CredentialsStateBadge';
 import { DataSourcesQueryKey } from './dataSourcesKey';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * The connection page — as a separate chunk (`D-132`; shown by `SourcesPage` at `?panel=<code>`). Loads in advance,
@@ -52,7 +53,7 @@ export function DataSourcesTable(): JSX.Element {
   // The connection page chunk — in advance, as soon as there is a list: the first click opens it without waiting for the network.
   const listed = sources.data !== undefined;
   useEffect(() => {
-    if (listed) void loadDataSourcePage();
+    if (listed) preloadPart(loadDataSourcePage);
   }, [listed]);
 
   const open = (source: DataSource): void => {

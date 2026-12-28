@@ -1,3 +1,4 @@
+import { pageReload } from '@/shared/ui/pageReload';
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 import { hasUnsavedChanges } from '@/shared/ui/unsavedSources';
 
@@ -48,11 +49,7 @@ export function isChunkLoadError(thrown: unknown): boolean {
   return typeof thrown === 'string' && ChunkFailurePatterns.some((pattern) => pattern.test(thrown));
 }
 
-/**
- * Саме перезавантаження — через об'єкт, щоб тест міг його підмінити (`window.location.reload` у jsdom не
- * підмінюється: властивість `location` незмінна).
- */
-export const pageReload = { run: (): void => window.location.reload() };
+export { pageReload };
 
 /** Ключ позначки «цю збірку вже перезавантажували». */
 export const ChunkReloadStorageKey = 'ecr.chunkReload.build';

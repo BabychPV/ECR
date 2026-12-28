@@ -1,5 +1,5 @@
 import { versionModes } from '@/features/methodologies/versionModeLabels';
-import { lazy, Suspense, useEffect, useMemo, useState, type JSX } from 'react';
+import { Suspense, useEffect, useMemo, useState, type JSX } from 'react';
 import { preloadScriptEditorWhenIdle } from '@/features/methodologyScript/preloadScriptEditor';
 import { Alert, Button, Group, Select, Skeleton, Stack, Table, Text, TextInput } from '@mantine/core';
 import { ResizableModal } from '@/shared/ui/ResizableModal';
@@ -27,26 +27,27 @@ import { StatusBadge, statusKey } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /*
  * ⛔ Methodology panels are behind `import()` (route budget `D-132`): modes, bindings, publication log and the
  * trace flag load in parallel with the versions request. All from `MethodologyContentPanels` resolve into ONE chunk.
  */
-const MethodologyModesForm = lazy(async () => ({
+const MethodologyModesForm = lazyPart(async () => ({
   default: (await import('@/features/methodologies/MethodologyContentPanels')).MethodologyModesForm,
 }));
 
-const MethodologyBindingsPanel = lazy(async () => ({
+const MethodologyBindingsPanel = lazyPart(async () => ({
   default: (await import('@/features/methodologies/MethodologyContentPanels')).MethodologyBindingsPanel,
 }));
 
 /** Publication log (F-16) — its own chunk. */
-const MethodologyPublicationsPanel = lazy(async () => ({
+const MethodologyPublicationsPanel = lazyPart(async () => ({
   default: (await import('@/features/methodologies/MethodologyPublicationsPanel')).MethodologyPublicationsPanel,
 }));
 
 /** The "trace intermediate steps" flag (`D-565`) — its own chunk. */
-const MethodologyTraceStepsPanel = lazy(async () => ({
+const MethodologyTraceStepsPanel = lazyPart(async () => ({
   default: (await import('@/features/methodologies/TraceStepsPanel')).MethodologyTraceStepsPanel,
 }));
 

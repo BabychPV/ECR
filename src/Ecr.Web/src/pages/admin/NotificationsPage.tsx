@@ -1,9 +1,10 @@
-﻿import { lazy, Suspense, type JSX } from 'react';
+﻿import { Suspense, type JSX } from 'react';
 import { Skeleton, Stack, Title } from '@mantine/core';
 import { ChannelsPanel } from '@/features/notifications/ChannelsPanel';
 import { DeliveriesPanel } from '@/features/notifications/DeliveriesPanel';
 import { RulesMatrixPanel } from '@/features/notifications/RulesMatrixPanel';
 import { t } from '@/shared/i18n';
+import { lazyPart } from '@/shared/ui/lazyPart';
 import { PageHeader } from '@/shared/ui/PageHeader';
 
 /**
@@ -11,14 +12,14 @@ import { PageHeader } from '@/shared/ui/PageHeader';
  * NotificationsPage sits near the route budget ceiling (D-132).
  */
 const loadSmtpSettingsPanel = () => import('@/features/notifications/SmtpSettingsPanel');
-const SmtpSettingsPanel = lazy(async () => ({ default: (await loadSmtpSettingsPanel()).SmtpSettingsPanel }));
+const SmtpSettingsPanel = lazyPart(async () => ({ default: (await loadSmtpSettingsPanel()).SmtpSettingsPanel }));
 
 /**
  * ⚠ Message templates (`CL-6`) are also a LAZY chunk, for the same reason: edited rarely, and the route
  * sits near the budget ceiling (D-132). There are no modals in the panel — focus is not moved anywhere.
  */
 const loadNotificationTemplatesPanel = () => import('@/features/notifications/NotificationTemplatesPanel');
-const NotificationTemplatesPanel = lazy(async () => ({
+const NotificationTemplatesPanel = lazyPart(async () => ({
   default: (await loadNotificationTemplatesPanel()).NotificationTemplatesPanel,
 }));
 

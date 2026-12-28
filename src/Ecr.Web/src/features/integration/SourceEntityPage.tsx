@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useMemo, useState, type JSX } from 'react';
+import { Fragment, Suspense, useMemo, useState, type JSX } from 'react';
 import { Anchor, Box, Button, Group, Paper, Skeleton, Stack, Table, Tabs, Text, Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -21,13 +21,14 @@ import { listCollectionSchedules } from './scheduleApi';
 import { SourceEntitiesQueryKey } from './sourceEntityApi';
 import { InactiveEntityChip, SourceEntityActiveToggle } from './SourceEntityActiveToggle';
 import { sourceEntityKind, sourceEntityLabel } from './sourceEntityKind';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * Entity events — the same panel as on the "PI data" page (stored events + the state of the link to rows). ⚠ Not
  * `source-events`: that list refuses a disabled entity (`404 sourceEntity`), while the entity page also opens
  * for a disabled one. A separate lazy chunk (`D-132`).
  */
-const PiEventsPanel = lazy(() => import('@/features/piData/PiEventsPanel'));
+const PiEventsPanel = lazyPart(() => import('@/features/piData/PiEventsPanel'));
 
 /** Entity page tabs. */
 type EntityTab = 'events' | 'reads';

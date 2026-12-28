@@ -1,4 +1,4 @@
-﻿import { Suspense, lazy, useState, type JSX } from 'react';
+﻿import { Suspense, useState, type JSX } from 'react';
 import { Button, Group, Stack, Table, Tabs, Text } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { RegistryDefDto } from '@/api/types';
@@ -6,6 +6,7 @@ import { getRegistryRows, type RegistryRow } from '@/features/registries/rows/ap
 import { RegistryEntryEditor, ValidityEditor } from '@/features/registries/RegistryEntryEditor';
 import { formatDateOnly } from '@/shared/format';
 import { localized } from '@/shared/i18n/localized';
+import { lazyPart } from '@/shared/ui/lazyPart';
 import { t } from '@/shared/i18n';
 import { DetailDrawer } from '@/shared/ui/DetailDrawer';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -14,10 +15,10 @@ import { rowsKey } from './data';
 import { entryPanelId } from './entryPanel';
 import type { RegistryField } from './rowModel';
 
-const DateInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
+const DateInput = lazyPart(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
 
 /** The entry change log (RT-15) — a separate chunk, only when the "History" tab is opened. */
-const EntryHistoryLog = lazy(() => import('./EntryHistoryLog'));
+const EntryHistoryLog = lazyPart(() => import('./EntryHistoryLog'));
 
 // ✎ D-132: `entryPanelId` is in `./entryPanel`: the data page reads `?panel=` without this module (the drawer is lazy).
 export { entryPanelId };

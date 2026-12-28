@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState, type JSX } from 'react';
+import { Suspense, useMemo, useState, type JSX } from 'react';
 import { Anchor, Badge, Button, Group, Modal, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -24,13 +24,14 @@ import { problemText } from '@/shared/ui/problemText';
 import { dimensionLabel } from '@/features/units/dimensionLabel';
 import { derivedBaseSymbol, unitName, unitSymbol } from '@/features/units/unitFormat';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /*
  * ⚠ The drawer and the converter are LAZY chunks (UI-21): both are closed by
  * default, and the list route should not pay for them.
  */
-const UnitDetailBody = lazy(() => import('@/features/units/UnitDetailBody'));
-const UnitConvertModal = lazy(() => import('@/features/units/UnitConvertModal'));
+const UnitDetailBody = lazyPart(() => import('@/features/units/UnitDetailBody'));
+const UnitConvertModal = lazyPart(() => import('@/features/units/UnitConvertModal'), DialogNotLoaded);
 
 /** Value of the unit drawer's `?panel=`. */
 export function unitPanelId(unitId: number): string {

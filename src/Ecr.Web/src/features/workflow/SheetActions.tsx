@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type JSX } from 'react';
+import { Suspense, useEffect, useRef, useState, type ComponentProps, type JSX } from 'react';
 import { Anchor, Button, Divider, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -71,13 +71,14 @@ import {
 } from './submitGuide';
 import { withdrawNotice } from '@/features/documents/notices/noticeStore';
 import { isRequiredInputsRefusal, refreshAllRequiredInputs } from '@/features/grid/requiredInputsServer';
+import { InlineNotLoaded, PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * The failure reason of an unsuccessful recalculation in the toast is a separate chunk (`D-132`): it appears only when the
  * background job fails, and `SheetActions` sits inside the `DocumentPage`/`PeriodsPage` budget.
  */
-const LazyJobFailureView = lazy(async () => ({ default: (await import('@/features/jobs/JobFacts')).JobFailure }));
-const RetiredReadsNotice = lazy(() => import('@/features/documents/retiredReads/RetiredReadsNotice'));
+const LazyJobFailureView = lazyPart(async () => ({ default: (await import('@/features/jobs/JobFacts')).JobFailure }), InlineNotLoaded);
+const RetiredReadsNotice = lazyPart(() => import('@/features/documents/retiredReads/RetiredReadsNotice'), PanelNotLoaded);
 
 /** The same props as `JobFailure`: the toast carries the code and correlation (`X-04`), while the component code appears only on failure. */
 function JobFailure(props: ComponentProps<typeof LazyJobFailureView>): JSX.Element {

@@ -1,6 +1,7 @@
-import { lazy, Suspense, useRef, useState, type JSX } from 'react';
+import { Suspense, useRef, useState, type JSX } from 'react';
 import { Badge, Button, Group, Text } from '@mantine/core';
 import { t } from '@/shared/i18n';
+import { DialogNotLoaded, lazyPart, PanelNotLoaded } from '@/shared/ui/lazyPart';
 import { useMyTasks } from './useMyTasks';
 import { activeJobCount } from './myTasks';
 import { useMyEditAssignments } from '@/features/editAssignments/api';
@@ -8,6 +9,7 @@ import { pendingEditAssignmentCount } from '@/features/editAssignments/model';
 import { useApprovalQueue } from './useApprovalQueue';
 import { useReturnedSheets } from './useReturnedSheets';
 import { useProjectTasks } from './useProjectTasks';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * Entry to the "My tasks" drawer from the app header (`UI-07`, `UX-09`).
@@ -27,48 +29,48 @@ import { useProjectTasks } from './useProjectTasks';
  */
 const loadDrawer = () => import('./MyTasksDrawer');
 
-const MyTasksDrawer = lazy(async () => ({
+const MyTasksDrawer = lazyPart(async () => ({
   default: (await loadDrawer()).MyTasksDrawer,
-}));
+}), DialogNotLoaded);
 
 /** Chunk warm-up on intent (hover/focus); a failure is no reason to crash. */
 
 // The "Needs recalculation" block is a separate chunk: its requests and code are needed only by an open drawer.
-const StaleDocumentsSection = lazy(async () => ({
+const StaleDocumentsSection = lazyPart(async () => ({
   default: (await import('./StaleDocumentsSection')).StaleDocumentsSection,
-}));
+}), PanelNotLoaded);
 
 // Transferred months (EA-5c) are likewise a separate chunk.
-const ApprovalQueueSection = lazy(async () => ({
+const ApprovalQueueSection = lazyPart(async () => ({
   default: (await import('./ApprovalQueueSection')).ApprovalQueueSection,
-}));
+}), PanelNotLoaded);
 
 // ✎ D-449: "Returned for rework" is a separate chunk, like the neighbouring blocks.
-const ReturnedSheetsSection = lazy(async () => ({
+const ReturnedSheetsSection = lazyPart(async () => ({
   default: (await import('./ReturnedSheetsSection')).ReturnedSheetsSection,
-}));
+}), PanelNotLoaded);
 
 // ✎ project-window (stage 6, §9 item 5): "Project tasks" is a separate chunk, like the neighbouring blocks.
-const ProjectTasksSection = lazy(async () => ({
+const ProjectTasksSection = lazyPart(async () => ({
   default: (await import('./ProjectTasksSection')).ProjectTasksSection,
-}));
+}), PanelNotLoaded);
 
 // ✎ AC-22: expiring permissions are a separate chunk (the permission list model is needed only by an open drawer).
-const ExpiringPermitsSection = lazy(async () => ({
+const ExpiringPermitsSection = lazyPart(async () => ({
   default: (await import('./ExpiringPermitsSection')).ExpiringPermitsSection,
-}));
+}), PanelNotLoaded);
 
-const EditAssignmentsSection = lazy(async () => ({
+const EditAssignmentsSection = lazyPart(async () => ({
   default: (await import('./EditAssignmentsSection')).EditAssignmentsSection,
-}));
+}), PanelNotLoaded);
 
 // ✎ TC: @mentions in table chats are likewise a separate chunk, the request goes only when the drawer is open.
-const MentionTasksSection = lazy(async () => ({
+const MentionTasksSection = lazyPart(async () => ({
   default: (await import('@/features/tableChat/MentionTasksSection')).MentionTasksSection,
-}));
+}), PanelNotLoaded);
 
 function prefetchDrawer(): void {
-  loadDrawer().catch(() => undefined);
+  preloadPart(loadDrawer);
 }
 
 export function MyTasksLauncher(): JSX.Element {

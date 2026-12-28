@@ -1,7 +1,8 @@
-import { Suspense, lazy, type ComponentProps, type JSX } from 'react';
+import { Suspense, type ComponentProps, type JSX } from 'react';
 import type { CreateRoleModal } from './CreateRoleModal';
 import type { CreateUserModal } from './CreateUserModal';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /*
  * "New role" and "New user" — lazy chunks (D-132, route budget of `SecurityPage`): the user
@@ -16,13 +17,13 @@ import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
  * a click before the chunk arrived mounts the dialog already open, and after closing focus fell to
  * `BODY`. When the chunk is already there, both return to the same button.
  */
-const CreateRoleModalChunk = lazy(async () => ({
+const CreateRoleModalChunk = lazyPart(async () => ({
   default: (await import('./CreateRoleModal')).CreateRoleModal,
-}));
+}), DialogNotLoaded);
 
-const CreateUserModalChunk = lazy(async () => ({
+const CreateUserModalChunk = lazyPart(async () => ({
   default: (await import('./CreateUserModal')).CreateUserModal,
-}));
+}), DialogNotLoaded);
 
 /** `CreateRoleModal` as a lazy chunk. */
 export function LazyCreateRoleModal(props: ComponentProps<typeof CreateRoleModal>): JSX.Element {

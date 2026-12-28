@@ -85,6 +85,8 @@ import { holdScrollPosition } from '@/features/documents/holdScrollPosition';
 import { currentPeriodKey } from '@/shared/format/currentPeriodKey';
 import { monthQuery } from '@/shared/documentMonth';
 import { forgetMonthColumn, showMonthColumn } from '@/features/workflow/decisionTarget';
+import { InlineNotLoaded, PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * Панелі нижче — за `import()`, а не статичним імпортом (`D-132`).
@@ -111,24 +113,24 @@ import { forgetMonthColumn, showMonthColumn } from '@/features/workflow/decision
 /** ✎ perf-live-doc96 (бюджет D-132): запит цілі подання з пакетуванням — лінивий чанк, поза вагою маршруту. */
 const loadWorkflowApi = () => import('@/features/workflow/api');
 
-const SheetCopyBar = lazy(async () => ({
+const SheetCopyBar = lazyPart(async () => ({
   default: (await import('@/features/documents/sheetCopies/SheetCopyBar')).SheetCopyBar,
-}));
+}), PanelNotLoaded);
 
 /** ✎ b27 route-budget: посилання на результати розрахунків («Year» / «All months») — лінивий чанк, відображаються після завантаження сторінки. */
 const loadDocumentResultsLinks = () => import('@/features/calcResults/DocumentResultsLinks');
-const AllMonthsLink = lazy(async () => ({ default: (await loadDocumentResultsLinks()).AllMonthsLink }));
-const YearLayoutChips = lazy(async () => ({ default: (await loadDocumentResultsLinks()).YearLayoutChips }));
+const AllMonthsLink = lazyPart(async () => ({ default: (await loadDocumentResultsLinks()).AllMonthsLink }), InlineNotLoaded);
+const YearLayoutChips = lazyPart(async () => ({ default: (await loadDocumentResultsLinks()).YearLayoutChips }), InlineNotLoaded);
 
 /** ✎ b27 route-budget: позначка «застарілість не визначена» — рідкісний стан (`PartiallyHidden`), код — лінивий чанк. */
-const StaleResultsUndeterminedMark = lazy(async () => ({
+const StaleResultsUndeterminedMark = lazyPart(async () => ({
   default: (await import('@/features/documents/StaleResultsMark')).StaleResultsUndeterminedMark,
-}));
+}), InlineNotLoaded);
 
 const loadCalculationResultsPanel =() => import('@/features/methodologies/CalculationResultsPanel');
-const CalculationResultsPanel = lazy(async () => ({
+const CalculationResultsPanel = lazyPart(async () => ({
   default: (await loadCalculationResultsPanel()).CalculationResultsPanel,
-}));
+}), PanelNotLoaded);
 
 
 /**
@@ -140,9 +142,9 @@ const CalculationResultsPanel = lazy(async () => ({
  * усередині компонента неминучий; лінивим лишається лише сам код панелі.
  */
 const loadDocumentHeaderPanel = () => import('@/features/documents/DocumentHeaderPanel');
-const DocumentHeaderPanel = lazy(async () => ({
+const DocumentHeaderPanel = lazyPart(async () => ({
   default: (await loadDocumentHeaderPanel()).DocumentHeaderPanel,
-}));
+}), PanelNotLoaded);
 
 /**
  * Інспектор документа справа: Issues / History / Info (`UI-25`) — лінивий чанк
@@ -151,14 +153,14 @@ const DocumentHeaderPanel = lazy(async () => ({
  * замовчуванням `.aside`, а над сітками — лише кнопку «K issues».
  */
 const loadDocumentInspector = () => import('@/features/documents/inspector/DocumentInspector');
-const DocumentInspector = lazy(async () => ({
+const DocumentInspector = lazyPart(async () => ({
   default: (await loadDocumentInspector()).DocumentInspector,
-}));
+}), PanelNotLoaded);
 
 /** ✎ TC: чат таблиці — кнопка «Discussion» і права панель; обидва в лінивому чанку (`D-132`), панель — у другому всередині. */
 const loadTableChat = () => import('@/features/tableChat/TableChatEntry');
-const TableChatButton = lazy(async () => ({ default: (await loadTableChat()).TableChatButton }));
-const TableChatHost = lazy(async () => ({ default: (await loadTableChat()).TableChatHost }));
+const TableChatButton = lazyPart(async () => ({ default: (await loadTableChat()).TableChatButton }), InlineNotLoaded);
+const TableChatHost = lazyPart(async () => ({ default: (await loadTableChat()).TableChatHost }), PanelNotLoaded);
 
 /**
  * Поле періоду в шапці — за `import()` (`D-132`): воно тягне `NumberInput`
@@ -170,17 +172,17 @@ const TableChatHost = lazy(async () => ({ default: (await loadTableChat()).Table
  * чанк не прийшов, місце тримає `Skeleton` того ж розміру — шапка не стрибає.
  */
 const loadPeriodPicker = () => import('@/shared/ui/PeriodPicker');
-void loadPeriodPicker();
-const PeriodPicker = lazy(async () => ({ default: (await loadPeriodPicker()).PeriodPicker }));
+preloadPart(loadPeriodPicker);
+const PeriodPicker = lazyPart(async () => ({ default: (await loadPeriodPicker()).PeriodPicker }), InlineNotLoaded);
 // ✎ LAND-YEAR L7a: вибір місяця для «Reopen … for this document» документа «рік» — лише коли є що відкривати (D-132).
-const YearMonthReopen = lazy(async () => ({
+const YearMonthReopen = lazyPart(async () => ({
   default: (await import('@/features/documents/periodReopen/YearMonthReopen')).YearMonthReopen,
-}));
+}), InlineNotLoaded);
 // ✎ b14 doc-notices-compact (замість банера-списку L7c): відкриті для документа місяці року — один чип у шапці,
 // окремим чанком і лише коли такі є (D-132).
-const ReopenedMonthsChip = lazy(async () => ({
+const ReopenedMonthsChip = lazyPart(async () => ({
   default: (await import('@/features/documents/periodReopen/ReopenedMonthsChip')).ReopenedMonthsChip,
-}));
+}), InlineNotLoaded);
 /*
  * B113: заглушка — та сама коробка, що й сам вибір періоду (`.ecr-period`: висота `--ecr-ctl-height`, 28/36 px за
  * щільністю). Була 52 px: поки чанк `PeriodPicker` ще вантажився, шапка була вищою за остаточну, і коли чанк доїжджав,
@@ -195,37 +197,37 @@ const periodPickerFallback = <Skeleton h="var(--ecr-ctl-height, 28px)" w={190} /
  * документа, до відповіді якого панелі однаково немає; поки він не прийшов, місце тримає `Skeleton` висоти панелі.
  */
 const loadDocumentActionBar = () => import('@/features/documents/DocumentActionBar');
-const DocumentMenuActionsHost = lazy(async () => ({
+const DocumentMenuActionsHost = lazyPart(async () => ({
   default: (await import('@/features/documents/DocumentMenuActionsHost')).DocumentMenuActionsHost,
-}));
-void loadDocumentActionBar();
-const DocumentActionBar = lazy(async () => ({ default: (await loadDocumentActionBar()).DocumentActionBar }));
+}), InlineNotLoaded);
+preloadPart(loadDocumentActionBar);
+const DocumentActionBar = lazyPart(async () => ({ default: (await loadDocumentActionBar()).DocumentActionBar }), PanelNotLoaded);
 
 // ✎ D-442 / AN-129: банер невідповідних рядків (D-14) — окремий чанк: він малюється лише за наявності таких
 // рядків, а маршрут після П.1 і П.3 стояв рівно на межі 250 КБ (`D-132`).
 // ✎ AN-129: смуга виконавців (EA-5b) — окремий чанк: без призначень вона нічого не малює (`return null`).
-const ExecutorStrip = lazy(async () => ({
+const ExecutorStrip = lazyPart(async () => ({
   default: (await import('@/features/editAssignments/ExecutorStrip')).ExecutorStrip,
-}));
+}), PanelNotLoaded);
 // PM-11: «З дозволу» + «Оновити з дозволу» — окремий чанк (бюджет маршруту D-132).
-const PermitRefreshStrip = lazy(async () => ({
+const PermitRefreshStrip = lazyPart(async () => ({
   default: (await import('@/features/permits/bindings/PermitRefreshStrip')).PermitRefreshStrip,
-}));
+}), InlineNotLoaded);
 
 // D-132 (batch-1118-1, bundle budget 250.2 KB > 250): the lock banner shows on this page only WITHOUT an active sheet
 // (with a sheet the action bar draws it) — a rare path, so its own chunk instead of the route's static graph.
-const DocumentLockBanner = lazy(async () => ({
+const DocumentLockBanner = lazyPart(async () => ({
   default: (await import('@/features/documents/DocumentLockBanner')).DocumentLockBanner,
-}));
+}), PanelNotLoaded);
 // The same D-132 fix: the service page is only for a missing document (404) - its own chunk.
 const ServiceStatePage = lazy(async () => ({
   default: (await import('@/app/ServiceStatePage')).ServiceStatePage,
 }));
 
 // Feature (j) Ship 2 (jh2/jh3): rows to split after a mid-month header permit change — its own chunk.
-const HeaderSplitBanner = lazy(async () => ({
+const HeaderSplitBanner = lazyPart(async () => ({
   default: (await import('@/features/permits/history/HeaderSplitBanner')).HeaderSplitBanner,
-}));
+}), PanelNotLoaded);
 
 /**
  * Пропозиція повернути загублені правки — сьома лінива панель (`D-132`).
@@ -234,9 +236,9 @@ const HeaderSplitBanner = lazy(async () => ({
  * завжди його код (разом із `restoreEdits`) сторінці не потрібен.
  */
 const loadRestoreEditsBanner = () => import('@/features/grid/RestoreEditsBanner');
-const RestoreEditsBanner = lazy(async () => ({
+const RestoreEditsBanner = lazyPart(async () => ({
   default: (await loadRestoreEditsBanner()).RestoreEditsBanner,
-}));
+}), PanelNotLoaded);
 
 /**
  * Сітка вантажиться окремим чанком.

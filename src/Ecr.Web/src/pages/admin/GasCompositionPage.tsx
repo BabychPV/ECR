@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Anchor, Badge, Button, Group, Text } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -30,9 +30,10 @@ import { showApiError, showDone, showWarning } from '@/shared/ui/notify';
 import type { StatItem } from '@/shared/ui/StatStrip';
 import { TwoLine } from '@/shared/ui/TwoLine';
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /** Flow drawer — a lazy chunk: closed by default, the list route does not pay for it. */
-const StreamDetailBody = lazy(() => import('@/features/gasComposition/StreamDetailBody'));
+const StreamDetailBody = lazyPart(() => import('@/features/gasComposition/StreamDetailBody'));
 
 /** Value of the flow drawer's `?panel=`. */
 export function streamPanelId(id: number): string {

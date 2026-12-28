@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, type JSX, type ReactNode } from 'react';
+import { Suspense, useState, type JSX, type ReactNode } from 'react';
 import { Button, Group, Modal, Select, Stack, Text, Title } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -15,15 +15,16 @@ import { timeZones } from '@/features/projects/timeZones';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { showApiError, showDone } from '@/shared/ui/notify';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /* Policy manager - via `import()` (`D-132`): pulls `NumberInput`, and is needed only after a click. */
-const PeriodPolicyManager = lazy(async () => ({
+const PeriodPolicyManager = lazyPart(async () => ({
   default: (await import('@/features/projects/PeriodPolicyManager')).PeriodPolicyManager,
 }));
 
 /* ✎ B74 P4 (D-576) + ✎ 24.11: project templates with approval in one table - via `import()` for the same reason
    (route budget). */
-const ProjectTemplatesTab = lazy(async () => ({
+const ProjectTemplatesTab = lazyPart(async () => ({
   default: (await import('@/features/projects/ProjectTemplatesTab')).ProjectTemplatesTab,
 }));
 
