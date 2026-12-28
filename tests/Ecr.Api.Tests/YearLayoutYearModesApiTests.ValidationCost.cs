@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Ecr.Application.Validation;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -104,7 +105,10 @@ public sealed partial class YearLayoutYearModesApiTests
                 var (ofMonth, ofYear) = (await PagesAsync(month).ConfigureAwait(false), await PagesAsync(year).ConfigureAwait(false));
                 var numbers = $"month {ofMonth.Pages}: {ofMonth.Text}\nyear {ofYear.Pages}: {ofYear.Text}";
                 output.WriteLine(numbers);
-                Assert.True(ofMonth.Pages <= allowedOfMonth && ofYear.Pages <= AllowedOfYear, numbers);
+                if (ofMonth.Pages > allowedOfMonth || ofYear.Pages > AllowedOfYear)
+                {
+                    Assert.Fail($"{numbers}\n{await SpoolsAsync(year).ConfigureAwait(false)}");
+                }
             }
             finally
             {
@@ -150,6 +154,57 @@ public sealed partial class YearLayoutYearModesApiTests
         var (reads, replayed, _) = await PagedOpenLoadKit.LogicalReadsAsync(sql.ConnectionString, questions).ConfigureAwait(false);
         Assert.Equal(questions.Count, replayed);
         return (reads.Values.Sum(), PagedOpenLoadKit.FormatReads(reads));
+    }
+
+    /// <summary>What a red test needs to be repaired: the spools of each question that gave the most rows, how often each was asked and what fills it.</summary>
+    private async Task<string> SpoolsAsync(List<SqlCommand> commands)
+    {
+        var lines = new List<(double Rows, string Text)>();
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using (var on = new SqlCommand("SET STATISTICS XML ON", connection))
+        {
+            await on.ExecuteNonQueryAsync().ConfigureAwait(false);
+        }
+
+        foreach (var (command, number) in commands.Where(c => AsksFreshness(c) || AsksOtherMonths(c) || AsksSubmissions(c)).Select((c, i) => (c, i)))
+        {
+            command.Connection = connection;
+            command.Transaction = null;
+            await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
+            do
+            {
+                while (await reader.ReadAsync().ConfigureAwait(false))
+                {
+                    if (reader.GetName(0).Contains("Showplan", StringComparison.Ordinal))
+                    {
+                        lines.AddRange(XDocument.Parse(reader.GetString(0)).Descendants()
+                            .Where(e => e.Name.LocalName == "RelOp" && e.Attribute("PhysicalOp")!.Value.Contains("Spool", StringComparison.Ordinal))
+                            .Select(e => (Counted(e, "ActualRows"), $"#{number} {SpoolText(e)}")));
+                    }
+                }
+            }
+            while (await reader.NextResultAsync().ConfigureAwait(false));
+        }
+
+        return string.Join('\n', lines.OrderByDescending(l => l.Rows).Take(12).Select(l => l.Text));
+    }
+
+    private static double Counted(XElement operation, string counter)
+        => operation.Elements().Where(e => e.Name.LocalName == "RunTimeInformation").Elements()
+            .Sum(e => double.Parse(e.Attribute(counter)?.Value ?? "0", CultureInfo.InvariantCulture));
+
+    private static string SpoolText(XElement spool)
+    {
+        var parents = spool.Ancestors().Where(e => e.Name.LocalName == "RelOp").Take(4)
+            .Select(e => $"{e.Attribute("NodeId")!.Value} {e.Attribute("PhysicalOp")!.Value} ({e.Attribute("LogicalOp")!.Value})");
+        var seek = spool.Descendants().Where(e => e.Name.LocalName == "RangeColumns" && e.Ancestors().First(a => a.Name.LocalName == "RelOp") == spool)
+            .Descendants().Where(e => e.Name.LocalName == "ColumnReference").Select(e => e.Attribute("Column")!.Value);
+        var from = spool.Descendants().Where(e => e.Name.LocalName == "Object" && e.Attribute("Table") is not null)
+            .Select(e => $"{e.Attribute("Table")!.Value}{e.Attribute("Index")?.Value} {e.Attribute("Alias")?.Value}").Distinct();
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"spool {spool.Attribute("NodeId")!.Value} {spool.Attribute("PhysicalOp")!.Value} ({spool.Attribute("LogicalOp")!.Value}, primary {spool.Descendants().FirstOrDefault(e => e.Name.LocalName == "Spool")?.Attribute("PrimaryNodeId")?.Value}): rows {Counted(spool, "ActualRows")}, asked {Counted(spool, "ActualExecutions")}, filled {Counted(spool, "ActualRebinds")}; seek {string.Join(',', seek)}; under {string.Join(" < ", parents)}; from {string.Join(", ", from)}");
     }
 
     /// <summary>One statement for each table whose size decides the plan; the plans made before are forgotten.</summary>
