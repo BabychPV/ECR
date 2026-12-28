@@ -191,6 +191,12 @@ public sealed class OutdatedResultsPriceTests(OutdatedResultsDatabase database, 
             .OrderBy(d => d.Id).Select(d => d.Id).ToListAsync()];
         Assert.Equal(Sorted(await StaleResultsByIdsQuery.Documents(db, Period, all).ToListAsync()), map);
 
+        // Asked by project, each names its own documents and no other.
+        var ofFirst = await StaleResultsByIdsQuery.ProjectDocuments(db, Period, first.ProjectId).ToListAsync();
+        var ofSecond = await StaleResultsByIdsQuery.ProjectDocuments(db, Period, second.ProjectId).ToListAsync();
+        Assert.Equal(afterProjectRun, Assert.Single(ofSecond).DocumentId);
+        Assert.Equal(map, Sorted([.. ofFirst, .. ofSecond]));
+
         // All that is out of date but the edited one has a mark: the former text of that part names it with the same moment.
         Assert.Equal(await FormerMarksAsync(db, Period), map.Where(r => r.DocumentId != editedAfterRun));
 

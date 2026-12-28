@@ -1,7 +1,6 @@
 // src/Ecr.Infrastructure/Persistence/ApprovedMarkForecast.Owed.cs
 using System.Globalization;
 using Ecr.Application.Ports;
-using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -38,19 +37,14 @@ public sealed partial class ApprovedMarkForecast
                             WHERE r.ProjectId = @project AND r.PeriodKey = p.PeriodKey AND r.Status = N'Current' AND (r.DocumentId IS NULL OR r.DocumentId = d.Id))
         """;
 
-    /// <inheritdoc />
-    public async Task<bool> CalculationOwedAsync(ApprovedMarkQuestion move, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(move);
-        if (!await db.ApprovalStates.AnyAsync(
-                a => a.Status == DocumentStatus.Approved && db.Documents.Any(d => d.Id == a.DocumentId && d.ProjectId == move.ProjectId)
-                     && !(move.TargetHasNoApproval && a.PeriodKey >= move.FromPeriodKey
-                          && db.SheetDefs.Any(s => s.Id == a.SheetDefId && s.TemplateVersionId == move.SourceVersionId)),
-                ct).ConfigureAwait(false))
-        {
-            return false;
-        }
+    /// <summary>How many months one command asks for: those of a year.</summary>
+    private const int MonthsOfCommand = 12;
 
+    /// <summary>Whether a calculation is owed (<see cref="ApprovedMarks.CalculationOwed"/>), in a project that has approved months. Two commands for a year.</summary>
+    /// <param name="move">What the move changes.</param>
+    /// <param name="ct">Cancellation.</param>
+    internal async Task<bool> CalculationOwedAsync(ApprovedMarkQuestion move, CancellationToken ct)
+    {
         // A closed month cannot be calculated: to ask for it would be advice nobody can follow.
         var closed = move.Closed.Select(c => (c.DocumentId, c.PeriodKey.Value)).ToHashSet();
         var moved = move.Documents.ToHashSet();
@@ -63,12 +57,14 @@ public sealed partial class ApprovedMarkForecast
             return true;
         }
 
-        foreach (var month in move.PeriodKeys)
+        // Only the documents of the project are read, and all months of a year at once, as for the card of a document.
+        foreach (var months in move.PeriodKeys.Where(p => moved.Any(d => !closed.Contains((d, p)))).Chunk(MonthsOfCommand))
         {
-            var stale = await StaleResultsByIdsQuery.PeriodDocuments(db, month)
-                .Where(r => db.Documents.Any(d => d.Id == r.DocumentId && d.ProjectId == move.ProjectId))
-                .Select(r => r.DocumentId).ToListAsync(ct).ConfigureAwait(false);
-            if (stale.Exists(id => IsOwed(id, month)))
+            var stale = await months
+                .Select(p => StaleResultsByIdsQuery.ProjectDocuments(db, p, move.ProjectId).Select(r => new { r.DocumentId, PeriodKey = p }))
+                .Aggregate(Queryable.Concat)
+                .ToListAsync(ct).ConfigureAwait(false);
+            if (stale.Exists(m => IsOwed(m.DocumentId, m.PeriodKey)))
             {
                 return true;
             }

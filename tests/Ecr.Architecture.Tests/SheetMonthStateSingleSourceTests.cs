@@ -89,6 +89,6 @@ public sealed partial class SheetMonthStateSingleSourceTests
         Assert.Equal(expected, callers);
     }
 
-    [GeneratedRegex(@"\.(GetCalculationFreshnessAsync|GetCalculationFreshnessManyAsync|GetLatestAsync|ClassifyAsync|StaleMonthsAsync)\s*\(|StaleResultsByIdsQuery\.(Documents|AuthorDocuments|PeriodDocuments|PeriodAuthorDocuments)\s*\(", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\.(GetCalculationFreshnessAsync|GetCalculationFreshnessManyAsync|GetLatestAsync|ClassifyAsync|StaleMonthsAsync)\s*\(|StaleResultsByIdsQuery\.(Documents|AuthorDocuments|ProjectDocuments|PeriodDocuments|PeriodAuthorDocuments)\s*\(", RegexOptions.CultureInvariant)]
     private static partial Regex Call();
 }

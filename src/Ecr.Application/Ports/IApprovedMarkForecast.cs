@@ -9,19 +9,25 @@ public interface IApprovedMarkForecast
     /// <summary>The months of approved sheets that may get a mark; the numbers in them stay.</summary>
     /// <remarks>
     /// The new numbers are not known before the calculation, so a month whose number turns out the same is among them. The commands do not grow with the
-    /// documents, and nothing is asked about other projects: every document reads the sources of its own one.
+    /// documents or months, and nothing is asked about other projects: every document reads the sources of its own one. A project without an approved month
+    /// costs one command, and what the move changes is not asked for.
     /// </remarks>
-    /// <param name="move">What the move changes.</param>
+    /// <param name="projectId">Project of the move.</param>
+    /// <param name="question">What the move changes.</param>
     /// <param name="ct">Cancellation.</param>
-    public Task<IReadOnlyList<ApprovedMonthToMark>> FindAsync(ApprovedMarkQuestion move, CancellationToken ct);
+    public Task<ApprovedMarks> FindAsync(int projectId, Func<CancellationToken, Task<ApprovedMarkQuestion>> question, CancellationToken ct);
+}
 
-    /// <summary>
-    /// Whether a calculation is owed in the project that has approved months: one waits or runs, or an open month of a moved document is out of date or
-    /// was never calculated. What it will write is in no list of <see cref="FindAsync"/>.
-    /// </summary>
-    /// <param name="move">What the move changes.</param>
-    /// <param name="ct">Cancellation.</param>
-    public Task<bool> CalculationOwedAsync(ApprovedMarkQuestion move, CancellationToken ct);
+/// <summary>What a move means for the approved months of its project.</summary>
+/// <param name="Months">Those that may get a mark.</param>
+/// <param name="CalculationOwed">
+/// A calculation is owed in the project that has approved months: one waits or runs, or an open month of a moved document is out of date or was never
+/// calculated. What it will write is not among <paramref name="Months"/>.
+/// </param>
+public sealed record ApprovedMarks(IReadOnlyList<ApprovedMonthToMark> Months, bool CalculationOwed)
+{
+    /// <summary>Nothing is approved.</summary>
+    public static ApprovedMarks None { get; } = new([], false);
 }
 
 /// <summary>An approved month of a sheet.</summary>
@@ -50,6 +56,9 @@ public sealed record ApprovedMarkQuestion(
     IReadOnlyCollection<CalculationTarget> Closed, IReadOnlyList<VersionMigrationLockedSheet> Signed, IReadOnlyDictionary<int, int> Sheets,
     IReadOnlyDictionary<int, int> Columns)
 {
+    /// <summary>Template of both versions.</summary>
+    public int TemplateId { get; init; }
+
     /// <summary>The documents that move.</summary>
     public IReadOnlyCollection<long> Documents { get; init; } = [];
 

@@ -18,14 +18,15 @@ internal sealed partial class DocumentSourceIssues
 {
     /// <summary>The approved sheets that read a month that moves.</summary>
     /// <param name="move">What the move changes.</param>
+    /// <param name="ofProject">The approved sheets of its project.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
     /// Without a template that reads the moved one nothing is asked of the documents. A copy of a sheet is approved on its own, and is named with its number.
     /// </remarks>
-    internal async Task<IReadOnlyList<ApprovedMonthToMark>> PlannedAsync(ApprovedMarkQuestion move, CancellationToken ct)
+    internal async Task<IReadOnlyList<ApprovedMonthToMark>> PlannedAsync(
+        ApprovedMarkQuestion move, IReadOnlyList<ApprovedReadsMark.PlannedApproval> ofProject, CancellationToken ct)
     {
-        var templateId = await db.TemplateVersions.AsNoTracking()
-            .Where(v => v.Id == move.TargetVersionId).Select(v => v.TemplateId).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        var templateId = move.TemplateId;
         if (!(await BindingKindsAsync(ct).ConfigureAwait(false)).Any
             || (await graph.GetAsync(ct).ConfigureAwait(false)).ConsumersOf(templateId).Count == 0)
         {
@@ -33,13 +34,7 @@ internal sealed partial class DocumentSourceIssues
         }
 
         var keys = move.PeriodKeys.ToList();
-        var documents = await db.ApprovalStates.AsNoTracking()
-            .ExceptWorkflowNone(db)
-            .Where(s => s.Status == DocumentStatus.Approved && keys.Contains(s.PeriodKey)
-                        && db.Documents.Any(d => d.Id == s.DocumentId && d.ProjectId == move.ProjectId))
-            .Select(s => s.DocumentId)
-            .Distinct()
-            .ToListAsync(ct).ConfigureAwait(false);
+        var documents = ofProject.Where(a => keys.Contains(a.PeriodKey)).Select(a => a.DocumentId).Distinct().ToList();
         var bindings = await DocumentSourceMonthGate
             .ConsumerBindingsOfDocumentsAsync(db, graph, documents.ToDictionary(d => d, _ => (IReadOnlyList<int>)keys), ct).ConfigureAwait(false);
         var approvals = (await ReadApprovalsAsync([.. bindings.Keys], keys, ct).ConfigureAwait(false)).ToLookup(s => (s.DocumentId, s.PeriodKey));

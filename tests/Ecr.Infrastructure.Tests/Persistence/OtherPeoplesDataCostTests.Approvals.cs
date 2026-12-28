@@ -4,6 +4,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -82,6 +83,48 @@ public sealed partial class OtherPeoplesDataCostTests
                     break;
             }
         }
+    }
+
+    /// <summary>The check before a move: the approved sheets of its project, among those of other projects, also when it has none.</summary>
+    /// <param name="own">Approved months of the project.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(12)]
+    [Trait("Finding", "F268")]
+    public async Task The_approved_sheets_of_a_project_do_not_cost_those_of_other_projects(int own)
+    {
+        await using var w = await WorldAsync();
+        if (own > 0)
+        {
+            await StatesAsync(w, own, (byte)DocumentStatus.Approved, 12);
+        }
+
+        var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(ct: CancellationToken.None);
+        await CompareAsync(
+            w, "wf.ApprovalState", 100, 29_900, true,
+            n => StatesAsync(w with { Doc = other }, n, (byte)DocumentStatus.Approved, 12),
+            async () => Assert.Equal(own, (await ApprovedReadsMark.ApprovedOfProjectAsync(w.Db, w.Doc.ProjectId, CancellationToken.None)).Count));
+    }
+
+    /// <summary>
+    /// The check before a move, as soon as a month is approved: which months of the project are out of date. Asked for the whole month, it read the runs and
+    /// the results of every project, once for each month.
+    /// </summary>
+    /// <param name="table">What the other projects have more of; each of their runs has a result.</param>
+    [Theory]
+    [InlineData("calc.CalculationRun")]
+    [InlineData("calc.CalculationResult")]
+    [Trait("Finding", "F268")]
+    public async Task The_months_of_a_project_out_of_date_do_not_cost_the_results_of_others(string table)
+    {
+        await using var w = await WorldAsync();
+        var version = await OwnProjectRunAsync(w);
+        await CompareAsync(
+            w, table, 100, 19_900, true,
+            n => ResultsOfOthersAsync(w, version, n),
+            async () => Assert.DoesNotContain(
+                await StaleResultsByIdsQuery.ProjectDocuments(w.Db, w.Doc.PeriodKey.Value, w.Doc.ProjectId).ToListAsync(),
+                r => r.DocumentId != w.Doc.DocumentId));
     }
 
     /// <summary>
