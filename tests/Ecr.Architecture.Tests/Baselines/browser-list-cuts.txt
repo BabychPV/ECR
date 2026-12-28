@@ -12,10 +12,10 @@ bounded|src/Ecr.Web/src/features/documents/inspector/SheetLog.tsx|SheetLogReason
 told|src/Ecr.Web/src/features/documents/issues/WaitingIssueRow.tsx|FirstValues|1|a button shows the others
 told|src/Ecr.Web/src/features/documents/issues/WaitingIssueRow.tsx|ReopenButtons|1|the text names every month; the next buttons come after a reopening
 told|src/Ecr.Web/src/features/documents/issues/documentIssuesModel.ts|AllowedCodesShown|1|the text ends with "..."
+told|src/Ecr.Web/src/features/grid/FilterEditor.tsx|ColumnsShown|1|ListPartNote under the columns
+told|src/Ecr.Web/src/features/grid/FilterEditor.tsx|ShownValues|1|the list says how many of the matches are shown
 told|src/Ecr.Web/src/features/grid/GridNoticeBlocks.tsx|SaveErrorReasonsLimit|1|a line with "..." follows
 told|src/Ecr.Web/src/features/grid/NeedsInputList.tsx|ListLimit|1|a line with "..." follows
-told|src/Ecr.Web/src/features/grid/TableQueryBar.tsx|ColumnsShown|1|ListPartNote under the columns
-told|src/Ecr.Web/src/features/grid/TableQueryBar.tsx|ShownValues|1|the list says how many of the matches are shown
 told|src/Ecr.Web/src/features/grid/listEditorField.ts|MaxShownOptions|1|the last line names how many more there are
 bounded|src/Ecr.Web/src/features/grid/paging/pagedSource.ts|MaxWanted|1|pages of one screen; the largest screen needs fewer
 told|src/Ecr.Web/src/features/grid/pastedIdentifier.ts|MaxOptions|1|the texts offered instead of an unclear one end with "..."
