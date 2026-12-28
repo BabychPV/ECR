@@ -64,15 +64,15 @@ public sealed class RawDataPointReadersScanTests(SqlServerFixture sql, ITestOutp
         var usedAfter = await StepsAsync(used);
         var unusedAfter = await StepsAsync(unused);
 
-        // Rows, not pages: an index of 40 000 more rows has more levels, and each lookup goes through them.
+        // Rows, not pages, and not "as many as before": a table of a few rows is scanned in two pages, a large one is sought by the path and the row
+        // looked up by its key, seven pages for the same point. Beside the foreign rows no step may read more than the one point of the unit.
         var report = $"The used unit, before\n{Text(usedBefore)}\nand after {ForeignRows} foreign rows\n{Text(usedAfter)}\n"
             + $"The unused one, before\n{Text(unusedBefore)}\nand after\n{Text(unusedAfter)}";
         output.WriteLine(report);
-        Assert.True(usedBefore.Sum(s => s.Rows) > 0, "The point of the used unit is not read: the check proves nothing.\n" + report);
 
         // ⛔ Невикористана одиниця — саме той випадок, де AnyAsync(UnitId) читав ВСЮ таблицю.
-        Assert.True(unusedAfter.Sum(s => s.Rows) == unusedBefore.Sum(s => s.Rows), "The unused unit reads foreign rows.\n" + report);
-        Assert.True(usedAfter.Sum(s => s.Rows) == usedBefore.Sum(s => s.Rows), "The used unit reads foreign rows.\n" + report);
+        Assert.True(unusedAfter.Sum(s => s.Rows) == 0, "The unused unit reads foreign rows.\n" + report);
+        Assert.True(usedAfter.Sum(s => s.Rows) > 0 && usedAfter.TrueForAll(s => s.Rows <= 1), "The used unit reads foreign rows.\n" + report);
         Assert.True(await UsesRawAsync(used));
         Assert.False(await UsesRawAsync(unused));
     }

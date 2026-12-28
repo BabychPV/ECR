@@ -221,14 +221,13 @@ public sealed class TypedNumbersOfMonthColumnsTests(SqlServerFixture sql)
         var beside = await TablesReadAsync();
         await transaction.RollbackAsync();
 
-        Assert.True(alone.Rows > 0, alone.Text);
-        Assert.True(beside.Rows == alone.Rows, $"tables read alone: {alone.Rows}, beside 6,000 of others: {beside.Rows}\nalone\n{alone.Text}\nbeside\n{beside.Text}");
+        // The project has one table in March. Among a few tables the server may read them all, it costs the same; among 6,000 no step may.
+        Assert.True(
+            beside.Exists(s => s.Rows > 0) && beside.TrueForAll(s => s.Rows <= 1),
+            $"tables read alone\n{string.Join('\n', alone)}\nbeside 6,000 of others\n{string.Join('\n', beside)}");
 
-        async Task<(long Rows, string Text)> TablesReadAsync()
-        {
-            var steps = (await StepsOfMarchAsync(db, recorder, transaction, doc.ProjectId)).Where(s => s.Table == "TableInstance").ToList();
-            return (steps.Sum(s => s.Rows), string.Join('\n', steps));
-        }
+        async Task<List<PlanStep>> TablesReadAsync()
+            => [.. (await StepsOfMarchAsync(db, recorder, transaction, doc.ProjectId)).Where(s => s.Table == "TableInstance")];
     }
 
     /// <summary>The seeks and scans of the marks of March, from the actual plans of its commands. The transaction is left as it was.</summary>
