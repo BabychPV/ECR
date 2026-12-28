@@ -20,7 +20,7 @@ public sealed class DS01DocumentSheetIndexMigrationTests
          WHERE i.object_id = OBJECT_ID(N'doc.DocumentSheet') AND i.name = N'IX_DocumentSheet_Document'
         """;
 
-    private static readonly string[] All = ["+CopyOfId", "+CopyOrdinal", "+IsIncluded", "+SheetDefId", "DocumentId"];
+    private static readonly string[] All = ["+CopyOfId", "+CopyOrdinal", "+IsIncluded", "+NameOverrideL10n", "+SheetDefId", "DocumentId"];
 
     [Fact]
     public async Task The_way_back_takes_the_index_and_the_next_update_builds_it_again()

@@ -23,7 +23,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 IF INDEXPROPERTY(OBJECT_ID(N'doc.DocumentSheet'), N'IX_DocumentSheet_Document', 'IndexID') IS NULL
                 BEGIN
                     DECLARE @ds01Create nvarchar(max) =
-                        N'CREATE NONCLUSTERED INDEX IX_DocumentSheet_Document ON doc.DocumentSheet (DocumentId) INCLUDE (SheetDefId, IsIncluded, CopyOfId, CopyOrdinal)'
+                        N'CREATE NONCLUSTERED INDEX IX_DocumentSheet_Document ON doc.DocumentSheet (DocumentId) INCLUDE (SheetDefId, IsIncluded, CopyOfId, CopyOrdinal, NameOverrideL10n)'
                         + CASE WHEN {engineEdition} IN (3, 5, 8) THEN N' WITH (ONLINE = ON);' ELSE N';' END;
                     EXEC sys.sp_executesql @ds01Create;
                 END;

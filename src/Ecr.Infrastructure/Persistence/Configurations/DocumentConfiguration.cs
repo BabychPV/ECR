@@ -287,9 +287,9 @@ public sealed class DocumentSheetConfiguration : IEntityTypeConfiguration<Docume
                .IsUnique().HasFilter("[CopyOfId] IS NOT NULL").HasDatabaseName("UQ_DocumentSheet_Copy");
 
         // F304: the only way from a document to ALL its sheets. The two above hold either the originals or the copies, so a question that wants both
-        // read the sheets of all documents.
+        // read the sheets of all documents. The own name of a sheet is in it for the archive readiness: without it each cell looked its sheet up in the table.
         builder.HasIndex(x => x.DocumentId)
-               .IncludeProperties(x => new { x.SheetDefId, x.IsIncluded, x.CopyOfId, x.CopyOrdinal })
+               .IncludeProperties(x => new { x.SheetDefId, x.IsIncluded, x.CopyOfId, x.CopyOrdinal, x.NameOverrideL10n })
                .HasDatabaseName("IX_DocumentSheet_Document");
 
         builder.HasOne<DocumentSheet>()

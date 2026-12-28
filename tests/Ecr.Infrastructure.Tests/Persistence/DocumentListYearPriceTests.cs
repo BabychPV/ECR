@@ -23,6 +23,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// so its limit turns red, not the comparison of sizes. Read the documents of the strip from
 /// <c>doc.Document</c> without <c>@pssProjects</c>: the small project pays for the 1,000 documents, on SQL Server 2025 (88 pages for a cell).
 /// Take <c>FORCESEEK</c> off <c>doc.DocumentSheet</c> in the strip, or its index: the same project beside them costs 78 pages for a cell instead of 19, there too.
+/// Take <c>NameOverrideL10n</c> out of the index: the archive looks each cell's sheet up in the table, 10 pages for a cell instead of 8, on SQL Server 2025.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
