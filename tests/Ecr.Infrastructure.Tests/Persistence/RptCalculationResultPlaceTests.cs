@@ -246,15 +246,17 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql, ITestOu
             Assert.True(read > rows, $"{rows} results: {read} rows read");
 
             // The runs are never read over again for each result: the two steps that may scan them pass them once at most.
-            var scanned = steps.Where(s => s.Key.Contains("Scan [CalculationRun] ", StringComparison.Ordinal)).Sum(s => s.Value);
+            var scanned = RunScans(steps);
             Assert.True(scanned <= 2 * runs, $"{rows} results: {scanned} rows read by scans of {runs} runs. {Most(steps)}");
             if (smaller is not null)
             {
                 // A row key wrapped in a function inside the join is not caught here: the server answers it with a hash or merge join.
                 var less = smaller.Values.Sum();
-                output.WriteLine($"{size} -> {rows} results, renamed {renamed}: {(read - less) / (rows - size)} rows read for each added result; the limit is {limit}");
+                // One pass over the runs, which the server takes for many results and not for few, is no price of a result: it is bounded above.
+                var addedRows = read - scanned - (less - RunScans(smaller));
+                output.WriteLine($"{size} -> {rows} results, renamed {renamed}: {addedRows / (rows - size)} rows read for each added result; the limit is {limit}");
                 Assert.True(
-                    read - less <= (long)limit * (rows - size),
+                    addedRows <= (long)limit * (rows - size),
                     $"{size} results: {less} rows read, {rows} results: {read}. {Grown(smaller, steps, rows - size)}{Environment.NewLine}Read most for {size}: {Most(smaller)}");
             }
 
@@ -557,6 +559,9 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql, ITestOu
             """);
 
     private const int OtherRuns = 5_000;
+
+    private static long RunScans(Dictionary<string, long> steps)
+        => steps.Where(s => s.Key.Contains("Scan [CalculationRun] ", StringComparison.Ordinal)).Sum(s => s.Value);
 
     /// <summary>Runs of other projects and documents, as a database that has worked for a while holds them; added once to a database.</summary>
     private async Task OtherRunsAsync()
