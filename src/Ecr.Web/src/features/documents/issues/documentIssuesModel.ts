@@ -632,7 +632,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
           .filter(isPersonFacingIssue)
           .filter((issue) => issue.kind !== 'StepError' || !formulaRows.has(`${tableKey(issue.tableCode, issue.sheetCopyId ?? null)}|${issue.rowKey}`))
           .filter((issue) => {
-            if (issue.kind !== 'MissingInputs' || lockedMonths.size === 0) return true;
+            if (lockedMonths.size === 0) return true;
             const table = byCode.get(tableKey(issue.tableCode, issue.sheetCopyId ?? null));
             return !isLockedMissingInput(issue, table?.tableDefId, month.periodKey, lockedMonths);
           })
@@ -947,8 +947,11 @@ function gateWhy(gate: GateKind): string {
   }
 }
 
-/** Kinds of calculation problems that are NOT a consequence of an empty required cell (the row's own cause). */
-const ConsequenceExempt: ReadonlySet<string> = new Set(['StepError', 'InputsByMonth', 'RowInactive', 'YearResultHeld', 'YearResultMissing', 'YearResultOutdated']);
+/**
+ * Kinds of calculation problems that are NOT a consequence of an empty required cell (the row's own cause). `InputsByMonth` is not here: the list of
+ * documents knows it only as a missing input, and both must show one number; it is named once the cell is filled.
+ */
+const ConsequenceExempt: ReadonlySet<string> = new Set(['StepError', 'RowInactive', 'YearResultHeld', 'YearResultMissing', 'YearResultOutdated']);
 
 /** Whether the required-value item absorbs the rows not included in calculation (keys `"{instance}|{row}"`). */
 function absorbsCalc(item: IssueItem, absorbed: ReadonlySet<string>): boolean {

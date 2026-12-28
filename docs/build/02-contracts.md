@@ -9334,6 +9334,8 @@ reopened, or a person leaves the approved one.
 
 - `GET .../calculation-issues`: `items[].kind = InputsByMonth` - instead of `MissingInputs` when the run lacked an input that the table keeps by month
   and the period has several months (a quarter, a year). `columns` are the month columns of the period, filled or not. Not stored; no command more.
+- ✎ 2026-12-28: it is stored as `MissingInputs`, so the Issues panel hides and counts it by the same rules (a submitted sheet, an empty required cell of
+  the row), as the list of documents does. What each kind adds to both numbers: `tests/Ecr.TestKit/Fixtures/issue-kinds.json`; a new kind is written there first.
 
 ## ✎ 2026-12-27 Ports of batch 23
 
