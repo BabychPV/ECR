@@ -1,0 +1,54 @@
+using Ecr.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// F313: the note "the source of this month is empty" is about numbers that were calculated and approved; moving the month to the archive does not
+/// change them, so it does not take the note away either.
+/// </summary>
+public sealed partial class SourceEmptyMonthsTests
+{
+    [Theory]
+    [Trait("Requirement", "F313")]
+    [InlineData(TemplateLayout.PerMonthCopies, false)]
+    [InlineData(TemplateLayout.YearWithMonthColumns, false)]
+    [InlineData(TemplateLayout.PerMonthCopies, true)]
+    public async Task An_archived_month_keeps_the_note(TemplateLayout layout, bool fuelAsLookup)
+    {
+        var w = await ArrangeAsync(new Options { Layout = layout, FuelAsLookup = fuelAsLookup });
+        var before = Assert.Single(await ListAsync(w));
+
+        await using var db = sql.CreateContext();
+        var project = await db.Documents.Where(d => d.Id == w.World.Land.DocumentId).Select(d => d.ProjectId).SingleAsync();
+        var closed = await db.Database.SqlQuery<int>($"""
+            SELECT p.Id AS Value FROM doc.Project AS p WHERE p.Status <> 4 AND p.Id IN (SELECT x.ProjectId FROM doc.Period AS x WHERE x.PeriodKey = {March})
+            """).ToListAsync();
+        var ids = string.Join(',', closed);
+        try
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id IN (SELECT CAST(value AS int) FROM STRING_SPLIT({ids}, ','))");
+            await db.Database.ExecuteSqlAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {project}, @FromPeriodKey = {March}, @ToPeriodKey = {March}");
+            Assert.False(await db.TableInstances.AnyAsync(i => i.DocumentId == w.World.Land.DocumentId && i.PeriodKeyValue == March));
+
+            var after = Assert.Single(await ListAsync(w));
+
+            Assert.Equal((before.PeriodKey, before.MonthNumber, before.SourceDocumentId), (after.PeriodKey, after.MonthNumber, after.SourceDocumentId));
+            var (was, now) = (Assert.Single(before.Rows), Assert.Single(after.Rows));
+            Assert.Equal((was.TableDefId, was.RowKey, was.SheetCopyId), (now.TableDefId, now.RowKey, now.SheetCopyId));
+            Assert.Equal(was.Streams, now.Streams);
+        }
+        finally
+        {
+            if (!await db.TableInstances.AnyAsync(i => i.DocumentId == w.World.Land.DocumentId && i.PeriodKeyValue == March))
+            {
+                await db.Database.ExecuteSqlAsync($"EXEC arc.usp_RestoreYear @ProjectId = {project}, @FromPeriodKey = {March}, @ToPeriodKey = {March}");
+            }
+
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE doc.Project SET Status = 1, ClosedAt = NULL WHERE Id IN (SELECT CAST(value AS int) FROM STRING_SPLIT({ids}, ','))");
+        }
+    }
+}

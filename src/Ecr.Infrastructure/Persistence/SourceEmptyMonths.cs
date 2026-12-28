@@ -214,6 +214,7 @@ public sealed class SourceEmptyMonths(
 
         // The effective runs of a month (CurrentRunSelection.Effective): its own current run, else the one of the whole project. The numbers
         // of a run are in its own month, so only runs of the asked month are looked for, each by the whole key of its index.
+        // F313: the results, the tables and the cells of an archived month are in the archive; the month and what is said about it stay the same.
         var found = await db.Database.SqlQuery<ResultRow>($"""
                 SELECT DISTINCT a.D AS DocumentId, a.P AS PeriodKey, x.TableInstanceId AS InstanceId, x.SourceRowKey AS RowKey, x.MethodologyVersionId
                   FROM OPENJSON({asked}) WITH (D bigint '$.d', P int '$.p') AS a
@@ -234,6 +235,17 @@ public sealed class SourceEmptyMonths(
                        WITH (FORCESEEK (IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)))
                        ON x.PeriodKey = a.P AND x.DocumentId = a.D AND x.CalculationRunId = run.Id
                  WHERE x.TableInstanceId IS NOT NULL AND x.SourceRowKey IS NOT NULL
+                UNION
+                SELECT a.D, a.P, x.TableInstanceId, x.SourceRowKey, x.MethodologyVersionId
+                  FROM OPENJSON({asked}) WITH (D bigint '$.d', P int '$.p') AS a
+                 INNER JOIN arc.CalcSnapshotPeriod AS m ON m.PeriodKey = a.P
+                 INNER JOIN doc.Document AS d ON d.Id = a.D
+                 INNER JOIN arc.CalcSnapshotRun AS run ON run.PeriodKey = a.P AND run.ProjectId = d.ProjectId
+                       AND (run.DocumentId = a.D
+                            OR (run.DocumentId IS NULL
+                                AND NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotRun AS own WHERE own.PeriodKey = a.P AND own.DocumentId = a.D)))
+                 INNER JOIN arc.CalculationResult AS x ON x.PeriodKey = a.P AND x.DocumentId = a.D AND x.CalculationRunId = run.Id
+                 WHERE x.TableInstanceId IS NOT NULL AND x.SourceRowKey IS NOT NULL
                 """)
             .ToListAsync(ct).ConfigureAwait(false);
         if (found.Count == 0)
@@ -246,7 +258,14 @@ public sealed class SourceEmptyMonths(
                 SELECT i.Id, i.TableDefId, i.SheetCopyId, t.Code,
                        CAST(CASE WHEN v.Layout = {(int)TemplateLayout.YearWithMonthColumns} AND p.PeriodKind = {(int)PeriodKind.Monthly} THEN 1 ELSE 0 END AS bit) AS YearLayout
                   FROM OPENJSON({instances}) WITH (P int '$.p', I bigint '$.i') AS a
-                 INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id))) ON i.PeriodKey = a.P AND i.Id = a.I
+                 CROSS APPLY (SELECT live.Id, live.TableDefId, live.SheetCopyId, live.DocumentId
+                                FROM doc.TableInstance AS live WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id)))
+                               WHERE live.PeriodKey = a.P AND live.Id = a.I
+                              UNION ALL
+                              SELECT old.Id, old.TableDefId, old.SheetCopyId, old.DocumentId
+                                FROM arc.TableInstance AS old
+                               WHERE old.PeriodKey = a.P AND old.Id = a.I
+                                 AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS live WHERE live.PeriodKey = a.P AND live.Id = a.I)) AS i
                  INNER JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
                  INNER JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
                  INNER JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
@@ -296,6 +315,22 @@ public sealed class SourceEmptyMonths(
                        ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
                  INNER LOOP JOIN cfg.ColumnDef AS col ON col.Id = c.ColumnDefId
                  WHERE c.IsEmpty = 0
+                   AND (c.ValueString IS NOT NULL OR c.ValueRegistryEntryId IS NOT NULL OR (c.ValueNumeric IS NOT NULL AND c.IsCalculated = 0))
+                UNION ALL
+                SELECT a.D, i.PeriodKey, i.Id, i.TableDefId, i.SheetCopyId, r.RowKey, c.ValueString, CAST(c.ValueRegistryEntryId AS bigint), col.Code,
+                       CASE WHEN c.IsCalculated = 0 THEN c.ValueNumeric END, CASE WHEN col.IsMonthColumn = 1 THEN col.MonthNumber END
+                  FROM OPENJSON({rows}) WITH (D bigint '$.d', T int '$.t', Months nvarchar(max) '$.m' AS JSON, RowKeys nvarchar(max) '$.r' AS JSON) AS a
+                 CROSS APPLY OPENJSON(a.Months) AS m
+                 INNER LOOP JOIN arc.TableInstance AS i WITH (FORCESEEK (IX_arc_TableInstance_Document (DocumentId, TableDefId, PeriodKey)))
+                       ON i.PeriodKey = CAST(m.[value] AS int) AND i.DocumentId = a.D AND i.TableDefId = a.T
+                 CROSS APPLY OPENJSON(a.RowKeys) AS k
+                 INNER LOOP JOIN arc.TableRow AS r WITH (FORCESEEK (IX_arc_TableRow_Instance (PeriodKey, TableInstanceId, RowKey)))
+                       ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = CAST(k.[value] AS nvarchar(100)) AND r.IsDeleted = 0
+                 INNER LOOP JOIN arc.CellValue AS c WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId)))
+                       ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
+                 INNER LOOP JOIN cfg.ColumnDef AS col ON col.Id = c.ColumnDefId
+                 WHERE c.IsEmpty = 0
+                   AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS live WHERE live.PeriodKey = i.PeriodKey AND live.Id = i.Id)
                    AND (c.ValueString IS NOT NULL OR c.ValueRegistryEntryId IS NOT NULL OR (c.ValueNumeric IS NOT NULL AND c.IsCalculated = 0))
                 """)
             .ToListAsync(ct).ConfigureAwait(false);
