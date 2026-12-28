@@ -219,6 +219,19 @@ public sealed class PeriodSheetScopeTests(SqlServerFixture sql)
             || s.DocumentId == noVersion.Id).ToListAsync();
         long Row(Document d, int sheet) => rows.Single(r => r.DocumentId == d.Id && r.SheetDefId == sheet).Id;
 
+        // The year form: all periods of the project at once (the strip of a year, the readiness for the archive, the campaign).
+#pragma warning disable EF1003 // identifiers come from the test, not from a user
+        var year = await db.Database.SqlQueryRaw<ScopeRow>(
+                "SET NOCOUNT ON;\n" + PeriodSheetScope.SqlProjectVersionTable("@projectId")
+                + "SELECT s.Id AS RowId, p.PeriodKey AS PeriodKey, "
+                + PeriodSheetScope.SqlStateSheetDefIdYearTable("s", "d", "p.PeriodKey") + " AS StateSheetDefId "
+                + "FROM doc.DocumentSheet s JOIN doc.Document d ON d.Id = s.DocumentId JOIN doc.Period p ON p.ProjectId = d.ProjectId "
+                + $"WHERE s.DocumentId IN ({string.Join(",", ids)})",
+                new SqlParameter("@projectId", w.ProjectId))
+            .ToListAsync();
+#pragma warning restore EF1003
+        Assert.Equal(rows.Count + 5, year.Count / Periods.Length);
+
         foreach (var period in Periods)
         {
             var old = period < 202603;
@@ -260,7 +273,41 @@ public sealed class PeriodSheetScopeTests(SqlServerFixture sql)
             Assert.Equal(expected, Order(rule));
             Assert.Equal(expected, Order(perRow));
             Assert.Equal(expected, Order(set));
+            Assert.Equal(expected, Order(year.Where(r => r.PeriodKey == period)));
         }
+    }
+
+    /// <summary>
+    /// F304: a document moves to another version after the map of the year is made and before the cells are read. Its new sheet is not in the map; the cell
+    /// must stay, or a year with work left would look ready for the archive.
+    /// </summary>
+    /// <remarks>Mutation: drop <c>WHEN pss_m.v IS NULL</c> in <c>SqlStateSheetDefIdYearTable</c> - no sheet for these cells.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_sheet_that_came_after_the_map_of_the_year_keeps_its_cells()
+    {
+        var w = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var (_, version, _) = await TemplateAsync(db, "PSM" + tag);
+        var late = Sheet(db, version, "M" + tag);
+        await db.SaveChangesAsync();
+
+#pragma warning disable EF1003 // identifiers come from the test, not from a user
+        var year = await db.Database.SqlQueryRaw<ScopeRow>(
+                "SET NOCOUNT ON;\n" + PeriodSheetScope.SqlProjectVersionTable("@projectId")
+                + $"UPDATE doc.DocumentSheet SET SheetDefId = {late.Id} WHERE Id = {w.RowB};\n"
+                + "SELECT s.Id AS RowId, p.PeriodKey AS PeriodKey, "
+                + PeriodSheetScope.SqlStateSheetDefIdYearTable("s", "d", "p.PeriodKey") + " AS StateSheetDefId "
+                + "FROM doc.DocumentSheet s JOIN doc.Document d ON d.Id = s.DocumentId JOIN doc.Period p ON p.ProjectId = d.ProjectId "
+                + $"WHERE s.Id = {w.RowB}",
+                new SqlParameter("@projectId", w.ProjectId))
+            .ToListAsync();
+#pragma warning restore EF1003
+
+        Assert.Equal(Periods.Length, year.Count);
+        Assert.All(year, r => Assert.Equal(late.Id, r.StateSheetDefId));
     }
 
     /// <summary>

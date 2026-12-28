@@ -242,6 +242,7 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
     [InlineData("cfg.ColumnDef", "IX_ColumnDef_CascadeFromColumnId", "CascadeFromColumnId", "")]
     [InlineData("cfg.ColumnDef", "IX_ColumnDef_TableLookup", "TableDefId,DataType,IsDeleted,Ordinal", "")]
     [InlineData("doc.Document", "IX_Document_Template", "TemplateId,ProjectId", "")]
+    [InlineData("doc.DocumentSheet", "IX_DocumentSheet_Document", "DocumentId", "")]
     [InlineData("ext.RowWindowValue", "IX_RowWindowValue_Map", "RowWindowMapId", "")]
     [InlineData("wf.ApprovalState", "IX_ApprovalState_NotApproved", "DocumentId,PeriodKey,SheetDefId", "([Status] IN ((0), (1), (3)))")]
     [InlineData("wf.ApprovalState", "IX_ApprovalState_WithoutBindings", "SheetDefId,DocumentId,PeriodKey", "([Status]=(2) AND [ApprovedBindingSetId] IS NULL)")]
