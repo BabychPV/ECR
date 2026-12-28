@@ -271,13 +271,17 @@ test('changed cells of a submitted sheet: frame, submitted value, next, and noth
       });
       expect.soft(overlap, `${where}: the state and the tools overlap`).toBeLessThanOrEqual(1);
       if (width !== 1190) continue;
-      // The check sees a cut month: with the empty space of the actions kept, read before the row is measured again, it is cut.
+      // The check sees a cut month: with the empty space of the actions kept it is cut even without the name of the sheet (read before the row is measured again).
       const cut = await month.evaluate((element) => {
         const style = document.createElement('style');
         style.textContent = '.ecr-doc-right, .ecr-doc-right > .ecr-doc-actions { min-width: 22rem !important }';
         document.head.append(style);
+        const part = element.closest('.ecr-doc-left') as HTMLElement;
+        const level = part.dataset['fit'];
+        part.dataset['fit'] = '6';
         const missing = element.scrollWidth - element.clientWidth;
         style.remove();
+        part.dataset['fit'] = level;
 
         return missing;
       });
