@@ -15,6 +15,7 @@ import { dataSourceName } from './dataSourceName';
 import { DataSourcesQueryKey } from './dataSourcesKey';
 import { Everything, type ReadScope } from './sourcesPage/scope';
 import { DataTable } from '@/shared/ui/DataTable';
+import { FilterRow } from '@/shared/ui/FilterBar';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { useUrlState } from '@/shared/ui/useUrlState';
@@ -72,7 +73,7 @@ export function CoverageEventsPanel({ scope = Everything }: { readonly scope?: R
         {t('coverageEvents.hint')}
       </Text>
 
-      <div className="ecr-src-filters">
+      <FilterRow mb="xs">
         <Select
           size="xs"
           miw={300}
@@ -85,7 +86,7 @@ export function CoverageEventsPanel({ scope = Everything }: { readonly scope?: R
           clearButtonProps={{ 'aria-label': t('filters.clear') }}
           data-reason-filter=""
         />
-      </div>
+      </FilterRow>
 
       <DataTable<CoverageEventView>
         columns={[

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import type { SourceEntityStatus } from '@/api/types';
 import { formatLocale, formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
+import { FilterInline, FilterRow } from '@/shared/ui/FilterBar';
 import { useFieldDraft } from '@/shared/ui/useFieldDraft';
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import type { DataSource } from '../dataSourceApi';
@@ -111,7 +112,7 @@ export function ReadsPane({
         })}
       </div>
 
-      <div className="ecr-src-filters">
+      <FilterRow mb="xs">
         <TextInput
           size="xs"
           miw={240}
@@ -155,21 +156,25 @@ export function ReadsPane({
           />
         )}
         {filtered && (
-          <Button size="xs" variant="default" onClick={clear} data-clear-filters="">
-            {t('sources.page.clearFilters')}
-          </Button>
+          <FilterInline>
+            <Button size="xs" variant="default" onClick={clear} data-clear-filters="">
+              {t('sources.page.clearFilters')}
+            </Button>
+          </FilterInline>
         )}
         {setup !== null && (
-          <div className="ecr-src-seg" role="group" aria-label={t('sources.page.columnsLabel')} data-push="">
-            <button type="button" aria-pressed={!showSetup} onClick={() => setColumns(null)} data-columns="state">
-              {t('sources.page.columnsState')}
-            </button>
-            <button type="button" aria-pressed={showSetup} onClick={() => setColumns('setup')} data-columns="setup">
-              {t('sources.page.columnsSetup')}
-            </button>
-          </div>
+          <FilterInline ml="auto">
+            <div className="ecr-src-seg" role="group" aria-label={t('sources.page.columnsLabel')}>
+              <button type="button" aria-pressed={!showSetup} onClick={() => setColumns(null)} data-columns="state">
+                {t('sources.page.columnsState')}
+              </button>
+              <button type="button" aria-pressed={showSetup} onClick={() => setColumns('setup')} data-columns="setup">
+                {t('sources.page.columnsSetup')}
+              </button>
+            </div>
+          </FilterInline>
         )}
-      </div>
+      </FilterRow>
 
       {shown.length === 0 ? (
         <div className="ecr-src-empty" role="status" data-reads-nothing="">

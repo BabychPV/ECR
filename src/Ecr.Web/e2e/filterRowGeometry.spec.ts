@@ -78,7 +78,9 @@ test('filter row geometry: the other lists', async ({ page }) => {
     });
   }
   for (const path of [
-    '/admin/audit', '/admin/consistency', '/admin/jobs', '/admin/permits', '/admin/pi-data', '/admin/registries', '/admin/sources',
+    '/admin/audit', '/admin/consistency', '/admin/jobs', '/admin/permits', '/admin/pi-data', '/admin/registries',
+    // Every tab has fields of its own: what is read, the history, what was not applied.
+    '/admin/sources', '/admin/sources?tab=runs', '/admin/sources?tab=notApplied',
     '/admin/templates', '/admin/ui-strings', '/admin/units', '/admin/methodologies', '/admin/gas-composition',
     '/admin/external-calculations', '/admin/report-datasets', '/admin/security?tab=grants',
   ]) {
@@ -111,6 +113,8 @@ test('filter row geometry: a toast on the header ends before the search, also be
     // The place of the toasts has its size also while it is empty.
     const toasts = page.locator(".mantine-Notifications-root[data-position='top-center']");
     await expect(toasts).toBeAttached();
+    // The search is a part that is loaded after the header: without it there is nothing to measure against.
+    await expect(page.locator(".ecr-app-header [aria-keyshortcuts^='Control+K']")).toBeVisible({ timeout: 30_000 });
     // Both in one reading: the number of tasks comes later, moves the search and the place of the toasts with it.
     const place = await toasts.evaluate((element) => {
       const box = element.getBoundingClientRect();
