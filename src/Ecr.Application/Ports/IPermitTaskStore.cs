@@ -24,6 +24,49 @@ public interface IPermitTaskStore
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<PermitTaskPlace>> ListAsync(
         IReadOnlyCollection<int> registryDefIds, IReadOnlyCollection<int> projectIds, DateOnly today, DateOnly lastEnd, bool eachDocument, CancellationToken ct);
+
+    /// <summary>
+    /// The same question in two steps, because one place that the reader sees is enough for a permit. First without <paramref name="only"/>: a few
+    /// places of each permit. Then with the permits that are still without a seen place, all of them from <see cref="PermitTaskPlaces.Unfinished"/>:
+    /// every place of these.
+    /// </summary>
+    /// <param name="registryDefIds">As in <see cref="ListAsync"/>.</param>
+    /// <param name="projectIds">As in <see cref="ListAsync"/>.</param>
+    /// <param name="today">As in <see cref="ListAsync"/>.</param>
+    /// <param name="lastEnd">As in <see cref="ListAsync"/>.</param>
+    /// <param name="eachDocument">As in <see cref="ListAsync"/>.</param>
+    /// <param name="only"><c>null</c> - the first look at all permits; otherwise all places of these permits.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<PermitTaskPlaces> LookAsync(
+        IReadOnlyCollection<int> registryDefIds, IReadOnlyCollection<int> projectIds, DateOnly today, DateOnly lastEnd, bool eachDocument,
+        IReadOnlyCollection<long>? only, CancellationToken ct);
+}
+
+/// <summary>What a look found.</summary>
+/// <param name="Places">Places that need a permit replaced, the earliest end first.</param>
+/// <param name="Unfinished">Permits that may have more places than these, or a first one; any other permit has been looked at in full.</param>
+/// <param name="Order">The permits of both lists, the earliest end first.</param>
+public sealed record PermitTaskPlaces(IReadOnlyList<PermitTaskPlace> Places, IReadOnlyList<long> Unfinished, IReadOnlyList<long> Order);
+
+/// <summary>
+/// F352: places kept for a few minutes for the number on the button of "My tasks", which every page asks for. Places only: what a person may see of them is
+/// asked anew each time.
+/// </summary>
+public interface IPermitTaskPlacesCache
+{
+    /// <summary>Gives the kept places, or looks for them: once, however many people ask, and one search at a time.</summary>
+    /// <param name="question">Day, registries with their data revisions, projects.</param>
+    /// <param name="step">Which look: the first one, or that at all places of certain permits.</param>
+    /// <param name="search">The search.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<PermitTaskPlaces> GetOrAddAsync(string question, string step, Func<CancellationToken, Task<PermitTaskPlaces>> search, CancellationToken ct);
+
+    /// <summary>Somebody has just looked anew: their first look takes the place of everything kept for the question.</summary>
+    /// <param name="question">As in <see cref="GetOrAddAsync"/>.</param>
+    /// <param name="step">The step the look is kept under.</param>
+    /// <param name="found">What they found.</param>
+    /// <param name="startedAt">When their search began.</param>
+    public void Replace(string question, string step, PermitTaskPlaces found, DateTimeOffset startedAt);
 }
 
 /// <summary>A place that needs a permit replaced.</summary>

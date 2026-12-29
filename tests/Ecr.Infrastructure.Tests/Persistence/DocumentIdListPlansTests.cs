@@ -46,6 +46,10 @@ public sealed class DocumentIdListPlansTests(SqlServerFixture sql, ITestOutputHe
         AssertRead(steps, "INSERT @history", "Document", Due);
         AssertRead(steps, "INSERT @cell", "Document", 1);
         AssertRead(steps, "INSERT @cell", "DocumentSheet", 1);
+
+        // The documents of the headers, and at the end the document of each place: the header, the history or the cell of it.
+        AssertRead(steps, "INSERT @place", "Document", Due - 1);
+        AssertRead(steps, "SELECT CAST(u.Id", "Document", 2 * Due);
     }
 
     /// <summary>

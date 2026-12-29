@@ -458,6 +458,7 @@ public static class DependencyInjection
         services.AddSingleton<IAccessProfileInvalidator>(sp => sp.GetRequiredService<Caching.AccessProfileCache>());
         services.AddSingleton<Caching.MonthMoveMemory>();
         services.AddSingleton<IRegistryEntryCache>(_ => new Caching.RegistryEntryCache(TimeProvider.System));
+        services.AddSingleton<IPermitTaskPlacesCache>(_ => new Caching.PermitTaskPlacesCache(TimeProvider.System));
         // ⛔ V-06: назовні — обгортка, що підставляє профіль суб'єкта під час
         // симуляції. `SimulationService` отримує САМУ службу: обгортці він
         // потрібен, і через обгортку утворилося б коло залежностей.

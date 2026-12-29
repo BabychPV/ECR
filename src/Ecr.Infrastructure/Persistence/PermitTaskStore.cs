@@ -38,9 +38,17 @@ namespace Ecr.Infrastructure.Persistence;
 /// is never touched - about 280 pages of the catalogue of tempdb and some milliseconds of processor time. So another one is added only when
 /// nothing here can hold its rows.
 /// </para>
+/// <para>
+/// F352: one place that the reader sees is enough for a permit, and 20,000 cells may hold a hundred permits. So a first look takes a few candidates of
+/// each kind for each permit (<see cref="FirstLook"/>), of cells those of the latest months, and says whether it may have left any out. Only then, and
+/// only for a permit without a place that the reader sees, all are looked at.
+/// </para>
 /// </remarks>
 public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
 {
+    /// <summary>Candidates of a permit in the first look: header values, histories and cells, so many of each.</summary>
+    private const int FirstLook = 10;
+
     /// <summary>
     /// How the column keeps its months: 0 - each apart; 1 - once, in the first month; 2 - a copy in each, of which the first counts all year;
     /// 3 - once, in the month the column is for.
@@ -95,7 +103,11 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
           FROM renewed AS p
          WHERE p.EndsOn <= @lastEnd AND p.IsRenewed = 0;
 
-        DECLARE @place TABLE (PermitId int NOT NULL, DocumentId bigint NOT NULL, PeriodKey int NULL, ColumnDefId int NULL);
+        IF @only IS NOT NULL
+            DELETE FROM @due WHERE Id NOT IN (SELECT CAST(o.[value] AS int) FROM OPENJSON(@only) AS o);
+
+        -- PeriodKey 0 without a document: no place, but the first look left candidates of this permit out.
+        DECLARE @place TABLE (PermitId int NOT NULL, DocumentId bigint NULL, PeriodKey int NULL, ColumnDefId int NULL);
         IF EXISTS (SELECT 1 FROM @due)
         BEGIN
             DECLARE @period TABLE (ProjectId int NOT NULL, PeriodKey int NOT NULL, IsMonthly bit NOT NULL, IsOpen bit NOT NULL, OpenUntil date NOT NULL,
@@ -121,16 +133,18 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
             DECLARE @header TABLE (DocumentId bigint NOT NULL, HeaderFieldDefId int NOT NULL, PermitId int NOT NULL, LastDay date NOT NULL,
                                    PRIMARY KEY (DocumentId, HeaderFieldDefId));
             INSERT @header (DocumentId, HeaderFieldDefId, PermitId, LastDay)
-            SELECT hv.DocumentId, hv.HeaderFieldDefId, u.Id, u.LastDay
-              FROM @due AS u
-             INNER HASH JOIN doc.DocumentHeaderValue AS hv ON hv.ValueRegistryEntryId = u.Id
-             WHERE hv.DocumentId BETWEEN @from AND @to;
+            SELECT x.DocumentId, x.HeaderFieldDefId, x.Id, x.LastDay
+              FROM (SELECT hv.DocumentId, hv.HeaderFieldDefId, u.Id, u.LastDay, ROW_NUMBER() OVER (PARTITION BY u.Id ORDER BY hv.DocumentId DESC) AS N
+                      FROM @due AS u
+                     INNER HASH JOIN doc.DocumentHeaderValue AS hv ON hv.ValueRegistryEntryId = u.Id
+                     WHERE hv.DocumentId BETWEEN @from AND @to) AS x
+             WHERE x.N <= @most;
 
             -- The header holds the permit and its history names no other one.
             INSERT @place (PermitId, DocumentId)
             SELECT u.PermitId, d.Id
               FROM @header AS u
-              JOIN doc.Document AS d ON d.Id = u.DocumentId
+              JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = u.DocumentId
               JOIN @period AS pr ON pr.ProjectId = d.ProjectId AND pr.IsFirst = 1 AND u.LastDay <= pr.OpenUntil
               JOIN cfg.HeaderFieldDef AS hf ON hf.Id = u.HeaderFieldDefId AND hf.IsDeleted = 0
              WHERE NOT EXISTS (SELECT 1 FROM doc.PermitSegment AS g
@@ -143,11 +157,14 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                                     ProjectId int NOT NULL, ValidFrom date NOT NULL, HeaderFieldDefId int NULL, SheetCopyId bigint NULL,
                                     RowKey nvarchar(100) NULL, ColumnDefId int NULL);
             INSERT @history (Id, PermitId, LastDay, DocumentId, ProjectId, ValidFrom, HeaderFieldDefId, SheetCopyId, RowKey, ColumnDefId)
-            SELECT s.Id, u.Id, u.LastDay, d.Id, d.ProjectId, s.ValidFrom, s.HeaderFieldDefId, s.SheetCopyId, s.RowKey, s.ColumnDefId
-              FROM @due AS u
-             INNER HASH JOIN doc.PermitSegment AS s ON s.RegistryEntryId = u.Id
-             INNER LOOP JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = s.DocumentId
-              JOIN @period AS pr ON pr.ProjectId = d.ProjectId AND pr.IsFirst = 1 AND u.LastDay <= pr.OpenUntil;
+            SELECT x.Id, x.PermitId, x.LastDay, x.DocumentId, x.ProjectId, x.ValidFrom, x.HeaderFieldDefId, x.SheetCopyId, x.RowKey, x.ColumnDefId
+              FROM (SELECT s.Id, u.Id AS PermitId, u.LastDay, d.Id AS DocumentId, d.ProjectId, s.ValidFrom, s.HeaderFieldDefId, s.SheetCopyId, s.RowKey,
+                           s.ColumnDefId, ROW_NUMBER() OVER (PARTITION BY u.Id ORDER BY s.Id DESC) AS N
+                      FROM @due AS u
+                     INNER HASH JOIN doc.PermitSegment AS s ON s.RegistryEntryId = u.Id
+                     INNER LOOP JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = s.DocumentId
+                      JOIN @period AS pr ON pr.ProjectId = d.ProjectId AND pr.IsFirst = 1 AND u.LastDay <= pr.OpenUntil) AS x
+             WHERE x.N <= @most;
             INSERT @place (PermitId, DocumentId)
             SELECT s.PermitId, s.DocumentId
               FROM @history AS s
@@ -162,21 +179,31 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
             DECLARE @cell TABLE (PermitId int NOT NULL, DocumentId bigint NOT NULL, ProjectId int NOT NULL, PeriodKey int NOT NULL, SheetCopyId bigint NULL,
                                  RowKey nvarchar(100) NOT NULL, ColumnDefId int NOT NULL, Mode tinyint NOT NULL);
             INSERT @cell (PermitId, DocumentId, ProjectId, PeriodKey, SheetCopyId, RowKey, ColumnDefId, Mode)
-            SELECT u.Id, d.Id, d.ProjectId, cv.PeriodKey, ti.SheetCopyId, r.RowKey, cv.ColumnDefId,
-                   CASE WHEN k.Mode = 2 AND ti.PeriodKey <> per.FirstOfYear THEN 0 ELSE k.Mode END
-              FROM (SELECT DISTINCT p.PeriodKey FROM @period AS p) AS m
-             CROSS JOIN @due AS u
-             INNER LOOP JOIN doc.CellValue AS cv ON cv.PeriodKey = m.PeriodKey AND cv.ValueRegistryEntryId = u.Id
-              JOIN doc.TableRow AS r ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
-              JOIN doc.TableInstance AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
-              JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = ti.DocumentId
-              JOIN @period AS per ON per.ProjectId = d.ProjectId AND per.PeriodKey = cv.PeriodKey
-              JOIN cfg.ColumnDef AS c ON c.Id = cv.ColumnDefId AND c.IsDeleted = 0
-              JOIN cfg.TableDef AS t ON t.Id = ti.TableDefId AND t.IsDeleted = 0
-              JOIN cfg.SheetDef AS sh ON sh.Id = t.SheetDefId AND sh.IsDeleted = 0
-              JOIN cfg.TemplateVersion AS v ON v.Id = sh.TemplateVersionId
-             CROSS APPLY (SELECT {ModeOfTable} AS Mode) AS k
-             WHERE {NeededMonth} AND {ShownSheet};
+            SELECT u.Id, x.DocumentId, x.ProjectId, x.PeriodKey, x.SheetCopyId, x.RowKey, x.ColumnDefId, x.Mode
+              FROM @due AS u
+             CROSS APPLY (
+                SELECT TOP (@most) d.Id AS DocumentId, d.ProjectId, cv.PeriodKey, ti.SheetCopyId, r.RowKey, cv.ColumnDefId,
+                       CASE WHEN k.Mode = 2 AND ti.PeriodKey <> per.FirstOfYear THEN 0 ELSE k.Mode END AS Mode
+                  FROM (SELECT DISTINCT p.PeriodKey FROM @period AS p WHERE p.IsOpen = 1 OR (p.PeriodKey = p.FirstOfYear AND p.YearOpenUntil IS NOT NULL)) AS m
+                 INNER LOOP JOIN doc.CellValue AS cv ON cv.PeriodKey = m.PeriodKey AND cv.ValueRegistryEntryId = u.Id
+                  JOIN doc.TableRow AS r ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
+                  JOIN doc.TableInstance AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
+                  JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = ti.DocumentId
+                  JOIN @period AS per ON per.ProjectId = d.ProjectId AND per.PeriodKey = cv.PeriodKey
+                  JOIN cfg.ColumnDef AS c ON c.Id = cv.ColumnDefId AND c.IsDeleted = 0
+                  JOIN cfg.TableDef AS t ON t.Id = ti.TableDefId AND t.IsDeleted = 0
+                  JOIN cfg.SheetDef AS sh ON sh.Id = t.SheetDefId AND sh.IsDeleted = 0
+                  JOIN cfg.TemplateVersion AS v ON v.Id = sh.TemplateVersionId
+                 CROSS APPLY (SELECT {ModeOfTable} AS Mode) AS k
+                 WHERE {NeededMonth} AND {ShownSheet}
+                 ORDER BY m.PeriodKey DESC) AS x;
+            IF @most < 2147483647
+                INSERT @place (PermitId, PeriodKey)
+                SELECT PermitId, 0 FROM @header GROUP BY PermitId HAVING COUNT(*) >= @most
+                 UNION
+                SELECT PermitId, 0 FROM @history GROUP BY PermitId HAVING COUNT(*) >= @most
+                 UNION
+                SELECT PermitId, 0 FROM @cell GROUP BY PermitId HAVING COUNT(*) >= @most;
 
             -- The other ids of these columns, at most one in each version: what the moves of the project renamed as the reports read it, and where no
             -- rename of the project names the code, the same code in the versions of the template. The function is silent while the database has no
@@ -221,76 +248,94 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                  WHERE o.Id <> o.SourceId;
             END;
 
-            -- Neither the history of the row nor a later month of it says that this permit is not needed any more.
+            -- Neither the history of the row nor a later month of it says that this permit is not needed any more. Both are asked of one row at a time,
+            -- from the column to its table in each month: a document may have hundreds of tables.
             INSERT @place (PermitId, DocumentId, PeriodKey, ColumnDefId)
             SELECT DISTINCT x.PermitId, x.DocumentId, x.PeriodKey, x.ColumnDefId
               FROM @cell AS x
-             WHERE NOT EXISTS (SELECT 1 FROM doc.PermitSegment AS g
-                                 JOIN @linked AS l ON l.ProjectId = x.ProjectId AND l.SourceId = x.ColumnDefId AND l.Id = g.ColumnDefId
-                                WHERE g.DocumentId = x.DocumentId AND ISNULL(g.SheetCopyId, 0) = ISNULL(x.SheetCopyId, 0)
-                                  AND g.RowKey = x.RowKey AND g.RegistryEntryId <> x.PermitId)
-               AND NOT EXISTS (SELECT 1
-                                 FROM @period AS p2
-                                 JOIN doc.TableInstance AS ti2 ON ti2.PeriodKey = p2.PeriodKey AND ti2.DocumentId = x.DocumentId
-                                  AND ISNULL(ti2.SheetCopyId, 0) = ISNULL(x.SheetCopyId, 0)
-                                 JOIN doc.TableRow AS r2 ON r2.PeriodKey = ti2.PeriodKey AND r2.TableInstanceId = ti2.Id AND r2.RowKey = x.RowKey
-                                 JOIN cfg.ColumnDef AS c2 ON c2.TableDefId = ti2.TableDefId AND c2.IsDeleted = 0
-                                 JOIN @linked AS l ON l.ProjectId = x.ProjectId AND l.SourceId = x.ColumnDefId AND l.Id = c2.Id
-                                 LEFT JOIN doc.CellValue AS v2 ON v2.PeriodKey = r2.PeriodKey AND v2.TableRowId = r2.Id AND v2.ColumnDefId = c2.Id
-                                WHERE x.Mode IN (0, 2) AND p2.ProjectId = x.ProjectId AND p2.PeriodKey > x.PeriodKey
-                                  AND ((x.Mode = 0 AND (r2.IsDeleted = 1 OR v2.IsEmpty = 1))
-                                       OR (r2.IsDeleted = 0 AND v2.ValueRegistryEntryId <> x.PermitId)));
+             OUTER APPLY (SELECT TOP (1) 1 AS Found
+                            FROM @linked AS l
+                           INNER LOOP JOIN doc.PermitSegment AS g ON g.DocumentId = x.DocumentId AND g.TableDefId IS NOT NULL AND g.ColumnDefId = l.Id
+                           WHERE l.ProjectId = x.ProjectId AND l.SourceId = x.ColumnDefId AND ISNULL(g.SheetCopyId, 0) = ISNULL(x.SheetCopyId, 0)
+                             AND g.RowKey = x.RowKey AND g.RegistryEntryId <> x.PermitId) AS other
+             OUTER APPLY (SELECT TOP (1) 1 AS Found
+                            FROM @linked AS l
+                           INNER LOOP JOIN cfg.ColumnDef AS c2 ON c2.Id = l.Id AND c2.IsDeleted = 0
+                           INNER LOOP JOIN @period AS p2 ON p2.ProjectId = x.ProjectId AND p2.PeriodKey > x.PeriodKey
+                           INNER LOOP JOIN doc.TableInstance AS ti2 ON ti2.PeriodKey = p2.PeriodKey AND ti2.DocumentId = x.DocumentId
+                             AND ti2.TableDefId = c2.TableDefId AND ISNULL(ti2.SheetCopyId, 0) = ISNULL(x.SheetCopyId, 0)
+                           INNER LOOP JOIN doc.TableRow AS r2 ON r2.PeriodKey = ti2.PeriodKey AND r2.TableInstanceId = ti2.Id AND r2.RowKey = x.RowKey
+                            LEFT LOOP JOIN doc.CellValue AS v2 ON v2.PeriodKey = r2.PeriodKey AND v2.TableRowId = r2.Id AND v2.ColumnDefId = c2.Id
+                           WHERE l.ProjectId = x.ProjectId AND l.SourceId = x.ColumnDefId AND x.Mode IN (0, 2) AND other.Found IS NULL
+                             AND ((x.Mode = 0 AND (r2.IsDeleted = 1 OR v2.IsEmpty = 1))
+                                  OR (r2.IsDeleted = 0 AND v2.ValueRegistryEntryId <> x.PermitId))) AS later
+             WHERE other.Found IS NULL AND later.Found IS NULL;
 
             -- The permit is the last one in the history of a row that is still there.
             INSERT @place (PermitId, DocumentId, PeriodKey, ColumnDefId)
             SELECT DISTINCT u.PermitId, u.DocumentId, ti.PeriodKey, c.Id
               FROM @history AS u
-              JOIN @period AS per ON per.ProjectId = u.ProjectId
-              JOIN doc.TableInstance AS ti ON ti.PeriodKey = per.PeriodKey AND ti.DocumentId = u.DocumentId
+             INNER LOOP JOIN @linked AS l ON l.ProjectId = u.ProjectId AND l.SourceId = u.ColumnDefId
+             INNER LOOP JOIN cfg.ColumnDef AS c ON c.Id = l.Id AND c.IsDeleted = 0
+             INNER LOOP JOIN @period AS per ON per.ProjectId = u.ProjectId
+             INNER LOOP JOIN doc.TableInstance AS ti ON ti.PeriodKey = per.PeriodKey AND ti.DocumentId = u.DocumentId AND ti.TableDefId = c.TableDefId
                AND ISNULL(ti.SheetCopyId, 0) = ISNULL(u.SheetCopyId, 0)
-              JOIN cfg.ColumnDef AS c ON c.TableDefId = ti.TableDefId AND c.IsDeleted = 0
-              JOIN @linked AS l ON l.ProjectId = u.ProjectId AND l.SourceId = u.ColumnDefId AND l.Id = c.Id
-              JOIN doc.TableRow AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.RowKey = u.RowKey AND r.IsDeleted = 0
+             INNER LOOP JOIN doc.TableRow AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.RowKey = u.RowKey AND r.IsDeleted = 0
               JOIN cfg.TableDef AS t ON t.Id = ti.TableDefId AND t.IsDeleted = 0
               JOIN cfg.SheetDef AS sh ON sh.Id = t.SheetDefId AND sh.IsDeleted = 0
               JOIN cfg.TemplateVersion AS v ON v.Id = sh.TemplateVersionId
              CROSS APPLY (SELECT {ModeOfTable} AS Mode) AS k
-             WHERE {NeededMonth} AND {ShownSheet}
-               AND NOT EXISTS (SELECT 1 FROM doc.PermitSegment AS g
-                                 JOIN @linked AS gl ON gl.ProjectId = u.ProjectId AND gl.SourceId = u.ColumnDefId AND gl.Id = g.ColumnDefId
-                                WHERE g.DocumentId = u.DocumentId AND ISNULL(g.SheetCopyId, 0) = ISNULL(u.SheetCopyId, 0)
-                                  AND g.RowKey = u.RowKey AND g.ValidFrom > u.ValidFrom AND g.RegistryEntryId <> u.PermitId)
-               AND (k.Mode <> 0
-                    OR NOT EXISTS (SELECT 1
-                                     FROM @period AS p2
-                                     JOIN doc.TableInstance AS ti2 ON ti2.PeriodKey = p2.PeriodKey AND ti2.DocumentId = u.DocumentId
-                                      AND ISNULL(ti2.SheetCopyId, 0) = ISNULL(u.SheetCopyId, 0)
-                                     JOIN doc.TableRow AS r2 ON r2.PeriodKey = ti2.PeriodKey AND r2.TableInstanceId = ti2.Id AND r2.RowKey = u.RowKey
-                                     JOIN cfg.ColumnDef AS c2 ON c2.TableDefId = ti2.TableDefId AND c2.IsDeleted = 0
-                                     JOIN @linked AS l2 ON l2.ProjectId = u.ProjectId AND l2.SourceId = u.ColumnDefId AND l2.Id = c2.Id
-                                    WHERE p2.ProjectId = u.ProjectId AND p2.PeriodKey > ti.PeriodKey AND r2.IsDeleted = 1));
+             OUTER APPLY (SELECT TOP (1) 1 AS Found
+                            FROM @linked AS gl
+                           INNER LOOP JOIN doc.PermitSegment AS g ON g.DocumentId = u.DocumentId AND g.TableDefId IS NOT NULL AND g.ColumnDefId = gl.Id
+                           WHERE gl.ProjectId = u.ProjectId AND gl.SourceId = u.ColumnDefId AND ISNULL(g.SheetCopyId, 0) = ISNULL(u.SheetCopyId, 0)
+                             AND g.RowKey = u.RowKey AND g.ValidFrom > u.ValidFrom AND g.RegistryEntryId <> u.PermitId) AS other
+             OUTER APPLY (SELECT TOP (1) 1 AS Found
+                            FROM @linked AS l2
+                           INNER LOOP JOIN cfg.ColumnDef AS c2 ON c2.Id = l2.Id AND c2.IsDeleted = 0
+                           INNER LOOP JOIN @period AS p2 ON p2.ProjectId = u.ProjectId AND p2.PeriodKey > ti.PeriodKey
+                           INNER LOOP JOIN doc.TableInstance AS ti2 ON ti2.PeriodKey = p2.PeriodKey AND ti2.DocumentId = u.DocumentId
+                             AND ti2.TableDefId = c2.TableDefId AND ISNULL(ti2.SheetCopyId, 0) = ISNULL(u.SheetCopyId, 0)
+                           INNER LOOP JOIN doc.TableRow AS r2 ON r2.PeriodKey = ti2.PeriodKey AND r2.TableInstanceId = ti2.Id AND r2.RowKey = u.RowKey
+                             AND r2.IsDeleted = 1
+                           WHERE l2.ProjectId = u.ProjectId AND l2.SourceId = u.ColumnDefId AND k.Mode = 0) AS later
+             WHERE {NeededMonth} AND {ShownSheet} AND other.Found IS NULL AND later.Found IS NULL;
         END;
 
         -- Documents of one project, template and owner have the same limits for a reader: one of them stands for all. Who takes part in single
         -- documents has limits of their own in each, and gets every one.
-        SELECT CAST(u.Id AS bigint) AS PermitId, u.RegistryDefId, u.Number, u.EndsOn, d.ProjectId, MIN(d.Id) AS DocumentId, pl.PeriodKey, pl.ColumnDefId
-          FROM @place AS pl
-          JOIN @due AS u ON u.Id = pl.PermitId
-          JOIN doc.Document AS d ON d.Id = pl.DocumentId
-         GROUP BY u.Id, u.RegistryDefId, u.Number, u.EndsOn, d.ProjectId, d.TemplateId, d.CreatedByUserId, CASE WHEN @eachDocument = 1 THEN d.Id END,
-                  pl.PeriodKey, pl.ColumnDefId
-         ORDER BY u.EndsOn, u.Number, u.Id;
+        -- The order is a number of the permit: to sort the rows themselves, wide as they are, spilled to the disk.
+        SELECT CAST(u.Id AS bigint) AS PermitId, u.RegistryDefId, u.Number, u.EndsOn, u.[Rank], g.ProjectId, g.DocumentId, g.PeriodKey, g.ColumnDefId
+          FROM (SELECT p.Id, p.RegistryDefId, p.Number, p.EndsOn, CAST(ROW_NUMBER() OVER (ORDER BY p.EndsOn, p.Number, p.Id) AS int) AS [Rank] FROM @due AS p) AS u
+          JOIN (SELECT pl.PermitId, d.ProjectId, MIN(d.Id) AS DocumentId, pl.PeriodKey, pl.ColumnDefId
+                  FROM @place AS pl
+                  LEFT JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = pl.DocumentId
+                 GROUP BY pl.PermitId, d.ProjectId, d.TemplateId, d.CreatedByUserId, CASE WHEN @eachDocument = 1 THEN d.Id END, pl.PeriodKey, pl.ColumnDefId) AS g
+            ON g.PermitId = u.Id;
         """;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<PermitTaskPlace>> ListAsync(
         IReadOnlyCollection<int> registryDefIds, IReadOnlyCollection<int> projectIds, DateOnly today, DateOnly lastEnd, bool eachDocument, CancellationToken ct)
+        => (await ReadAsync(registryDefIds, projectIds, today, lastEnd, eachDocument, only: null, most: int.MaxValue, ct).ConfigureAwait(false)).Places;
+
+    /// <inheritdoc />
+    public Task<PermitTaskPlaces> LookAsync(
+        IReadOnlyCollection<int> registryDefIds, IReadOnlyCollection<int> projectIds, DateOnly today, DateOnly lastEnd, bool eachDocument,
+        IReadOnlyCollection<long>? only, CancellationToken ct)
+        => ReadAsync(registryDefIds, projectIds, today, lastEnd, eachDocument, only, only is null ? FirstLook : int.MaxValue, ct);
+
+    private async Task<PermitTaskPlaces> ReadAsync(
+        IReadOnlyCollection<int> registryDefIds, IReadOnlyCollection<int> projectIds, DateOnly today, DateOnly lastEnd, bool eachDocument,
+        IReadOnlyCollection<long>? only, int most, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(registryDefIds);
         ArgumentNullException.ThrowIfNull(projectIds);
 
-        return await db.Database.SqlQueryRaw<PermitTaskPlace>(
+        var rows = await db.Database.SqlQueryRaw<Row>(
             Batch,
+            new SqlParameter("@only", System.Data.SqlDbType.NVarChar, -1) { Value = only is null ? DBNull.Value : JsonSerializer.Serialize(only) },
+            new SqlParameter("@most", most),
             new SqlParameter("@registries", JsonSerializer.Serialize(registryDefIds)),
             new SqlParameter("@projects", JsonSerializer.Serialize(projectIds)),
             new SqlParameter("@today", today),
@@ -306,5 +351,15 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
             new SqlParameter("@monthsInColumns", value: (byte)TableLayoutKind.MonthsInColumns),
             new SqlParameter("@perPeriod", (byte)TableLayoutKind.PerPeriodInstance),
             new SqlParameter("@monthly", value: (byte)PeriodKind.Monthly)).ToListAsync(ct).ConfigureAwait(false);
+        rows.Sort((x, y) => x.Rank.CompareTo(y.Rank));
+        return new PermitTaskPlaces(
+            [.. rows.Where(r => r.DocumentId is not null).Select(r => new PermitTaskPlace(
+                r.PermitId, r.RegistryDefId, r.Number, r.EndsOn, r.ProjectId!.Value, r.DocumentId!.Value, r.PeriodKey, r.ColumnDefId))],
+            [.. rows.Where(r => r.DocumentId is null).Select(r => r.PermitId)],
+            [.. rows.Select(r => r.PermitId).Distinct()]);
     }
+
+    /// <summary>Row of the answer; the column names are the property names. Without a document: the first look left candidates of the permit out.</summary>
+    private sealed record Row(
+        long PermitId, int RegistryDefId, string Number, DateOnly EndsOn, int Rank, int? ProjectId, long? DocumentId, int? PeriodKey, int? ColumnDefId);
 }
