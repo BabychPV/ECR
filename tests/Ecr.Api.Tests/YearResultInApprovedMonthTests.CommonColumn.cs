@@ -123,7 +123,8 @@ public sealed partial class YearResultInApprovedMonthTests
     /// <param name="w">The document.</param>
     /// <param name="formula">A common column of the first sheet that it reads instead.</param>
     /// <param name="tableDefId">The table of that column, if not the first one.</param>
-    private static async Task<int> AddReaderSheetAsync(World w, string? formula = null, int? tableDefId = null)
+    /// <param name="taken">What it takes of the table <c>Src</c> instead of the sum of a column.</param>
+    private static async Task<int> AddReaderSheetAsync(World w, string? formula = null, int? tableDefId = null, string? taken = null)
     {
         int sheetId;
         await using (var db = w.Builder.CreateContext())
@@ -146,8 +147,8 @@ public sealed partial class YearResultInApprovedMonthTests
         await context.SaveChangesAsync();
         var read = await context.TableDefs.Where(t => t.Id == (tableDefId ?? w.Doc.TableDefId)).Select(t => t.Code).SingleAsync();
         var own = await context.TableDefs.Where(t => t.Id == table.TableDefId).Select(t => t.Code).SingleAsync();
-        var reader = await PublishAsync(context, $"rows from {own};\ntable Src = {read};\noutput Q: kg = Sum(Src.{formula ?? "P[5]"}) + 1;", "Q", column);
-        if (formula is not null)
+        var reader = await PublishAsync(context, $"rows from {own};\ntable Src = {read};\noutput Q: kg = {taken ?? $"Sum(Src.{formula ?? "P[5]"})"} + 1;", "Q", column);
+        if (formula is not null || taken is not null)
         {
             return sheetId;
         }

@@ -188,6 +188,7 @@ public sealed class CreateRowHandler(
         IReadOnlyList<int> seedColumns = jobs is null
             ? []
             : [.. sheetNameColumns.Union(NewRowDefaultColumns(table))];
+        // An empty row is told to the other months as well, rather once too often than not at all: see ColumnForOtherMonths.
         if (jobs is not null && mirror is null && snapshot.YearLayout && !table.Columns.Any(c => c.IsMonthColumn && seedColumns.Contains(c.Id))
             && ColumnForOtherMonths(table) is { } any)
         {
@@ -256,6 +257,12 @@ public sealed class CreateRowHandler(
     /// column, if the table has one: by it the job finds also the months that are not calculated again, to mark them. In other layouts every month has the row,
     /// and its journal says so.
     /// </summary>
+    /// <remarks>
+    /// A table whose rows are kept in every month (<see cref="TryResolveMirrorAsync"/>) does not come here: the journal of each month has the row. Both of these
+    /// keep to the safe side. The column named is the first one, so an empty row is told as an edit of January: February to December may be marked for it,
+    /// also where a script takes only January and the row has nothing there. And a table without month columns is named by its first common column, though
+    /// a script may take another one.
+    /// </remarks>
     private static int? ColumnForOtherMonths(TableDef table)
         => table.Columns
             .Where(c => !c.IsDeleted && !c.IsComputed)
