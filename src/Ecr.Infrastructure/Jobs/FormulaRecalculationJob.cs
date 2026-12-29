@@ -322,10 +322,12 @@ public sealed partial class FormulaRecalculationJob(
                     // write is committed; this month and those after it wait for the lock with the job.
                     deferral ??= lost;
                     postponed.Add((slot, item));
-                    postponed.AddRange(work.Select(p => (p.Key, p.Value)));
-                    work.Clear();
                     db.ChangeTracker.Clear();
                     await TellCommittedAsync().ConfigureAwait(false);
+
+                    // After the telling: it may add the months that read what was committed, and without the lock they would be calculated for nothing.
+                    postponed.AddRange(work.Select(p => (p.Key, p.Value)));
+                    work.Clear();
                     continue;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)

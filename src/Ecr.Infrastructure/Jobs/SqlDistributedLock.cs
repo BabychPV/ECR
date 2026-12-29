@@ -142,6 +142,12 @@ public sealed class SqlDistributedLock : IAsyncDisposable
     /// <remarks>Помилка цих команд не тримає лок: сесію закрито, і СУБД забирає лок із собою.</remarks>
     public void BeforeRelease(SqlLockSideBatch? batch) => beforeRelease = batch;
 
+    /// <summary>
+    /// How long the server may take to say whether the lock is held. The one who asks holds the locks of the sheets, and submissions
+    /// wait for those: the default 30 s is too long.
+    /// </summary>
+    private const int AskSeconds = 5;
+
     /// <summary>Whether this session still holds the lock. One command on the lock's own connection.</summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns><c>false</c> - the session ended and the server gave the lock away; it is not coming back.</returns>
@@ -155,6 +161,7 @@ public sealed class SqlDistributedLock : IAsyncDisposable
         {
             await using var ask = connection.CreateCommand();
             ask.CommandText = "SELECT APPLOCK_MODE('public', @Resource, 'Session');";
+            ask.CommandTimeout = AskSeconds;
             ask.Parameters.AddWithValue("@Resource", resource);
             return await ask.ExecuteScalarAsync(ct).ConfigureAwait(false) is "Exclusive";
         }

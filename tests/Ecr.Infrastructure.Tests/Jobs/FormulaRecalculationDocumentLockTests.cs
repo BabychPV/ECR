@@ -299,7 +299,7 @@ public sealed class FormulaRecalculationDocumentLockTests(SqlServerFixture sql)
                 NoOpProgress.Instance, CancellationToken.None);
         }
 
-        var lost = await Assert.ThrowsAsync<JobDeferredException>(() => RunAsync(() => EndLockSessionAsync(doc.DocumentId)));
+        var lost = await Assert.ThrowsAsync<JobDeferredException>(() => RunAsync(() => LockSessions.EndAsync(sql.ConnectionString, RecalculationDocumentLock.Resource(doc.DocumentId))));
 
         Assert.Equal(RecalculationDocumentLock.Resource(doc.DocumentId), lost.Resource);
         Assert.Equal(StaleOutput, await LiveOutputAsync(doc));
@@ -313,25 +313,6 @@ public sealed class FormulaRecalculationDocumentLockTests(SqlServerFixture sql)
 
     private Task<int> MarksAsync(TestDocument doc)
         => ScalarAsync<int>($"SELECT COUNT(*) FROM itg.DocumentRecalcMark WHERE DocumentId = {doc.DocumentId}");
-
-    /// <summary>Ends the session that holds the lock of this test's document, and returns when the server has given the lock away.</summary>
-    private async Task EndLockSessionAsync(long documentId)
-    {
-        await ExecuteAsync(FormattableString.Invariant($"""
-            DECLARE @session int = (
-                SELECT request_session_id FROM sys.dm_tran_locks
-                WHERE resource_type = 'APPLICATION' AND request_status = 'GRANT' AND resource_database_id = DB_ID()
-                  AND resource_description LIKE '%ecr:recalc:doc:{documentId}]%');
-            IF @session IS NULL THROW 50000, 'Nobody holds the document lock.', 1;
-            DECLARE @kill nvarchar(30) = CONCAT(N'KILL ', @session);
-            EXEC (@kill);
-            """));
-
-        // Taking the lock waits for exactly that: the server gives it away when the session is gone.
-        await using var free = await SqlDistributedLock.AcquireAsync(
-            sql.ConnectionString, RecalculationDocumentLock.Resource(documentId), Patience, CancellationToken.None);
-        Assert.NotNull(free);
-    }
 
     /// <summary>
     /// Задача через DI-активатор: тест не залежить від форми конструктора й

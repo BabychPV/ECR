@@ -108,6 +108,47 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
         Assert.Equal([202603, May, July], progress.Periods);
     }
 
+    /// <summary>
+    /// The document lock is lost when May is about to be written and July still waits for its turn. March is committed, so the
+    /// repeated job of the edit finds it unchanged and leads nowhere: both months have to be queued, each once, and a lost lock
+    /// is no failure of May, whose chain must not get shorter by it.
+    /// </summary>
+    /// <remarks>Mutation: no <c>catch (JobDeferredException)</c> in the job - May is queued with one more hop.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "WW-03")]
+    public async Task A_lock_lost_before_the_second_month_queues_it_and_every_later_one()
+    {
+        var world = await ArrangeAsync();
+        var asked = new List<int>();
+        var enqueued = new List<(string Target, string Payload)>();
+        await Assert.ThrowsAsync<JobDeferredException>(() => RunJobAsync(
+            world, enqueued,
+            new FormulaRecalculationRequest(
+                world.Doc.TableInstanceId, 202603, [new DirtyCell(world.Doc.RowIds[0], world.Doc.ColumnDefIds[1])]),
+            period =>
+            {
+                asked.Add(period);
+                return period == May
+                    ? LockSessions.EndAsync(sql.ConnectionString, RecalculationDocumentLock.Resource(world.Doc.DocumentId))
+                    : Task.CompletedTask;
+            }));
+
+        Assert.Equal([202603, May], asked);
+        Assert.Equal(
+            (30m, StaleOutput, StaleOutput),
+            (await OutputAsync(world, 202603), await OutputAsync(world, May), await OutputAsync(world, July)));
+        Assert.Equal([(May, 1), (July, 1)], enqueued.Select(e => MonthAndHops(e.Payload)).Order());
+
+        static (int Month, int Hops) MonthAndHops(string payload)
+        {
+            using var job = JsonDocument.Parse(payload);
+            var source = Assert.Single(job.RootElement.GetProperty("Cells").EnumerateArray());
+            return (job.RootElement.GetProperty("PeriodKey").GetInt32(), source.GetProperty("Hops").GetInt32());
+        }
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
