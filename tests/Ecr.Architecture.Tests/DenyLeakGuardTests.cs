@@ -77,6 +77,11 @@ public sealed partial class DenyLeakGuardTests
             "producer (F82): a number outside the limits of its unit; its address is the cell, so ValidateDocumentHandler, SubmitSheetHandler and "
             + "GetValidationResultHandler filter it with HiddenValidationIssues.ForViewer as every other finding",
         ["src/Ecr.Application/Validation/RelationCheckRunner.cs"] = "виробник: зв'язки Check (джерело — правило 1)",
+        ["src/Ecr.Application/Validation/OtherSheetNote.cs"] =
+            "producer (F335): adds the table and the sheet of the other number to a comparison of a submission; SubmitSheetHandler filters these findings by "
+            + "SourceTableDefId with HiddenValidationIssues.ForViewer after it",
+        ["src/Ecr.Application/Validation/ResultsInRules.cs"] =
+            "F335: only takes findings about out-of-date results off the list of ValidateDocumentHandler, which filters the rest with HiddenValidationIssues.ForViewer",
         ["src/Ecr.Application/Validation/PermitCoverageIssues.cs"] =
             "виробник (rule h4): дозвіл рядка/шапки не покриває місяців з даними; адреса — таблиця/рядок/колонка дозволу, назовні лише через ValidateDocumentHandler (HiddenValidationIssues.ForViewer)",
         ["src/Ecr.Application/Validation/FormulaErrorIssues.cs"] =

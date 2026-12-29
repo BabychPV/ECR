@@ -165,16 +165,22 @@ public sealed class ValidationEngine(IFormulaEngine formulaEngine)
         ArgumentNullException.ThrowIfNull(snapshot);
 
         var parsed = ParseRule(rule.Expression);
-        if (!parsed.IsSuccess || parsed.Expression is null)
-        {
-            return null;
-        }
+        return parsed is { IsSuccess: true, Expression: { } expression } ? CellReads(expression.Root, rule, table, snapshot) : null;
+    }
 
+    /// <summary>The same for a rule that is parsed already.</summary>
+    /// <param name="root">The rule, parsed.</param>
+    /// <param name="rule">Rule of the table.</param>
+    /// <param name="table">Table with its columns and rows.</param>
+    /// <param name="snapshot">Template version of the table.</param>
+    internal static IReadOnlyList<(ColumnDef Column, string? RowKey)>? CellReads(
+        Ecr.Expressions.Ast.AstNode root, ValidationRule rule, TableDef table, Domain.Entities.Configuration.TemplateVersionSnapshot snapshot)
+    {
         var unresolved = new List<Ecr.Expressions.Parsing.ExpressionDiagnostic>();
         var reads = new Ecr.Expressions.Binding.DependencyExtractor(
                 new Ecr.Expressions.Binding.ReferenceResolver(snapshot), new Ecr.Expressions.Binding.RangeExpander())
             .Extract(
-                parsed.Expression.Root, table.Id, currentRowKey: null, new Dictionary<int, TableDef> { [table.Id] = table }, unresolved,
+                root, table.Id, currentRowKey: null, new Dictionary<int, TableDef> { [table.Id] = table }, unresolved,
                 rule.ColumnDefId);
         if (unresolved.Count > 0)
         {
@@ -213,10 +219,17 @@ public sealed class ValidationEngine(IFormulaEngine formulaEngine)
     internal bool ReadsResult(
         ValidationRule rule, TableDef table, Templates.MethodologyResultReads results,
         Domain.Entities.Configuration.TemplateVersionSnapshot snapshot)
+        => NamesResult(rule, table, results)
+           || (rule.IsActive && ParseRule(rule.Expression).IsSuccess && CellReads(rule, table, snapshot) is null);
+
+    /// <summary>F335: whether an active rule names a column or a row that a methodology fills.</summary>
+    /// <param name="rule">Rule of the table.</param>
+    /// <param name="table">Table of the rule.</param>
+    /// <param name="results">Results of the template version.</param>
+    internal bool NamesResult(ValidationRule rule, TableDef table, Templates.MethodologyResultReads results)
         => rule.IsActive
            && ParseRule(rule.Expression) is { IsSuccess: true, Expression: { } parsed }
-           && (results.Find(parsed.Root, new Templates.ExpressionSite(table.Id, null, rule.ColumnDefId)).Count > 0
-               || CellReads(rule, table, snapshot) is null);
+           && results.FindForRule(parsed.Root, table.Id, rule.ColumnDefId).Count > 0;
 
     /// <summary>
     /// Які поля довідника читають правила таблиці через <c>REGFIELD</c>:

@@ -93,7 +93,10 @@ public sealed class GetValidationResultHandler(
                 .ConfigureAwait(false);
         var names = year?.Names ?? new Workflow.PeriodNames(periods, documentId);
         IReadOnlyList<ValidationMessage> live = [];
-        if (MustAskSheets(freshness) || stored.Exists(m => Workflow.SubmitBlockChecks.IsAboutOtherMonths(m.MessageKey)))
+        var mustAsk = year?.Asked.Contains(periodKey.Value)
+            ?? await MustAskSheetsAsync(
+                documentId, periodKey.Value, new Dictionary<int, CalculationFreshness> { [periodKey.Value] = freshness }, ct).ConfigureAwait(false);
+        if (mustAsk || stored.Exists(m => Workflow.SubmitBlockChecks.IsAboutOtherMonths(m.MessageKey)))
         {
             var instances = (year?.Instances.GetValueOrDefault(periodKey.Value)
                              ?? await rowStore.GetTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false))
@@ -128,12 +131,14 @@ public sealed class GetValidationResultHandler(
 
     /// <summary>What <see cref="ReconcileAsync"/> asks of each month, read once for all months of a year.</summary>
     /// <param name="Freshness">Freshness of the whole document per month.</param>
+    /// <param name="Asked">Months whose sheets are asked.</param>
     /// <param name="Instances">Tables of the months whose sheets are asked.</param>
     /// <param name="Bindings">Methodologies of those tables; <c>null</c> - the store knows no approvals (a test double).</param>
     /// <param name="Sheets">What the sheets of those months are asked for.</param>
     /// <param name="Names">Names of the periods.</param>
     private sealed record YearFacts(
         IReadOnlyDictionary<int, CalculationFreshness> Freshness,
+        IReadOnlyCollection<int> Asked,
         IReadOnlyDictionary<int, IReadOnlyList<TableInstanceRef>> Instances,
         ResultBindings? Bindings,
         Issues.SheetsOfYear Sheets,
@@ -148,12 +153,20 @@ public sealed class GetValidationResultHandler(
 
         var freshness = await Issues.SheetMonthState
             .FreshnessManyAsync(methodologies, documentId, months, tableDefIds: null, ct).ConfigureAwait(false);
-        var asked = months.Where(m => freshness.TryGetValue(m, out var f) && MustAskSheets(f)).ToList();
+        var asked = new List<int>();
+        foreach (var month in months)
+        {
+            if (await MustAskSheetsAsync(documentId, month, freshness, ct).ConfigureAwait(false))
+            {
+                asked.Add(month);
+            }
+        }
+
         var names = new Workflow.PeriodNames(periods, documentId);
         var sheets = new Issues.SheetsOfYear(methodologies, access, documentId, asked);
         if (asked.Count == 0)
         {
-            return new YearFacts(freshness, new Dictionary<int, IReadOnlyList<TableInstanceRef>>(), null, sheets, names);
+            return new YearFacts(freshness, asked, new Dictionary<int, IReadOnlyList<TableInstanceRef>>(), null, sheets, names);
         }
 
         var instances = await rowStore.GetTableInstancesOfPeriodsAsync(documentId, asked, ct).ConfigureAwait(false);
@@ -161,11 +174,40 @@ public sealed class GetValidationResultHandler(
         var bindings = tables.Count == 0
             ? null
             : await ResultBindings.ReadWithoutVersionsAsync(methodologies, documentId, asked, tables, ct).ConfigureAwait(false);
-        return new YearFacts(freshness, instances, bindings, sheets, names);
+        return new YearFacts(freshness, asked, instances, bindings, sheets, names);
     }
 
-    /// <summary>⛔ A run of one sheet is newer than the changes of the others: the month as a whole looks up to date then.</summary>
-    private static bool MustAskSheets(CalculationFreshness freshness) => freshness.MayHaveSheetBehind;
+    /// <summary>
+    /// ⛔ A run of one sheet is newer than the changes of the others: the month as a whole looks up to date then. F335: and a rule of the month may read
+    /// an old result of another month, which stops its submission; the state of the other months is read only for such a rule.
+    /// </summary>
+    private async Task<bool> MustAskSheetsAsync(
+        long documentId, int month, IReadOnlyDictionary<int, CalculationFreshness> known, CancellationToken ct)
+    {
+        if (!known.TryGetValue(month, out var freshness))
+        {
+            return false;
+        }
+
+        if (freshness.MayHaveSheetBehind)
+        {
+            return true;
+        }
+
+        if (monthRouter is null
+            || await monthRouter.GetDocumentAsync(documentId, new PeriodKey(month), ct).ConfigureAwait(false) is not { } document
+            || !monthRouter.RoutesComputedVersion(document.TemplateVersionId))
+        {
+            return false;
+        }
+
+        var snapshot = await metadata.GetAsync(document.TemplateVersionId, ct).ConfigureAwait(false);
+        return await Issues.SheetMonthState.MayReadOldResultsOfOtherMonthsAsync(
+            templateVersions, snapshot, document.TemplateVersionId, onlyTables: null, month,
+            new Workflow.OldNumbersRead(
+                methodologies!, templateVersions, snapshot, document.TemplateVersionId, documentId, month, periods, yearLayout: true, known: known),
+            ct).ConfigureAwait(false);
+    }
 
     private static bool IsLegacyCheck(ValidationMessage m)
         => m.SourceTableDefId is null && m.RuleCode.StartsWith("REL-", StringComparison.Ordinal);

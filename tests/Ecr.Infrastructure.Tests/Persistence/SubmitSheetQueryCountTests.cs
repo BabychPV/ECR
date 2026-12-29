@@ -259,6 +259,84 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
         Assert.Empty(await store.GetMethodologyIdsBoundToTablesAsync([], CancellationToken.None));
     }
 
+    /// <summary>
+    /// F335: "Validate" with a rule over a result in every table: the bindings and the results are read once, for 12 tables as for 3. Without such a
+    /// rule it is what it was.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F335")]
+    public async Task A_check_reads_the_results_once_for_all_tables()
+    {
+        var docs = new Dictionary<int, Scenario>
+        {
+            [3] = await ArrangeAsync(tableCount: 3, bindLastTable: true),
+            [12] = await ArrangeAsync(tableCount: 12, bindLastTable: true),
+        };
+        var seen = new Dictionary<(int Tables, bool Rule), (int Commands, long Pages)>();
+        foreach (var (tables, doc) in docs)
+        {
+            foreach (var rule in new[] { false, true })
+            {
+                seen[(tables, rule)] = await CheckMeasuredAsync(doc, rule);
+            }
+        }
+
+        var report = string.Join("; ", seen.Select(x => string.Create(
+            CultureInfo.InvariantCulture, $"{x.Key.Tables} tables, rule {x.Key.Rule}: {x.Value.Commands} commands, {x.Value.Pages} pages")));
+        Assert.True(seen[(3, false)].Commands == seen[(12, false)].Commands, report);
+        Assert.True(seen[(3, true)].Commands == seen[(12, true)].Commands, report);
+        Assert.True(seen[(12, true)].Commands == seen[(12, false)].Commands + 2, report);
+        Assert.True(seen[(12, true)].Pages - seen[(12, false)].Pages <= MaxPagesOfResults, report);
+    }
+
+    /// <summary>The bindings and the results of a small document; a scan of either table would be far above.</summary>
+    private const int MaxPagesOfResults = 200;
+
+    private async Task<(int Commands, long Pages)> CheckMeasuredAsync(Scenario doc, bool resultInRule)
+    {
+        await using var db = CreateContext();
+        var clock = new FixedClock(new DateTime(2026, 2, 1, 9, 0, 0, DateTimeKind.Utc));
+        var methodologies = new MethodologyStore(db);
+        var headers = Substitute.For<IDocumentHeaderStore>();
+        headers.GetExpressionValuesAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(new Dictionary<string, ExpressionValue>());
+        var handler = new Ecr.Application.Documents.ValidateDocumentHandler(
+            new NormalizedCellStore(db), new RowStore(db, new BulkCellLoader(sql.ConnectionString, 1000), clock), Metadata(doc, resultInRule),
+            Substitute.For<IValidationResultStore>(), new Ecr.Application.Validation.ValidationEngine(new RealFormulaEngine()), headers, clock,
+            Substitute.For<IUnitOfWork>(), Substitute.For<IAccessDecisionService>(), User(), new RegistryStore(db), new TemplateVersionStore(db),
+            methodologies: methodologies,
+            shownResults: new Ecr.Application.Calculations.ShownResults(methodologies, new CalculationResultStore(db, clock), router: null));
+
+        // The first call pays for the model and the plans.
+        await handler.RevalidateAsSystemAsync(doc.DocumentId, doc.PeriodKey, CancellationToken.None);
+        int commands;
+        using (var counter = new SqlClientCommandCounter(new CommandTally(), _ => Measuring.Value is { Value: true }))
+        {
+            var flag = new StrongBox<bool>(true);
+            Measuring.Value = flag;
+            try
+            {
+                await handler.RevalidateAsSystemAsync(doc.DocumentId, doc.PeriodKey, CancellationToken.None);
+            }
+            finally
+            {
+                flag.Value = false;
+                Measuring.Value = null;
+            }
+
+            counter.AssertObserved();
+            commands = counter.Tally.Snapshot().Total;
+        }
+
+        var (pages, _) = await PagesOf.SmallestAsync(db, async () =>
+        {
+            await handler.RevalidateAsSystemAsync(doc.DocumentId, doc.PeriodKey, CancellationToken.None);
+            return true;
+        });
+        return (commands, pages);
+    }
+
     /// <summary>Одне подання під лічильником; повертає число звернень і їх розклад.</summary>
     private async Task<(int Total, int Locked, string Detail)> SubmitMeasuredAsync(
         Scenario doc, bool requiredInputs = false, bool resultInRule = false)

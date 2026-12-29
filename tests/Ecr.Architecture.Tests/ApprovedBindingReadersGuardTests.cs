@@ -41,6 +41,7 @@ public sealed class ApprovedBindingReadersGuardTests
         ["src/Ecr.Application/Ports/IApprovedResultBindings.cs"] = (Use.Result, 2, "The way of every result reader: the approval first, then the present bindings or the archive's copy."),
         ["src/Ecr.Application/Recalculation/SharedNumberLocks.cs"] = (Use.Approval, 1, "The row mark of the approval, to keep the shared numbers only of the rows the approval covers; reads no bindings."),
         ["src/Ecr.Application/Workflow/OutOfDateApproval.cs"] = (Use.Planning, 1, "Which inputs a submitted sheet reads, to tell the person who approves that they changed; it is not approved yet and no result is shown."),
+        ["src/Ecr.Application/Workflow/ResultsBehindElsewhere.cs"] = (Use.Planning, 1, "Which inputs the other sheets of a comparison read, to say that their results wait for a calculation; approved sheets are left out, and no result is shown."),
         ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs"] = (Use.Planning, 1, "The sheet that is being submitted; it is not approved yet."),
         ["src/Ecr.Calculations/ScriptCalculationModule.cs"] = (Use.Planning, 1, "Order of the methodologies in one run; an approved sheet is not calculated."),
         ["src/Ecr.Application/Workflow/ReopenDocumentHandler.cs"] = (Use.Approval, 1, "The row mark of the approval that ends, for the record of the rows it left out; reads no bindings."),

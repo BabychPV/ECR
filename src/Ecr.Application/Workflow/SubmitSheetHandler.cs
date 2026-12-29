@@ -685,11 +685,16 @@ public sealed class SubmitSheetHandler(
         // жодного додаткового запиту. Свіжі комірки: Rollup уже перераховано вище під тим самим блокуванням.
         if (snapshot.HasActiveRollupOrCheck)
         {
-            var sheetInstances = instances.Where(i => tables.ContainsKey(i.TableDefId)).ToList();
+            // A comparison with a table of another sheet counts too, or two sheets that contradict each other are submitted without a word.
+            // The other side is the original sheet, as in "Validate"; a copy is compared within itself, as "Validate" says nothing about copies.
+            var compared = instances
+                .Where(i => tables.ContainsKey(i.TableDefId) || (sheetCopyId is null && i.SheetCopyId is null)).ToList();
             var relationMessages = await Validation.RelationCheckRunner
-                .RunAsync(versions, cellStore, rowStore, metadata, sheetInstances, key, currentUser.Language, ct, columnDefaults, ofYear,
-                    shownResults)
+                .RunAsync(versions, cellStore, rowStore, metadata, compared, key, currentUser.Language, ct, columnDefaults, ofYear,
+                    shownResults, tables.Keys)
                 .ConfigureAwait(false);
+
+            relationMessages = Validation.OtherSheetNote.Add(relationMessages, snapshot, tables.Keys, currentUser.Language);
             blocking.AddRange(relationMessages.Where(m => m.Severity == ValidationSeverity.Error));
             warnings.AddRange(relationMessages.Where(m => m.Severity == ValidationSeverity.Warning));
         }

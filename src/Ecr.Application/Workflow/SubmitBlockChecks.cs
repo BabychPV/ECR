@@ -171,13 +171,26 @@ public static class SubmitBlockChecks
                 : await StaleMonthsAsync(access, profile, documents, months, documentId, ct, year, names).ConfigureAwait(false);
         }
 
+        // F335: the rules and comparisons of the sheet read results of another month or sheet. The whole document is asked once: when nothing in it is out
+        // of date, that is the answer for this sheet too.
+        var elsewhere = oldNumbers.IsOfCopy
+            ? []
+            : await Validation.ResultsReadElsewhere
+                .FindAsync(versions, snapshot, templateVersionId, sheetTableIds, periodKey, oldNumbers.KeepsResultsByMonth, ct).ConfigureAwait(false);
+        if (elsewhere.Any(p => p.PeriodKey == periodKey)
+            && (await oldNumbers.WholeAsync([.. elsewhere.Select(p => p.PeriodKey)], ct).ConfigureAwait(false)).Values.All(m => !m.MayHaveSheetBehind))
+        {
+            return null;
+        }
+
         // At most two sources: from the second on only the whole document helps.
         var found = await FreshnessOfSheetAsync(
             methodologies, versions, scriptRuntime, snapshot, templateVersionId, sheetTableIds, boundMethodologyIds, documentId, periodKey,
             mostSources: 2, ct, year).ConfigureAwait(false);
         if (found is null)
         {
-            return null;
+            // Without a methodology of its own, or approved: nobody submits an approved sheet.
+            return boundMethodologyIds.Count == 0 ? await ElsewhereAsync().ConfigureAwait(false) : null;
         }
 
         var (freshness, behind, freshnessTables) = found;
@@ -194,7 +207,7 @@ public static class SubmitBlockChecks
         {
             return freshness.NeverCalculated
                 ? await NeverCalculatedAsync(access, profile, documentId, periodKey, ct, year, names).ConfigureAwait(false)
-                : null;
+                : await ElsewhereAsync().ConfigureAwait(false);
         }
 
         // ⛔ S6 (ФВ-6.6): `inputsChangedAt` — час правки, яка могла лежати в прихованій таблиці замикання. Читач, що не бачить
@@ -216,6 +229,62 @@ public static class SubmitBlockChecks
                 ["calculatedAt"] = freshness.CalculatedAt,
                 ["inputsChangedAt"] = seesAllInputs ? freshness.InputsChangedAt : null,
             });
+
+        async Task<BusinessRuleException?> ElsewhereAsync()
+        {
+            var behind = await ResultsBehindElsewhere
+                .FindAsync(methodologies, versions, scriptRuntime, snapshot, templateVersionId, elsewhere, oldNumbers, documentId, periodKey, ct)
+                .ConfigureAwait(false);
+            if (behind.Any(b => b.OnlyWarns))
+            {
+                behind = await WithoutHelplessWarningsAsync(access, profile, behind, documentId, periodKey, year, ct).ConfigureAwait(false);
+            }
+
+            if (behind.Count == 0)
+            {
+                return null;
+            }
+
+            // The recalculation of one sheet is enough if it reads nothing out of date itself.
+            return behind.All(b => b.PeriodKey == periodKey)
+                ? await StaleSourcesAsync(
+                    access, profile, behind is [{ ReadsOld: false } one] ? one.Sheet : null, documentId, new(periodKey), ct, year, names).ConfigureAwait(false)
+                : await StaleMonthsAsync(
+                    access, profile, documents, [.. behind.Select(b => b.PeriodKey).Distinct().Order()], documentId, ct, year, names).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// A person may submit against a warning, so an old number behind one holds nobody who can't see that sheet or start its recalculation: what the
+    /// check says of it is shown and confirmed as before, or hidden with the sheet. A check of the kind "error" waits for the new number.
+    /// </summary>
+    private static async Task<IReadOnlyList<ResultsBehindElsewhere.Behind>> WithoutHelplessWarningsAsync(
+        IAccessDecisionService access,
+        AccessProfile profile,
+        IReadOnlyList<ResultsBehindElsewhere.Behind> behind,
+        long documentId,
+        int periodKey,
+        Documents.Issues.SheetsOfYear? year,
+        CancellationToken ct)
+    {
+        var readable = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        var oneSheetIsEnough = behind is [{ ReadsOld: false } one] && one.PeriodKey == periodKey;
+        var kept = new List<ResultsBehindElsewhere.Behind>();
+        foreach (var old in behind)
+        {
+            var month = new PeriodKey(old.PeriodKey);
+            if (!old.OnlyWarns
+                || (readable.InPeriod(month).CanReadSheet(old.Sheet.Id)
+                    && (oneSheetIsEnough
+                        ? await Documents.RecalculateDocumentHandler.MayRecalculateSheetAsync(access, profile, documentId, ct, year).ConfigureAwait(false)
+                        : await Documents.RecalculateDocumentHandler
+                            .MayRecalculateWholeAsync(access, profile, documentId, month, ct, year).ConfigureAwait(false))))
+            {
+                kept.Add(old);
+            }
+        }
+
+        return kept;
     }
 
     /// <summary>Whether the numbers of a sheet hold its inputs.</summary>
@@ -484,7 +553,7 @@ public static class SubmitBlockChecks
     }
 
     /// <summary>Adds the tables the formulas of a set of tables read, step by step; the graph is read once for all sets.</summary>
-    private sealed class FormulaScope(ITemplateVersionStore versions, TemplateVersionSnapshot snapshot, int templateVersionId)
+    internal sealed class FormulaScope(ITemplateVersionStore versions, TemplateVersionSnapshot snapshot, int templateVersionId)
     {
         private readonly Dictionary<int, int> tableByFormula = snapshot.Sheets
             .SelectMany(s => s.Tables)

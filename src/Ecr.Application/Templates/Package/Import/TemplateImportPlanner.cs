@@ -1232,7 +1232,10 @@ public static class TemplateImportPlanner
     private static void CheckExpressions(
         TemplatePackageVersionDto version, TemplatePackageGraph graph, IFormulaEngine formulaEngine, List<TemplateImportIssueDto> blockers)
     {
-        var scope = new ExpressionScope(formulaEngine, PublishChecks.Snapshot(graph.Version), TypeContext: null, UnitContext: null);
+        var scope = new ExpressionScope(formulaEngine, PublishChecks.Snapshot(graph.Version), TypeContext: null, UnitContext: null)
+        {
+            OwnFormulas = OwnFormulas(version, graph),
+        };
         var ruleScope = scope with { IsRule = true };
         foreach (var sheet in version.Sheets)
         {
@@ -1259,6 +1262,31 @@ public static class TemplateImportPlanner
                 }
             }
         }
+    }
+
+    /// <summary>The formulas of rows and cells in the package; a column the package does not have is a finding of its own.</summary>
+    private static HashSet<(int TableDefId, string RowKey, int? ColumnDefId)> OwnFormulas(
+        TemplatePackageVersionDto version, TemplatePackageGraph graph)
+    {
+        var own = new HashSet<(int TableDefId, string RowKey, int? ColumnDefId)>();
+        foreach (var (sheet, table) in version.Sheets.SelectMany(s => s.Tables.Select(t => (s.Code, t))))
+        {
+            if (!graph.Tables.TryGetValue((sheet, table.Code), out var tableDef))
+            {
+                continue;
+            }
+
+            foreach (var formula in table.Formulas.Where(f => f.Scope != FormulaScope.Column))
+            {
+                var column = formula.Column is { } code ? graph.Columns.GetValueOrDefault((sheet, table.Code, code)) : null;
+                if (formula.RowKey is { } row && (formula.Column is null || column is not null))
+                {
+                    own.Add((tableDef.Id, row, column?.Id));
+                }
+            }
+        }
+
+        return own;
     }
 
     private static void Check(

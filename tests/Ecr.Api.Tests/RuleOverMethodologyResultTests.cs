@@ -46,6 +46,44 @@ public sealed class RuleOverMethodologyResultTests(SqlServerFixture sql)
         Assert.Contains("RULE_F335", asked.Body, StringComparison.Ordinal);
         Assert.True(confirmed.Status == HttpStatusCode.NoContent, confirmed.Body);
     }
+
+    /// <summary>Two sheets that contradict each other: neither is submitted, and the refusal of each names the comparison and the other sheet.</summary>
+    [Fact]
+    public async Task A_comparison_with_another_sheet_stops_the_submission_of_both()
+    {
+        var seen = await new MethodologyScriptEndToEndTests(sql).ComparedSheetsAsync();
+
+        Assert.Equal(
+            ["over: first 422 names RULE_F335 and the other sheet", "over: second 422 names RULE_F335 and the other sheet", "under: first 204", "under: second 204"],
+            seen);
+    }
+
+    /// <summary>The other sheet holds an old number: its recalculation is asked for, not the difference it may remove.</summary>
+    [Fact]
+    public async Task An_old_number_of_the_other_sheet_is_not_a_difference()
+    {
+        var (status, body) = await new MethodologyScriptEndToEndTests(sql).ComparedWithOldNumberAsync();
+
+        Assert.True(status == HttpStatusCode.UnprocessableEntity, $"{(int)status} {body}");
+        Assert.Contains("err.ECR-SUB-4221.staleSource", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("RULE_F335", body, StringComparison.Ordinal);
+    }
+
+    /// <summary>An old or missing number is said once, by the text that tells what to do; the rule over it says nothing beside.</summary>
+    [Theory]
+    [InlineData(true, "err.ECR-SUB-4221.staleMethodologyResults")]
+    [InlineData(false, "err.ECR-SUB-4221.neverCalculated")]
+    public async Task An_old_or_missing_number_is_told_once(bool calculated, string key)
+    {
+        var (check, submitted) = await new MethodologyScriptEndToEndTests(sql).RuleOverOldNumberAsync(calculated);
+
+        Assert.True(submitted.Status == HttpStatusCode.UnprocessableEntity, $"{(int)submitted.Status} {submitted.Body}");
+        foreach (var body in new[] { check.Body, submitted.Body })
+        {
+            Assert.Contains(key, body, StringComparison.Ordinal);
+            Assert.DoesNotContain("RULE_F335", body, StringComparison.Ordinal);
+        }
+    }
 }
 
 /// <summary>F335: the stand of <see cref="RuleOverMethodologyResultTests"/>.</summary>
@@ -104,6 +142,62 @@ public sealed partial class MethodologyScriptEndToEndTests
         return (asked, await SubmitAsync(author, s).ConfigureAwait(true));
     }
 
+    /// <summary>The compared tables stay in two sheets.</summary>
+    internal async Task<List<string>> ComparedSheetsAsync()
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, b, u) = await UnseenStandAsync(app, calculate: true).ConfigureAwait(true);
+        await AddResultComparisonAsync(s, b, tolerance: 20, onOneSheet: false).ConfigureAwait(true);
+        using var restarted = AppWithoutAutomaticRecalculation();
+        using var author = await SignInAsync(restarted, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+        var seen = new List<string>();
+        await LookAsync("over").ConfigureAwait(true);
+        await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 5m).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        await LookAsync("under").ConfigureAwait(true);
+        return seen;
+
+        async Task LookAsync(string moment)
+        {
+            foreach (var (name, sheet) in new[] { ("first", s.Document.SheetDefId), ("second", b.Document.SheetDefId) })
+            {
+                var (status, body) = await SubmitAsync(author, s, sheet).ConfigureAwait(true);
+                var named = body.Contains(ResultRule, StringComparison.Ordinal) ? $" names {ResultRule}" : string.Empty;
+                var place = body.Contains("The other number is in table", StringComparison.Ordinal) ? " and the other sheet" : string.Empty;
+                seen.Add($"{moment}: {name} {(int)status}{named}{place}");
+            }
+        }
+    }
+
+    /// <summary>The first sheet is changed and not calculated; the second one, which is compared with it, is submitted.</summary>
+    internal async Task<(HttpStatusCode Status, string Body)> ComparedWithOldNumberAsync()
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, b, u) = await UnseenStandAsync(app, calculate: true).ConfigureAwait(true);
+        await AddResultComparisonAsync(s, b, tolerance: 20, onOneSheet: false).ConfigureAwait(true);
+        await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 5m).ConfigureAwait(true);
+        await NothingQueuedAsync(app, u, s).ConfigureAwait(true);
+        using var restarted = AppWithoutAutomaticRecalculation();
+        using var author = await SignInAsync(restarted, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+        return await WorkflowAsync(
+            author, s, "submit", new { sheetDefId = b.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
+    }
+
+    /// <summary>A rule over a result that is out of date, or that was never calculated.</summary>
+    internal async Task<((HttpStatusCode Status, string Body) Check, (HttpStatusCode Status, string Body) Submitted)> RuleOverOldNumberAsync(bool calculated)
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, _, u) = await UnseenStandAsync(app, calculated).ConfigureAwait(true);
+        await AddResultRuleAsync(s, ValidationSeverity.Error).ConfigureAwait(true);
+        await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 30m).ConfigureAwait(true);
+        await NothingQueuedAsync(app, u, s).ConfigureAwait(true);
+        using var restarted = AppWithoutAutomaticRecalculation();
+        using var author = await SignInAsync(restarted, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+        return (
+            await WorkflowAsync(author, s, "validate", new { periodKey = s.PeriodKey }).ConfigureAwait(true),
+            await SubmitAsync(author, s).ConfigureAwait(true));
+    }
+
     private static async Task AddResultRuleAsync(Stand s, ValidationSeverity severity)
     {
         await using var db = s.Builder.CreateContext();
@@ -112,22 +206,33 @@ public sealed partial class MethodologyScriptEndToEndTests
         await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
-    private static async Task AddResultComparisonAsync(Stand s, Stand other, int tolerance)
+    private static async Task AddResultComparisonAsync(Stand s, Stand other, int tolerance, bool onOneSheet = true)
     {
         var map = $$"""{"left":"{{s.Calculated[0].Code}}","right":"{{other.ValueColumn}}","tolerance":"{{tolerance}}","severity":"Block"}""";
+
+        // The code of a relation is unique in the whole database, which the tests of the class share.
         var relation = new TableRelationDef(
-            EcrCode.Create(ResultRule), s.Document.TableDefId, other.Document.TableDefId, TableRelationKind.Check, "{}");
+            EcrCode.Create($"{ResultRule}_{s.Document.TableDefId}"), s.Document.TableDefId, other.Document.TableDefId, TableRelationKind.Check, "{}");
         relation.Update(s.Document.TableDefId, other.Document.TableDefId, TableRelationKind.Check, "{}", map, 0, true);
         await using var db = s.Builder.CreateContext();
 
-        // The submission of a sheet compares the tables of that sheet. A published version keeps its tables where they are: a draft for the move.
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE cfg.TemplateVersion SET Status = {(int)TemplateVersionStatus.Draft} WHERE Id = {s.Document.TemplateVersionId};").ConfigureAwait(false);
-        await db.TableDefs.Where(t => t.Id == other.Document.TableDefId)
-            .ExecuteUpdateAsync(x => x.SetProperty(t => t.SheetDefId, s.Document.SheetDefId).SetProperty(t => t.Ordinal, 90)).ConfigureAwait(false);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE cfg.TemplateVersion SET Status = {(int)TemplateVersionStatus.Published} WHERE Id = {s.Document.TemplateVersionId};").ConfigureAwait(false);
+        // A published version keeps its tables where they are: a draft for the move.
+        if (onOneSheet)
+        {
+            await MoveAsync().ConfigureAwait(false);
+        }
+
         db.TableRelations.Add(relation);
         await db.SaveChangesAsync().ConfigureAwait(false);
+
+        async Task MoveAsync()
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE cfg.TemplateVersion SET Status = {(int)TemplateVersionStatus.Draft} WHERE Id = {s.Document.TemplateVersionId};").ConfigureAwait(false);
+            await db.TableDefs.Where(t => t.Id == other.Document.TableDefId)
+                .ExecuteUpdateAsync(x => x.SetProperty(t => t.SheetDefId, s.Document.SheetDefId).SetProperty(t => t.Ordinal, 90)).ConfigureAwait(false);
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE cfg.TemplateVersion SET Status = {(int)TemplateVersionStatus.Published} WHERE Id = {s.Document.TemplateVersionId};").ConfigureAwait(false);
+        }
     }
 }

@@ -109,6 +109,7 @@ public sealed class OldNumbersRead(
     private readonly Dictionary<(int TableDefId, int? ColumnDefId), Node[]> _formulasOfSource = [];
     private Dictionary<(int FormulaId, int Month), long>? _old;
     private CalculationFreshness? _here;
+    private readonly Dictionary<int, CalculationFreshness> _whole = [];
     private List<int> _months = [];
 
     /// <summary>Year layout: the states of its months, the months there are, and the number of the month each column of a table of the year is of.</summary>
@@ -371,6 +372,11 @@ public sealed class OldNumbersRead(
             : await Documents.Issues.SheetMonthState
                 .FreshnessManyAsync(methodologies, documentId, _months, tableDefIds: null, ct).ConfigureAwait(false);
         _here = freshness.GetValueOrDefault(periodKey);
+        foreach (var (month, state) in freshness)
+        {
+            _whole.TryAdd(month, state);
+        }
+
         var states = _known = _months.Where(m => freshness.GetValueOrDefault(m) is not null).ToDictionary(m => m, m => WithWholeApproval(freshness[m]));
         var suspects = states.Where(m => m.Value.FormulaRegistries.Count > 0 || m.Value.RegistriesBeforeSheetRun.Count > 0 || m.Value.LostFormulaTables.Count > 0
                                             || (m.Value.HeaderChangedAt is not null && _readHeader.Count > 0) || m.Value.RenamedSheetTables.Count > 0)
@@ -595,9 +601,52 @@ public sealed class OldNumbersRead(
     private bool HasSeen((int SheetDefId, int Month) sheet, DateTime at) => NewSince(sheet, at) is not null;
 
     /// <summary>The months other than this one that no recalculation may write; two questions, and only when something is old.</summary>
-    private async Task<HashSet<int>> FrozenAsync(CancellationToken ct)
+    private Task<HashSet<int>> FrozenAsync(CancellationToken ct) => FrozenAsync([.. _months.Where(m => m != periodKey)], ct);
+
+    /// <summary>A copy of a sheet asks.</summary>
+    internal bool IsOfCopy => readerCopy is not null;
+
+    /// <summary>The state of months, asked for the whole document: what the caller knows, and one command for the rest. Kept for the other sheets.</summary>
+    /// <param name="months">Months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<IReadOnlyDictionary<int, CalculationFreshness>> WholeAsync(IReadOnlyCollection<int> months, CancellationToken ct)
     {
-        var others = _months.Where(m => m != periodKey).ToList();
+        if (asked is not null)
+        {
+            _whole.TryAdd(periodKey, asked);
+        }
+
+        foreach (var month in months.Where(m => known?.ContainsKey(m) == true))
+        {
+            _whole.TryAdd(month, known![month]);
+        }
+
+        var unknown = months.Where(m => !_whole.ContainsKey(m)).Distinct().ToList();
+        if (unknown.Count == 1)
+        {
+            _whole[unknown[0]] = await Documents.Issues.SheetMonthState
+                .FreshnessAsync(methodologies, documentId, unknown[0], tableDefIds: null, ct).ConfigureAwait(false);
+        }
+        else if (unknown.Count > 1)
+        {
+            foreach (var (month, state) in await Documents.Issues.SheetMonthState
+                         .FreshnessManyAsync(methodologies, documentId, unknown, tableDefIds: null, ct).ConfigureAwait(false))
+            {
+                _whole[month] = state;
+            }
+        }
+
+        return months.Distinct().Where(_whole.ContainsKey).ToDictionary(m => m, m => WithWholeApproval(_whole[m]));
+    }
+
+    /// <summary>Whether a result named by a month column is kept in that month: a year layout, and not a copy, which keeps all of its numbers itself.</summary>
+    internal bool KeepsResultsByMonth => yearLayout && readerCopy is null;
+
+    /// <summary>Those of the months that no recalculation may write.</summary>
+    /// <param name="others">Months other than this one.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<HashSet<int>> FrozenAsync(IReadOnlyCollection<int> others, CancellationToken ct)
+    {
         if (periods is null || others.Count == 0)
         {
             return [];

@@ -2063,10 +2063,13 @@ public sealed record ExpressionScope(
     /// <summary>The expression is a rule of validation: it may read a methodology's results, a formula may not.</summary>
     public bool IsRule { get; init; }
 
+    /// <summary>Formulas of rows and cells that <see cref="Structure"/> does not hold: an import has them in the package.</summary>
+    public IReadOnlySet<(int TableDefId, string RowKey, int? ColumnDefId)>? OwnFormulas { get; init; }
+
     /// <summary>The check of reads of results; one for all expressions of the scope.</summary>
     /// <param name="structure">Structure of the version (<see cref="Structure"/>).</param>
     internal MethodologyResultReads ResultReads(TemplateVersionSnapshot structure)
-        => _resultReads ??= new MethodologyResultReads(structure);
+        => _resultReads ??= new MethodologyResultReads(structure, OwnFormulas);
 }
 
 /// <summary>Результат перевірки одного виразу.</summary>
