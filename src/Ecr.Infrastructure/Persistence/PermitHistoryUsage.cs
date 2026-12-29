@@ -280,15 +280,16 @@ internal static class PermitHistoryUsage
 
     private static readonly string PlacesSql = $$"""
         {{HistoryOfEntries}}
-        SELECT CAST(s.RegistryEntryId AS bigint) AS EntryId, s.DocumentId AS DocumentId, CAST(NULL AS int) AS PeriodKey, CAST(NULL AS int) AS ColumnDefId
+        SELECT CAST(s.RegistryEntryId AS bigint) AS EntryId, s.DocumentId AS DocumentId, CAST(NULL AS int) AS PeriodKey, CAST(NULL AS int) AS ColumnDefId,
+               CAST(1 AS bit) AS IsHistory
           FROM @segment AS s WHERE s.HeaderFieldDefId IS NOT NULL
          UNION
-        SELECT CAST(s.RegistryEntryId AS bigint), s.DocumentId, m.PeriodKey, s.ColumnDefId
+        SELECT CAST(s.RegistryEntryId AS bigint), s.DocumentId, m.PeriodKey, s.ColumnDefId, CAST(1 AS bit)
           FROM @segment AS s
          CROSS APPLY (SELECT p.PeriodKey {{MonthsOfSegment("@pair")}}) AS m
          WHERE s.HeaderFieldDefId IS NULL
          UNION
-        SELECT CAST(p.RegistryEntryId AS bigint), p.DocumentId, h.PeriodKey, p.ColumnDefId
+        SELECT CAST(p.RegistryEntryId AS bigint), p.DocumentId, h.PeriodKey, p.ColumnDefId, CAST(1 AS bit)
           FROM @part AS p
          CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
          WHERE {{PartIsLive("@pair")}}

@@ -297,6 +297,11 @@ public sealed partial class PermitUsageAfterMoveTests
         });
         yield return ("where used, a month before the move", 18, async db =>
             Assert.Equal(documents, (await new PermitStore(db).FindUsagesAsync(w.Before, projects, Months[2], 50, none)).Usage.DocumentCount));
+        yield return ("where used, a cut list with all its places", 26, async db =>
+        {
+            var page = await new PermitStore(db).FindUsagesAsync(w.Before, projects, null, 1, none, withPlaces: true);
+            Assert.Equal((1, documents), (page.Usage.Items.Count, DocumentsOf(page.AllPlaces!.Places, w.Before)));
+        });
         yield return ("documents of permits", 6, async db =>
             Assert.Equal(documents, (await new PermitStore(db).CountUsedInDocumentsAsync([w.Before, w.After, .. w.Unused], projects, none))[w.Before]));
         yield return ("documents of a type", 7, async db =>

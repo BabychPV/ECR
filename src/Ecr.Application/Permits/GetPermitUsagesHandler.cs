@@ -80,7 +80,8 @@ public sealed class GetPermitUsagesHandler(
             return new PermitUsageDto(permitId, 0, 0, false, []);
         }
 
-        var page = await permits.FindUsagesAsync(permitId, projects, periodKey, limit ?? DefaultLimit, ct).ConfigureAwait(false);
+        var page = await permits.FindUsagesAsync(
+            permitId, projects, periodKey, limit ?? DefaultLimit, ct, withPlaces: DocumentSheetVisibility.HasRestrictions(profile)).ConfigureAwait(false);
         return await WithoutHiddenCellsAsync(profile, page, ct).ConfigureAwait(false);
     }
 
@@ -97,6 +98,7 @@ public sealed class GetPermitUsagesHandler(
     /// видно цьому читачу (ті самі дані сторінки, без нових запитів).
     /// F327: the column is asked for by its id, as on the page of the document. By code only the version of today is known, and a month before
     /// a move that renamed the column has the old code: its places were left out.
+    /// F300: the numbers of documents are those of the places that stay, as in the list of permits; of a list that is cut, those of all its places.
     /// </summary>
     private async Task<PermitUsageDto> WithoutHiddenCellsAsync(
         Security.AccessProfile profile, PermitUsagePage page, CancellationToken ct)
@@ -140,9 +142,23 @@ public sealed class GetPermitUsagesHandler(
         }
 
         var removed = usage.Items.Count - kept.Count;
+        var (documents, withHistory) = (usage.DocumentCount, usage.HistoryDocumentCount);
+        if (page.AllPlaces is { } all)
+        {
+            (documents, withHistory) = await PermitDocumentCounts.OfPlacesAsync(access, profile, all, ct).ConfigureAwait(false);
+        }
+        else if (removed > 0)
+        {
+            documents = kept.Select(i => i.DocumentId).Distinct().Count();
+            withHistory = kept.Where(i => string.Equals(i.Kind, PermitUsageKinds.History, StringComparison.Ordinal))
+                .Select(i => i.DocumentId).Distinct().Count();
+        }
+
         // ⚠ Items = kept завжди: навіть без схованих записи історії рядка отримали LinkPeriodKey (B136).
         return usage with
         {
+            DocumentCount = documents,
+            HistoryDocumentCount = withHistory,
             LinkCount = Math.Max(0, usage.LinkCount - (removed - removedHistory)),
             HistoryLinkCount = Math.Max(0, usage.HistoryLinkCount - removedHistory),
             Items = kept,

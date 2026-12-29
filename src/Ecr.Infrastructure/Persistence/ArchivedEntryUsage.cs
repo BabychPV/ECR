@@ -21,8 +21,11 @@ internal static class ArchivedEntryUsage
     /// <summary>An entry and a document that uses it.</summary>
     internal sealed record EntryDocument(long EntryId, long DocumentId);
 
-    /// <summary>An entry and a document, month and column that use it; a header field has neither month nor column.</summary>
-    internal sealed record EntryPlace(long EntryId, long DocumentId, int? PeriodKey, int? ColumnDefId);
+    /// <summary>
+    /// An entry and a document, month and column that use it; a header field has neither month nor column. <c>IsHistory</c>: a record of the history or a
+    /// part of a month, not the value of a cell.
+    /// </summary>
+    internal sealed record EntryPlace(long EntryId, long DocumentId, int? PeriodKey, int? ColumnDefId, bool IsHistory);
 
     /// <summary>How many cells (<c>IsPart</c> false) or parts of a month of a document name the entry.</summary>
     internal sealed record DocumentPlaces(bool IsPart, long DocumentId, int Places);
@@ -90,11 +93,14 @@ internal static class ArchivedEntryUsage
         EcrDbContext db, IReadOnlyCollection<long> entryIds, string tables, CancellationToken ct)
         => OfEntriesAsync<EntryDocument>(db, entryIds, tables, string.Empty, string.Empty, string.Empty, ct);
 
-    /// <summary>The places in the archived months that use the entries, each document, month and column once.</summary>
+    /// <summary>The places in the archived months that use the entries, each document, month and column once for the values and once for the history.</summary>
     public static Task<List<EntryPlace>> PlacesOfEntriesAsync(
         EcrDbContext db, IReadOnlyCollection<long> entryIds, string tables, CancellationToken ct)
         => OfEntriesAsync<EntryPlace>(
-            db, entryIds, tables, ", i.PeriodKey AS PeriodKey, c.ColumnDefId AS ColumnDefId", ", h.PeriodKey, p.ColumnDefId", ", pe.PeriodKey, s.ColumnDefId", ct);
+            db, entryIds, tables,
+            ", i.PeriodKey AS PeriodKey, c.ColumnDefId AS ColumnDefId, CAST(0 AS bit) AS IsHistory",
+            ", h.PeriodKey, p.ColumnDefId, CAST(1 AS bit)",
+            ", pe.PeriodKey, s.ColumnDefId, CAST(1 AS bit)", ct);
 
     /// <summary>What uses the entries; the texts are the columns asked for beside the entry and the document, by the kind of the use.</summary>
     private static Task<List<T>> OfEntriesAsync<T>(

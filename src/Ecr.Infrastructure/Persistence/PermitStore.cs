@@ -50,7 +50,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
 
     /// <inheritdoc />
     public async Task<PermitUsagePage> FindUsagesAsync(
-        long permitId, IReadOnlyCollection<int>? projectIds, int? periodKey, int take, CancellationToken ct)
+        long permitId, IReadOnlyCollection<int>? projectIds, int? periodKey, int take, CancellationToken ct, bool withPlaces = false)
     {
         var projects = projectIds?.ToList();
 
@@ -372,13 +372,37 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             ? await ArchivedEntryUsage.MonthColumnsAsync(db, asked, tables, ct).ConfigureAwait(false)
             : [];
 
+        var isCut = headerCount + cellCount + historyLinkCount > items.Count;
+        PermitPlaces? allPlaces = null;
+        if (withPlaces && isCut)
+        {
+            // The header by the questions above, as they know which month it is in force in; the tables by the questions for many permits, by their month.
+            var ofHeader = (await headerQuery.Select(x => x.DocumentId).Distinct().ToListAsync(ct).ConfigureAwait(false))
+                .Select(document => new PermitPlace(permitId, document, null, null));
+            var ofHeaderHistory = (await segmentRows.Where(x => x.HeaderFieldDefId != null).Select(x => x.DocumentId).Distinct()
+                    .ToListAsync(ct).ConfigureAwait(false))
+                .Select(document => new PermitPlace(permitId, document, null, null, IsHistory: true));
+            var ofCells = (await CellUses([permitId], projects).Where(u => periodKey == null || u.Period == periodKey)
+                    .Select(u => new { u.Document, u.Period, u.Column }).Distinct().ToListAsync(ct).ConfigureAwait(false))
+                .Select(u => new PermitPlace(permitId, u.Document, u.Period, u.Column));
+            var ofRows = (await HistoryPlacesAsync([permitId], projects, tables, ct).ConfigureAwait(false))
+                .FindAll(u => u.PeriodKey != null && (periodKey == null || u.PeriodKey == periodKey));
+            allPlaces = await WithColumnsAsync(
+                [
+                    .. ofHeader, .. ofHeaderHistory, .. ofCells,
+                    .. ofRows.Select(u => new PermitPlace(permitId, u.DocumentId, u.PeriodKey, u.ColumnDefId, u.IsHistory)),
+                ],
+                ofRows, tables, ct).ConfigureAwait(false);
+        }
+
         return new PermitUsagePage(
             new PermitUsageDto(
-                permitId, documentCount, headerCount + cellCount, headerCount + cellCount + historyLinkCount > items.Count, items,
+                permitId, documentCount, headerCount + cellCount, isCut, items,
                 historyDocumentCount, historyLinkCount),
             [.. page.Select(p => p.Periods)],
             [.. page.Select(p => p.Column)],
-            [.. monthColumns.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.ColumnDefId).ThenBy(m => m.HeldColumnId)]);
+            [.. monthColumns.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.ColumnDefId).ThenBy(m => m.HeldColumnId)],
+            allPlaces);
     }
 
     /// <inheritdoc />
@@ -594,6 +618,16 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         List<PermitPlace> values, IReadOnlyCollection<long> permits, Func<long, long> owner, List<int>? projects, CancellationToken ct)
     {
         var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, permits, ct).ConfigureAwait(false);
+        var history = await HistoryPlacesAsync(permits, projects, tables, ct).ConfigureAwait(false);
+        return await WithColumnsAsync(
+            [.. values.Union(history.Select(u => new PermitPlace(owner(u.EntryId), u.DocumentId, u.PeriodKey, u.ColumnDefId)))], history, tables, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The places of the history and of the archive in the visible documents.</summary>
+    private async Task<List<ArchivedEntryUsage.EntryPlace>> HistoryPlacesAsync(
+        IReadOnlyCollection<long> permits, List<int>? projects, string tables, CancellationToken ct)
+    {
         var history = (await PermitHistoryUsage.PlacesAsync(db, permits, tables, ct).ConfigureAwait(false))
             .Union(await ArchivedEntryUsage.PlacesOfEntriesAsync(db, permits, tables, ct).ConfigureAwait(false))
             .ToList();
@@ -603,8 +637,17 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             history.RemoveAll(u => !visible.Contains(u.DocumentId));
         }
 
-        List<PermitPlace> places =
-            [.. values.Union(history.Select(u => new PermitPlace(owner(u.EntryId), u.DocumentId, u.PeriodKey, u.ColumnDefId)))];
+        return history;
+    }
+
+    /// <summary>The places with what is needed to ask who sees them.</summary>
+    /// <param name="places">All places.</param>
+    /// <param name="history">Those of the history and of the archive.</param>
+    /// <param name="tables">The pairs of <see cref="PermitHistoryUsage.TablesOfEntriesAsync"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<PermitPlaces> WithColumnsAsync(
+        List<PermitPlace> places, List<ArchivedEntryUsage.EntryPlace> history, string tables, CancellationToken ct)
+    {
         var columnIds = places.Select(p => p.ColumnDefId).OfType<int>().Distinct().ToList();
         var columns = await (
                 from column in db.ColumnDefs.AsNoTracking()

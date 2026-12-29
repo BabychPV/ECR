@@ -116,14 +116,31 @@ public sealed partial class PermitUsageAfterMoveTests
             foreach (var month in new[] { ArchivedJune, LiveJuly })
             {
                 var page = await store.FindUsagesAsync(permit, projects, month, 10, CancellationToken.None);
+                Assert.Null(page.AllPlaces);
+                await AssertPlacesOfCutListAsync(store, permit, projects, month);
                 answers.Add($"{permit} {month} {JsonSerializer.Serialize(page)}");
             }
 
+            await AssertPlacesOfCutListAsync(store, permit, projects, null);
             var documents = await registries.FindEntryDocumentsAsync(permit, projects, 10, CancellationToken.None);
             answers.Add($"{permit} documents {counts.GetValueOrDefault(permit)}, of the entry {documents.Total}");
         }
 
         return answers;
+    }
+
+    /// <summary>The places that come with a cut list are in as many documents as the list says, live and archived.</summary>
+    private static async Task AssertPlacesOfCutListAsync(PermitStore store, long permit, int[] projects, int? month)
+    {
+        var cut = await store.FindUsagesAsync(permit, projects, month, 1, CancellationToken.None, withPlaces: true);
+        Assert.Equal(cut.Usage.Truncated, cut.AllPlaces is not null);
+        if (cut.AllPlaces is { } all)
+        {
+            Assert.All(all.Places, p => Assert.True(p.PeriodKey is null || month is null || p.PeriodKey == month));
+            Assert.Equal(
+                (cut.Usage.DocumentCount, cut.Usage.HistoryDocumentCount),
+                (all.Places.Select(p => p.DocumentId).Distinct().Count(), all.Places.Where(p => p.IsHistory).Select(p => p.DocumentId).Distinct().Count()));
+        }
     }
 
     private static CellPermitPart JunePart(MovedDocument world, int tableId, int columnId, long permitId)

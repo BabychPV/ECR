@@ -51,13 +51,16 @@ public interface IPermitStore
     /// <param name="periodKey">Лише цей період: комірки періоду й шапки документів, що мають у ньому таблиці; <c>null</c> - усі.</param>
     /// <param name="take">Скільки місць повернути в переліку (рахуються всі).</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="withPlaces">
+    /// The reader may not see all of a document: when the list is cut, <see cref="PermitUsagePage.AllPlaces"/> comes with it, for the numbers of documents.
+    /// </param>
     /// <returns>
     /// Відповідь і, для кожного рядка переліку (той самий порядок), періоди даних, за якими обробник перевіряє межі читання
     /// (B128c, S-4): для комірки й частини місяця — їхній період; для сегмента історії рядка — періоди, де рядок живий І сегмент
     /// чинний (з фільтром — лише період фільтра); для шапки й сегмента поля шапки — <c>null</c>.
     /// </returns>
     public Task<PermitUsagePage> FindUsagesAsync(
-        long permitId, IReadOnlyCollection<int>? projectIds, int? periodKey, int take, CancellationToken ct);
+        long permitId, IReadOnlyCollection<int>? projectIds, int? periodKey, int take, CancellationToken ct, bool withPlaces = false);
 
     /// <summary>У скількох різних документах кожен із дозволів обраний значенням (шапка або комірка); одним запитом.</summary>
     /// <param name="permitIds">Дозволи.</param>
@@ -113,7 +116,8 @@ public sealed record PermitPlaces(
 /// <param name="DocumentId">Document.</param>
 /// <param name="PeriodKey">Month of the cell or of the record of the history; <c>null</c> - a header field.</param>
 /// <param name="ColumnDefId">Column; <c>null</c> - a header field.</param>
-public sealed record PermitPlace(long OwnerId, long DocumentId, int? PeriodKey, int? ColumnDefId);
+/// <param name="IsHistory">A record of the history; told apart only in <see cref="PermitUsagePage.AllPlaces"/>.</param>
+public sealed record PermitPlace(long OwnerId, long DocumentId, int? PeriodKey, int? ColumnDefId, bool IsHistory = false);
 
 /// <summary>The codes of a column of a place.</summary>
 /// <param name="TableCode">Code of its table.</param>
@@ -136,9 +140,10 @@ public sealed record PermitRowStat(int Count, decimal? Total);
 /// For the records of the history of rows: the document, a month of <c>ItemPeriods</c> and the column of the record to the same column in the version
 /// that month is on. A month without a line has the column of the record.
 /// </param>
+/// <param name="AllPlaces">The places of the whole list, asked for by <c>withPlaces</c>; <c>null</c> - not asked for, or the list is not cut.</param>
 public sealed record PermitUsagePage(
     Permits.Dto.PermitUsageDto Usage, IReadOnlyList<IReadOnlyList<int>?> ItemPeriods, IReadOnlyList<int?> ItemColumns,
-    IReadOnlyList<PermitMonthColumn> MonthColumns);
+    IReadOnlyList<PermitMonthColumn> MonthColumns, PermitPlaces? AllPlaces = null);
 
 /// <summary>The column <c>HeldColumnId</c> that holds the column of a record of the history in the version a month of the document is on.</summary>
 /// <param name="DocumentId">Document.</param>
