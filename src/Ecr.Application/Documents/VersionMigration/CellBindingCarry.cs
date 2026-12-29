@@ -48,7 +48,7 @@ public sealed class CellBindingCarry(
 
     /// <summary>
     /// Holds the tables of the new version that get bindings, until the end of the transaction of the move: a person who connects a cell there at the same
-    /// time is waited for, and that source stays as it is. Two moves are already kept apart by the lock of the last step of a move.
+    /// time is waited for, and that source stays as it is. The same goes for another move that brings bindings to the same table.
     /// </summary>
     /// <remarks>
     /// ⛔ Before the move writes to the mappings of the collection: a person who connects a cell or adds a mapping takes the lock first and writes to the
