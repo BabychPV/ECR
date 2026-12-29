@@ -75,7 +75,7 @@ public sealed partial class YearResultInApprovedMonthTests
         using var admin = await SignInAsync(app, name);
         using var cloned = await admin.PostAsJsonAsync(
             new Uri($"/api/v1/template-versions/{w.Doc.TemplateVersionId.ToString(CultureInfo.InvariantCulture)}/clone", UriKind.Relative),
-            new { newVersion = "2.0.0" });
+            new { newVersion = "2.0.0.0" });
         await AssertOkAsync(app, "clone", cloned);
         await using var after = w.Builder.CreateContext();
         var next = await after.TemplateVersions.SingleAsync(v => v.TemplateId == w.Doc.TemplateId && v.Id != w.Doc.TemplateVersionId);
