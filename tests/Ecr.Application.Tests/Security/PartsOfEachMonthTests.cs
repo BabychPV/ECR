@@ -247,6 +247,35 @@ public sealed class PartsOfEachMonthTests
         Assert.False(scope.InPeriod(Before).CanReadSheetCode("ADDED"));
     }
 
+    /// <summary>A denial of a role that is held in this project alone, in all months, closes a part as any other does. One of another project closes nothing here.</summary>
+    [Theory]
+    [InlineData(ResourceKind.Sheet)]
+    [InlineData(ResourceKind.Table)]
+    [InlineData(ResourceKind.Column)]
+    public void A_denial_within_the_project_closes_something(ResourceKind kind)
+    {
+        DocumentReadScope Within(int project)
+        {
+            var grants = new Dictionary<string, GrantLevel> { [$"{ResourceKind.Project}:{AccessBuilder.ProjectId}"] = GrantLevel.Read };
+            var denies = new HashSet<string> { $"{kind}:{IdOf(_older, kind)}" };
+            var reader = new AccessBuilder
+            {
+                ScopedAccess = new Dictionary<int, ScopedProjectAccess> { [project] = new(grants, denies, new HashSet<int>(), new HashSet<string>()) },
+            };
+            return DocumentReadScope.For(
+                reader.Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Build(), AccessBuilder.ProjectId, _all);
+        }
+
+        var here = Within(AccessBuilder.ProjectId);
+        Assert.True(here.DependsOnPeriod);
+        Assert.Equal((false, true), Answers(here, kind, IdOf(_newer, kind)));
+        Assert.Equal((false, true), Answers(here, ResourceKind.Column, _added.Column.Id));
+
+        var elsewhere = Within(AccessBuilder.ProjectId + 1);
+        Assert.False(elsewhere.DependsOnPeriod);
+        Assert.Equal((true, true), Answers(elsewhere, ResourceKind.Column, _added.Column.Id));
+    }
+
     /// <summary>A set that counts how often it is asked.</summary>
     private sealed class Counted(IReadOnlySet<string> inner) : IReadOnlySet<string>
     {

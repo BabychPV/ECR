@@ -44,6 +44,7 @@ public sealed class AdminBypassRuleTests
         ["Ecr.Application.Documents.GetDocumentHandler::HandleAsync"] = "Показ: ознака адміністратора на картці документа (AC-38), слід — дія.",
         ["Ecr.Application.Workflow.MonthDecisionRights::ApplyAsync"] = "Показ: чи можна повернути закритий місяць (слід — дія).",
         ["Ecr.Application.Workflow.GetSubmissionTargetHandler::ForSheetAsync"] = "Показ: закриті періоди в переліку подання (слід — дія; ✎ perf-live-doc96: спільне тіло одиночного й пакетного запиту).",
+        ["Ecr.Application.Security.DocumentReadScope::get_ClosesSomething"] = "Nothing is closed to the administrator (LevelFor gives Manage), so the answer is the same without it; asked part by part it would leave traces of denials that nobody met.",
         ["Ecr.Application.Documents.DocumentSheetVisibility::HasRoleRestrictions"] = "Показ: адміністратора всього гранти нижче проєкту не обмежують (b25a L5, «Роль адміністратора може буквально все»).",
         ["Ecr.Infrastructure.Security.AccessDecisionService::AdministratorAsync"] = "Профіль запиту.",
         ["Ecr.Application.Integration.GetJobStatusHandler::SeesAllOfAsync"] = "Display: the whole reason of a job is for a reader who sees every sheet of the documents of its project; the administrator does.",

@@ -1163,5 +1163,9 @@ public sealed class DocumentReadScope
     /// рядок: рядок належить таблиці, а його ключ — її метадані.
     /// </remarks>
     public bool CanReadTableOf(int columnDefId)
-        => _tableOfColumn.TryGetValue(columnDefId, out var tableDefId) && CanReadTable(tableDefId);
+        => TableOf(columnDefId) is { } tableDefId && CanReadTable(tableDefId);
+
+    /// <summary>The table of a column of any version these limits are over; <c>null</c> - none of them has it.</summary>
+    /// <param name="columnDefId">Column.</param>
+    public int? TableOf(int columnDefId) => _tableOfColumn.TryGetValue(columnDefId, out var tableDefId) ? tableDefId : null;
 }

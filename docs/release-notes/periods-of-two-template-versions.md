@@ -7,5 +7,5 @@
 - **Що лишилося.** Введені числа, результати й погодження не змінюються. Де всі періоди проєкту на одній версії або роль відкриває весь проєкт, усе виглядає, як раніше.
 - **Що зробити.** Якщо роль налаштовано на окремі аркуші, таблиці чи колонки, перегляньте її для обох версій шаблону: у кожної версії свої частини.
 - **Для адміністратора бази.** Міграція `CR01ColumnRenameProjectIndex` будує два малі індекси: `IX_ColumnRenameProject_Project` на `cfg.ColumnRenameProject` та
-  `IX_ColumnRename_LegacyGlobal` на `cfg.ColumnRename`. Дані не змінюються, нових прав не потрібно. Другий індекс має умову, тому власні скрипти, які пишуть у
-  `cfg.ColumnRename`, виконуйте з `QUOTED_IDENTIFIER ON` (`sqlcmd -I`).
+  `IX_ColumnRename_LegacyGlobal` на `cfg.ColumnRename`, і додає `EditedAt` до індексу чатів `IX_TableDiscussionMessage_Chat` на `doc.TableDiscussionMessage`.
+  Дані не змінюються, нових прав не потрібно. Другий індекс має умову, тому власні скрипти, які пишуть у `cfg.ColumnRename`, виконуйте з `QUOTED_IDENTIFIER ON` (`sqlcmd -I`).

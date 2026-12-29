@@ -239,7 +239,7 @@ public sealed class HistoryOfFormerVersionTests
 
     /// <summary>
     /// A column of a former version may be the one asked for, and nothing proves it: the answer says that something may be missing. It says so only to who might see
-    /// that column.
+    /// that column. The journal of the whole document lists the changes under that column itself, so nothing is missing there.
     /// </summary>
     [Theory]
     [InlineData("none", true)]
@@ -256,10 +256,14 @@ public sealed class HistoryOfFormerVersionTests
         var handler = new GetCellChangesHandler(_audit, access, user, metadata: metadata, columns: _paths);
         var ofDocument = new CellChangeFilter(At.AddDays(-20), At, DocumentId);
 
-        foreach (var filter in new[] { ofDocument, ofDocument with { RowKey = "R1", ColumnDefId = _column.Id } })
-        {
-            Assert.Equal(told, (await handler.PageAsync(filter, new CursorRequest(), CancellationToken.None)).MayMissEntries);
-        }
+        async Task<bool> MayMissAsync(CellChangeFilter filter) => (await handler.PageAsync(filter, new CursorRequest(), CancellationToken.None)).MayMissEntries;
+
+        Assert.Equal(told, await MayMissAsync(ofDocument with { RowKey = "R1", ColumnDefId = _column.Id }));
+        Assert.Equal(told, await MayMissAsync(ofDocument with { ColumnDefId = _column.Id }));
+
+        _asked.Clear();
+        Assert.False(await MayMissAsync(ofDocument));
+        Assert.All(_asked, f => Assert.Equal(told, f.VisibleColumnIds!.Contains(inDoubt)));
     }
 
     private static readonly string[] Names = ["now", "former", "gone"];

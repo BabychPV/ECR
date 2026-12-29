@@ -5663,7 +5663,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsDescending(false, false, false, true)
                         .HasDatabaseName("IX_TableDiscussionMessage_Chat");
 
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId", "TableDefCode", "SheetCopyKey", "Id"), new[] { "PeriodKey", "AuthorUserId", "CreatedAt", "DeletedAt" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId", "TableDefCode", "SheetCopyKey", "Id"), new[] { "PeriodKey", "AuthorUserId", "CreatedAt", "DeletedAt", "EditedAt" });
 
                     b.HasIndex("DocumentId", "TableDefCode", "SheetCopyKey", "AuthorUserId", "ClientMessageId")
                         .IsUnique()

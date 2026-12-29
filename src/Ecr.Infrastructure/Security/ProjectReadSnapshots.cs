@@ -23,7 +23,7 @@ internal static class ProjectReadSnapshots
     private sealed record Merged(TemplateVersionSnapshot[] Others, TemplateVersionSnapshot Snapshot);
 
     /// <summary>
-    /// The joined snapshots of one current version. Each project has one at most, and projects with the same months and no renames share it: a move or a new
+    /// The joined snapshots of one current version. A project has one at most for this current version, and projects with the same months and no renames share it: a move or a new
     /// timeline replaces what the project had, and what no project has any more is let go.
     /// </summary>
     private sealed class OfVersion

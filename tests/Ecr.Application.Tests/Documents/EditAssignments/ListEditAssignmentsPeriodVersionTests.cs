@@ -186,7 +186,7 @@ public sealed class ListEditAssignmentsPeriodVersionTests
                 handoffId: Guid.NewGuid(),
                 createdByUserId: Caller,
                 utcNow: Now,
-                level: GrantLevel.Read);
+                level: month is null ? GrantLevel.Read : GrantLevel.Write); // Only a task to write has a month.
             assignment.AddRecipient(77, Caller, Now);
             return assignment;
         }
