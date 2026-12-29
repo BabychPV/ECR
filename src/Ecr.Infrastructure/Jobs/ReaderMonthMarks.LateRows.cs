@@ -77,14 +77,14 @@ public sealed partial class ReaderMonthMarks
             return;
         }
 
-        // One change whose rows are not known: then any added row may be the one.
+        // One change whose rows are not known: then any added or deleted row may be the one.
         var written = changes.SelectMany(c => c.Rows).ToHashSet();
         var known = changes.All(c => c.Rows.Count > 0) && written.All(r => r.RowId != UnknownRow);
-        var added = await AddedRows.ReadAsync(db, readers, [.. changes.Select(c => c.Names)], documentId, year, known ? written : null, ct).ConfigureAwait(false);
+        var since = await AddedOrDeletedRows.ReadAsync(db, readers, [.. changes.Select(c => c.Names)], documentId, year, known ? written : null, ct).ConfigureAwait(false);
         var groups = new Dictionary<HashSet<int>, (HashSet<int> Months, List<ColumnChange> Changes)>(HashSet<int>.CreateSetComparer());
         foreach (var month in Enumerable.Range(1, 12).Where(m => !except.Contains((year * 100) + m)))
         {
-            var read = changes.Select(c => (Change: c, Readers: readers.OfTablesIn(c.Names, month, added))).Where(c => c.Readers.Count > 0).ToList();
+            var read = changes.Select(c => (Change: c, Readers: readers.OfTablesIn(c.Names, month, since))).Where(c => c.Readers.Count > 0).ToList();
             if (read.Count == 0)
             {
                 continue;

@@ -171,19 +171,25 @@ public sealed partial class ReaderMonthMarksTests
     }
 
     /// <summary>
-    /// The library a script imports reads the table. Mutation: <c>OfTablesIn</c> that asks the version alone - the first case is red.
+    /// The library a script imports reads the table, or a library of that library does. Mutation: <c>OfTablesIn</c> that asks the version alone - the cases
+    /// with months are red.
     /// </summary>
-    /// <param name="body">What the function of the library gives.</param>
+    /// <param name="value">The value of the library.</param>
+    /// <param name="through">Another library stands between it and the script.</param>
     /// <param name="expected">The later months that are out of date.</param>
     [Theory]
     [Trait("Finding", "table-month-reads")]
-    [InlineData("Sum(T.QTY[1])", new[] { Feb, Mar })]
-    [InlineData("Sum(T.QTY[period.Month])", new int[0])]
-    [InlineData("Count(T)", new int[0])]
-    public async Task A_library_that_reads_the_table_counts_as_the_script(string body, int[] expected)
+    [InlineData("Sum(T.QTY[1])", false, new[] { Feb, Mar })]
+    [InlineData("Sum(T.QTY[1])", true, new[] { Feb, Mar })]
+    [InlineData("Sum(T.QTY[period.Month - 1])", true, new[] { Feb })]
+    [InlineData("Sum(T.QTY[period.Month])", false, new int[0])]
+    [InlineData("Sum(T.QTY[period.Month])", true, new int[0])]
+    [InlineData("Count(T)", false, new int[0])]
+    [InlineData("Count(T)", true, new int[0])]
+    public async Task A_library_that_reads_the_table_counts_as_the_script(string value, bool through, int[] expected)
     {
         var s = await ArrangeAsync(reads: Reads.OtherColumn);
-        await ReadTableByLibraryAsync(s, body);
+        await ReadTableByLibraryAsync(s, value, through);
 
         Assert.Equal(SameMonths(expected), await JanuaryChangesAsync(s, s.Doc.RowIds[0]));
     }
@@ -250,24 +256,208 @@ public sealed partial class ReaderMonthMarksTests
         Assert.Equal(named ? (Jan, 1) : ((int?)null, (int?)null), Assert.Single(changed.Select(c => (c.PeriodKey, c.ByUserId))));
     }
 
+    /// <summary>
+    /// A row is deleted: whoever counted the rows counts one less. Of an edited row the script says which columns it takes, of a deleted one it lost all.
+    /// Mutation: only added rows are looked for - the first two cases are red; a row that is not found taken for one the month had - the third is.
+    /// </summary>
+    /// <param name="expression">The script; the deleted row had a value of January.</param>
+    /// <param name="forGood">The row is not in the table any more, as after the events of a source are read again; otherwise it is only marked.</param>
+    /// <param name="expected">The later months that are out of date.</param>
+    [Theory]
+    [Trait("Finding", "table-month-reads")]
+    [InlineData("Count(T)", false, new[] { Feb, Mar })]
+    [InlineData("Sum(T.QTY[period.Month] / T.QTY[period.Month])", false, new[] { Feb, Mar })]
+    [InlineData("Count(T)", true, new[] { Feb, Mar })]
+    [InlineData("Sum(T.QTY[period.Month - 1])", false, new[] { Feb })]
+    [InlineData("Sum(T.QTY[period.Month])", false, new int[0])]
+    public async Task A_deleted_row_counts_for_every_month_that_counts_rows(string expression, bool forGood, int[] expected)
+    {
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await ReadTableByNameAsync(s, expression);
+        var row = s.Doc.RowIds[0];
+        await DeleteRowAsync(s, row, EditAt, forGood);
+
+        Assert.Equal(SameMonths(expected), await JanuaryChangesAsync(s, row));
+    }
+
+    /// <summary>A month calculated after the row was deleted has not counted it. February is calculated before it, March after it.</summary>
+    [Fact]
+    [Trait("Finding", "table-month-reads")]
+    public async Task A_row_deleted_before_the_month_was_calculated_changes_nothing()
+    {
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await ReadTableByNameAsync(s, "Count(T)");
+        await DeleteRowAsync(s, s.Doc.RowIds[0], RunAt.AddHours(1), forGood: false);
+        await CalculateAsync(s, Mar, RunAt.AddHours(2));
+
+        Assert.Equal(SameMonths([Feb]), await JanuaryChangesAsync(s, s.Doc.RowIds[0]));
+    }
+
+    /// <summary>
+    /// The results of March were carried over: its run started after the row was added, but its numbers are as of a moment before. Mutation: the start of the
+    /// run asked, not the moment of its inputs - red.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "table-month-reads")]
+    public async Task A_row_added_after_the_inputs_of_a_carried_over_result_is_new()
+    {
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await ReadTableByNameAsync(s, "Count(T)");
+        var row = await AddRowAsync(s, "ADDED", RunAt.AddHours(1));
+        await CalculateAsync(s, Feb, RunAt.AddHours(2));
+        await CalculateAsync(s, Mar, RunAt.AddHours(2));
+        await using (var db = s.Builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE calc.CalculationRun SET InputsAsOfUtc = {RunAt} WHERE DocumentId = {s.Doc.DocumentId} AND PeriodKey = {Mar} AND Status = N'Current'");
+        }
+
+        Assert.Equal(SameMonths([Mar]), await JanuaryChangesAsync(s, row));
+    }
+
+    /// <summary>
+    /// The writer does not say which rows it wrote, or says one that is not there: any row added since may be the one. If none was added, nothing is new.
+    /// Mutation: a row that is not found taken for one the month had - the case with it is red; "not known" that marks always - the cases without a new row.
+    /// </summary>
+    /// <param name="said">The writer says a row, but the table does not have it.</param>
+    /// <param name="added">A row was added after the months were calculated.</param>
+    [Theory]
+    [Trait("Finding", "table-month-reads")]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task A_change_of_rows_that_are_not_known_counts_if_any_row_is_new(bool said, bool added)
+    {
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await ReadTableByNameAsync(s, "Count(T)");
+        if (added)
+        {
+            await AddRowAsync(s, "ADDED", EditAt);
+        }
+
+        Assert.Equal(SameMonths(added ? LaterMonths : []), await JanuaryChangesAsync(s, said ? long.MaxValue : null));
+    }
+
+    /// <summary>
+    /// The row was added under a version of the template that called the table by another name; the document moved on, and the script names the table as it is
+    /// called now. Mutation: the table of the journal compared by its own code alone - red.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "table-month-reads")]
+    public async Task A_row_added_before_the_table_was_renamed_is_new_too()
+    {
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await using (var db = s.Builder.CreateContext())
+        {
+            var renamed = $"NEW{Guid.NewGuid():N}"[..20].ToUpperInvariant();
+            var (table, columns) = await MoveAsync(s, Jan, Feb, Mar);
+            await db.TableDefs.Where(t => t.Id == table).ExecuteUpdateAsync(x => x.SetProperty(t => t.Code, renamed));
+            var row = await AddRowAsync(s, "ADDED", EditAt); // The journal names the table of the version that was left.
+            s = s with { Doc = s.Doc with { TableDefId = table }, MonthColumn = columns[s.MonthColumn] };
+            await ReadTableByNameAsync(s with { Doc = s.Doc with { ColumnDefIds = [.. s.Doc.ColumnDefIds.Select(c => columns[c])] }, Common = columns[s.Common] }, "Count(T)");
+
+            Assert.Equal(SameMonths(LaterMonths), await JanuaryChangesAsync(s, row, await VersionOfAsync(db, table)));
+        }
+
+        static Task<int> VersionOfAsync(EcrDbContext db, int table)
+            => db.TableDefs.Where(t => t.Id == table).Join(db.SheetDefs, t => t.SheetDefId, x => x.Id, (_, x) => x.TemplateVersionId).SingleAsync();
+    }
+
+    /// <summary>
+    /// 5,000 rows were imported after a month was approved, and every later edit asks again. One command, and it reads the entries of the import once, side by
+    /// side, not each by its key; the same for rows that a client added one after another. Mutations: the entries looked up one by one - about 15,000 pages, red;
+    /// one read for each moment - the case of rows added one by one is red.
+    /// </summary>
+    /// <param name="asked">What is asked: whether an old row is new (every entry has to be seen), the one added last, or rows nobody knows.</param>
+    /// <param name="oneByOne">The rows were not imported together: each has a moment of its own.</param>
+    /// <param name="expected">There is a new row.</param>
+    [Theory]
+    [Trait("Finding", "table-month-reads")]
+    [InlineData("old", false, false)]
+    [InlineData("last", false, true)]
+    [InlineData("unknown", false, true)]
+    [InlineData("old", true, false)]
+    [InlineData("last", true, true)]
+    [InlineData("unknown", true, true)]
+    public async Task An_import_of_many_rows_is_asked_for_in_one_command_and_a_few_pages(string asked, bool oneByOne, bool expected)
+    {
+        const int Rows = 5_000;
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await ReadTableByNameAsync(s, "Count(T)");
+        var last = await AddRowAsync(s, "LAST", EditAt);
+        await using (var arrange = s.Builder.CreateContext())
+        {
+            // The import, and as many rows of a table that the script does not read, each at its own moment.
+            await arrange.Database.ExecuteSqlAsync(
+                $"""
+                 INSERT INTO aud.RowChange
+                        (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+                 SELECT IIF(k.Other = 1 OR {oneByOne} = 1, DATEADD(millisecond, 10 * n.N, {EditAt}), {EditAt}), {s.Doc.DocumentId}, {Jan}, IIF(k.Other = 1, 0, {s.Doc.TableInstanceId}),
+                        IIF(k.Other = 1, (SELECT MIN(Id) FROM cfg.TableDef WHERE Id <> {s.Doc.TableDefId}), {s.Doc.TableDefId}), n.N, CONCAT(N'IMPORTED', n.N),
+                        {(byte)RowChangeAction.Added}, 1, {CellChangeOrigins.Import}
+                   FROM (SELECT TOP ({Rows}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+                  CROSS JOIN (VALUES (0), (1)) AS k(Other)
+                 """);
+        }
+
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var changed = new ChangedNames();
+        await using (var plain = s.Builder.CreateContext())
+        {
+            var snapshot = await new MetadataCache(memory, plain).GetAsync(s.Doc.TemplateVersionId, CancellationToken.None);
+            changed.AddMonth(snapshot, snapshot.ColumnsById[s.MonthColumn], byTable: false);
+        }
+
+        (int, long)[]? rows = asked switch
+        {
+            "old" => [(Jan, s.Doc.RowIds[0])],
+            "last" => [(Jan, last)],
+            _ => null,
+        };
+        var counter = new Counter();
+        await using var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
+        var readers = await MethodologyReaders.LoadAsync(db, s.Doc.DocumentId, Jan / 100, CancellationToken.None);
+        counter.Count = 0;
+        await AskAsync();
+        Assert.Equal(1, counter.Count);
+        var (pages, answer) = await PagesOf.SmallestAsync(db, AskAsync);
+        output.WriteLine($"{asked}, one by one {oneByOne}: {pages} pages");
+
+        Assert.Equal(expected, readers.OfTablesIn(changed, 2, answer).Count > 0);
+        Assert.InRange(pages, 1, 1_000);
+
+        Task<AddedOrDeletedRows> AskAsync()
+            => AddedOrDeletedRows.ReadAsync(db, readers, [changed], s.Doc.DocumentId, Jan / 100, rows, CancellationToken.None);
+    }
+
     private static (string Marked, string Calculated) SameMonths(int[] months) => (string.Join(',', months), string.Join(',', months));
 
-    /// <summary>A value of January is typed into the row.</summary>
+    /// <summary>A value of January is typed into the row; <c>null</c> - the writer does not say into which.</summary>
     /// <returns>The other months that are marked, and those that are calculated again.</returns>
-    private static async Task<(string Marked, string Calculated)> JanuaryChangesAsync(Scenario s, long row)
+    private static async Task<(string Marked, string Calculated)> JanuaryChangesAsync(Scenario s, long? row, int? movedTo = null)
     {
+        var layouts = Layouts(s);
+        if (movedTo is { } moved)
+        {
+            layouts.IsYearVersion(moved).Returns(true);
+        }
+
         using var memory = new MemoryCache(new MemoryCacheOptions());
         await using var db = s.Builder.CreateContext();
         var metadata = new MetadataCache(memory, db);
-        var marks = Marks(db, s, metadata: metadata);
+        var marks = new ReaderMonthMarks(db, new TestClock(EditAt), layouts, new ScriptRuntimeStore(db), metadata: metadata);
         using (marks.FollowFormulas([Jan]))
         {
-            await marks.OnMonthInputsAsync([(s.Doc.DocumentId, Jan, s.MonthColumn, row)], CancellationToken.None);
+            await (row is { } known
+                ? marks.OnMonthInputsAsync([(s.Doc.DocumentId, Jan, s.MonthColumn, known)], CancellationToken.None)
+                : marks.OnMonthInputsAsync([(s.Doc.DocumentId, Jan, s.MonthColumn)], CancellationToken.None));
         }
 
-        var calculated = await new EditAutoRecalculation(db, Substitute.For<ICalculationTrigger>(), metadata: metadata, layouts: Layouts(s))
+        var calculated = await new EditAutoRecalculation(db, Substitute.For<ICalculationTrigger>(), metadata: metadata, layouts: layouts)
             .WithReaderMonthsAsync(
-                s.Doc.DocumentId, [Jan], new HashSet<int> { s.Doc.TemplateVersionId },
+                s.Doc.DocumentId, [Jan], new HashSet<int> { movedTo ?? s.Doc.TemplateVersionId },
                 new Dictionary<int, IReadOnlySet<int>> { [Jan] = new HashSet<int> { s.MonthColumn } }, CancellationToken.None);
         return (string.Join(',', await MarkedAsync(s)), string.Join(',', calculated.Where(m => m != Jan)));
     }
@@ -289,16 +479,44 @@ public sealed partial class ReaderMonthMarksTests
         return row;
     }
 
-    /// <summary>The only methodology of the table names no table itself: the function of its library does.</summary>
-    private static async Task ReadTableByLibraryAsync(Scenario s, string body)
+    /// <summary>A row of January is deleted, with the entry of the journal that every way of deleting one writes.</summary>
+    private static async Task DeleteRowAsync(Scenario s, long row, DateTime at, bool forGood)
+    {
+        await using var db = s.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO aud.RowChange
+                    (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+             SELECT {at}, {s.Doc.DocumentId}, r.PeriodKey, r.TableInstanceId, {s.Doc.TableDefId}, r.Id, r.RowKey, {(byte)RowChangeAction.Deleted}, 1,
+                    {CellChangeOrigins.UserEdit}
+               FROM doc.TableRow AS r WHERE r.PeriodKey = {Jan} AND r.Id = {row};
+             IF {forGood} = 1
+             BEGIN
+                 DELETE doc.CellValue WHERE PeriodKey = {Jan} AND TableRowId = {row};
+                 DELETE doc.TableRow WHERE PeriodKey = {Jan} AND Id = {row};
+             END
+             ELSE UPDATE doc.TableRow SET IsDeleted = 1 WHERE PeriodKey = {Jan} AND Id = {row};
+             """);
+    }
+
+    /// <summary>The only methodology of the table names no table itself: a value of its library does. A function of a library cannot: it takes its arguments only.</summary>
+    private static async Task ReadTableByLibraryAsync(Scenario s, string value, bool through)
     {
         await using var db = s.Builder.CreateContext();
         var table = await db.TableDefs.Where(t => t.Id == s.Doc.TableDefId).Select(t => t.Code).SingleAsync();
         var code = $"RL{Guid.NewGuid():N}"[..20].ToUpperInvariant();
-        var library = await AddAsync(code, MethodologyKind.Library, $"table T = {table};\nfunction january() = {body};");
-        var script = await AddAsync(
-            $"RT{Guid.NewGuid():N}"[..20].ToUpperInvariant(), kind: null, $"import {code};\nrows from {table};\noutput OUT : kg = {code}.january();");
+        var library = await AddAsync(code, MethodologyKind.Library, $"table T = {table};\nvar Taken = {value};");
         db.MethodologyReadTables.Add(new MethodologyReadTable(library.Id, table));
+        if (through)
+        {
+            var outer = $"RM{Guid.NewGuid():N}"[..20].ToUpperInvariant();
+            var between = await AddAsync(outer, MethodologyKind.Library, $"import {code};\nvar Taken = {code}.Taken;");
+            db.MethodologyImports.Add(new MethodologyImport(between.Id, library.MethodologyId, between.MethodologyId));
+            (code, library) = (outer, between);
+        }
+
+        var script = await AddAsync(
+            $"RT{Guid.NewGuid():N}"[..20].ToUpperInvariant(), kind: null, $"import {code};\nrows from {table};\noutput OUT : kg = {code}.Taken;");
         db.MethodologyImports.Add(new MethodologyImport(script.Id, library.MethodologyId, script.MethodologyId));
         await db.CalculationBindings.Where(b => b.TableDefId == s.Doc.TableDefId).ExecuteDeleteAsync();
         db.CalculationBindings.Add(new CalculationBinding(s.Doc.TableDefId, s.Doc.ColumnDefIds[2], script.MethodologyId, "OUT", "{}"));

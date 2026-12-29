@@ -283,8 +283,8 @@ public sealed partial class EditAutoRecalculation(
             }
 
             var all = readers.Of(names).Count > 0;
-            var added = all ? AddedRows.None : await AddedRows.ReadAsync(db, readers, [names], documentId, year, rows: null, ct).ConfigureAwait(false);
-            var some = all ? [] : Enumerable.Range(1, 12).Where(m => readers.OfTablesIn(names, m, added).Count > 0).Select(m => (year * 100) + m).ToHashSet();
+            var since = all ? AddedOrDeletedRows.None : await AddedOrDeletedRows.ReadAsync(db, readers, [names], documentId, year, rows: null, ct).ConfigureAwait(false);
+            var some = all ? [] : Enumerable.Range(1, 12).Where(m => readers.OfTablesIn(names, m, since).Count > 0).Select(m => (year * 100) + m).ToHashSet();
             if (!all && some.IsSubsetOf(result))
             {
                 continue;
