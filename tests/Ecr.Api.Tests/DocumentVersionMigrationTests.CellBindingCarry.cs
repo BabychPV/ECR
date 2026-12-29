@@ -59,19 +59,20 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>An approved month: its number, its approval and its marks stay as they are when the binding goes along.</summary>
+    /// <remarks>A rename is refused while a month of the sheet is approved; here the new version only adds a column, and the bound one keeps its code.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F342")]
     public async Task An_approved_month_does_not_change_when_the_binding_goes_along()
     {
-        var s = await ArrangeAsync(Target.ColumnRenamed, submitted: true, approved: true, extraPermission: "Document.View", periodKey: 209909).ConfigureAwait(true);
+        var s = await ArrangeAsync(Target.AddsC4Only, submitted: true, approved: true, extraPermission: "Document.View", periodKey: 209909).ConfigureAwait(true);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         await BindAsync(db, s, s.Doc.TableDefId, s.Doc.ColumnDefIds[1], "R1").ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
-        await ReportAsync(client, s, dryRun: false, ColumnOnlyRenames(s)).ConfigureAwait(true);
+        await ReportAsync(client, s, dryRun: false, null).ConfigureAwait(true);
 
         Assert.Single(await BindingsAsync(db, s.TargetColumns["C2"]).ConfigureAwait(true));
         var row = s.Doc.RowIds[0];
