@@ -38,7 +38,9 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
         // Its own commands are two: the types of permits, then one batch; the others read the profile of the caller and the limits of the documents.
         Assert.Equal(one, ten);
         Assert.Equal(2, ten.Count(c => c.Contains("PermitTypeDef", StringComparison.Ordinal) || c.Contains("@due", StringComparison.Ordinal)));
-        Assert.True(ten.Count <= 6, $"The request sent {ten.Count} commands.");
+        // The seventh reads the data revisions of the registries, so that the exact list also renews the number on the button (F352): one command for all
+        // registries, however many permits there are.
+        Assert.True(ten.Count <= 7, $"The request sent {ten.Count} commands.");
 
         // About 2,300 pages are the eight table variables themselves, which the server creates in every call (270 to 350 each); the rest is the data.
         Assert.True(tenPages is > 0 and < 3_500, $"Ten permits read {tenPages} pages.");
