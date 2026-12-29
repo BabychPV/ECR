@@ -1279,6 +1279,8 @@ public sealed class MigrateDocumentVersionHandler(
         // ── T2: решта переносу й перемикання версії; маркер знімається тією самою командою ──
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            // After a lost deadlock this runs again: what the first attempt carried was rolled back.
+            carriedPi = CellBindingCarryPlan.None;
             var lockedVersion = await store.LockProjectVersionAsync(projectId, innerCt).ConfigureAwait(false)
                                 ?? throw DocumentVisibility.NotFound(documentId);
             if (lockedVersion != current)
