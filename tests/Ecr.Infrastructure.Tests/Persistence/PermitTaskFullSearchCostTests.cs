@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Xml.Linq;
 using Ecr.Application.Ports;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -19,14 +21,12 @@ public sealed class PermitTaskFullSearchCostTests(SqlServerFixture sql) : IClass
     private const int RowsOfTable = 100;
 
     [Theory]
-    [InlineData(10, 200)]
-    [InlineData(100, 200)]
     [InlineData(1_000, 100)]
-    [InlineData(1_000, 1_000)]
     public async Task What_one_search_for_everybody_costs(int permits, int cellsOfPermit)
     {
         var (registry, all) = await ArrangeAsync(permits, permits * cellsOfPermit);
-        await using var db = sql.CreateContext();
+        var recorder = new PlanRecorder();
+        await using var db = sql.CreateContext(recorder);
         db.Database.SetCommandTimeout(600);
         await db.Database.OpenConnectionAsync();
         var report = new List<string> { $"{permits} permits, {permits * cellsOfPermit} cells" };
@@ -37,6 +37,24 @@ public sealed class PermitTaskFullSearchCostTests(SqlServerFixture sql) : IClass
         await MeasureAsync("full, each document", () => FullAsync(each: true));
         await MeasureAsync("first look, all projects", () => store.LookAsync([registry], all, today, last, false, null, CancellationToken.None));
         await MeasureAsync("first look, a project without the permits", () => store.LookAsync([registry], [all[^1]], today, last, false, null, CancellationToken.None));
+
+        recorder.IsOn = true;
+        await FullAsync(each: false);
+        recorder.IsOn = false;
+        var connection = (SqlConnection)db.Database.GetDbConnection();
+        var (text, parameters) = recorder.Commands.Single();
+        report.AddRange(await PlanAsync(connection, (text, parameters)));
+        var cells = CellsAtOnce(text);
+        foreach (var (name, variant) in new[] { ("as it is", text), ("cells at once", cells), ("cells and checks at once", ChecksAtOnce(cells)) })
+        {
+            await RowsAsync(connection, variant, parameters);
+            var before = await SpentAsync();
+            var rows = await RowsAsync(connection, variant, parameters);
+            var after = await SpentAsync();
+            report.Add($"VARIANT {name}: CPU {after.Cpu - before.Cpu} ms, {after.Reads - before.Reads} pages, {rows} rows");
+        }
+
+        report.AddRange(await PlanAsync(connection, (ChecksAtOnce(cells), parameters)));
 
         Assert.Fail(string.Join('\n', report)); // The runner shows the output of a red test only.
 
@@ -63,6 +81,121 @@ public sealed class PermitTaskFullSearchCostTests(SqlServerFixture sql) : IClass
         async Task<Spent> SpentAsync()
             => await db.Database.SqlQuery<Spent>(
                 $"SELECT cpu_time AS Cpu, logical_reads AS Reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+    }
+
+    private static async Task<int> RowsAsync(SqlConnection connection, string text, SqlParameter[] parameters)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 600;
+        command.Parameters.AddRange([.. parameters.Select(p => (SqlParameter)((ICloneable)p).Clone())]);
+        command.CommandText = text;
+        await using var reader = await command.ExecuteReaderAsync();
+        var rows = 0;
+        while (await reader.ReadAsync())
+        {
+            rows++;
+        }
+
+        return rows;
+    }
+
+    /// <summary>A trial: the cells first, then all their rows and documents in one join the server chooses by their real number.</summary>
+    private static string CellsAtOnce(string text)
+    {
+        text = text.ReplaceLineEndings("\n");
+        const string End = "ORDER BY m.PeriodKey DESC) AS x;";
+        var from = text.IndexOf("INSERT @cell (PermitId", StringComparison.Ordinal);
+        var to = text.IndexOf(End, from, StringComparison.Ordinal);
+        var joins = text[text.IndexOf("JOIN doc.TableRow AS r ON", from, StringComparison.Ordinal)..to]
+            .Replace(" WITH (FORCESEEK (PK_Document (Id)))", "", StringComparison.Ordinal).Replace(" WITH (FORCESEEK)", "", StringComparison.Ordinal);
+        return text[..from] + $"""
+            DECLARE @hit TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, PermitId int NOT NULL,
+                                PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId));
+            INSERT @hit (PeriodKey, TableRowId, ColumnDefId, PermitId)
+            SELECT cv.PeriodKey, cv.TableRowId, cv.ColumnDefId, u.Id
+              FROM @due AS u
+             CROSS JOIN (SELECT DISTINCT p.PeriodKey FROM @period AS p WHERE p.IsOpen = 1 OR (p.PeriodKey = p.FirstOfYear AND p.YearOpenUntil IS NOT NULL)) AS m
+             INNER LOOP JOIN doc.CellValue AS cv ON cv.PeriodKey = m.PeriodKey AND cv.ValueRegistryEntryId = u.Id;
+            INSERT @cell (PermitId, DocumentId, ProjectId, PeriodKey, SheetCopyId, RowKey, ColumnDefId, Mode)
+            SELECT u.Id, d.Id, d.ProjectId, cv.PeriodKey, ti.SheetCopyId, r.RowKey, cv.ColumnDefId,
+                   CASE WHEN k.Mode = 2 AND ti.PeriodKey <> per.FirstOfYear THEN 0 ELSE k.Mode END
+              FROM @hit AS cv
+              JOIN @due AS u ON u.Id = cv.PermitId
+              {joins}
+            OPTION (RECOMPILE);
+            """ + text[(to + End.Length)..];
+    }
+
+    /// <summary>A trial: the history and the later months of all cells in one join each, not for one cell after another.</summary>
+    private static string ChecksAtOnce(string text)
+    {
+        const string End = "WHERE other.Found IS NULL AND later.Found IS NULL;";
+        var to = text.IndexOf(End, StringComparison.Ordinal);
+        var from = text.LastIndexOf("INSERT @place", to, StringComparison.Ordinal);
+        return text[..from] + """
+            INSERT @place (PermitId, DocumentId, PeriodKey, ColumnDefId)
+            SELECT DISTINCT x.PermitId, x.DocumentId, x.PeriodKey, x.ColumnDefId
+              FROM @cell AS x
+             WHERE NOT EXISTS (SELECT 1 FROM @linked AS l
+                                 JOIN doc.PermitSegment AS g ON g.ColumnDefId = l.Id AND g.TableDefId IS NOT NULL
+                                WHERE l.ProjectId = x.ProjectId AND l.SourceId = x.ColumnDefId AND g.DocumentId = x.DocumentId
+                                  AND ISNULL(g.SheetCopyId, 0) = ISNULL(x.SheetCopyId, 0) AND g.RowKey = x.RowKey AND g.RegistryEntryId <> x.PermitId)
+               AND NOT EXISTS (SELECT 1 FROM @linked AS l
+                                 JOIN cfg.ColumnDef AS c2 ON c2.Id = l.Id AND c2.IsDeleted = 0
+                                 JOIN @period AS p2 ON p2.ProjectId = l.ProjectId
+                                 JOIN doc.TableInstance AS ti2 ON ti2.PeriodKey = p2.PeriodKey AND ti2.TableDefId = c2.TableDefId
+                                 JOIN doc.TableRow AS r2 ON r2.PeriodKey = ti2.PeriodKey AND r2.TableInstanceId = ti2.Id
+                                 LEFT JOIN doc.CellValue AS v2 ON v2.PeriodKey = r2.PeriodKey AND v2.TableRowId = r2.Id AND v2.ColumnDefId = c2.Id
+                                WHERE l.ProjectId = x.ProjectId AND l.SourceId = x.ColumnDefId AND x.Mode IN (0, 2) AND p2.PeriodKey > x.PeriodKey
+                                  AND ti2.DocumentId = x.DocumentId AND ISNULL(ti2.SheetCopyId, 0) = ISNULL(x.SheetCopyId, 0) AND r2.RowKey = x.RowKey
+                                  AND ((x.Mode = 0 AND (r2.IsDeleted = 1 OR v2.IsEmpty = 1))
+                                       OR (r2.IsDeleted = 0 AND v2.ValueRegistryEntryId <> x.PermitId)))
+            OPTION (RECOMPILE);
+            """ + text[(to + End.Length)..];
+    }
+
+    /// <summary>Each statement of a millisecond or more, and its operators by their pages and processor time.</summary>
+    private static async Task<List<string>> PlanAsync(SqlConnection connection, (string Text, SqlParameter[] Parameters) sent)
+    {
+        XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        var lines = new List<string>();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 600;
+        command.Parameters.AddRange([.. sent.Parameters.Select(p => (SqlParameter)((ICloneable)p).Clone())]);
+        command.CommandText = "SET STATISTICS XML ON;\n" + sent.Text + "\nSET STATISTICS XML OFF;";
+        await using var reader = await command.ExecuteReaderAsync();
+        do
+        {
+            while (await reader.ReadAsync())
+            {
+                if (reader.FieldCount != 1 || reader.GetValue(0) is not string xml || !xml.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                foreach (var statement in XDocument.Parse(xml).Descendants(ns + "StmtSimple"))
+                {
+                    var time = statement.Descendants(ns + "QueryTimeStats").FirstOrDefault();
+                    if ((long?)time?.Attribute("CpuTime") is not > 0)
+                    {
+                        continue;
+                    }
+
+                    var text = string.Join(' ', ((string?)statement.Attribute("StatementText") ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                    lines.Add($"STATEMENT CPU {(long?)time.Attribute("CpuTime")} ms of {(long?)time.Attribute("ElapsedTime")} ms, parallel {(string?)statement.Element(ns + "QueryPlan")?.Attribute("DegreeOfParallelism")}: {text[..Math.Min(text.Length, 90)]}");
+                    foreach (var step in statement.Descendants(ns + "RelOp"))
+                    {
+                        var threads = step.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread").ToList();
+                        long Of(string name) => threads.Sum(t => (long?)t.Attribute(name) ?? 0);
+                        var place = step.Elements().Elements(ns + "Object").FirstOrDefault();
+                        lines.Add($"  STEP {new string('.', step.Ancestors(ns + "RelOp").Count())}{(string?)step.Attribute("PhysicalOp")} {(string?)place?.Attribute("Table")}{(string?)place?.Attribute("Index")}: "
+                                  + $"rows {Of("ActualRows")} (guess {(string?)step.Attribute("EstimateRows")}), runs {Of("ActualExecutions")}, pages {Of("ActualLogicalReads")}, CPU with children {Of("ActualCPUms")} ms");
+                    }
+                }
+            }
+        }
+        while (await reader.NextResultAsync());
+        return lines;
     }
 
     /// <summary>What the places keep alive, found by a copy of them.</summary>
