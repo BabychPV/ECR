@@ -1076,10 +1076,11 @@ public sealed class RegistryStore(EcrDbContext db, IClock? clock = null) : IRegi
         // ⛔ B56: лише живі цілі (видалений логічно рядок — не використання, як у комірках) і частини поділених місяців теж —
         // те саме правило, що в картці дозволу (PermitHistoryUsage). Періоду тут немає — ValidFrom не звужує.
         var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, [registryEntryId], ct).ConfigureAwait(false);
-        var fromPermitHistory = PermitHistoryUsage.LiveSegments(db, tables)
+        var entries = PermitHistoryUsage.Entries([registryEntryId]);
+        var fromPermitHistory = PermitHistoryUsage.LiveSegments(db, tables, entries)
             .Where(s => s.RegistryEntryId == registryEntryId)
             .Select(s => s.DocumentId)
-            .Union(PermitHistoryUsage.LiveParts(db, tables)
+            .Union(PermitHistoryUsage.LiveParts(db, tables, entries)
                 .Where(p => p.RegistryEntryId == registryEntryId)
                 .Select(p => p.DocumentId));
 
