@@ -83,15 +83,23 @@ public sealed class ListMyPermitTasksHandler(
         var take = Math.Clamp(limit ?? DefaultLimit, 1, MaxLimit);
         var today = DateOnly.FromDateTime(clock.UtcNow);
         var each = profile.HasDocumentParticipations;
-        var question = counter ? await QuestionAsync(mine.Keys, projects, today, each, ct).ConfigureAwait(false) : string.Empty;
+        var question = await QuestionAsync(mine.Keys, projects, today, each, ct).ConfigureAwait(false);
+        var startedAt = new DateTimeOffset(DateTime.SpecifyKind(clock.UtcNow, DateTimeKind.Utc));
         Task<PermitTaskPlaces> LookAsync(string step, IReadOnlyCollection<long>? only)
         {
             Task<PermitTaskPlaces> SearchAsync(CancellationToken token)
                 => store.LookAsync(mine.Keys, projects, today, today.AddDays(DaysAhead), each, only, token);
-            return counter ? kept.GetOrAddAsync(step + question, SearchAsync, ct) : SearchAsync(ct);
+            return counter ? kept.GetOrAddAsync(question, only is null ? step : $"{step}:{string.Join(',', only)}", SearchAsync, ct) : SearchAsync(ct);
         }
 
-        var first = await LookAsync("first", only: null).ConfigureAwait(false);
+        const string FirstStep = "first";
+        var first = await LookAsync(FirstStep, only: null).ConfigureAwait(false);
+        if (!counter)
+        {
+            // Who has just seen the exact list must not find an older number on the button.
+            kept.Replace(question, FirstStep, first, startedAt);
+        }
+
         var seen = new Dictionary<long, PermitTaskPlace>();
         await AddSeenAsync(first.Places).ConfigureAwait(false);
 
@@ -187,6 +195,6 @@ public sealed class ListMyPermitTasksHandler(
         var revisions = await groups.GetDataRevisionsAsync(sorted, ct).ConfigureAwait(false);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"|{today:yyyyMMdd}|{(each ? 1 : 0)}|{string.Join(',', sorted.Select(r => string.Create(CultureInfo.InvariantCulture, $"{r}:{revisions.GetValueOrDefault(r)}")))}|{string.Join(',', projects.Order())}");
+            $"{today:yyyyMMdd}|{(each ? 1 : 0)}|{string.Join(',', sorted.Select(r => string.Create(CultureInfo.InvariantCulture, $"{r}:{revisions.GetValueOrDefault(r)}")))}|{string.Join(',', projects.Order())}");
     }
 }

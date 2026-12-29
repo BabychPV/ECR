@@ -21,7 +21,7 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, int maxPlaces = Per
     private readonly SemaphoreSlim _one = new(1, 1);
     private readonly SingleFlight<PermitTaskPlaces> _flight = new();
 
-    /// <summary>The oldest first: all live equally long.</summary>
+    /// <summary>In the order they were found.</summary>
     private readonly LinkedList<Held> _held = new();
 
     private int _places;
@@ -39,30 +39,56 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, int maxPlaces = Per
     }
 
     /// <inheritdoc />
-    public async Task<PermitTaskPlaces> GetOrAddAsync(string key, Func<CancellationToken, Task<PermitTaskPlaces>> search, CancellationToken ct)
+    public async Task<PermitTaskPlaces> GetOrAddAsync(
+        string question, string step, Func<CancellationToken, Task<PermitTaskPlaces>> search, CancellationToken ct)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentException.ThrowIfNullOrWhiteSpace(question);
+        ArgumentException.ThrowIfNullOrWhiteSpace(step);
         ArgumentNullException.ThrowIfNull(search);
-        return Find(key) ?? await _flight.RunAsync(key, token => SearchAsync(key, search, token), ct).ConfigureAwait(false);
+        return Find(question, step)
+               ?? await _flight.RunAsync($"{step}|{question}", token => SearchAsync(question, step, search, token), ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public void Replace(string question, string step, PermitTaskPlaces found, DateTimeOffset startedAt)
+    {
+        ArgumentNullException.ThrowIfNull(found);
+        var held = NewHeld(question, step, found, startedAt);
+        lock (_gate)
+        {
+            for (var node = _held.First; node is not null;)
+            {
+                var next = node.Next;
+                if (string.Equals(node.Value.Question, question, StringComparison.Ordinal) && node.Value.Until <= held.Until)
+                {
+                    Drop(node);
+                }
+
+                node = next;
+            }
+        }
+
+        Keep(held);
     }
 
     /// <inheritdoc />
     public void Dispose() => _one.Dispose();
 
-    private async Task<PermitTaskPlaces> SearchAsync(string key, Func<CancellationToken, Task<PermitTaskPlaces>> search, CancellationToken ct)
+    private async Task<PermitTaskPlaces> SearchAsync(
+        string question, string step, Func<CancellationToken, Task<PermitTaskPlaces>> search, CancellationToken ct)
     {
         await _one.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (Find(key) is { } ready)
+            if (Find(question, step) is { } ready)
             {
                 return ready;
             }
 
             // The age counts from the start: what changed during the search may be missing in it.
-            var until = time.GetUtcNow() + Lifetime;
+            var startedAt = time.GetUtcNow();
             var found = await search(ct).ConfigureAwait(false);
-            Keep(new Held(key, found, until, Math.Max(1, found.Places.Count + found.Unfinished.Count)));
+            Keep(NewHeld(question, step, found, startedAt));
             return found;
         }
         finally
@@ -71,12 +97,16 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, int maxPlaces = Per
         }
     }
 
-    private PermitTaskPlaces? Find(string key)
+    private static Held NewHeld(string question, string step, PermitTaskPlaces found, DateTimeOffset startedAt)
+        => new(question, step, found, startedAt + Lifetime, Math.Max(1, found.Places.Count + found.Unfinished.Count));
+
+    private PermitTaskPlaces? Find(string question, string step)
     {
         lock (_gate)
         {
             DropOld();
-            return _held.FirstOrDefault(h => string.Equals(h.Key, key, StringComparison.Ordinal))?.Found;
+            return _held.FirstOrDefault(
+                h => string.Equals(h.Question, question, StringComparison.Ordinal) && string.Equals(h.Step, step, StringComparison.Ordinal))?.Found;
         }
     }
 
@@ -84,7 +114,9 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, int maxPlaces = Per
     {
         lock (_gate)
         {
-            if (held.Size > maxPlaces)
+            // A search that began before somebody looked anew is right for its own request only.
+            if (held.Size > maxPlaces
+                || _held.Any(h => string.Equals(h.Question, held.Question, StringComparison.Ordinal) && h.Until > held.Until))
             {
                 return;
             }
@@ -94,7 +126,7 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, int maxPlaces = Per
             DropOld();
             while (_places > maxPlaces)
             {
-                DropFirst();
+                Drop(_held.First!);
             }
         }
     }
@@ -102,17 +134,23 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, int maxPlaces = Per
     private void DropOld()
     {
         var now = time.GetUtcNow();
-        while (_held.First is { } first && first.Value.Until <= now)
+        for (var node = _held.First; node is not null;)
         {
-            DropFirst();
+            var next = node.Next;
+            if (node.Value.Until <= now)
+            {
+                Drop(node);
+            }
+
+            node = next;
         }
     }
 
-    private void DropFirst()
+    private void Drop(LinkedListNode<Held> node)
     {
-        _places -= _held.First!.Value.Size;
-        _held.RemoveFirst();
+        _places -= node.Value.Size;
+        _held.Remove(node);
     }
 
-    private sealed record Held(string Key, PermitTaskPlaces Found, DateTimeOffset Until, int Size);
+    private sealed record Held(string Question, string Step, PermitTaskPlaces Found, DateTimeOffset Until, int Size);
 }

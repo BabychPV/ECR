@@ -22,10 +22,10 @@ public sealed class PermitTaskPlacesCacheTests
             return Places(3);
         }
 
-        var asked = Enumerable.Range(0, 100).Select(_ => cache.GetOrAddAsync("a", SearchAsync, CancellationToken.None)).ToList();
+        var asked = Enumerable.Range(0, 100).Select(_ => cache.GetOrAddAsync("a", "first", SearchAsync, CancellationToken.None)).ToList();
         gate.SetResult();
         await Task.WhenAll(asked);
-        await cache.GetOrAddAsync("a", SearchAsync, CancellationToken.None);
+        await cache.GetOrAddAsync("a", "first", SearchAsync, CancellationToken.None);
 
         Assert.Equal(1, searches);
         Assert.Equal(3, cache.PlacesHeld);
@@ -44,7 +44,7 @@ public sealed class PermitTaskPlacesCacheTests
             return Places(1);
         }
 
-        await Task.WhenAll(Enumerable.Range(0, 50).Select(i => Task.Run(() => cache.GetOrAddAsync($"q{i}", SearchAsync, CancellationToken.None))));
+        await Task.WhenAll(Enumerable.Range(0, 50).Select(i => Task.Run(() => cache.GetOrAddAsync($"q{i}", "first", SearchAsync, CancellationToken.None))));
 
         Assert.Equal(1, most);
         Assert.Equal(50, cache.PlacesHeld);
@@ -56,7 +56,7 @@ public sealed class PermitTaskPlacesCacheTests
         var clock = new Clock();
         using var cache = new PermitTaskPlacesCache(clock);
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => cache.GetOrAddAsync("a", _ => throw new InvalidOperationException("no database"), CancellationToken.None));
+            () => cache.GetOrAddAsync("a", "first", _ => throw new InvalidOperationException("no database"), CancellationToken.None));
         var first = await AskAsync(cache, "a", 1);
 
         clock.Now += PermitTaskPlacesCache.Lifetime - TimeSpan.FromSeconds(1);
@@ -81,8 +81,31 @@ public sealed class PermitTaskPlacesCacheTests
         Assert.NotSame(first, await AskAsync(cache, "a", 4));
     }
 
+    /// <summary>What somebody has just found takes the place of all steps of the question; a search that began before it does not come back over it.</summary>
+    [Fact]
+    public async Task A_new_look_replaces_what_is_kept_and_an_older_search_does_not_replace_it()
+    {
+        var clock = new Clock();
+        using var cache = new PermitTaskPlacesCache(clock);
+        await AskAsync(cache, "a", 1);
+        await cache.GetOrAddAsync("a", "rest", _ => Task.FromResult(Places(2)), CancellationToken.None);
+        var other = await AskAsync(cache, "b", 3);
+        var gate = new TaskCompletionSource<PermitTaskPlaces>();
+        var older = cache.GetOrAddAsync("a", "slow", _ => gate.Task, CancellationToken.None);
+
+        clock.Now += TimeSpan.FromSeconds(1);
+        var looked = Places(5);
+        cache.Replace("a", "first", looked, clock.Now);
+        gate.SetResult(Places(7));
+        await older;
+
+        Assert.Same(looked, await AskAsync(cache, "a", 1));
+        Assert.Same(other, await AskAsync(cache, "b", 1));
+        Assert.Equal(8, cache.PlacesHeld);
+    }
+
     private static Task<PermitTaskPlaces> AskAsync(PermitTaskPlacesCache cache, string key, int places)
-        => cache.GetOrAddAsync(key, _ => Task.FromResult(Places(places)), CancellationToken.None);
+        => cache.GetOrAddAsync(key, "first", _ => Task.FromResult(Places(places)), CancellationToken.None);
 
     private static PermitTaskPlaces Places(int count)
         => new([.. Enumerable.Range(1, count).Select(i => new PermitTaskPlace(i, 1, $"P{i}", new DateOnly(2026, 1, 1), 1, i, null, null))], [], []);

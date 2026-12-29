@@ -129,11 +129,11 @@ public sealed partial class MyPermitTasksApiTests
         Assert.Equal(["P-1"], await NumbersAsync(editor, "?counter=true").ConfigureAwait(true));
     }
 
-    /// <summary>A change in a document may take five minutes to reach the number, a saved permit none; the list never waits.</summary>
+    /// <summary>A change in a document may take five minutes to reach the number, unless somebody looks at the list; a saved permit none.</summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F352")]
-    public async Task The_number_is_new_when_a_permit_was_saved_and_the_list_always()
+    public async Task The_number_is_new_after_a_look_at_the_list_and_when_a_permit_was_saved()
     {
         var kit = await Kit.CreateAsync(sql).ConfigureAwait(true);
         await kit.UsedAsync("P-1", 3).ConfigureAwait(true);
@@ -145,8 +145,12 @@ public sealed partial class MyPermitTasksApiTests
         Assert.Equal(["P-1"], await NumbersAsync(editor, "?counter=true").ConfigureAwait(true));
         Assert.Equal(["P-1", "P-2"], await NumbersAsync(editor, string.Empty).ConfigureAwait(true));
 
-        await kit.SavedAsync().ConfigureAwait(true);
         Assert.Equal(["P-1", "P-2"], await NumbersAsync(editor, "?counter=true").ConfigureAwait(true));
+
+        await kit.UsedAsync("P-3", 5).ConfigureAwait(true);
+        Assert.Equal(["P-1", "P-2"], await NumbersAsync(editor, "?counter=true").ConfigureAwait(true));
+        await kit.SavedAsync().ConfigureAwait(true);
+        Assert.Equal(["P-1", "P-2", "P-3"], await NumbersAsync(editor, "?counter=true").ConfigureAwait(true));
     }
 
     private static async Task<string[]> NumbersAsync(HttpClient client, string query)

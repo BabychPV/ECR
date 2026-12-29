@@ -55,10 +55,18 @@ public sealed record PermitTaskPlaces(IReadOnlyList<PermitTaskPlace> Places, IRe
 public interface IPermitTaskPlacesCache
 {
     /// <summary>Gives the kept places, or looks for them: once, however many people ask, and one search at a time.</summary>
-    /// <param name="key">The whole question: day, registries with their data revisions, projects, permits.</param>
+    /// <param name="question">Day, registries with their data revisions, projects.</param>
+    /// <param name="step">Which look: the first one, or that at all places of certain permits.</param>
     /// <param name="search">The search.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<PermitTaskPlaces> GetOrAddAsync(string key, Func<CancellationToken, Task<PermitTaskPlaces>> search, CancellationToken ct);
+    public Task<PermitTaskPlaces> GetOrAddAsync(string question, string step, Func<CancellationToken, Task<PermitTaskPlaces>> search, CancellationToken ct);
+
+    /// <summary>Somebody has just looked anew: their first look takes the place of everything kept for the question.</summary>
+    /// <param name="question">As in <see cref="GetOrAddAsync"/>.</param>
+    /// <param name="step">The step the look is kept under.</param>
+    /// <param name="found">What they found.</param>
+    /// <param name="startedAt">When their search began.</param>
+    public void Replace(string question, string step, PermitTaskPlaces found, DateTimeOffset startedAt);
 }
 
 /// <summary>A place that needs a permit replaced.</summary>
