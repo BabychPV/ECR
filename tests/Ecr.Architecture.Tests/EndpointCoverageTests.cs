@@ -861,6 +861,7 @@ public sealed partial class EndpointCoverageTests
                 "publish.problem.formulaTooDeep",
                 "publish.problem.categoryRuleInvalid", "publish.problem.categoryRuleNotText",
                 "publish.problem.categoryRuleUnknownConstant", "publish.problem.categoryRuleBadFormula",
+                "publish.problem.headerInFormula",
             ],
             "Пункт переліку проблем публікації (PublishProblemKeys)."),
 

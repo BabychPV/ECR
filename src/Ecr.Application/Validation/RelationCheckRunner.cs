@@ -22,6 +22,20 @@ namespace Ecr.Application.Validation;
 /// </remarks>
 public static class RelationCheckRunner
 {
+    /// <summary>Runs the checks over the instances of a month.</summary>
+    /// <param name="store">Relations of the versions.</param>
+    /// <param name="cellStore">Cells.</param>
+    /// <param name="rowStore">Rows.</param>
+    /// <param name="metadata">Versions.</param>
+    /// <param name="instances">Tables of the document in the month.</param>
+    /// <param name="periodKey">Checked month.</param>
+    /// <param name="language">Language of the fallback text.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <param name="defaults">Defaults of columns; <c>null</c> - none.</param>
+    /// <param name="monthRouter">
+    /// F334: a year document leaves a comparison of numbers of another month to that month; <c>null</c> (tests, a copy of a sheet) - all are checked.
+    /// </param>
+    /// <param name="results">F335: results of methodologies as the grid shows them, read only if a comparison names one; <c>null</c> - tests.</param>
     public static async Task<IReadOnlyList<ValidationMessage>> RunAsync(
         ITemplateVersionStore store,
         ICellStore cellStore,
@@ -31,7 +45,9 @@ public static class RelationCheckRunner
         PeriodKey periodKey,
         string language,
         CancellationToken ct,
-        ColumnDefaultValues? defaults = null)
+        ColumnDefaultValues? defaults = null,
+        IMonthColumnRouter? monthRouter = null,
+        ShownResults? results = null)
     {
         var messages = new List<ValidationMessage>();
 
@@ -67,6 +83,22 @@ public static class RelationCheckRunner
             var rowIds = await rowStore.GetRowIdsBatchAsync(ids, periodKey, ct).ConfigureAwait(false);
             (rowIds, cells) = await Security.LateRows
                 .LeaveOutAsync(rowStore, Security.LateRowsOf.Month, periodKey, rowIds, cells, ct).ConfigureAwait(false);
+
+            if (results is not null && TablesWithResults(snapshot, checks) is { Count: > 0 } withResults)
+            {
+                var shown = await results.ApplyAsync(
+                    instances[0].DocumentId, periodKey.Value,
+                    [.. wanted.Where(i => withResults.ContainsKey(i.TableDefId))
+                        .Select(i => ResultsInRules.Shown(i, withResults[i.TableDefId], rowIds, cells))],
+                    ct).ConfigureAwait(false);
+                var all = new Dictionary<long, IReadOnlyList<CellRecord>>(cells);
+                foreach (var (instanceId, ofInstance) in shown)
+                {
+                    all[instanceId] = ofInstance;
+                }
+
+                cells = all;
+            }
 
             // ✎ C-5 (рішення PO 11.11, 02b §6.3): Check порівнює значення з дефолтом незаповнених комірок, як формули.
             var defaultSet = defaults is null
@@ -108,11 +140,63 @@ public static class RelationCheckRunner
                 }
 
                 var failures = CheckEvaluator.Failures(match, spec, source, target);
+                if (failures.Count > 0)
+                {
+                    failures = await OfMonthAsync(monthRouter, snapshot, relation, spec, failures, instances[0].DocumentId, periodKey, ct)
+                        .ConfigureAwait(false);
+                }
+
                 messages.AddRange(CheckEvaluator.ToMessages(relation.Code, relation.TargetTableDefId, spec, failures, language, relation.SourceTableDefId));
             }
         }
 
         return messages;
+    }
+
+    /// <summary>F335: the tables where a comparison reads a column that a methodology fills, as a number or as a key.</summary>
+    private static Dictionary<int, TableDef> TablesWithResults(
+        TemplateVersionSnapshot snapshot, List<(TableRelationDef Relation, RelationMatchSpec Match, CheckSpec Spec)> checks)
+    {
+        var tables = snapshot.Sheets.SelectMany(s => s.Tables).DistinctBy(t => t.Id).ToDictionary(t => t.Id);
+        var found = new Dictionary<int, TableDef>();
+        foreach (var (relation, match, spec) in checks)
+        {
+            Add(relation.SourceTableDefId, match.Keys.Select(k => k.Source).Append(spec.Left));
+            Add(relation.TargetTableDefId, match.Keys.Select(k => k.Target).Append(spec.Right));
+        }
+
+        return found;
+
+        void Add(int tableDefId, IEnumerable<string> codes)
+        {
+            if (tables.TryGetValue(tableDefId, out var table)
+                && codes.Any(code => table.Columns.Any(c => c.Code == code && MethodologyResultReads.IsResult(table, c))))
+            {
+                found[tableDefId] = table;
+            }
+        }
+    }
+
+    /// <summary>F334: the differences the checked month answers for; one where both numbers are of another month, or one is and the other has no month, is not.</summary>
+    private static async Task<IReadOnlyList<CheckRowResult>> OfMonthAsync(
+        IMonthColumnRouter? router, TemplateVersionSnapshot snapshot, TableRelationDef relation, CheckSpec spec,
+        IReadOnlyList<CheckRowResult> failures, long documentId, PeriodKey periodKey, CancellationToken ct)
+    {
+        var tables = snapshot.Sheets.SelectMany(s => s.Tables).Where(t => !t.IsDeleted).ToList();
+        if (tables.Find(t => t.Id == relation.SourceTableDefId) is not { } source
+            || tables.Find(t => t.Id == relation.TargetTableDefId) is not { } target
+            || source.Columns.FirstOrDefault(c => !c.IsDeleted && c.Code == spec.Left) is not { } left
+            || target.Columns.FirstOrDefault(c => !c.IsDeleted && c.Code == spec.Right) is not { } right)
+        {
+            return failures;
+        }
+
+        var ofSource = await UnitLimitScope.ForAsync(router, documentId, periodKey, source, ct).ConfigureAwait(false);
+        var ofTarget = await UnitLimitScope.ForAsync(router, documentId, periodKey, target, ct).ConfigureAwait(false);
+        return ofSource.IsEverything && ofTarget.IsEverything
+            ? failures
+            : [.. failures.Where(f => !UnitLimitScope.LeaveToAnotherMonth(
+                snapshot, (ofSource, left, f.SourceRowKey), (ofTarget, right, f.TargetRowKey)))];
     }
 
     private static string? DateKey(DateTime? value)

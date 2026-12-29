@@ -271,6 +271,9 @@ public sealed partial class PublishTemplateVersionHandler(
 
         diagnostics = [.. diagnostics, .. PublishChecks.CheckStructure(version, sourcedColumnIds)];
 
+        // F332: saving a relation asks the same, but a copy of a version brings its relations without being saved.
+        diagnostics = [.. diagnostics, .. MethodologyResultReads.OfRelations(version, relations)];
+
         // ⛔ D-R2: активна прив'язка до методології без опублікованої версії валила б
         // ВЕСЬ перерахунок документа — відмовляємо тут, до публікації.
         var unpublishedBindings = await calculationBindings

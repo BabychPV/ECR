@@ -52766,6 +52766,11 @@
             "description": "Текст виразу.",
             "type": "string"
           },
+          "isRule": {
+            "default": false,
+            "description": "A rule of validation: it may read a methodology's results, a formula may not.",
+            "type": "boolean"
+          },
           "rowKey": {
             "description": "Рядок формули; `null` для формул рівня колонки.",
             "type": [

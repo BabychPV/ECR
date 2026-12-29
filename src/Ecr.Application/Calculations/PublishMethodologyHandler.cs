@@ -497,6 +497,12 @@ public sealed class PublishMethodologyHandler(
             warnings,
             strings));
 
+        // F333: a version published before may read the header; only a new publication is refused.
+        if (!rebuildOnly)
+        {
+            problems.AddRange(HeaderReads.Problems([.. parsed, .. ruleFormulas]));
+        }
+
         // ⛔ C1-01 (HU-14 Q1): `Legacy` рахує `Max(0, x)` математично, а NCalc 1.3.8 округлював
         // x до цілого — попередження, а не відмова і не зміна семантики.
         IntegerMaxMinPublishChecks.Warn(parsed, version.NumericMode, warnings, strings);

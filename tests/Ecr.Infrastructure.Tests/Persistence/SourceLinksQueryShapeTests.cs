@@ -154,8 +154,9 @@ public sealed class SourceLinksQueryShapeTests(SqlServerFixture sql, ITestOutput
             calls: 5)).Pages;
 
     /// <summary>
-    /// The source list (expression check, editor, publish) reads the table list and the readable ids as two plain queries: only
-    /// one command reads the columns, as a filter - not as a value computed for every table of every single-document template.
+    /// The source list (expression check, editor, publish) reads the table list and the readable ids as two plain queries: the columns are
+    /// read as a filter - not as a value computed for every table of every single-document template. The second command names the month columns
+    /// that a methodology fills (F332), of the readable tables only.
     /// </summary>
     /// <remarks>Mutation: <c>Readable = readable.Contains(d.Id)</c> in the projection of the table list - red (CASE).</remarks>
     [Fact]
@@ -179,10 +180,14 @@ public sealed class SourceLinksQueryShapeTests(SqlServerFixture sql, ITestOutput
         await new SourceDocumentReader(db, NSubstitute.Substitute.For<Ecr.Application.Ports.ICalculationResultStore>())
             .ListSourceTemplatesAsync(ct);
 
-        var text = Assert.Single(recorder.Matching("[ColumnDef]")).Text;
-        Assert.DoesNotContain("CASE", text, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("EXISTS", text, StringComparison.OrdinalIgnoreCase);
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, @"\[ColumnDef\]"));
+        var commands = recorder.Matching("[ColumnDef]");
+        Assert.Equal(2, commands.Count);
+        Assert.All(commands, command =>
+        {
+            Assert.DoesNotContain("CASE", command.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("EXISTS", command.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(command.Text, @"\[ColumnDef\]"));
+        });
     }
 
     [Fact]

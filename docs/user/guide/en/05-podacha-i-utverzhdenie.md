@@ -42,6 +42,8 @@ Submitting is blocked if:
 - there are errors in tables that you cannot see — contact the project owner;
 - your access level is not enough — ask the administrator to raise it.
 
+In a document that shows the whole year, a month is stopped by its own columns and rows only: an empty required cell of December does not stop January. A cell without a month, such as the permit of a row, is checked in every month. A yearly total is kept in the first month of the year, so an error in its formula stops that month: correct the number it is calculated from, whichever month that number is in.
+
 ## 5.4. How to recall a submission
 
 If you need to cancel a submission, select “Recall submission”. The sheet becomes a draft again. The conditions: you submitted this sheet yourself, you have the same rights as for submitting, and approval has not started yet. You must give a reason.

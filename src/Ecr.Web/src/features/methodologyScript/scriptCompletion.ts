@@ -65,7 +65,6 @@ export interface ScriptCompletionContext {
   readonly tables: readonly ScriptInputTable[];
   /** Built-in functions of the methodology dialect. */
   readonly functions: readonly ScriptFunctionInfo[];
-  readonly headerFields: readonly string[];
   /** ✎ hse400-direct-ref P1 (AC-5): `DOCVALUE` source templates (template → table → row); `undefined` means none. */
   readonly sourceTemplates?: readonly SourceTemplateOption[] | undefined;
 }
@@ -341,8 +340,8 @@ function qualifiedItems(
       return rowColumns(context);
     case 'period':
       return simple(PeriodMembers, 'property', 'period');
+    // `header.` offers nothing: a methodology does not get the document header, and the server refuses such a read.
     case 'header':
-      return simple(context.headerFields, 'property', 'header');
     case '':
       return [];
     default:
@@ -385,6 +384,7 @@ export function scriptCompletions(context: ScriptCompletionContext): ScriptCompl
   const items: ScriptCompletionItem[] = [];
 
   for (const keyword of ScriptKeywords) {
+    if (keyword === 'header') continue;
     const body = KeywordBodies[keyword];
     items.push({
       label: keyword,

@@ -37,6 +37,7 @@ export const PublishProblemKeys = [
   'publish.problem.categoryRuleNotText',
   'publish.problem.categoryRuleUnknownConstant',
   'publish.problem.categoryRuleBadFormula',
+  'publish.problem.headerInFormula',
 ] as const;
 
 type PublishProblemKey = (typeof PublishProblemKeys)[number];

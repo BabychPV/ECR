@@ -179,7 +179,6 @@ export function assembleCompletionBase(parts: {
   readonly outline: ScriptOutlineDto | null;
   readonly sources: readonly ScriptTemplateSource[];
   readonly functions: readonly MetadataFunction[];
-  readonly headerFields: readonly string[];
   /** Tables from `script/tables`; empty or `undefined` means the fallback path from template structures. */
   readonly liveTables?: readonly ScriptInputTable[];
   /** ✎ hse400-direct-ref P1 (AC-5): `DOCVALUE` source templates from expression metadata. */
@@ -192,7 +191,6 @@ export function assembleCompletionBase(parts: {
         ? parts.liveTables
         : inputTablesFor(parts.outline, parts.sources),
     functions: parts.functions.map(functionInfo),
-    headerFields: parts.headerFields,
     sourceTemplates: parts.sourceTemplates ?? [],
   };
 }

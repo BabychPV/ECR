@@ -73,7 +73,7 @@ public sealed class ValidateExpressionHandler(
         var skipped = new List<string>();
 
         var scope = request.TemplateVersionId is { } versionId
-            ? await StructuredScopeAsync(versionId, request.Expression, ct).ConfigureAwait(false)
+            ? await StructuredScopeAsync(versionId, request.Expression, request.IsRule, ct).ConfigureAwait(false)
             : SyntaxOnlyScope(skipped);
 
         var result = PublishChecks.CheckExpression(
@@ -82,6 +82,12 @@ public sealed class ValidateExpressionHandler(
             new ExpressionSite(request.TableDefId, request.RowKey, request.ColumnDefId),
             scope,
             diagnostics);
+
+        // F333: the editor says what the publication of the methodology will say.
+        if (request.Dialect == Ecr.Domain.Enums.ExpressionDialect.Methodology && result is not null)
+        {
+            diagnostics.AddRange(Calculations.HeaderReads.Diagnostics(result.Expression.Root));
+        }
 
         // ✎ AC-15 (b25): посилання DOCVALUE від версії шаблону не залежать (шаблони-джерела спільні, їх же дають метадані
         // редактора), тож без версії вони перевіряються так само, як у публікації методології; решта — пропущена, як і була.
@@ -163,7 +169,7 @@ public sealed class ValidateExpressionHandler(
     /// коштувала вона більше, ніж давала: структуру однаково читає
     /// <see cref="PublishChecks.Snapshot"/> цілком.
     /// </remarks>
-    private async Task<ExpressionScope> StructuredScopeAsync(int templateVersionId, string expression, CancellationToken ct)
+    private async Task<ExpressionScope> StructuredScopeAsync(int templateVersionId, string expression, bool isRule, CancellationToken ct)
     {
         await Security.PermissionCheck
             .RequireAsync(access, currentUser, "Template.View", ct)
@@ -184,7 +190,7 @@ public sealed class ValidateExpressionHandler(
             formulaEngine,
             snapshot,
             new SnapshotTypeContext(snapshot) { SourceTemplates = sources },
-            new SnapshotUnitContext(snapshot, catalogue));
+            new SnapshotUnitContext(snapshot, catalogue)) { IsRule = isRule };
     }
 
     /// <summary>
@@ -206,13 +212,15 @@ public sealed class ValidateExpressionHandler(
 /// <param name="TableDefId">Таблиця, в якій живе вираз.</param>
 /// <param name="RowKey">Рядок формули; <c>null</c> для формул рівня колонки.</param>
 /// <param name="ColumnDefId">Колонка — для підстановки <c>{Month}</c>.</param>
+/// <param name="IsRule">A rule of validation: it may read a methodology's results, a formula may not.</param>
 public sealed record ExpressionValidationRequest(
     string Expression,
     ExpressionDialect Dialect,
     int? TemplateVersionId,
     int? TableDefId,
     string? RowKey,
-    int? ColumnDefId);
+    int? ColumnDefId,
+    bool IsRule = false);
 
 /// <summary>Результат перевірки виразу.</summary>
 /// <param name="Diagnostics">

@@ -177,6 +177,18 @@ public static class TemplateImportPlanner
             CheckExpressions(version, graph, formulaEngine, blockers);
         }
 
+        foreach (var relation in version.Relations.Where(r => r.IsActive))
+        {
+            // The same answer as saving the relation gives (F332).
+            if (MethodologyResultReads.OfRelation(
+                    relation.Code, relation.RelationKind, relation.MatchJson, relation.MapJson,
+                    graph.Tables.GetValueOrDefault((relation.Source.Sheet, relation.Source.Table)),
+                    graph.Tables.GetValueOrDefault((relation.Target.Sheet, relation.Target.Table))) is { } reads)
+            {
+                blockers.Add(TemplateImportMessages.Finding("publishCheck", "publishCheck", $"relation {relation.Code}", reads.Message, reads));
+            }
+        }
+
         // ── Зв'язки: код унікальний по всій системі — зайнятий отримує суфікс (як у клоні) ──────────────
         var taken = new HashSet<string>(state.TakenRelationCodes, StringComparer.OrdinalIgnoreCase);
         foreach (var relation in version.Relations.Where(r => taken.Contains(r.Code)))
@@ -1221,6 +1233,7 @@ public static class TemplateImportPlanner
         TemplatePackageVersionDto version, TemplatePackageGraph graph, IFormulaEngine formulaEngine, List<TemplateImportIssueDto> blockers)
     {
         var scope = new ExpressionScope(formulaEngine, PublishChecks.Snapshot(graph.Version), TypeContext: null, UnitContext: null);
+        var ruleScope = scope with { IsRule = true };
         foreach (var sheet in version.Sheets)
         {
             foreach (var table in sheet.Tables)
@@ -1242,7 +1255,7 @@ public static class TemplateImportPlanner
                 foreach (var rule in table.ValidationRules)
                 {
                     var site = new ExpressionSite(tableDef.Id, null, ColumnId(rule.Column));
-                    Check(rule.Expression, ExpressionDialect.Template, site, scope, $"{sheet.Code}/{table.Code} rule {rule.Code}", blockers);
+                    Check(rule.Expression, ExpressionDialect.Template, site, ruleScope, $"{sheet.Code}/{table.Code} rule {rule.Code}", blockers);
                 }
             }
         }
@@ -1265,8 +1278,8 @@ public static class TemplateImportPlanner
         if (diagnostics.Count > 0)
         {
             // ⚠ Текст діагностики — від розбірника виразів (інша підсистема), не з каталогу плану: показується як є.
-            blockers.Add(TemplateImportMessages.Issue(
-                "expressionInvalid", "expressionInvalid", location, $"«{expression}»: {diagnostics[0].Message}",
+            blockers.Add(TemplateImportMessages.Finding(
+                "expressionInvalid", "expressionInvalid", location, $"«{expression}»: {diagnostics[0].Message}", diagnostics[0],
                 ("expression", expression ?? string.Empty), ("message", diagnostics[0].Message)));
         }
     }

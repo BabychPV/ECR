@@ -291,6 +291,9 @@ public sealed class SaveTableRelationHandler(
         var structure = await store.GetWithStructureAsync(templateVersionId, ct).ConfigureAwait(false);
         var tables = structure.Sheets.SelectMany(s => s.Tables).ToList();
 
+        var source = tables.FirstOrDefault(t => t.Id == request.SourceTableDefId);
+        var target = tables.FirstOrDefault(t => t.Id == request.TargetTableDefId);
+
         static IReadOnlyDictionary<string, CellDataType> Columns(TableDef? table)
             => table is null
                 ? new Dictionary<string, CellDataType>()
@@ -298,8 +301,8 @@ public sealed class SaveTableRelationHandler(
 
         var failure = RelationSpecValidator.Validate(
             request.RelationKind, request.MatchJson, request.MapJson,
-            Columns(tables.FirstOrDefault(t => t.Id == request.SourceTableDefId)),
-            Columns(tables.FirstOrDefault(t => t.Id == request.TargetTableDefId)));
+            Columns(source),
+            Columns(target));
 
         if (failure is not null)
         {
@@ -313,6 +316,11 @@ public sealed class SaveTableRelationHandler(
                     ["detail"] = failure.Detail,
                     ["reason"] = failure.Reason,
                 });
+        }
+
+        if (MethodologyResultReads.OfRelation(code, request.RelationKind, request.MatchJson, request.MapJson, source, target) is { } reads)
+        {
+            throw ExpressionRejection.Build([reads], MethodologyResultReads.RelationKey, reads.Message);
         }
     }
 

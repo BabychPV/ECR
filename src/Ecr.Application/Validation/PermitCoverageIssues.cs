@@ -60,6 +60,10 @@ public static class PermitCoverageIssues
     /// <c>null</c> — Id як є (тести).
     /// </param>
     /// <param name="shownResults">F200: the numbers of methodologies, read only where parts of them are stored; <c>null</c> — tests.</param>
+    /// <param name="monthRouter">
+    /// F334: in a year document a month answers for its own numbers only, and the other months of the calendar for theirs;
+    /// <c>null</c> (tests, a copy of a sheet) — every number the month shows is checked.
+    /// </param>
     public static async Task<IReadOnlyList<ValidationMessage>> RunAsync(
         IPermitRegistryIndex? permitTargets,
         IRegistryStore registries,
@@ -76,7 +80,8 @@ public static class PermitCoverageIssues
         CancellationToken ct,
         IPermitHistoryStore? history = null,
         IColumnPathMapper? columnMapper = null,
-        Calculations.ShownResults? shownResults = null)
+        Calculations.ShownResults? shownResults = null,
+        IMonthColumnRouter? monthRouter = null)
     {
         ArgumentNullException.ThrowIfNull(registries);
         ArgumentNullException.ThrowIfNull(cells);
@@ -103,16 +108,17 @@ public static class PermitCoverageIssues
             .Where(x => x.Columns.Count > 0)
             .ToDictionary(x => x.Table.Id, x => x.Columns);
 
+        var otherMonths = await UnitLimitScope.OtherMonthsAsync(monthRouter, snapshot, documentId, periodKey, ct).ConfigureAwait(false);
         var messages = new List<ValidationMessage>();
         messages.AddRange(await RowFindingsAsync(
                 registries, cells, rows, periods, snapshot, tables, permitColumnsOf, documentId, instances, periodKey, language, history,
-                columnMapper, shownResults, ct)
+                columnMapper, shownResults, otherMonths, ct)
             .ConfigureAwait(false));
 
         if (dataMonths is not null)
         {
             messages.AddRange(await HeaderFindingsAsync(
-                    registries, headers, dataMonths, snapshot, isPermitTarget, [.. permitColumnsOf.Keys], documentId, language, ct)
+                    registries, headers, dataMonths, snapshot, isPermitTarget, [.. permitColumnsOf.Keys], documentId, language, otherMonths, ct)
                 .ConfigureAwait(false));
         }
 
@@ -120,7 +126,7 @@ public static class PermitCoverageIssues
         {
             messages.AddRange(await HeaderSplitFindingsAsync(
                     history, registries, cells, rows, headers, periods, snapshot, tables, permitColumnsOf, documentId, instances, periodKey,
-                    language, shownResults, ct)
+                    language, shownResults, otherMonths, ct)
                 .ConfigureAwait(false));
         }
 
@@ -142,6 +148,7 @@ public static class PermitCoverageIssues
         IPermitHistoryStore? history,
         IColumnPathMapper? columnMapper,
         Calculations.ShownResults? shownResults,
+        IReadOnlySet<DateOnly> otherMonths,
         CancellationToken ct)
     {
         var permitInstances = instances.Where(i => permitColumnsOf.ContainsKey(i.TableDefId)).ToList();
@@ -239,9 +246,26 @@ public static class PermitCoverageIssues
             var permitColumns = permitColumnsOf[table.Id];
             var permitIds = permitColumns.Select(c => c.Id).ToHashSet();
             var periodMonths = bounds is { } b ? PermitMonthCoverage.MonthsOfPeriod(b.PeriodStart, b.PeriodEnd) : [];
-            var months = PermitMonthCoverage.RowMonthsWithData(monthOf, periodKey.Year, rowCells, permitIds, periodMonths);
-            var calculatedOnly = PermitMonthCoverage.RowCalculatedOnlyMonths(monthOf, periodKey.Year, rowCells, permitIds, periodMonths);
             var rowKey = keyOf.GetValueOrDefault(instance.TableInstanceId)?.GetValueOrDefault(rowId);
+
+            // F334: a row of another month is checked in that month, whichever month shows it.
+            if (monthOf.Count == 0 && rowKey is not null && otherMonths.Count > 0
+                && RowMonths.Has(table) && RowMonths.Of(snapshot, table.Id, rowKey) is { } monthOfRow
+                && otherMonths.Contains(PermitMonthCoverage.Month(periodKey.Year, monthOfRow)))
+            {
+                continue;
+            }
+
+            List<DateOnly> months =
+            [
+                .. PermitMonthCoverage.RowMonthsWithData(monthOf, periodKey.Year, rowCells, permitIds, periodMonths)
+                    .Where(m => !otherMonths.Contains(m)),
+            ];
+            List<DateOnly> calculatedOnly =
+            [
+                .. PermitMonthCoverage.RowCalculatedOnlyMonths(monthOf, periodKey.Year, rowCells, permitIds, periodMonths)
+                    .Where(m => !otherMonths.Contains(m)),
+            ];
 
             // F200: the number of a methodology is no cell, so a row may hold parts of it and nothing else.
             if (months.Count == 0 && calculatedOnly.Count == 0
@@ -264,7 +288,7 @@ public static class PermitCoverageIssues
                     messages.AddRange(HistoryFindings(
                         table, instance, rowKey, column, entryId, segments, entries, parts, rowCells, months, calculatedOnly,
                         periodKey, bounds, yearNumbers?.AreOfAnotherMonth(table, instance.SheetCopyId, rowKey) == true, language,
-                        c => results?.Find(instance.TableInstanceId, rowId, c), results is not null));
+                        c => results?.Find(instance.TableInstanceId, rowId, c), results is not null, otherMonths));
                     continue;
                 }
 
@@ -323,7 +347,8 @@ public static class PermitCoverageIssues
         bool ofAnotherMonth,
         string language,
         Func<int, (CellValueData Value, Calculations.ResultOrigin Origin)?> resultOf,
-        bool resultsRead)
+        bool resultsRead,
+        IReadOnlySet<DateOnly> otherMonths)
     {
         var messages = new List<ValidationMessage>();
         var spans = Permits.History.PermitHistoryCoverage.SpansOf(baseEntryId, segments);
@@ -349,6 +374,11 @@ public static class PermitCoverageIssues
 
         foreach (var unit in ofAnotherMonth ? [] : Permits.History.PermitHistoryReader.SplitUnits(table, periodKey, bounds, spans))
         {
+            if (otherMonths.Contains(unit.First))
+            {
+                continue;
+            }
+
             var inMonth = Permits.History.PermitTimeline.InUnit(spans, unit);
             var monthKey = unit.PartKey;
             var permits = string.Join(" / ", inMonth.Select(s => entries.TryGetValue(s.EntryId, out var e)
@@ -399,6 +429,7 @@ public static class PermitCoverageIssues
         PeriodKey periodKey,
         string language,
         Calculations.ShownResults? shownResults,
+        IReadOnlySet<DateOnly> otherMonths,
         CancellationToken ct)
     {
         var relying = instances.Where(i => !permitColumnsOf.ContainsKey(i.TableDefId) && tables.ContainsKey(i.TableDefId)).ToList();
@@ -476,7 +507,8 @@ public static class PermitCoverageIssues
                     continue;
                 }
 
-                foreach (var unit in Permits.History.PermitHistoryReader.SplitUnits(table, periodKey, bounds, spans))
+                foreach (var unit in Permits.History.PermitHistoryReader.SplitUnits(table, periodKey, bounds, spans)
+                             .Where(u => !otherMonths.Contains(u.First)))
                 {
                     var inMonth = Permits.History.PermitTimeline.InUnit(spans, unit);
                     var monthKey = unit.PartKey;
@@ -683,6 +715,7 @@ public static class PermitCoverageIssues
         IReadOnlyCollection<int> ownPermitTables,
         long documentId,
         string language,
+        IReadOnlySet<DateOnly> otherMonths,
         CancellationToken ct)
     {
         var fields = snapshot.HeaderFields
@@ -724,13 +757,13 @@ public static class PermitCoverageIssues
 
             // Human 08.11 («Попередження»): months of the covered tables with ONLY calculated values outside the permit — a
             // Warning at the header field; the header save (ECR-HDR-4223) and Submit are never blocked by them.
-            var calculatedUncovered = PermitMonthCoverage.Uncovered(entry.ValidFrom, entry.ValidTo, byKind.CalculatedOnly);
+            var calculatedUncovered = PermitMonthCoverage.Uncovered(entry.ValidFrom, entry.ValidTo, byKind.CalculatedOnly.Where(m => !otherMonths.Contains(m)));
             if (calculatedUncovered.Count > 0)
             {
                 messages.Add(HeaderCalculatedMessage(field, entry, calculatedUncovered, language));
             }
 
-            var uncovered = PermitMonthCoverage.Uncovered(entry.ValidFrom, entry.ValidTo, byKind.WithData);
+            var uncovered = PermitMonthCoverage.Uncovered(entry.ValidFrom, entry.ValidTo, byKind.WithData.Where(m => !otherMonths.Contains(m)));
             if (uncovered.Count == 0)
             {
                 continue;

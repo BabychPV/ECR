@@ -159,6 +159,25 @@ public sealed class ValidateExpressionTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>F333: the editor of a methodology expression says what its publication will say; a template formula reads the header.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F333")]
+    public async Task The_document_header_is_refused_in_a_methodology_expression_only()
+    {
+        await using var db = Context();
+        async Task<IReadOnlyList<DiagnosticInfo>> FoundAsync(ExpressionDialect dialect)
+            => (await Handler(db).HandleAsync(
+                new ExpressionValidationRequest(
+                    "1 + HDR.Train", dialect, TemplateVersionId: null, TableDefId: null, RowKey: null, ColumnDefId: null),
+                CancellationToken.None)).Diagnostics;
+
+        var found = Assert.Single(await FoundAsync(ExpressionDialect.Methodology));
+        Assert.Equal(("expr.headerInMethodology", 4, 9), (found.MessageKey, found.Position, found.Length));
+        Assert.Empty(await FoundAsync(ExpressionDialect.Template));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage2)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

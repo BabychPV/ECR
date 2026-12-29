@@ -488,6 +488,16 @@ public sealed class TypeChecker(Func<string, FunctionSignature?>? signatures = n
             return Typed.Of(ExpressionValueType.Number);
         }
 
+        if (table.ResultColumns is { Count: > 0 } results)
+        {
+            var columns = string.Join(", ", results);
+            Report(walk.Diagnostics, node.Arguments[1], "expr.sourceTableResultColumns",
+                DiagnosticParams.Of(("function", node.Name), ("template", shape.Code), ("table", tableCode), ("columns", columns)),
+                $"A methodology fills the month columns {columns} of table \"{tableCode}\" of template \"{shape.Code}\", and {node.Name} does "
+                + "not see its results. Read the input values and do this calculation in the methodology.");
+            return Typed.Of(ExpressionValueType.Number);
+        }
+
         if (node.Arguments.Count > 2 && node.Arguments[2] is LiteralNode { Value: string rowCode } && !table.HasRow(rowCode))
         {
             Report(walk.Diagnostics, node.Arguments[2], "expr.sourceRowUnknown",

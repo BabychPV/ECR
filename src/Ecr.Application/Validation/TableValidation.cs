@@ -47,6 +47,7 @@ internal static class TableValidation
     /// <param name="registries">Сховище довідників — для знімка <c>REGFIELD</c> (D16-04).</param>
     /// <param name="snapshot">Версія шаблону таблиці — для резолвінгу посилань правил.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="scope">F334: the cells the checked month answers for; <c>null</c> - all of them.</param>
     public static async Task<IReadOnlyList<ValidationMessage>> RunAsync(
         ValidationEngine engine,
         IRegistryStore registries,
@@ -56,7 +57,8 @@ internal static class TableValidation
         IReadOnlyDictionary<string, long> rowIds,
         IReadOnlyDictionary<string, Ecr.Expressions.Evaluation.ExpressionValue> headers,
         string language,
-        CancellationToken ct)
+        CancellationToken ct,
+        UnitLimitScope? scope = null)
     {
         var messages = new List<ValidationMessage>();
 
@@ -72,22 +74,78 @@ internal static class TableValidation
             .ConfigureAwait(false);
 
         var slice = new SliceContext(table, cells, rowIds);
+        var rules = new RulesOfMonth(engine, snapshot, table, scope ?? UnitLimitScope.Everything);
 
         foreach (var rowKey in rowIds.Keys.Order(StringComparer.Ordinal))
         {
             messages.AddRange(engine
-                .ValidateScope(scope: 1, table.ValidationRules, slice.ForRow(rowKey), headers, language, registryFields)
+                .ValidateScope(scope: 1, rules.For(rowKey), slice.ForRow(rowKey), headers, language, registryFields)
                 .Select(m => m with { RowKey = rowKey }));
         }
 
         // Правило рівня таблиці бачить усі рядки, і запускати його на кожному
         // означало б повторити те саме порушення N разів.
-        foreach (var scope in AboveRowLevels)
+        foreach (var level in AboveRowLevels)
         {
-            messages.AddRange(engine.ValidateScope(scope, table.ValidationRules, slice, headers, language, registryFields));
+            messages.AddRange(engine.ValidateScope(level, rules.For(rowKey: null), slice, headers, language, registryFields));
         }
 
         return messages;
+    }
+
+    /// <summary>
+    /// F334: the rules the checked month answers for. In a year document every month shows the cells of the whole year, and a rule about
+    /// December must not stop January: December checks it.
+    /// </summary>
+    /// <remarks>
+    /// The month of a rule is that of the month column it is set on, else those of the cells it reads
+    /// (<see cref="UnitLimitScope.LeavesToAnotherMonth"/>). A rule without a month, or one whose reads are not known, is checked by every month.
+    /// </remarks>
+    private sealed class RulesOfMonth
+    {
+        private readonly TemplateVersionSnapshot _snapshot;
+        private readonly UnitLimitScope _scope;
+        private readonly IReadOnlyList<ValidationRule> _all;
+        private readonly List<(ValidationRule Rule, IReadOnlyList<(ColumnDef Column, string? RowKey)>? Reads)> _read = [];
+        private IReadOnlyList<ValidationRule>? _sameForEveryRow;
+
+        public RulesOfMonth(ValidationEngine engine, TemplateVersionSnapshot snapshot, TableDef table, UnitLimitScope scope)
+        {
+            (_snapshot, _scope, _all) = (snapshot, scope, table.ValidationRules);
+            if (scope.IsEverything)
+            {
+                _sameForEveryRow = _all;
+                return;
+            }
+
+            foreach (var rule in _all)
+            {
+                var own = table.Columns.FirstOrDefault(c => c.Id == rule.ColumnDefId && c.IsMonthColumn);
+                _read.Add((rule, own is null ? engine.CellReads(rule, table, snapshot) : [(own, null)]));
+            }
+        }
+
+        /// <summary>The rules for a row, or for the table as a whole (<c>null</c>).</summary>
+        public IReadOnlyList<ValidationRule> For(string? rowKey)
+        {
+            if (_sameForEveryRow is { } same)
+            {
+                return same;
+            }
+
+            List<ValidationRule> rules =
+            [
+                .. _read
+                    .Where(r => r.Reads is null || !_scope.LeavesToAnotherMonth(_snapshot, r.Reads.Select(c => (c.Column, c.RowKey ?? rowKey))))
+                    .Select(r => r.Rule),
+            ];
+            if (!_scope.DependsOnRow)
+            {
+                _sameForEveryRow = rules;
+            }
+
+            return rules;
+        }
     }
 
     /// <summary>
@@ -250,13 +308,15 @@ internal static class TableValidation
     /// ⛔ L6-09: спільна для подання (<c>SubmitSheetHandler</c>) і «Перевірити»
     /// (<c>ValidateDocumentHandler</c>) — доти жила лише в поданні, і «Перевірити»
     /// казала «зауважень немає» там, де подання відмовляло саме через це.
+    /// <para>F334: <c>asked</c> says whether the checked month answers for the cell of the column in the row; <c>null</c> - for all of them.</para>
     /// </remarks>
     public static List<ValidationMessage> MissingRequiredColumnMessages(
         Domain.Entities.Configuration.TableDef table,
         List<Domain.Entities.Configuration.ColumnDef> requiredColumns,
         IReadOnlyList<CellRecord> cells,
         IReadOnlyDictionary<string, long> rowIds,
-        string language = "en")
+        string language = "en",
+        Func<ColumnDef, string, bool>? asked = null)
     {
         if (requiredColumns.Count == 0 || rowIds.Count == 0)
         {
@@ -277,7 +337,7 @@ internal static class TableValidation
         {
             foreach (var column in requiredColumns)
             {
-                if (filled.Contains((rowId, column.Id)))
+                if (filled.Contains((rowId, column.Id)) || asked?.Invoke(column, rowKey) == false)
                 {
                     continue;
                 }

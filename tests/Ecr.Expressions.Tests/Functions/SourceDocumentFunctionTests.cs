@@ -186,6 +186,17 @@ public sealed class SourceDocumentFunctionTests
         Assert.Equal("expr.sourceTableUnknown", Assert.Single(Check("DOCVALUE('SRC_A', 'T_NOPE', 'Ind')", sources)));
     }
 
+    /// <summary>F332: DOCVALUE takes stored cells, and a month column that a methodology fills has none.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Finding", "F332")]
+    public void A_source_table_with_months_that_a_methodology_fills_is_rejected()
+    {
+        var sources = new SourceTemplateCatalog([new SourceTemplateShape("SRC_A", [new SourceTableShape("T_RESULT", ["Ind"], ["M01"])])]);
+
+        Assert.Equal("expr.sourceTableResultColumns", Assert.Single(Check("DOCVALUE('SRC_A', 'T_RESULT', 'Ind')", sources)));
+    }
+
     /// <summary>Проєкт 7: HSE400 за 2026 (січень, березень) і 2027 (січень).</summary>
     private static TestEvaluationContext Context(int year, int month)
     {

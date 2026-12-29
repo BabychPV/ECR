@@ -18,6 +18,8 @@ export interface ExpressionPlacement {
   readonly rowKey?: string | undefined;
   /** Column — for the `{Month}` substitution. */
   readonly columnDefId?: number | undefined;
+  /** A validation rule: it may read a methodology's results, a formula may not. */
+  readonly isRule?: boolean | undefined;
 }
 
 /**
@@ -42,6 +44,7 @@ export function validateExpression(
     tableDefId: placement.tableDefId ?? null,
     rowKey: placement.rowKey ?? null,
     columnDefId: placement.columnDefId ?? null,
+    isRule: placement.isRule ?? false,
   };
 
   return apiFetch<ExpressionValidationDto>('/api/v1/expressions/validate', {

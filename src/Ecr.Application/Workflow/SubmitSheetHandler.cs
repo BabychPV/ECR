@@ -121,7 +121,10 @@ public sealed class SubmitSheetHandler(
     IUnitCatalog? units = null,
 
     // F82: the cells a source fills in, for the text of a finding; `null` - tests.
-    ICellSourceCatalog? cellSources = null)
+    ICellSourceCatalog? cellSources = null,
+
+    // F335: the numbers of methodologies, only for rules and comparisons that read them; `null` - tests.
+    Calculations.ShownResults? shownResults = null)
 {
     /// <summary>
     /// ✎ Огляд H4: стеля повідомлень у тілі відмови подання (як перелік при відкритті, <c>GetRequiredInputsHandler.MaxCells</c>):
@@ -631,6 +634,14 @@ public sealed class SubmitSheetHandler(
             ? await columnDefaults.ForVersionAsync(templateVersionId, ct).ConfigureAwait(false)
             : Recalculation.ColumnDefaultSet.Empty;
 
+        // F335: the same numbers as in «Validate»; no rule over a result - nothing is read.
+        var resultsInRules = await Validation.ResultsInRules
+            .ReadAsync(
+                shownResults, validation, documentId, key, toValidate.Select(v => (v.Instance, v.Table, snapshot)), rowIdsByInstance,
+                cellsByInstance, ct)
+            .ConfigureAwait(false);
+
+        var ofYear = sheetCopyId is null ? monthRouter : null;
         foreach (var (instance, table, requiredColumns) in toValidate)
         {
             var rowIds = rowIdsByInstance.TryGetValue(instance.TableInstanceId, out var ids)
@@ -641,22 +652,27 @@ public sealed class SubmitSheetHandler(
                 table.Id, rowIds, key);
             rowIdsByTable[table.Id] = rowIds;
 
+            // F334: a year document shows the whole year in every month, and each month is stopped by its own cells only. A copy of the
+            // sheet keeps the values of all its columns itself: no other month finds them.
+            var scope = await Validation.UnitLimitScope.ForAsync(ofYear, documentId, key, table, ct).ConfigureAwait(false);
+
             if (table.ValidationRules.Count > 0)
             {
+                var ruleCells = resultsInRules.TryGetValue(instance.TableInstanceId, out var shown)
+                    ? defaults.Complete(shown, table.Id, rowIds, key)
+                    : cells;
                 var tableMessages = await Validation.TableValidation
-                    .RunAsync(validation, registries, snapshot, table, cells, rowIds, headerValues, currentUser.Language, ct)
+                    .RunAsync(validation, registries, snapshot, table, ruleCells, rowIds, headerValues, currentUser.Language, ct, scope)
                     .ConfigureAwait(false);
                 blocking.AddRange(tableMessages.Where(m => m.Severity == ValidationSeverity.Error));
                 warnings.AddRange(tableMessages.Where(m => m.Severity == ValidationSeverity.Warning));
             }
 
-            blocking.AddRange(Validation.TableValidation.MissingRequiredColumnMessages(table, requiredColumns, cells, rowIds, currentUser.Language));
+            blocking.AddRange(Validation.TableValidation.MissingRequiredColumnMessages(
+                table, requiredColumns, cells, rowIds, currentUser.Language, (column, rowKey) => scope.Includes(snapshot, column, rowKey)));
 
             if (unitLimits.Applies(table))
             {
-                // A copy of the sheet keeps the values of all its columns itself: no other month finds them.
-                var scope = await Validation.UnitLimitScope
-                    .ForAsync(sheetCopyId is null ? monthRouter : null, documentId, key, table, ct).ConfigureAwait(false);
                 blocking.AddRange(await unitLimits.FindAsync(
                         snapshot, table, cellsByInstance.GetValueOrDefault(instance.TableInstanceId) ?? [], rowIds, scope,
                         currentUser.Language, ct)
@@ -671,7 +687,8 @@ public sealed class SubmitSheetHandler(
         {
             var sheetInstances = instances.Where(i => tables.ContainsKey(i.TableDefId)).ToList();
             var relationMessages = await Validation.RelationCheckRunner
-                .RunAsync(versions, cellStore, rowStore, metadata, sheetInstances, key, currentUser.Language, ct, columnDefaults)
+                .RunAsync(versions, cellStore, rowStore, metadata, sheetInstances, key, currentUser.Language, ct, columnDefaults, ofYear,
+                    shownResults)
                 .ConfigureAwait(false);
             blocking.AddRange(relationMessages.Where(m => m.Severity == ValidationSeverity.Error));
             warnings.AddRange(relationMessages.Where(m => m.Severity == ValidationSeverity.Warning));
@@ -686,7 +703,7 @@ public sealed class SubmitSheetHandler(
             var sheetInstances = instances.Where(i => tables.ContainsKey(i.TableDefId)).ToList();
             var permitMessages = await Validation.PermitCoverageIssues
                 .RunAsync(permitTargets, registries, cellStore, rowStore, periods, headers, dataMonths,
-                    snapshot, documentId, sheetInstances, key, currentUser.Language, ct, permitHistory, columnMapper)
+                    snapshot, documentId, sheetInstances, key, currentUser.Language, ct, permitHistory, columnMapper, monthRouter: ofYear)
                 .ConfigureAwait(false);
 
             // Only uncovered months with entered/imported data block; the partial-month note and the calculated-months

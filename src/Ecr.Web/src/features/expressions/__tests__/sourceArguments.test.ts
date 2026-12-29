@@ -85,7 +85,6 @@ describe('редактор скрипта методології', () => {
       outline: null,
       tables: [],
       functions: [],
-      headerFields: [],
       sourceTemplates: sources,
     });
 

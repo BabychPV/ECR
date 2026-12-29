@@ -51,6 +51,7 @@ export function ValidationRuleEditor({
     () => ({
       templateVersionId,
       tableDefId,
+      isRule: true,
       ...(columnDefId === null ? {} : { columnDefId }),
     }),
     [templateVersionId, tableDefId, columnDefId],
