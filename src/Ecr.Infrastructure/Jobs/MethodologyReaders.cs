@@ -164,8 +164,8 @@ internal sealed class MethodologyReaders
     private sealed record TableOfDocument(long DocumentId, int Year, int TableDefId, bool HasCopy, bool ByMonths);
 
     /// <summary>
-    /// The sheets of which a document has a copy. ⛔ Through the originals: no index finds the copies by their document, so asked for directly they cost the
-    /// whole table. In the order the joins have to run.
+    /// The sheets of which a document has a copy. ⛔ Through the originals, by the two unique indexes: asked for by their document alone, the server
+    /// may read the whole table. In the order the joins have to run.
     /// </summary>
     private const string CopiedSql =
         """
