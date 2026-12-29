@@ -1,5 +1,6 @@
 using System.Globalization;
 using Ecr.Domain.Entities.ReportDatasets;
+using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Xunit;
 
@@ -29,17 +30,16 @@ public sealed partial class ReportViewYearComputedTests
         try
         {
             const int limit = 1_560;
-            var prices = new List<(int Documents, long Pages, long Cpu)>();
+            var prices = new List<(int Documents, long Pages)>();
             foreach (var count in new[] { 1, 11, 41 })
             {
                 var view = await PricedDatasetAsync(count, asked);
-                var (rows, pages, cpu) = await PriceAsync($"SELECT COUNT(*), MIN([Shared]), MIN([September]) FROM rpt.[{view}]");
+                var (rows, pages) = await PriceAsync($"SELECT COUNT(*), MIN([Shared]), MIN([September]) FROM rpt.[{view}]");
                 Assert.Equal(count * PricedRows, rows);
-                prices.Add((count, pages, cpu));
+                prices.Add((count, pages));
             }
 
-            var told = string.Join("; ", prices.Select(p => string.Create(
-                CultureInfo.InvariantCulture, $"{p.Documents} documents: {p.Pages} pages, {p.Cpu} ms of CPU in {PricedTimes} times")));
+            var told = string.Join("; ", prices.Select(p => string.Create(CultureInfo.InvariantCulture, $"{p.Documents} documents: {p.Pages} pages")));
             var first = (prices[1].Pages - prices[0].Pages) / 10;
             var next = (prices[2].Pages - prices[1].Pages) / 30;
             Assert.True(first <= limit && next <= limit, $"{asked}: more than {limit} pages for one more document: {first}, {next}. {told}");
@@ -87,33 +87,15 @@ public sealed partial class ReportViewYearComputedTests
         return await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09", table: asked);
     }
 
-    private const int PricedTimes = 5;
-
-    /// <summary>What the session itself has read and worked: the pages of one time, with the plan made before, and the CPU of all of them.</summary>
-    private async Task<(int Rows, long Pages, long Cpu)> PriceAsync(string query)
+    /// <summary>What the question reads, without the compilation.</summary>
+    private async Task<(int Rows, long Pages)> PriceAsync(string query)
     {
         await using var connection = new SqlConnection(_sql.ConnectionString);
         await connection.OpenAsync();
         await using var ask = connection.CreateCommand();
         ask.CommandTimeout = 300;
         ask.CommandText = query;
-        var rows = (int)(await ask.ExecuteScalarAsync())!;
-        var before = await SpentAsync(connection);
-        for (var time = 0; time < PricedTimes; time++)
-        {
-            await ask.ExecuteScalarAsync();
-        }
-
-        var after = await SpentAsync(connection);
-        return (rows, (after.Pages - before.Pages) / PricedTimes, after.Cpu - before.Cpu);
-    }
-
-    private static async Task<(long Pages, long Cpu)> SpentAsync(SqlConnection connection)
-    {
-        await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT logical_reads, CAST(cpu_time AS bigint) FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
-        await using var reader = await command.ExecuteReaderAsync();
-        Assert.True(await reader.ReadAsync());
-        return (reader.GetInt64(0), reader.GetInt64(1));
+        var (pages, rows) = await PagesOf.SmallestAsync(connection, async () => (int)(await ask.ExecuteScalarAsync())!);
+        return (rows, pages);
     }
 }
