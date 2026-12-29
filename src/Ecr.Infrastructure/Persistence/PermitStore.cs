@@ -481,18 +481,27 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
 
         var fromHeaders = await HeaderUsesOfTypes(types, projects)
             .Select(u => new { Type = u.TypeOwner, u.Document }).Distinct().ToListAsync(ct).ConfigureAwait(false);
-        var fromCells = await CellUsesOfTypes(types, projects)
+
+        // The cells without doc.Document, the projects below: joined, the server reads the cells of every document (measured 12 times slower).
+        var fromCells = await CellPlacesOfTypes(types)
             .Select(u => new { Type = u.TypeOwner, u.Document }).Distinct().ToListAsync(ct).ConfigureAwait(false);
 
         var typeOf = await TypesOfPermitsAsync(types, ct).ConfigureAwait(false);
         var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, typeOf.Keys, ct).ConfigureAwait(false);
 
         // Asked by the permits, not by the type: the type of each is known already.
-        var fromHistory = (await HistoryDocumentsAsync(typeOf.Keys, projects, tables, ct).ConfigureAwait(false))
+        var fromHistory = (await HistoryDocumentsAsync(typeOf.Keys, projects: null, tables, ct).ConfigureAwait(false))
             .Select(u => new { Type = typeOf[u.EntryId], Document = u.DocumentId });
 
-        return fromHeaders.Concat(fromCells).Concat(fromHistory)
-            .Distinct()
+        var used = fromCells.Union(fromHistory).ToList();
+        if (projects is not null && used.Count > 0)
+        {
+            // Once, for the cells, the history and the archive together.
+            var visible = await InProjectsAsync([.. used.Select(u => u.Document).Distinct()], projects, ct).ConfigureAwait(false);
+            used.RemoveAll(u => !visible.Contains(u.Document));
+        }
+
+        return fromHeaders.Union(used)
             .GroupBy(x => x.Type)
             .ToDictionary(g => g.Key, g => g.Count());
     }
@@ -573,6 +582,11 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { ti.PeriodKeyValue, ti.Id }
            select new Use { Owner = c.ValueRegistryEntryId!.Value, Document = ti.DocumentId, Period = c.PeriodKeyValue, Column = c.ColumnDefId };
 
+    /// <summary>As <see cref="CellPlaces"/>, in documents of the projects.</summary>
+    /// <remarks>
+    /// For the numbers of single permits the join is the faster form (0 against 62 ms, measured with 5 documents and at most 5 cells of a
+    /// permit); for all permits of a type it is not (<see cref="CountTypeUsedInDocumentsAsync"/>).
+    /// </remarks>
     private IQueryable<Use> CellUses(List<long> permits, List<int>? projects)
         => from c in db.CellValues.AsNoTracking()
            where c.ValueRegistryEntryId != null && permits.Contains(c.ValueRegistryEntryId.Value)
@@ -607,21 +621,6 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
            join ti in db.TableInstances.AsNoTracking()
                on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { ti.PeriodKeyValue, ti.Id }
            select new Use { TypeOwner = e.RegistryDefId, Document = ti.DocumentId, Period = c.PeriodKeyValue, Column = c.ColumnDefId };
-
-    /// <summary>As <see cref="CellUses"/>, by the types of the permits.</summary>
-    private IQueryable<Use> CellUsesOfTypes(List<int> types, List<int>? projects)
-        => from c in db.CellValues.AsNoTracking()
-           where c.ValueRegistryEntryId != null
-           join e in db.RegistryEntries.AsNoTracking() on c.ValueRegistryEntryId equals e.Id
-           where !e.IsDeleted && types.Contains(e.RegistryDefId)
-           join r in db.TableRows.AsNoTracking()
-               on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
-           where !r.IsDeleted
-           join ti in db.TableInstances.AsNoTracking()
-               on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { ti.PeriodKeyValue, ti.Id }
-           join d in db.Documents.AsNoTracking() on ti.DocumentId equals d.Id
-           where projects == null || projects.Contains(d.ProjectId)
-           select new Use { TypeOwner = e.RegistryDefId, Document = d.Id, Period = c.PeriodKeyValue, Column = c.ColumnDefId };
 
     /// <inheritdoc />
     public async Task<PermitPlaces> FindPlacesAsync(
