@@ -155,9 +155,14 @@ public sealed partial class PermitUsagesHttpTests(SqlServerFixture sql)
     }
 
     /// <remarks>
-    /// Мутації: у <c>PermitStore.CountTypeUsedInDocumentsAsync</c> прибрати фінальний <c>.Distinct()</c> пар (тип, документ) —
-    /// writer отримує 2 замість 1 (шапка + комірки одного документа); у обробниках прибрати умову <c>readable.Count &gt; 0</c>
-    /// разом із фільтром проєктів — outsider бачить 1.
+    /// Mutation: in <c>PermitStore.CountTypeUsedInDocumentsAsync</c> put <c>Concat</c> in place of the last <c>Union</c> (headers with cells
+    /// and history) - writer gets 2 for 1, a document counted for its header and again for its cells. Outsider is kept at 0 twice: by
+    /// <c>readable.Count &gt; 0</c> in the handlers and by the question for the projects; only without both 1 is seen.
+    /// <para>
+    /// No test turns red when the cells are joined with <c>doc.Document</c> again: the numbers stay the same, it is only slower. Measured on a copy
+    /// with 5 documents in 2 projects and 64,362 cells, joined / asked for the projects afterwards: one type 308,394 / 5,638 pages, 1,156 / 109 ms
+    /// CPU, 1,244 / 105 ms; all types 308,409 / 5,638 pages, 1,172 / 93 ms CPU, 1,314 / 94 ms.
+    /// </para>
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -181,6 +186,40 @@ public sealed partial class PermitUsagesHttpTests(SqlServerFixture sql)
         Assert.Equal(0, blind.GetProperty("usedInDocumentCount").GetInt32());
         var blindList = await GetAsync(outsider, app, $"/api/v1/permit-types?q={s.TypeCode}").ConfigureAwait(true);
         Assert.All(blindList.GetProperty("items").EnumerateArray(), i => Assert.Equal(0, i.GetProperty("usedInDocumentCount").GetInt32()));
+    }
+
+    /// <summary>
+    /// A type whose permits are only in cells - in no header and in no history: the document counts for its own reader, and a reader of another
+    /// project gets 0. The cells are read without the project; it is asked for afterwards.
+    /// </summary>
+    /// <remarks>Mutation: leave out that question (<c>InProjectsAsync</c>) - the reader of another project sees 1.</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "PERMUSE")]
+    public async Task A_type_used_in_cells_only_is_counted_in_the_projects_of_the_reader()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await db.DocumentHeaderValues.Where(v => v.DocumentId == s.Document.DocumentId).ExecuteDeleteAsync().ConfigureAwait(true);
+            Assert.False(await db.PermitSegments.AnyAsync(p => p.DocumentId == s.Document.DocumentId).ConfigureAwait(true));
+            Assert.False(await db.CellPermitParts.AnyAsync(p => p.DocumentId == s.Document.DocumentId).ConfigureAwait(true));
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var writer = await SignedInAsync(app, s.Writer).ConfigureAwait(true);
+        Assert.Equal((1, 1), await CountsAsync(writer).ConfigureAwait(true));
+
+        using var other = await SignedInAsync(app, await OtherProjectReaderAsync().ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.Equal((0, 0), await CountsAsync(other).ConfigureAwait(true));
+
+        async Task<(int OfType, int InList)> CountsAsync(HttpClient reader)
+        {
+            var type = await GetAsync(reader, app, $"/api/v1/permit-types/{s.TypeCode}/usage").ConfigureAwait(true);
+            var list = await GetAsync(reader, app, $"/api/v1/permit-types?q={s.TypeCode}").ConfigureAwait(true);
+            var item = Assert.Single(list.GetProperty("items").EnumerateArray(), i => i.GetProperty("code").GetString() == s.TypeCode);
+            return (type.GetProperty("usedInDocumentCount").GetInt32(), item.GetProperty("usedInDocumentCount").GetInt32());
+        }
     }
 
     [Fact]
@@ -369,9 +408,9 @@ public sealed partial class PermitUsagesHttpTests(SqlServerFixture sql)
     /// теж (<c>/permit-types/{code}/usage</c> і перелік типів); читач іншого проєкту бачить нулі.
     /// </summary>
     /// <remarks>
-    /// Мутації (виконано вручну, відновлено): вимкнути частини (гілку <c>partDocuments</c>) — <c>documentCount</c> 0;
-    /// у <c>CountTypeUsedInDocumentsAsync</c> прибрати <c>.Concat(fromHistory)</c> — тип 0 замість 1; прибрати там фільтр
-    /// проєктів в історії — читач іншого проєкту бачить 1.
+    /// Mutations in <c>PermitStore.CountTypeUsedInDocumentsAsync</c>: leave out <c>.Union(fromHistory)</c> - the type has 0 for 1; leave out
+    /// the question for the projects (<c>InProjectsAsync</c>) - the reader of another project sees 1. Joining the cells with <c>doc.Document</c>
+    /// again turns nothing red, it is only slower (numbers at the test of the type above).
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
