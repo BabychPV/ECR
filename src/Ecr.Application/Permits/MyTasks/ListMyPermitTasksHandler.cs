@@ -50,9 +50,10 @@ public sealed class ListMyPermitTasksHandler(
 
     /// <summary>Reads the tasks of the caller.</summary>
     /// <param name="limit">How many rows, 1..200.</param>
+    /// <param name="counter">Only the number is shown: the places may be a few minutes old.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="AccessDeniedException">The caller may not change permits, or may not open them.</exception>
-    public async Task<PermitTasksDto> HandleAsync(int? limit, CancellationToken ct)
+    public async Task<PermitTasksDto> HandleAsync(int? limit, bool counter, CancellationToken ct)
     {
         // The page of a permit is opened by the right itself, not by a grant on one registry.
         var profile = await PermissionCheck.RequireAsync(access, currentUser, ListPermitsHandler.Permission, ct).ConfigureAwait(false);

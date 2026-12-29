@@ -78190,6 +78190,15 @@
               "format": "int32",
               "type": "integer"
             }
+          },
+          {
+            "description": "For the number on a button: the places may be up to five minutes old, the rights of the caller never. Without it the answer is exact.",
+            "in": "query",
+            "name": "counter",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {

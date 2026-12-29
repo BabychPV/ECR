@@ -16,10 +16,13 @@ public sealed class MePermitTasksController(ListMyPermitTasksHandler tasks) : Co
     /// gone as soon as the replacement is active.
     /// </summary>
     /// <param name="limit">Rows at most, 1..200 (50 by default).</param>
+    /// <param name="counter">
+    /// For the number on a button: the places may be up to five minutes old, the rights of the caller never. Without it the answer is exact.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     [HttpGet]
     [ProducesResponseType<PermitTasksDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public async Task<IActionResult> Get([FromQuery] int? limit, CancellationToken ct)
-        => Ok(await tasks.HandleAsync(limit, ct).ConfigureAwait(false));
+    public async Task<IActionResult> Get([FromQuery] int? limit, CancellationToken ct, [FromQuery] bool counter = false)
+        => Ok(await tasks.HandleAsync(limit, counter, ct).ConfigureAwait(false));
 }

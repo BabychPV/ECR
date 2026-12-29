@@ -9395,7 +9395,8 @@ reopened, or a person leaves the approved one.
 
 ## ✎ 2026-12-28 Permits to renew in "My tasks" (F295)
 
-- `GET /api/v1/me/permit-tasks?limit=` (1..200, 50 by default) → `PermitTasksDto { items: [{ id, number, typeCode, typeNameL10n, endsOn, endsInDays }], hasMore }`.
+- `GET /api/v1/me/permit-tasks?limit=&counter=` (1..200, 50 by default) → `PermitTasksDto { items: [{ id, number, typeCode, typeNameL10n, endsOn, endsInDays }], hasMore }`.
+- `counter=true` is for the number on the closed button: the places may be up to five minutes old, the rights of the caller never. Without it: exact.
 - `endsOn` is the first day the permit is not in force, `endsInDays` counts to it: zero or less - it has ended. The earliest end first; 30 days ahead.
 - Asked by who opens permits (`Registry.View`) and may write them: `Registry.EditData`, or a grant to write the registry of the type. With a grant on
   another registry the list is empty; without any it is `403`.
