@@ -298,6 +298,9 @@ public static class SubmitBlockChecks
 
         /// <summary>The methodologies of the sheet and all whose results they read.</summary>
         public IReadOnlyCollection<int> Methodologies { get; init; } = [];
+
+        /// <summary>The tables those others write to.</summary>
+        public IReadOnlyCollection<int> SourceTables { get; init; } = [];
     }
 
     /// <summary>A sheet whose results are read and don't hold its inputs.</summary>
@@ -355,6 +358,7 @@ public static class SubmitBlockChecks
         return new SheetFreshness(own, behind, freshnessTables)
         {
             Methodologies = [.. boundMethodologyIds.Union(sources.Methodologies)],
+            SourceTables = sources.Tables,
         };
     }
 
