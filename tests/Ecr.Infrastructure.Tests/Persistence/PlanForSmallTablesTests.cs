@@ -25,16 +25,22 @@ public sealed class PlanForSmallTablesTests(SqlServerFixture sql, ITestOutputHel
 {
     private const int Period = 202611;
     private const int RowsOfOthers = 20_000;
+    private const int CellsOfOthers = 2_000;
     private const int ApprovalsOfOthers = 2_000;
 
-    /// <summary>The cells of a table: its rows are found by the table, not among all rows of the month.</summary>
+    /// <summary>The cells of a table: its rows are found by the table, not among all rows of the month, and its cells by the rows.</summary>
+    /// <remarks>
+    /// Rows, not pages: the reading of tables whose month is not named scans <c>doc.TableInstance</c> on purpose, and its pages are those of all documents
+    /// that the other tests of this database have made. They are no part of the question here.
+    /// </remarks>
     [Fact]
     public async Task The_cells_of_a_table_do_not_read_the_rows_of_other_documents()
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(Period);
         var other = await builder.BuildAsync(Period);
-        await using var db = builder.CreateContext();
+        var recorder = new PlanRecorder();
+        await using var db = sql.CreateContext(recorder);
         db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
         var store = new NormalizedCellStore(db);
         await store.ApplyAsync(
@@ -47,23 +53,50 @@ public sealed class PlanForSmallTablesTests(SqlServerFixture sql, ITestOutputHel
             INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
             SELECT TOP ({RowsOfOthers}) {Period}, -ROW_NUMBER() OVER (ORDER BY (SELECT NULL)), {other.TableInstanceId},
                    CONCAT(N'X', ROW_NUMBER() OVER (ORDER BY (SELECT NULL))), 1, SYSUTCDATETIME()
-              FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b
+              FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b;
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric)
+            SELECT PeriodKey, Id, {other.ColumnDefIds[1]}, {other.TableDefId}, 1
+              FROM doc.TableRow WHERE PeriodKey = {Period} AND TableInstanceId = {other.TableInstanceId} AND Id < 0 AND Id >= -{CellsOfOthers};
             """);
+        string[] tables = ["doc.TableRow", "doc.TableInstance", "doc.CellValue"];
         try
         {
-            await CompareAsync(
-                db, ["doc.TableRow", "doc.TableInstance", "doc.CellValue"], most: 40,
-                async () =>
-                {
-                    Assert.Single(await store.ReadSliceAsync(doc.TableInstanceId, doc.PeriodKey, CancellationToken.None));
-                    Assert.Single(await store.ReadSlicesAsync([doc.TableInstanceId], doc.PeriodKey, CancellationToken.None));
-                    Assert.Single(await store.ReadSlicesAsync([doc.TableInstanceId], CancellationToken.None));
-                });
+            await db.Database.OpenConnectionAsync();
+            await RealStatisticsAsync(db, tables);
+            await ReadAsync("the real tables");
+            await SmallStatisticsAsync(db, tables);
+            await ReadAsync("almost empty tables");
         }
         finally
         {
-            await db.Database.ExecuteSqlAsync($"DELETE FROM doc.TableRow WHERE PeriodKey = {Period} AND TableInstanceId = {other.TableInstanceId} AND Id < 0");
-            await KnownAgainAsync(db, "doc.TableRow", "doc.TableInstance", "doc.CellValue");
+            await db.Database.ExecuteSqlAsync($"""
+                DELETE FROM doc.CellValue WHERE PeriodKey = {Period} AND TableRowId < 0 AND TableDefId = {other.TableDefId};
+                DELETE FROM doc.TableRow WHERE PeriodKey = {Period} AND TableInstanceId = {other.TableInstanceId} AND Id < 0;
+                """);
+            await KnownAgainAsync(db, tables);
+        }
+
+        async Task ReadAsync(string plan)
+        {
+            recorder.Commands.Clear();
+            recorder.IsOn = true;
+            Assert.Single(await store.ReadSliceAsync(doc.TableInstanceId, doc.PeriodKey, CancellationToken.None));
+            Assert.Single(await store.ReadSlicesAsync([doc.TableInstanceId], doc.PeriodKey, CancellationToken.None));
+            Assert.Single(await store.ReadSlicesAsync([doc.TableInstanceId], CancellationToken.None));
+            recorder.IsOn = false;
+            var steps = await PlanStep.ReplayAsync((SqlConnection)db.Database.GetDbConnection(), transaction: null, recorder);
+            var shown = $"plan for {plan}:\n{string.Join('\n', steps)}";
+            output.WriteLine(shown);
+
+            // Three readings, each of the rows of this table and of the one cell.
+            Assert.True(RowsOf("TableRow") is >= 3 and var rows && rows <= 3 * doc.RowIds.Count, shown);
+            Assert.True(RowsOf("CellValue") is >= 3 and <= 6, shown);
+
+            // The two readings that name the month find the table itself, too.
+            var byKey = steps.Where(s => s is { Table: "TableInstance", SoughtBy: "Id, PeriodKey" }).ToList();
+            Assert.True(byKey.Count >= 2 && byKey.Sum(s => s.Rows) == 2, shown);
+
+            long RowsOf(string table) => steps.Where(s => s.Table == table).Sum(s => s.Rows);
         }
     }
 
@@ -115,17 +148,9 @@ public sealed class PlanForSmallTablesTests(SqlServerFixture sql, ITestOutputHel
     private async Task CompareAsync(EcrDbContext db, string[] tables, long most, Func<Task> read)
     {
         await db.Database.OpenConnectionAsync();
-        foreach (var table in tables)
-        {
-            await ExecuteAsync(db, $"UPDATE STATISTICS {table} WITH FULLSCAN; EXEC sys.sp_recompile N'{table}';");
-        }
-
+        await RealStatisticsAsync(db, tables);
         var known = await LeastAsync(db, read);
-        foreach (var table in tables)
-        {
-            await ExecuteAsync(db, $"UPDATE STATISTICS {table} WITH ROWCOUNT = 2, PAGECOUNT = 1; EXEC sys.sp_recompile N'{table}';");
-        }
-
+        await SmallStatisticsAsync(db, tables);
         var small = await LeastAsync(db, read);
         output.WriteLine($"pages with a plan for the real tables / for almost empty ones: {known}/{small}");
         Assert.True(small <= known + most, $"{known}/{small}");
@@ -138,6 +163,22 @@ public sealed class PlanForSmallTablesTests(SqlServerFixture sql, ITestOutputHel
             await read();
             return true;
         })).Pages;
+
+    private static async Task RealStatisticsAsync(EcrDbContext db, string[] tables)
+    {
+        foreach (var table in tables)
+        {
+            await ExecuteAsync(db, $"UPDATE STATISTICS {table} WITH FULLSCAN; EXEC sys.sp_recompile N'{table}';");
+        }
+    }
+
+    private static async Task SmallStatisticsAsync(EcrDbContext db, string[] tables)
+    {
+        foreach (var table in tables)
+        {
+            await ExecuteAsync(db, $"UPDATE STATISTICS {table} WITH ROWCOUNT = 2, PAGECOUNT = 1; EXEC sys.sp_recompile N'{table}';");
+        }
+    }
 
     /// <summary>The real count of rows and pages back, for the other tests of the database.</summary>
     private static async Task KnownAgainAsync(EcrDbContext db, params string[] tables)
