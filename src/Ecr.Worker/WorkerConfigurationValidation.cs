@@ -70,7 +70,7 @@ internal static class WorkerConfigurationValidation
             if (Value(configuration, key) is { } text
                 && (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) || number < min))
             {
-                problems.Add(Describe(key, text, string.Create(CultureInfo.InvariantCulture, $"ціле число не менше {min}")));
+                problems.Add(Describe(key, text, string.Create(CultureInfo.InvariantCulture, $"a whole number, at least {min}")));
             }
         }
 
@@ -79,7 +79,7 @@ internal static class WorkerConfigurationValidation
             if (Value(configuration, key) is { } text
                 && !allowed.Contains(text, StringComparer.OrdinalIgnoreCase))
             {
-                problems.Add(Describe(key, text, "одне з: " + string.Join(", ", allowed)));
+                problems.Add(Describe(key, text, "one of: " + string.Join(", ", allowed)));
             }
         }
 
@@ -92,7 +92,7 @@ internal static class WorkerConfigurationValidation
     private static string Describe(string key, string value, string expected)
         => string.Create(
             CultureInfo.InvariantCulture,
-            $"{key} = «{value}»: очікується {expected} (змінна оточення ECR_{key.Replace(":", "__", StringComparison.Ordinal)} або {SiteFileHint}).");
+            $"{key} = '{value}': expected {expected} (environment variable ECR_{key.Replace(":", "__", StringComparison.Ordinal)} or {SiteFileHint}).");
 
     private const string SiteFileHint = @"%ProgramData%\ECR\config\appsettings.Production.json";
 }

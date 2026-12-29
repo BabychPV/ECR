@@ -119,9 +119,11 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     /// <summary>
     /// F183: whether any rename concerns the document at all, asked beside the ids of the same paths: without one the paths are the whole answer.
     /// </summary>
-    private const string AnyRename = """
+    /// <remarks>Each question is a seek in an index of its own: one with <c>OR</c> goes through the pairs of all projects where there is no global one.</remarks>
+    internal const string AnyRename = """
         DECLARE @renamed bit = CASE WHEN EXISTS (SELECT 1 FROM cfg.ColumnRenameProject AS rp WHERE rp.ProjectId = @projectId) THEN 1
-                                    WHEN EXISTS (SELECT 1 FROM cfg.ColumnRename AS r WHERE @projectId IS NULL OR r.IsLegacyGlobal = 1) THEN 1 ELSE 0 END;
+                                    WHEN EXISTS (SELECT 1 FROM cfg.ColumnRename AS r WHERE r.IsLegacyGlobal = 1) THEN 1
+                                    WHEN @projectId IS NULL AND EXISTS (SELECT 1 FROM cfg.ColumnRename) THEN 1 ELSE 0 END;
         """;
 
     /// <summary>
@@ -201,16 +203,28 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
         => (count <= FewIds ? LineageOfFewSql : LineageSql) + (count > HashJoinThreshold ? "\nOPTION (HASH JOIN)" : string.Empty);
 
     /// <summary>The pairs that apply to the document; <c>IsGlobal</c>: only an obsolete global one, no move of its project is known to have made it.</summary>
-    private const string PairsOfDocument = $"""
+    /// <remarks>
+    /// Those of the project, then the global ones it has not made itself: each a range of its own index (<c>IX_ColumnRenameProject_Project</c>,
+    /// <c>IX_ColumnRename_LegacyGlobal</c>), whatever other projects have. Only without a document (<c>@projectId</c> = NULL) all pairs are read.
+    /// ⚠ <c>IsLegacyGlobal = 1</c> stays a literal; the join goes by key, for how many pairs a project has is not known when the plan is made.
+    /// </remarks>
+    internal const string PairsOfDocument = """
         DECLARE @pair TABLE (FromId int NOT NULL, ToId int NOT NULL, IsGlobal bit NOT NULL, PRIMARY KEY (FromId, ToId));
-        INSERT INTO @pair (FromId, ToId, IsGlobal)
-        SELECT r.FromColumnDefId, r.ToColumnDefId,
-               CASE WHEN @projectId IS NOT NULL
-                     AND NOT EXISTS (SELECT 1 FROM cfg.ColumnRenameProject AS own
-                                      WHERE own.FromColumnDefId = r.FromColumnDefId AND own.ToColumnDefId = r.ToColumnDefId AND own.ProjectId = @projectId)
-                    THEN 1 ELSE 0 END
-          FROM cfg.ColumnRename AS r
-         WHERE {RenameInScope};
+        IF @projectId IS NULL
+            INSERT INTO @pair (FromId, ToId, IsGlobal) SELECT r.FromColumnDefId, r.ToColumnDefId, 0 FROM cfg.ColumnRename AS r;
+        ELSE
+        BEGIN
+            INSERT INTO @pair (FromId, ToId, IsGlobal)
+            SELECT rp.FromColumnDefId, rp.ToColumnDefId, 0
+              FROM cfg.ColumnRenameProject AS rp
+             INNER LOOP JOIN cfg.ColumnRename AS r ON r.FromColumnDefId = rp.FromColumnDefId AND r.ToColumnDefId = rp.ToColumnDefId
+             WHERE rp.ProjectId = @projectId;
+            INSERT INTO @pair (FromId, ToId, IsGlobal)
+            SELECT r.FromColumnDefId, r.ToColumnDefId, 1
+              FROM cfg.ColumnRename AS r
+             WHERE r.IsLegacyGlobal = 1
+               AND NOT EXISTS (SELECT 1 FROM @pair AS own WHERE own.FromId = r.FromColumnDefId AND own.ToId = r.ToColumnDefId);
+        END;
         """;
 
     /// <summary>
@@ -223,6 +237,11 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     /// </remarks>
     private const string RenamedColumnsSql = $"""
         {ProjectOfDocument}
+        {RenamedColumnsOfProjectSql}
+        """;
+
+    /// <summary><see cref="RenamedColumnsSql"/> of a project that is known already: <c>@projectId</c> is a parameter.</summary>
+    private const string RenamedColumnsOfProjectSql = $"""
         {PairsOfDocument}
         DECLARE @end TABLE (TableId int NOT NULL, ColumnCode nvarchar(128) NOT NULL, PRIMARY KEY (TableId, ColumnCode));
         INSERT INTO @end (TableId, ColumnCode)
@@ -303,7 +322,65 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     internal async Task<LineageByMoves> MovesAsync(long? documentId, CancellationToken ct)
         => Moves(await db.Database.SqlQueryRaw<RenamedRow>(RenamedColumnsSql, DocumentParameter(documentId)).ToListAsync(ct).ConfigureAwait(false));
 
-    private static LineageByMoves Moves(List<RenamedRow> renamed)
+    /// <summary>
+    /// The renames of a project in a few numbers: other ones - other renames. <c>null</c> - it has none, and there is no obsolete global one. A version that no
+    /// month of the project stands on changes no link between those it does, so the versions are not in it.
+    /// </summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<string?> MarkOfRenamesAsync(int projectId, CancellationToken ct)
+    {
+        var mark = await db.Database
+            .SqlQueryRaw<RenamesMark>(MarkOfRenamesSql, new SqlParameter("@projectId", SqlDbType.Int) { Value = projectId })
+            .SingleAsync(ct)
+            .ConfigureAwait(false);
+        return mark.Own + mark.Global == 0
+            ? null
+            : FormattableString.Invariant($"{projectId}/{mark.Own}/{mark.OwnSum}/{mark.OwnFrom}/{mark.Global}/{mark.GlobalSum}/{mark.GlobalFrom}");
+    }
+
+    /// <summary>
+    /// The numbers of <see cref="MarkOfRenamesAsync"/>: each side a range of its own index (<c>IX_ColumnRenameProject_Project</c>,
+    /// <c>IX_ColumnRename_LegacyGlobal</c>), whatever other projects have.
+    /// </summary>
+    /// <remarks>
+    /// Two sums for each side: other pairs may have the same number and the same sum of products (2 and 6, 3 and 4), but hardly the same sum of the first ones too.
+    /// ⚠ <c>IsLegacyGlobal = 1</c> stays a literal: with a parameter the filtered index is not used.
+    /// </remarks>
+    internal const string MarkOfRenamesSql = """
+        SELECT o.Own, o.OwnSum, o.OwnFrom, g.[Global], g.GlobalSum, g.GlobalFrom
+          FROM (SELECT COUNT(*) AS Own, ISNULL(SUM(CAST(rp.FromColumnDefId AS bigint) * rp.ToColumnDefId), 0) AS OwnSum,
+                       ISNULL(SUM(CAST(rp.FromColumnDefId AS bigint)), 0) AS OwnFrom
+                  FROM cfg.ColumnRenameProject AS rp WHERE rp.ProjectId = @projectId) AS o
+         CROSS JOIN (SELECT COUNT(*) AS [Global], ISNULL(SUM(CAST(r.FromColumnDefId AS bigint) * r.ToColumnDefId), 0) AS GlobalSum,
+                            ISNULL(SUM(CAST(r.FromColumnDefId AS bigint)), 0) AS GlobalFrom
+                       FROM cfg.ColumnRename AS r WHERE r.IsLegacyGlobal = 1) AS g
+        """;
+
+    /// <summary>The line of <see cref="MarkOfRenamesSql"/>.</summary>
+    internal sealed record RenamesMark(int Own, long OwnSum, long OwnFrom, int Global, long GlobalSum, long GlobalFrom);
+
+    /// <summary>What the moves of a project renamed, for tables: the pairs and every table under a path of theirs. One command.</summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<IReadOnlyList<RenamedRow>> RenamesOfTablesAsync(int projectId, CancellationToken ct)
+        => await db.Database
+            .SqlQueryRaw<RenamedRow>(RenamedTablesOfProjectSql, new SqlParameter("@projectId", SqlDbType.Int) { Value = projectId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <summary>The same for columns.</summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<IReadOnlyList<RenamedRow>> RenamesOfColumnsAsync(int projectId, CancellationToken ct)
+        => await db.Database
+            .SqlQueryRaw<RenamedRow>(RenamedColumnsOfProjectSql, new SqlParameter("@projectId", SqlDbType.Int) { Value = projectId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <summary>The renames as they are asked for a column or a table.</summary>
+    /// <param name="renamed">The rows of a command about renames.</param>
+    internal static LineageByMoves Moves(IReadOnlyList<RenamedRow> renamed)
         => new(
             renamed.Where(r => r.RenamedToId == 0).Select(r => new LineageNode(r.Id, r.VersionId, r.TemplateId, r.Path)),
             renamed.Where(r => r.RenamedToId != 0).Select(r => (r.Id, r.RenamedToId, r.IsGlobal)));
@@ -344,8 +421,15 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     /// <summary>F183: <see cref="RenamedColumnsSql"/> for tables: a pair of columns says that their tables are one.</summary>
     private const string RenamedTablesSql = TablesOfPairs + RenamedTablesSelect;
 
+    /// <summary><see cref="RenamedTablesSql"/> of a project that is known already: <c>@projectId</c> is a parameter.</summary>
+    private const string RenamedTablesOfProjectSql = TablesOfPairsOfProject + RenamedTablesSelect;
+
     private const string TablesOfPairs = $"""
         {ProjectOfDocument}
+        {TablesOfPairsOfProject}
+        """;
+
+    private const string TablesOfPairsOfProject = $"""
         {PairsOfDocument}
         DECLARE @tables TABLE (FromId int NOT NULL, ToId int NOT NULL, IsGlobal bit NOT NULL, PRIMARY KEY (FromId, ToId));
         INSERT INTO @tables (FromId, ToId, IsGlobal)

@@ -1,3 +1,10 @@
+import type { IssueCounts, IssueSummary } from './documentIssuesModel';
+
+/** What the inspector publishes: the summary and, for the table navigator (F361), the same issues per table (`tableInstanceId`). */
+export interface PublishedIssues extends IssueSummary {
+  readonly tables?: Readonly<Record<string, IssueCounts>>;
+}
+
 /**
  * ✎ integ-fx-grid-freshness AC-2 (tester A-02: a red "!" in the header after pasting 3×3, while the inspector says "No issues"): document
  * errors from the Issues MODEL that the inspector puts into the query cache. The header (`SheetFillSummary`) reads the same, not the raw

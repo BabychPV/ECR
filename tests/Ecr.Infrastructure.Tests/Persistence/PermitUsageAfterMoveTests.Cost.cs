@@ -2,6 +2,7 @@
 using System.Data.Common;
 using System.Globalization;
 using System.Text.Json;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Documents;
@@ -50,6 +51,104 @@ public sealed partial class PermitUsageAfterMoveTests
 
         Assert.DoesNotContain(one.Concat(all), q => q.IsTooMuch);
         Assert.Equal(one.Select(q => q.Commands), all.Select(q => q.Commands));
+    }
+
+    /// <summary>
+    /// A later permit of a row is told once for each month it is in force in, as the limits of a reader differ by month. Six more months cost the pages of
+    /// those months and no command more.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_places_of_a_later_permit_cost_as_many_pages_for_a_month_as_the_others()
+    {
+        const int documents = 40;
+        int[] more = [202607, 202608, 202609, 202610, 202611, 202612];
+        var world = await CostWorldAsync(documents, oldVersions: 3);
+        try
+        {
+            var one = await PlacesOfLaterPermitAsync(world, documents);
+            await AddMonthsAsync(world, more);
+            var seven = await PlacesOfLaterPermitAsync(world, documents * (1 + more.Length));
+
+            output.WriteLine($"One month: {one.Pages} pages, seven months: {seven.Pages}; {one.Commands} commands");
+            Assert.Equal(one.Commands, seven.Commands);
+            Assert.True(
+                seven.Pages <= one.Pages + FixedPages + (documents * more.Length * PagesOfDocument),
+                $"{one.Pages} pages for one month, {seven.Pages} for seven");
+        }
+        finally
+        {
+            await RemoveArchivedAsync(world);
+        }
+    }
+
+    /// <summary>
+    /// The cells of a permit are asked for without <c>doc.Document</c>: with it the server may start from that small table and look for the cells of each
+    /// document. The projects are asked once, afterwards.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_places_in_cells_are_asked_for_without_their_documents()
+    {
+        var world = await CostWorldAsync(1, oldVersions: 1);
+        try
+        {
+            var recorder = new PlanRecorder { IsOn = true };
+            await using var db = new EcrDbContext(
+                new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(recorder).Options);
+            var store = new PermitStore(db);
+            Assert.NotEmpty((await store.FindPlacesAsync([world.InCell], [world.ProjectId], default)).Places);
+            Assert.NotEmpty((await store.FindTypePlacesAsync([world.RegistryId], [world.ProjectId], default)).Places);
+            Assert.NotEmpty((await store.FindUsagesAsync(world.InCell, [world.ProjectId], null, 0, default, withPlaces: true)).AllPlaces!.Places);
+
+            // The numbers above the list are counted by other questions.
+            var asked = recorder.Commands.Select(c => c.Text)
+                .Where(t => t.Contains("[doc].[CellValue]", StringComparison.Ordinal) && !t.StartsWith("SELECT COUNT(", StringComparison.Ordinal)).ToList();
+            Assert.Equal(3, asked.Count);
+            Assert.DoesNotContain(asked, t => t.Contains("[doc].[Document]", StringComparison.Ordinal));
+        }
+        finally
+        {
+            await RemoveArchivedAsync(world);
+        }
+    }
+
+    private async Task<(int Commands, long Pages)> PlacesOfLaterPermitAsync(CostWorld world, int expected)
+    {
+        async Task Ask(EcrDbContext db)
+            => Assert.Equal(expected, (await new PermitStore(db).FindPlacesAsync([world.After], [world.ProjectId], CancellationToken.None)).Places.Count);
+
+        await using var first = new CommandCosts(sql.ConnectionString);
+        await first.RunAsync(Ask);
+        await using var second = new CommandCosts(sql.ConnectionString);
+        await second.RunAsync(Ask);
+        return (second.All.Count, second.All.Sum(c => c.Reads));
+    }
+
+    /// <summary>The tables of the last month, with their rows, in more months.</summary>
+    private async Task AddMonthsAsync(CostWorld world, int[] months)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        foreach (var month in months)
+        {
+            await builder.AddPeriodAsync(world.Seed, new PeriodKey(month));
+        }
+
+        await using var db = sql.CreateContext();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+            SELECT m.PeriodKey, NEXT VALUE FOR doc.TableInstanceSeq, i.DocumentId, i.TableDefId, i.CreatedAt, i.ModifiedAt
+              FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId
+             CROSS JOIN (SELECT CAST(j.[value] AS int) AS PeriodKey FROM OPENJSON({JsonSerializer.Serialize(months)}) AS j) AS m
+             WHERE d.ProjectId = {world.ProjectId} AND d.Id <> {world.Seed.DocumentId} AND i.PeriodKey = {Months[^1]};
+            INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
+            SELECT i.PeriodKey, NEXT VALUE FOR doc.TableRowSeq, i.Id, CONCAT('R', n.n), n.n, i.ModifiedAt
+              FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId
+             CROSS JOIN (VALUES (1), (2), (3), (4), (5)) AS n(n)
+             WHERE d.ProjectId = {world.ProjectId} AND d.Id <> {world.Seed.DocumentId} AND i.PeriodKey > {Months[^1]};
+            """);
     }
 
     /// <summary>
@@ -297,15 +396,59 @@ public sealed partial class PermitUsageAfterMoveTests
         });
         yield return ("where used, a month before the move", 18, async db =>
             Assert.Equal(documents, (await new PermitStore(db).FindUsagesAsync(w.Before, projects, Months[2], 50, none)).Usage.DocumentCount));
+        yield return ("where used, all places of a cut list", 18, async db =>
+        {
+            var page = await new PermitStore(db).FindUsagesAsync(w.Before, projects, null, 1, none, withPlaces: true);
+            Assert.Equal((0, documents), (page.Usage.Items.Count, DocumentsOf(page.AllPlaces!.Places, w.Before)));
+
+            // One segment and one part for each document, as in the whole list.
+            var history = page.AllPlaces.Places.Where(p => p.IsHistory).ToList();
+            Assert.Equal(
+                (documents, documents),
+                (history.Select(p => p.SegmentId).OfType<int>().Distinct().Count(), history.Where(p => p.SegmentId is null).Sum(p => p.Uses)));
+        });
+        yield return ("where used, the first of the chosen places", 18, async db =>
+        {
+            // The segment of the first document and the parts of all: the segments of the others are left out.
+            PermitPlace[] chosen =
+            [
+                .. w.Documents.Select(d => new PermitPlace(w.Before, d, Months[1], w.ColumnId, IsHistory: true)),
+                new PermitPlace(w.Before, w.Documents[0], Months[0], w.ColumnId, IsHistory: true, SegmentId: w.FirstSegmentId),
+            ];
+            var items = (await new PermitStore(db).FindUsagesAsync(w.Before, projects, null, 50, none, only: chosen)).Usage.Items;
+            Assert.Equal(documents + 1, items.Count);
+            Assert.Equal(2, items.Count(i => i.DocumentId == w.Documents[0]));
+        });
+        yield return ("where used, live cells", 18, async db =>
+        {
+            var usage = (await new PermitStore(db).FindUsagesAsync(w.InCell, projects, null, 50, none)).Usage;
+            Assert.Equal((documents, documents, documents, 0), (usage.DocumentCount, usage.LinkCount, usage.Items.Count, usage.HistoryLinkCount));
+        });
+        yield return ("where used, all places in live cells", 18, async db =>
+        {
+            var places = (await new PermitStore(db).FindUsagesAsync(w.InCell, projects, null, 0, none, withPlaces: true)).AllPlaces!.Places;
+            Assert.Equal((documents, documents), (places.Count, DocumentsOf(places, w.InCell)));
+        });
+        yield return ("documents of a permit in live cells", 6, async db =>
+            Assert.Equal(documents, (await new PermitStore(db).CountUsedInDocumentsAsync([w.InCell], projects, none))[w.InCell]));
+        yield return ("places of a permit in live cells", 8, async db =>
+            Assert.Equal(documents, DocumentsOf((await new PermitStore(db).FindPlacesAsync([w.InCell], projects, none)).Places, w.InCell)));
         yield return ("documents of permits", 6, async db =>
             Assert.Equal(documents, (await new PermitStore(db).CountUsedInDocumentsAsync([w.Before, w.After, .. w.Unused], projects, none))[w.Before]));
         yield return ("documents of a type", 7, async db =>
             Assert.Equal(documents, (await new PermitStore(db).CountTypeUsedInDocumentsAsync([w.RegistryId], projects, none))[w.RegistryId]));
+        yield return ("places of permits", 8, async db =>
+            Assert.Equal(documents, DocumentsOf((await new PermitStore(db).FindPlacesAsync([w.Before, w.After, .. w.Unused], projects, none)).Places, w.Before)));
+        yield return ("places of a type", 9, async db =>
+            Assert.Equal(documents, DocumentsOf((await new PermitStore(db).FindTypePlacesAsync([w.RegistryId], projects, none)).Places, w.RegistryId)));
         yield return ("documents of an entry", 4, async db =>
             Assert.Equal(documents, (await new RegistryStore(db).FindEntryDocumentsAsync(w.Before, projects, 50, none)).Total));
         yield return ("parts of a row", 1, async db =>
             Assert.True(await new PermitHistoryStore(db).RowHasPartsOfAsync(w.Documents[0], w.NewTableId, null, "R1", w.Before, none)));
     }
+
+    private static int DocumentsOf(IEnumerable<PermitPlace> places, long owner)
+        => places.Where(p => p.OwnerId == owner).Select(p => p.DocumentId).Distinct().Count();
 
     /// <summary>
     /// Documents of one project and one template: five tables of thirty columns, six months, the last one on the newest version. The codes
@@ -314,7 +457,7 @@ public sealed partial class PermitUsageAfterMoveTests
     /// </summary>
     private async Task<CostWorld> CostWorldAsync(int documentCount, int oldVersions)
     {
-        var permits = await PermitsAsync(2);
+        var permits = await PermitsAsync(3);
         var now = new DateTime(2026, 1, 15, 9, 0, 0, DateTimeKind.Utc);
         var seed = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Months[0], columnCount: 1, rowCount: 1);
         await using var db = sql.CreateContext();
@@ -361,6 +504,17 @@ public sealed partial class PermitUsageAfterMoveTests
              CROSS JOIN (VALUES (1), (2), (3), (4), (5)) AS n(n);
             """);
 
+        // The third permit is the value of one live cell of each document.
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId, IsCalculated, IsEmpty)
+            SELECT r.PeriodKey, r.Id, (SELECT MIN(c.Id) FROM cfg.ColumnDef AS c WHERE c.TableDefId = i.TableDefId), i.TableDefId, {permits.Ids[2]}, 0, 0
+              FROM doc.TableInstance AS i
+              JOIN doc.Document AS d ON d.Id = i.DocumentId AND d.ProjectId = {seed.ProjectId} AND d.Id <> {seed.DocumentId}
+              JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = N'R1'
+             WHERE i.PeriodKey = {Months[2]}
+               AND i.TableDefId = (SELECT MIN(x.TableDefId) FROM doc.TableInstance AS x WHERE x.PeriodKey = i.PeriodKey AND x.DocumentId = i.DocumentId);
+            """);
+
         var newTable = tables[oldVersions * 5].Id;
         var column = columns.Where(c => c.TableDefId == newTable).Select(c => c.Id).ElementAt(1);
         var user = await db.Users.Select(u => u.Id).FirstAsync();
@@ -383,7 +537,12 @@ public sealed partial class PermitUsageAfterMoveTests
               FROM doc.TableRow AS r JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
               JOIN doc.Document AS d ON d.Id = i.DocumentId AND d.ProjectId = {seed.ProjectId};
             """);
-        return new CostWorld(seed.ProjectId, [.. documents.Select(d => d.Id)], newTable, permits.RegistryId, permits.Ids[0], permits.Ids[1]);
+        var first = await db.PermitSegments.Where(s => s.DocumentId == documents[0].Id && s.RegistryEntryId == permits.Ids[0]).Select(s => s.Id).SingleAsync();
+        return new CostWorld(
+            seed.ProjectId, [.. documents.Select(d => d.Id)], newTable, permits.RegistryId, permits.Ids[0], permits.Ids[1], column, first, seed)
+        {
+            InCell = permits.Ids[2],
+        };
     }
 
     private sealed record Measured(string Name, int Documents, int Commands, int MaxCommands, long Sum, long Worst, long Look)
@@ -391,9 +550,12 @@ public sealed partial class PermitUsageAfterMoveTests
         public bool IsTooMuch => Commands > MaxCommands || Worst > FixedPages + (LooksOfStatement * Look) || Sum > FixedPages + (LooksOfQuestion * Look);
     }
 
-    private sealed record CostWorld(int ProjectId, IReadOnlyList<long> Documents, int NewTableId, int RegistryId, long Before, long After)
+    private sealed record CostWorld(int ProjectId, IReadOnlyList<long> Documents, int NewTableId, int RegistryId, long Before, long After, int ColumnId, int FirstSegmentId, TestDocument Seed)
     {
         public IReadOnlyList<long> Unused { get; init; } = [];
+
+        /// <summary>The permit in a live cell of each document.</summary>
+        public long InCell { get; init; }
     }
 
     /// <summary>Pages and processor time of every command, read from the counters of its session on a second connection.</summary>

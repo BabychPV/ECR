@@ -190,7 +190,7 @@ export default function SinceSubmission({ documentId, periodKey, tables }: Since
         tone="info"
         text={sentences.join(' ')}
       >
-        <div data-testid="since-submission-details">
+        <div className="ecr-notice-facts" data-testid="since-submission-details">
           {sentences.map((text) => (
             <Text key={text} size="sm">
               {text}

@@ -1,5 +1,6 @@
 import type { DocumentTableDto } from '@/api/types';
 import type { TableStatus } from '@/features/documents/api';
+import type { PublishedIssues } from '@/features/documents/issues/issueErrorsKey';
 import { parseChatKey } from '@/features/tableChat/chatKey';
 
 /**
@@ -65,6 +66,25 @@ export function buildTableTree(
         inputCells: status?.inputCells ?? null,
       };
     });
+}
+
+/**
+ * F361: errors and warnings of the tables as Issues counts them (`PublishedIssues.tables`) in place of the raw numbers of the status; without
+ * the model (not validated, still loading) the raw ones stay.
+ */
+export function withIssueCounts(
+  statuses: readonly TableStatus[] | undefined,
+  tables: readonly DocumentTableDto[],
+  counts: PublishedIssues['tables'],
+): readonly TableStatus[] | undefined {
+  if (statuses === undefined || counts === undefined) return statuses;
+  const byKey = new Map(tables.map((table) => [statusKey(table.sheetCode, table.tableDefId), counts[String(table.tableInstanceId)]]));
+
+  return statuses.map((status) => {
+    const own = byKey.get(statusKey(status.sheetCode, status.tableDefId));
+
+    return own === undefined ? status : { ...status, errorCount: own.errors, warningCount: own.warnings };
+  });
 }
 
 function statusKey(sheetCode: string, tableDefId: number): string {

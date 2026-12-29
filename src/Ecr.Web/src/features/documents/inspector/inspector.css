@@ -142,10 +142,9 @@
   flex: none;
 }
 
-/* Four names with their counts stand on one line of the panel at its first width. */
+/* The panel is narrow: what does not fit is scrolled to (`ecr-tab-strip`), the tabs do not go closer together than this. */
 .ecr-insp-tabs [role='tab'] {
-  padding-inline: calc(var(--mantine-spacing-xs) * 0.6);
-  white-space: nowrap;
+  padding-inline: var(--mantine-spacing-sm);
 }
 
 .ecr-insp-body {

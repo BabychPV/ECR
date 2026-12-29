@@ -1026,6 +1026,16 @@ public sealed partial class PermitUsagesHttpTests(SqlServerFixture sql)
         {
             db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Table, s.Document.TableDefId, GrantLevel.Read, isDeny: true));
         }
+        else if (restriction == "sheet")
+        {
+            db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Sheet, s.Document.SheetDefId, GrantLevel.Read, isDeny: true));
+        }
+        else if (restriction == "elsewhere")
+        {
+            // Limits, but of a table that this document does not have.
+            var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(202601, columnCount: 1, rowCount: 1).ConfigureAwait(false);
+            db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Table, other.TableDefId, GrantLevel.Read, isDeny: true));
+        }
         else if (restriction == "column")
         {
             var columnId = await db.ColumnDefs.AsNoTracking()
@@ -1081,7 +1091,7 @@ public sealed partial class PermitUsagesHttpTests(SqlServerFixture sql)
     /// Документ з шапкою <c>PERMIT</c> і колонкою <c>Lookup</c> на прихований реєстр шапки опублікованого типу дозволів; чинний,
     /// протермінований і невикористаний дозвіл; чужий запис; три користувачі.
     /// </summary>
-    private async Task<Scenario> ArrangeAsync()
+    private async Task<Scenario> ArrangeAsync(int rows = 3)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var siteToday = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, SiteZone));
@@ -1089,7 +1099,7 @@ public sealed partial class PermitUsagesHttpTests(SqlServerFixture sql)
         var previousMonth = siteToday.AddMonths(-1);
         var previous = (previousMonth.Year * 100) + previousMonth.Month;
 
-        var document = await builder.BuildAsync(period, columnCount: 1, rowCount: 3, rowMode: TableRowMode.Mixed).ConfigureAwait(false);
+        var document = await builder.BuildAsync(period, columnCount: 1, rowCount: rows, rowMode: TableRowMode.Mixed).ConfigureAwait(false);
         var previousInstance = await builder.AddPeriodInstanceAsync(document, new PeriodKey(previous)).ConfigureAwait(false);
 
         await using var db = builder.CreateContext();

@@ -246,6 +246,12 @@ public sealed class LayerRulesTests
         // The permits are the parameter, the text of the command stands in a constant: one row for each permit and document that uses it, as the same
         // question to the cells and the archive gives. They are counted together, so a limit would give a wrong number of documents (F340).
         ("src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs", "SqlQuery<ArchivedEntryUsage.EntryDocument>", 1),
+
+        // The same question with the months and columns, each once: from these places the documents a reader sees are counted (F300).
+        ("src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs", "SqlQuery<ArchivedEntryUsage.EntryPlace>", 1),
+
+        // One permit, each record by itself: above a list that is cut stands how many of them a reader sees (F300).
+        ("src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs", "SqlQuery<RowRecord>", 1),
     ];
 
     /// <summary>

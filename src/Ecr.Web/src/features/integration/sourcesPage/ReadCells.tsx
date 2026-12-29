@@ -48,6 +48,14 @@ export function WritesToText({ entity }: { readonly entity: SourceEntityStatus }
 export function LastReadText({ entity }: { readonly entity: SourceEntityStatus }): JSX.Element {
   const run = entity.lastRun;
   if (run === null) {
+    // F359: read by the synchronisation of events, of a registry or of a stream: it has a moment and no run with a state.
+    if (entity.readElsewhereAt != null) {
+      return (
+        <span className="ecr-src-nowrap" data-last-read="elsewhere">
+          <Timestamp value={entity.readElsewhereAt} />
+        </span>
+      );
+    }
     return entity.isActive ? <Tag tone="warning">{t('sources.cards.notReadYet')}</Tag> : <span className="ecr-src-muted">{t('sources.never')}</span>;
   }
   const state = runStateLabel(run.status);

@@ -650,7 +650,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
 /// <param name="MonthRouter">Whether the version has a year layout; <c>null</c> - it has not (test factories).</param>
 /// <param name="Workflow">When the sheets were submitted; <c>null</c> - test factories.</param>
 /// <param name="Names">Names of the periods, one for all months of the request; <c>null</c> - made here from <paramref name="Periods"/>.</param>
-/// <param name="Documents">Where the sheets of the document are read; <c>null</c> - test factories.</param>
+/// <param name="Documents">Where the sheets of the document are read, for the months a finding may name; <c>null</c> - test factories.</param>
 public sealed record StaleCheckDependencies(
     IMethodologyStore Methodologies,
     ITemplateVersionStore Versions,

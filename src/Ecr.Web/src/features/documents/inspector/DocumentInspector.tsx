@@ -6,7 +6,6 @@ import { useCellChanges } from '@/features/audit/api';
 import { cellAuthorHint, cellAuthorName } from '@/features/audit/authorOptions';
 import { cellChangeReasonText } from '@/features/audit/cellChangeReason';
 import { originLabel } from '@/features/audit/CellChangesTable';
-import { useTableStatus } from '@/features/documents/api';
 import { attentionForPeriod, useAttentionFocus, useTableAttention, type TableAttention } from '@/features/grid/rowAttentionStore';
 import { formatDateOnly } from '@/shared/format/dateOnly';
 import { usePeriodName } from '@/features/documents/documentPeriod';
@@ -34,8 +33,9 @@ import { useStatusRequests, type InspectorRequest } from '../notices/useOpenStat
 import type { MonthUnmatchedRows } from '../useUnmatchedRows';
 import { issueErrorsKey } from '../issues/issueErrorsKey';
 import { useQueryClient } from '@tanstack/react-query';
+import { useTabStrip } from '@/shared/ui/useTabStrip';
 import { auditValueText } from '@/features/audit/auditValue';
-import { issueOnSheet, issueSummary, issueTotals, type IssueTarget, type IssueTotals } from '../issues/documentIssuesModel';
+import { issueOnSheet, issueSummary, issueTableCounts, issueTotals, type DocumentIssues, type IssueTarget, type IssueTotals } from '../issues/documentIssuesModel';
 import { IssuesPanel, PermitSplitRule, triggerLabel } from '../issues/IssuesPanel';
 import { useIssueRecalcAction } from '../issues/issueRecalcAction';
 import { useIssueReopenAction } from '../issues/issueReopenAction';
@@ -204,6 +204,7 @@ export function DocumentInspector({
   const reopenAction = useIssueReopenAction();
   const waitingContext = useMemo(() => ({ documentId, periodKey, tables }), [documentId, periodKey, tables]);
   const noticeCount = useNoticeCount();
+  const tabStrip = useRef<HTMLDivElement>(null);
   const [historyMode, setHistoryMode] = useState<HistoryMode>('sheet');
   const tab = asTab(panel);
   const opened = tab !== null;
@@ -238,7 +239,13 @@ export function DocumentInspector({
   // ✎ integ-fx-grid-freshness AC-2: the header "!" — from this same model (`issueErrorsKey`), not from the raw `errorCount` of tables.
   // No validation yet (`messages` — `null`) — the model knows nothing about validation errors: `null`, the header stays on the raw number.
   const queryClient = useQueryClient();
-  const published = messages == null ? null : summary;
+  const published = useMemo(
+    () =>
+      messages == null
+        ? null
+        : { ...summary, tables: Object.fromEntries(tables.map((table) => [String(table.tableInstanceId), issueTableCounts(issues, table)])) },
+    [messages, summary, tables, issues],
+  );
   useEffect(() => {
     queryClient.setQueryData(issueErrorsKey(documentId, periodKey), published);
   }, [queryClient, documentId, periodKey, published]);
@@ -460,6 +467,7 @@ export function DocumentInspector({
 
   // ✎ D-584: no messages tab while there are no messages (a person does not see an empty tab).
   const showMessages = noticeCount > 0 || tab === 'status';
+  const edges = useTabStrip(tabStrip, tab, `${String(opened)}:${String(totals.document)}:${String(noticeCount)}:${String(showMessages)}`);
 
   return (
     <>
@@ -523,7 +531,13 @@ export function DocumentInspector({
             }}
             keepMounted={false}
           >
-            <Tabs.List aria-label={t('inspector.tabsLabel')}>
+            <Tabs.List
+              ref={tabStrip}
+              className="ecr-tab-strip"
+              aria-label={t('inspector.tabsLabel')}
+              data-edge-left={edges.left ? '' : undefined}
+              data-edge-right={edges.right ? '' : undefined}
+            >
               <Tabs.Tab value="issues">
                 <Group gap="xs" wrap="nowrap">
                   {t('inspector.tabIssues')}
@@ -594,7 +608,8 @@ export function DocumentInspector({
                 periodKey={cellPeriod}
                 cell={shownCell}
                 table={cellTable}
-                {...(yearLayout ? { year: { messages } } : {})}
+                issues={issues}
+                yearLayout={yearLayout}
               />
             </Tabs.Panel>
           </Tabs>
@@ -1016,21 +1031,18 @@ function InfoTab({
   periodKey,
   cell,
   table,
-  year,
+  issues,
+  yearLayout,
 }: {
   documentId: number;
   periodKey: number;
   cell: InspectedCell | null;
   table: DocumentTableDto | undefined;
-  /**
-   * ✎ LAND-YEAR L7a (plan item 7): a "year" document — `messages` of the yearly validation result (`null` — not validated).
-   * Not set — a per-month copy: the table state for the viewed period, as before.
-   */
-  year?: { readonly messages: readonly ValidationFindingDto[] | null };
+  /** The model of Issues: this tab names the numbers of its table from it (F361). */
+  issues: DocumentIssues;
+  yearLayout: boolean;
 }): JSX.Element {
   const periodName = usePeriodName();
-  // ⚠ The same query key as in `SheetFillSummary`: no extra request.
-  const status = useTableStatus(documentId, periodKey);
   // ✎ DOCUX: "Calculated by" / "Read by" — column origin from the slice (contract doc-ux-server, D-577).
   const provenance = provenanceFrom(cell?.provenance);
 
@@ -1038,9 +1050,8 @@ function InfoTab({
     return <Empty title={t('inspector.noCellTitle')} hint={t('inspector.noCellHint')} />;
   }
 
-  // ✎ LAND-YEAR L7a: year — table issues for ALL months (the yearly result aggregate, the same as in Issues), not
-  // only of the anchor run from `tables/status`; `null` — not validated (`—`).
-  const tableStatus = year === undefined ? status.data?.find((row) => row.tableDefId === table.tableDefId) : yearTableIssues(year.messages, table.tableDefId);
+  // F361: the same items as in Issues; the raw counts of `tables/status` also hold what Issues joins or leaves out.
+  const counts = issues.checked ? issueTableCounts(issues, table) : null;
 
   // ✎ DOCUX (live pass 27.11): the row — with the same label as in the formula bar and the address chip ("Row 18"); the technical key
   // ("p1-T3_00-0018 · Land_TypeFuel") — only as the last line "Technical address", monospaced, for support.
@@ -1069,7 +1080,7 @@ function InfoTab({
       ? { label: t('inspector.info.value'), value: cell.value.length === 0 ? null : cell.value, mono: true }
       : { label: t('inspector.info.value'), value: t('inspector.info.valueWithId', { label: cell.valueLabel, id: cell.value }) },
     // ✎ LAND-YEAR L7a: year — WHOSE cell: a monthly column belongs to its own month, the rest — to the year (anchor, yearly aggregate).
-    ...(year === undefined
+    ...(!yearLayout
       ? []
       : [
           {
@@ -1080,10 +1091,10 @@ function InfoTab({
     { label: t('inspector.info.table'), value: tableTitleOf(table) },
     {
       label: t('inspector.info.tableIssues'),
-      // ⛔ `null` — "not validated"/"hidden", and it is "—", not 0.
+      // ⛔ `null` — "not validated", and it is "—", not 0.
       value: t('inspector.info.tableIssuesValue', {
-        errors: countOrDash(tableStatus?.errorCount),
-        warnings: countOrDash(tableStatus?.warningCount),
+        errors: countOrDash(counts?.errors),
+        warnings: countOrDash(counts?.warnings),
       }),
     },
     { label: t('inspector.info.technicalAddress'), value: `${cell.rowKey} · ${cell.columnCode}`, mono: true },
@@ -1118,20 +1129,6 @@ function InfoTab({
       </Suspense>
     </Box>
   );
-}
-
-/** ✎ LAND-YEAR L7a: table errors and warnings in the yearly validation result; `null` — not validated. */
-function yearTableIssues(
-  messages: readonly ValidationFindingDto[] | null,
-  tableDefId: number,
-): { errorCount: number | null; warningCount: number | null } {
-  if (messages === null) return { errorCount: null, warningCount: null };
-  const own = messages.filter((message) => message.tableDefId === tableDefId);
-
-  return {
-    errorCount: own.filter((message) => message.severity === 'Error').length,
-    warningCount: own.filter((message) => message.severity === 'Warning').length,
-  };
 }
 
 function Empty({ title, hint }: { title: string; hint: string }): JSX.Element {

@@ -75,6 +75,20 @@ public sealed record TemplateVersionSnapshot(
     /// </summary>
     public bool EnforcesUnitLimits { get; init; }
 
+    /// <summary>
+    /// Only in the snapshot that joins the versions of one project for reading: from which month each of them stands, by month. Empty - the snapshot is of one version.
+    /// </summary>
+    public IReadOnlyList<ValueObjects.TimelineEntry> VersionsByMonth { get; init; } = [];
+
+    /// <summary>
+    /// Beside <see cref="VersionsByMonth"/>: the tables that a move of the project renamed, by each of their ids - the ids of the same table in the versions
+    /// joined here, those in doubt too. A table not named here is known in the other versions by its codes.
+    /// </summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<int>> RenamedTables { get; init; } = new Dictionary<int, IReadOnlyList<int>>();
+
+    /// <summary>As <see cref="RenamedTables"/>, for columns.</summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<int>> RenamedColumns { get; init; } = new Dictionary<int, IReadOnlyList<int>>();
+
     /// <summary>Псевдоніми таблиці для місяця <paramref name="monthNumber"/>; порожньо — немає.</summary>
     /// <param name="tableDefId">Таблиця.</param>
     /// <param name="monthNumber">Місяць 1..12.</param>

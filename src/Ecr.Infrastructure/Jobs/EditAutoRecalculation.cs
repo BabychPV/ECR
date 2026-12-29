@@ -277,12 +277,22 @@ public sealed partial class EditAutoRecalculation(
         foreach (var (year, names) in await YearlyNamesAsync(documentId, keys, templateVersionIds, changedColumns, ct).ConfigureAwait(false))
         {
             if (names.IsEmpty
-                || await ReadersAsync(documentId, year, ct).ConfigureAwait(false) is not { ByMonths: true } readers || readers.Of(names).Count == 0)
+                || await ReadersAsync(documentId, year, ct).ConfigureAwait(false) is not { ByMonths: true } readers)
             {
                 continue;
             }
 
-            result.UnionWith((await MonthsOfDocument.ReadAsync(db, documentId, year, ct).ConfigureAwait(false)).Select(m => m.PeriodKey));
+            var all = readers.Of(names).Count > 0;
+            var since = all ? AddedOrDeletedRows.None : await AddedOrDeletedRows.ReadAsync(db, readers, [names], documentId, year, rows: null, ct).ConfigureAwait(false);
+            var some = all ? [] : Enumerable.Range(1, 12).Where(m => readers.OfTablesIn(names, m, since).Count > 0).Select(m => (year * 100) + m).ToHashSet();
+            if (!all && some.IsSubsetOf(result))
+            {
+                continue;
+            }
+
+            result.UnionWith((await MonthsOfDocument.ReadAsync(db, documentId, year, ct).ConfigureAwait(false))
+                .Select(m => m.PeriodKey)
+                .Where(m => all || some.Contains(m)));
         }
 
         return result.Count == keys.Count ? keys : [.. result.Order()];

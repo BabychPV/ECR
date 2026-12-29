@@ -39,6 +39,9 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
 {
     private const int UserId = 1;
     private const int FormulaId = 930_001;
+
+    /// <summary>A month column of the year layout; only the structure has it.</summary>
+    private const int MonthColumnId = 930_000_002;
     private static readonly DateTime Now = new(2026, 3, 20, 6, 0, 0, DateTimeKind.Utc);
 
     [Fact]
@@ -138,6 +141,36 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
 
         Assert.Null(created.RecalculationJobId);
         Assert.DoesNotContain(world.Jobs.ReceivedCalls(), c => c.GetMethodInfo().Name.StartsWith("Enqueue", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A new row with nothing in it, in a table without defaults: in a year layout another month may count the rows, and only the job of the formulas tells it.
+    /// A formula column that is filled for a new row (the name of the sheet) does not tell them: it is no input. Mutations: no cell of the row is named when it
+    /// has no default - no job, red; the month column named only when nothing else is - the case with the name of the sheet is red.
+    /// </summary>
+    /// <param name="expression">Formula of the computed column.</param>
+    /// <param name="named">The formula column is named for the new row as well.</param>
+    [Theory]
+    [InlineData("'fixed'", false)]
+    [InlineData("SHEETNAME()", true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "table-month-reads")]
+    public async Task An_empty_new_row_of_a_year_layout_is_told_to_the_other_months(string expression, bool named)
+    {
+        var world = await ArrangeAsync(expression: expression, rowMode: TableRowMode.Dynamic, yearLayout: true);
+
+        var created = await world.CreateRowAsync(world.Doc.TableInstanceId);
+
+        Assert.NotNull(created.RecalculationJobId);
+        var call = Assert.Single(world.Jobs.ReceivedCalls(), c => c.GetMethodInfo().Name == "EnqueueCoalescedAsync");
+        Assert.Equal(typeof(IFormulaRecalculationJob), call.GetMethodInfo().GetGenericArguments()[0]);
+        using var payload = JsonDocument.Parse(JsonSerializer.Serialize(call.GetArguments()[1]));
+        var cells = payload.RootElement.GetProperty("Cells").EnumerateArray().ToList();
+        int[] expected = named ? [world.Doc.ColumnDefIds[0], MonthColumnId] : [MonthColumnId];
+        Assert.Equal(expected.Order(), cells.Select(c => c.GetProperty("ColumnDefId").GetInt32()).Order());
+        var row = await RowIdAsync(world.Doc, world.Doc.TableInstanceId, created.RowKey.Value);
+        Assert.All(cells, c => Assert.Equal(row, c.GetProperty("RowId").GetInt64()));
     }
 
     [Fact]
@@ -986,7 +1019,7 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
             .SingleAsync();
     }
 
-    private async Task<World> ArrangeAsync(string expression = "SHEETNAME()", TableRowMode rowMode = TableRowMode.Fixed)
+    private async Task<World> ArrangeAsync(string expression = "SHEETNAME()", TableRowMode rowMode = TableRowMode.Fixed, bool yearLayout = false)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
@@ -1000,7 +1033,7 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
             await db.SaveChangesAsync();
         }
 
-        var snapshot = Snapshot(doc, expression, rowMode);
+        var snapshot = Snapshot(doc, expression, rowMode, yearLayout);
         var metadata = Substitute.For<IMetadataCache>();
         metadata.GetAsync(doc.TemplateVersionId, Arg.Any<CancellationToken>()).Returns(snapshot);
 
@@ -1054,7 +1087,7 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
         return rowId;
     }
 
-    private static TemplateVersionSnapshot Snapshot(TestDocument doc, string expression, TableRowMode rowMode)
+    private static TemplateVersionSnapshot Snapshot(TestDocument doc, string expression, TableRowMode rowMode, bool yearLayout)
     {
         var tag = doc.SheetCode["SHEET".Length..];
 
@@ -1072,6 +1105,21 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
         SetId(column, doc.ColumnDefIds[0]);
         table.AddColumn(column);
 
+        var columns = new Dictionary<int, ColumnDef> { [column.Id] = column };
+        if (yearLayout)
+        {
+            var common = new ColumnDef(doc.TableDefId, EcrCode.Create("NOTE"), Name("Note"), 2, CellDataType.String);
+            SetId(common, MonthColumnId + 1);
+            var month = new ColumnDef(doc.TableDefId, EcrCode.Create("QTY_M01"), Name("January"), 3, CellDataType.Decimal);
+            month.SetMonth(true, 1);
+            SetId(month, MonthColumnId);
+            foreach (var input in new[] { common, month })
+            {
+                table.AddColumn(input);
+                columns[input.Id] = input;
+            }
+        }
+
         var row = new RowDef(doc.TableDefId, RowKey.Create($"R1_{tag}"), 1, Name("Row 1"), RowKind.Item);
         SetId(row, doc.RowDefIds[0]);
         if (rowMode == TableRowMode.Fixed)
@@ -1088,10 +1136,13 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
         sheet.AddTable(table);
 
         return new TemplateVersionSnapshot(
-            doc.TemplateVersionId, 0, [sheet], new Dictionary<int, ColumnDef> { [column.Id] = column },
+            doc.TemplateVersionId, 0, [sheet], columns,
             rowMode == TableRowMode.Fixed
                 ? new Dictionary<(int, string), RowDef> { [(table.Id, row.RowKeyValue)] = row }
-                : []);
+                : [])
+        {
+            YearLayout = yearLayout,
+        };
     }
 
     private async Task<string?> TextAsync(TestDocument doc, long rowId)

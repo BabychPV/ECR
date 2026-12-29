@@ -284,30 +284,8 @@ public static partial class StartupSequence
         // 5a) ✎ D-582: відкладені постановки Quartz (автоперерахунок після правки, ланки джерел), які процес, що зник, не встиг
         //     запустити, — знову в чергу. ⚠ ПІСЛЯ кроку 5: прибирання закриває рядки-дзеркала попереднього процесу, і саме за
         //     ними видно, що постановка осиротіла, а не належить живому сусідові. Збій не зупиняє старт.
-        if (scope.ServiceProvider.GetService<Infrastructure.Jobs.QuartzDelayedJobStore>() is { } delayedStore
-            && scope.ServiceProvider.GetService<IBackgroundJobScheduler>() is { } delayedScheduler)
-        {
-            try
-            {
-                var recovered = await Infrastructure.Jobs.QuartzDelayedJobRecovery.RecoverAsync(
-                        delayedStore,
-                        delayedScheduler,
-                        scope.ServiceProvider.GetRequiredService<Domain.Abstractions.IClock>(),
-                        logger,
-                        CancellationToken.None)
-                    .ConfigureAwait(false);
-                if (recovered > 0)
-                {
-                    LogDelayedRecovered(logger, recovered);
-                }
-            }
-            catch (SqlException ex)
-            {
-                LogDelayedRecoveryFailed(logger, ex.Message);
-            }
-
-            Lap(logger, lap, "5a відкладені постановки");
-        }
+        await DelayedJobsStartupStep.RunAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
+        Lap(logger, lap, "5a відкладені постановки");
 
         // 4b) Вʼюхи сирих даних rpt.v_* для SSRS (ФВ-10.2, ФВ-10.4) по
         //     кожній таблиці опублікованих версій шаблонів. ⚠ ПІСЛЯ seed і на
@@ -403,12 +381,6 @@ public static partial class StartupSequence
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Startup: seed only (Startup:SeedOnly) - done, no background jobs; the process ends.")]
     private static partial void LogSeedOnlyDone(ILogger logger);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Startup: delayed enqueues lost by a restart, re-enqueued: {Count}.")]
-    private static partial void LogDelayedRecovered(ILogger logger, int count);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Startup: delayed enqueues not recovered ({Error}); retry on the next startup.")]
-    private static partial void LogDelayedRecoveryFailed(ILogger logger, string error);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Startup: step '{Step}' - {Ms} ms.")]
     private static partial void LogStepTiming(ILogger logger, string step, long ms);

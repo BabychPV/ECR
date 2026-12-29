@@ -124,10 +124,7 @@ public sealed partial class AnswersFollowRoleMonthsTests
         var basis = new AccessBuilder { UserId = Reader }
             .Permission("Document.View")
             .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Manage).Build();
-        var (documents, access, user) = Of(limited ? ClosedInMay(basis, $"{ResourceKind.Sheet}:{_sheet.Id}") : basis);
-        documents.GetTemplateVersionIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(_snapshot.TemplateVersionId);
-        var metadata = Substitute.For<IMetadataCache>();
-        metadata.GetAsync(_snapshot.TemplateVersionId, Arg.Any<CancellationToken>()).Returns(_snapshot);
+        var (_, access, user) = Of(limited ? ClosedInMay(basis, $"{ResourceKind.Sheet}:{_sheet.Id}") : basis);
         var store = Substitute.For<IEditAssignmentManagementStore>();
         store.FindDocumentAsync(DocumentId, Arg.Any<CancellationToken>())
             .Returns(new EditAssignmentDocumentRef(DocumentId, AccessBuilder.ProjectId, "DOC", Reader, ProjectStatus.Active, false));
@@ -136,7 +133,7 @@ public sealed partial class AnswersFollowRoleMonthsTests
         var assignments = Substitute.For<IEditAssignmentStore>();
         assignments.ListByDocumentAsync(DocumentId, Arg.Any<CancellationToken>()).Returns([Given(May), Given(June)]);
 
-        var listed = await new ListEditAssignmentsHandler(assignments, store, access, documents, metadata, user, new TestClock(Now))
+        var listed = await new ListEditAssignmentsHandler(assignments, store, access, user, new TestClock(Now))
             .HandleAsync(DocumentId, CancellationToken.None);
 
         Assert.Equal(expected, string.Join(", ", listed.Assignments.Select(a => a.Slice.PeriodKey)));
@@ -162,10 +159,7 @@ public sealed partial class AnswersFollowRoleMonthsTests
         var basis = new AccessBuilder { UserId = Reader }
             .Permission("Document.View")
             .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Manage).Build();
-        var (documents, access, user) = Of(limited ? ClosedInMay(basis, $"{ResourceKind.Sheet}:{_sheet.Id}") : basis);
-        documents.GetTemplateVersionIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(_snapshot.TemplateVersionId);
-        var metadata = Substitute.For<IMetadataCache>();
-        metadata.GetAsync(_snapshot.TemplateVersionId, Arg.Any<CancellationToken>()).Returns(_snapshot);
+        var (_, access, user) = Of(limited ? ClosedInMay(basis, $"{ResourceKind.Sheet}:{_sheet.Id}") : basis);
         var store = Substitute.For<IEditAssignmentManagementStore>();
         store.FindDocumentAsync(DocumentId, Arg.Any<CancellationToken>())
             .Returns(new EditAssignmentDocumentRef(DocumentId, AccessBuilder.ProjectId, "DOC", Reader, ProjectStatus.Active, false));
@@ -174,7 +168,7 @@ public sealed partial class AnswersFollowRoleMonthsTests
         var assignments = Substitute.For<IEditAssignmentStore>();
         assignments.ListByDocumentAsync(DocumentId, Arg.Any<CancellationToken>()).Returns([Given(5), Given(6)]);
 
-        var listed = await new ListEditAssignmentsHandler(assignments, store, access, documents, metadata, user, new TestClock(Now))
+        var listed = await new ListEditAssignmentsHandler(assignments, store, access, user, new TestClock(Now))
             .HandleAsync(DocumentId, CancellationToken.None);
 
         Assert.Equal(expected, string.Join(", ", listed.Assignments.Select(a => a.Slice.MonthNumber)));

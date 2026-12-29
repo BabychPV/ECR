@@ -138,6 +138,7 @@ export function typeColumns(
     {
       key: 'permits',
       label: t('permits.types.col.permits'),
+      title: t('usage.closedNotCounted'),
       num: true,
       sortValue: (item) => item.permitCount,
       // PERMIT-USAGE: in how many documents the type's permits are chosen — as a second line, not an eighth column (`L5`, ≤ 7);

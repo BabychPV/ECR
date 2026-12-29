@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/ArchivedEntryUsageTests.AskedOnce.cs
 using System.Data.Common;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -45,11 +46,23 @@ public sealed partial class ArchivedEntryUsageTests
                 found.Add($"permit in a {name}: {asked.Count(c => c.Contains("arc.CellValue", StringComparison.Ordinal))}");
             }
 
+            // A reader who sees a part of a document asks twice: for all places, then for the chosen ones. The archive is scanned again only for its own.
+            IReadOnlyList<PermitPlace> places = [];
+            await CommandsAsync(async context => places =
+                (await new PermitStore(context).FindUsagesAsync(used.InCell, [project], null, 0, CancellationToken.None, withPlaces: true)).AllPlaces!.Places);
+            Assert.True(Assert.Single(places).InArchive);
+            foreach (var (name, chosen, lines) in new[] { ("archived", places[0], 1), ("live", places[0] with { InArchive = false }, 0) })
+            {
+                var asked = await CommandsAsync(async context => Assert.Equal(
+                    lines, (await new PermitStore(context).FindUsagesAsync(used.InCell, [project], null, 10, CancellationToken.None, only: [chosen])).Usage.Items.Count));
+                found.Add($"chosen {name} place: {asked.Count(c => c.Contains("arc.CellValue", StringComparison.Ordinal))}");
+            }
+
             var fill = await CommandsAsync(async context => Assert.Single(
                 await new TableFillStore(context).GetFillCountsAsync(used.Document.DocumentId, new PeriodKey(Period), [], CancellationToken.None)));
             found.Add($"fill of a table: {fill.Count(c => c.Contains("itg.ArchiveRun", StringComparison.Ordinal))}");
 
-            Assert.Equal(["permit in a cell: 1", "permit in a part: 1", "fill of a table: 1"], found);
+            Assert.Equal(["permit in a cell: 1", "permit in a part: 1", "chosen archived place: 1", "chosen live place: 0", "fill of a table: 1"], found);
 
             // The columns added after an approval are asked for only when there are some, and then they are found in the archive too.
             var approvedAt = new DateTime(2027, 7, 1, 9, 0, 0, DateTimeKind.Utc);

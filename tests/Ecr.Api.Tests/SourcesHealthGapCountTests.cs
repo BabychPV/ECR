@@ -56,4 +56,16 @@ public sealed class SourcesHealthGapCountTests
         Assert.Equal("GAP=2", result.Description);
         Assert.Equal(2, result.Data["sourcesWithGaps"]);
     }
+
+    [Fact]
+    [Trait("Finding", "F359")]
+    public async Task What_its_own_synchronisation_read_is_not_counted_as_never_read()
+    {
+        var result = await RunAsync(Entity(1, null) with { ReadElsewhereAt = DateTime.UtcNow.AddHours(-1) }, Entity(2, null));
+
+        Assert.Equal("GAP=1", result.Description);
+        var named = System.Text.Json.JsonSerializer.SerializeToElement(result.Data["problemSources"]);
+        Assert.Equal(1, named.GetProperty("Total").GetInt32());
+        Assert.Equal(2, Assert.Single(named.GetProperty("Items").EnumerateArray()).GetProperty("Id").GetInt32());
+    }
 }

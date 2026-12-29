@@ -143,7 +143,8 @@ public sealed class ListPermitsHandler(
         var readable = Documents.ListDocumentsHandler.ReadableProjects(profile, GetPermitUsagesHandler.DocumentPermission);
         if (shown.Count > 0 && readable.Count > 0)
         {
-            var used = await stats.CountUsedInDocumentsAsync([.. shown.Select(i => i.Id)], readable, ct).ConfigureAwait(false);
+            var used = await PermitDocumentCounts
+                .OfPermitsAsync(stats, access, profile, [.. shown.Select(i => i.Id)], readable, ct).ConfigureAwait(false);
             shown = [.. shown.Select(i => used.TryGetValue(i.Id, out var n) ? i with { UsedInDocumentCount = n } : i)];
         }
 

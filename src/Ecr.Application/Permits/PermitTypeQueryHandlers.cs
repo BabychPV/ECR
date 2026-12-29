@@ -170,8 +170,8 @@ public sealed class ListPermitTypesHandler(
         var readable = Documents.ListDocumentsHandler.ReadableProjects(profile, GetPermitUsagesHandler.DocumentPermission);
         if (stats is not null && shown.Count > 0 && readable.Count > 0)
         {
-            used = await stats
-                .CountTypeUsedInDocumentsAsync([.. shown.Select(t => t.HeaderRegistryDefId)], readable, ct)
+            used = await PermitDocumentCounts
+                .OfTypesAsync(stats, access, profile, [.. shown.Select(t => t.HeaderRegistryDefId)], readable, ct)
                 .ConfigureAwait(false);
         }
 

@@ -60,6 +60,52 @@ public sealed partial class ReaderMonthMarks
         {
             await MarkAsync(documentId, (year * 100) + 1, (year * 100) + 99, readers, names, except, ct, marked, rows).ConfigureAwait(false);
         }
+
+        await MarkByTablesAsync(documentId, year, readers, changes, except, marked, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The months whose scripts take a changed month column from a table they read by name: the text says for which months they take it. Months with the
+    /// same readers are one question.
+    /// </summary>
+    private async Task MarkByTablesAsync(
+        long documentId, int year, MethodologyReaders readers, IReadOnlyCollection<ColumnChange> changes, IReadOnlySet<int> except,
+        HashSet<(int, int)> marked, CancellationToken ct)
+    {
+        if (!changes.Any(c => c.Names.HasMonthsOfTables))
+        {
+            return;
+        }
+
+        // One change whose rows are not known: then any added or deleted row may be the one.
+        var written = changes.SelectMany(c => c.Rows).ToHashSet();
+        var known = changes.All(c => c.Rows.Count > 0) && written.All(r => r.RowId != UnknownRow);
+        var since = await AddedOrDeletedRows.ReadAsync(db, readers, [.. changes.Select(c => c.Names)], documentId, year, known ? written : null, ct).ConfigureAwait(false);
+        var groups = new Dictionary<HashSet<int>, (HashSet<int> Months, List<ColumnChange> Changes)>(HashSet<int>.CreateSetComparer());
+        foreach (var month in Enumerable.Range(1, 12).Where(m => !except.Contains((year * 100) + m)))
+        {
+            var read = changes.Select(c => (Change: c, Readers: readers.OfTablesIn(c.Names, month, since))).Where(c => c.Readers.Count > 0).ToList();
+            if (read.Count == 0)
+            {
+                continue;
+            }
+
+            HashSet<int> all = [.. read.SelectMany(r => r.Readers)];
+            if (!groups.TryGetValue(all, out var group))
+            {
+                groups[all] = group = ([], []);
+            }
+
+            group.Months.Add((year * 100) + month);
+            group.Changes.AddRange(read.Select(r => r.Change).Where(c => !group.Changes.Contains(c)));
+        }
+
+        foreach (var (methodologies, (months, read)) in groups)
+        {
+            HashSet<(int PeriodKey, long RowId)> rows = read.Exists(c => c.Rows.Count == 0) ? [] : [.. read.SelectMany(c => c.Rows)];
+            HashSet<int> others = [.. except, .. Enumerable.Range((year * 100) + 1, 12).Where(m => !months.Contains(m))];
+            await MarkMethodologiesAsync(documentId, months.Min(), months.Max(), readers, methodologies, others, marked, rows, ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>

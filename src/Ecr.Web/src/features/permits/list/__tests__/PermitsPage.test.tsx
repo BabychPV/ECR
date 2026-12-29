@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -32,6 +32,12 @@ vi.mock('@/shared/session/useSession', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/session/useSession')>()),
   useSession: () => ({ data: { permissions: session.permissions, isSimulation: session.isSimulation } }),
 }));
+
+// The page loads its dialogs as lazy chunks; on a busy machine the first import took longer than the second findByRole waits.
+beforeAll(async () => {
+  await import('@/features/permits/list/NewPermitWizard');
+  await import('@/features/permits/list/PermitLifecycleDialogs');
+});
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -113,6 +119,10 @@ describe('PermitsPage: дані', () => {
       'permits.list.col.state',
       'permits.list.col.actions',
     ]);
+    // The tooltip says that what is closed to the reader is not counted.
+    expect(within(screen.getByRole('table')).getAllByRole('columnheader')[4]?.getAttribute('title')).toBe(
+      'permits.usage.listColumnHint. usage.closedNotCounted',
+    );
 
     const first = bodyRows()[0]!;
     expect(first.textContent).toContain('Central processing facility');

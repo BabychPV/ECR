@@ -60,6 +60,53 @@ public sealed class RegistryEntryUsageTests(SqlServerFixture sql)
         Assert.Equal("ECR-REG-0404", JsonDocument.Parse(body).RootElement.GetProperty("errorCode").GetString());
     }
 
+    /// <summary>The documents of an entry are those in which the reader finds it: in the header, or in a cell they see.</summary>
+    [Theory]
+    [InlineData("table", false)]
+    [InlineData("column", false)]
+    [InlineData("sheet", false)]
+    [InlineData("elsewhere", true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F300")]
+    public async Task The_documents_of_an_entry_are_those_the_reader_finds_it_in(string limits, bool cellsAreSeen)
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var role = await db.RoleAssignments
+                .Where(a => db.Users.Any(u => u.Id == a.UserId && u.UserName == s.Reader))
+                .Select(a => a.RoleId).SingleAsync().ConfigureAwait(true);
+            var column = await (from cell in db.CellValues
+                                where cell.ValueRegistryEntryId == s.Used
+                                join instance in db.TableInstances on cell.TableDefId equals instance.TableDefId
+                                where instance.DocumentId == s.CellsDocument
+                                select cell.ColumnDefId).Distinct().SingleAsync().ConfigureAwait(true);
+            var table = await db.ColumnDefs.Where(c => c.Id == column).Select(c => c.TableDefId).SingleAsync().ConfigureAwait(true);
+            var (kind, resource) = limits switch
+            {
+                "table" => (ResourceKind.Table, table),
+                "column" => (ResourceKind.Column, column),
+                "sheet" => (ResourceKind.Sheet, await db.TableDefs.Where(t => t.Id == table).Select(t => t.SheetDefId).SingleAsync().ConfigureAwait(true)),
+                _ => (ResourceKind.Table, await db.TableInstances.Where(i => i.DocumentId == s.HeaderDocument).Select(i => i.TableDefId).FirstAsync().ConfigureAwait(true)),
+            };
+            db.ResourceGrants.Add(new ResourceGrant(role, kind, resource, GrantLevel.Read, isDeny: true));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.Reader).ConfigureAwait(true);
+
+        var usage = await GetAsync(client, app, $"/api/v1/registries/{s.Code}/entries/{s.Used}/usage").ConfigureAwait(true);
+
+        long[] expected = cellsAreSeen ? [s.CellsDocument, s.HeaderDocument] : [s.HeaderDocument];
+        Assert.Equal(
+            expected,
+            usage.GetProperty("items").EnumerateArray()
+                .Select(i => long.Parse(i.GetProperty("id").GetString()!, System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.Equal(expected.Length, usage.GetProperty("total").GetInt32());
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -81,19 +128,27 @@ public sealed class RegistryEntryUsageTests(SqlServerFixture sql)
     /// Причина — форма запиту: <c>Documents WHERE ProjectId IN … AND (Id IN (SELECT … CellValue …) OR Id IN (SELECT …
     /// шапка))</c> — корельований IN з OR над з'єднанням у мільйони рядків, і так двічі (лічильник + сторінка).
     /// Храповик: важкий прохід по комірках — РІВНО один, без OR перед підзапитом; сторінка — окремим дешевим запитом.
+    /// The same for a reader with limits, whose documents come from the places of the entry; <c>doc.Document</c> stays out of the question for the cells.
     /// </summary>
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-8.14")]
-    public async Task Комірки_проходяться_одним_запитом_без_корельованого_OR_IN_а_Total_повний_при_обрізаній_сторінці()
+    public async Task Комірки_проходяться_одним_запитом_без_корельованого_OR_IN_а_Total_повний_при_обрізаній_сторінці(bool withLimits)
     {
         var s = await ArrangeAsync().ConfigureAwait(true);
         var recorder = new SqlTextRecorder();
         await using var db = sql.CreateContext(recorder);
 
+        // As the handler does it for a reader with limits: the places first, then the documents they are in.
+        List<long>? seen = withLimits
+            ? [.. (await new Ecr.Infrastructure.Persistence.PermitStore(db)
+                .FindPlacesAsync([s.Used], s.VisibleProjects, CancellationToken.None).ConfigureAwait(true)).Places.Select(p => p.DocumentId).Distinct()]
+            : null;
         var usage = await new Ecr.Infrastructure.Persistence.RegistryStore(db)
-            .FindEntryDocumentsAsync(s.Used, s.VisibleProjects, take: 1, CancellationToken.None).ConfigureAwait(true);
+            .FindEntryDocumentsAsync(s.Used, s.VisibleProjects, take: 1, CancellationToken.None, seen).ConfigureAwait(true);
 
         // Семантика: лічильник повний (2), сторінка обрізана до 1 і впорядкована за Id.
         Assert.Equal(2, usage.Total);
@@ -101,11 +156,13 @@ public sealed class RegistryEntryUsageTests(SqlServerFixture sql)
 
         var commands = recorder.Commands.ToList();
         var dump = string.Join("\n----\n", commands);
-        // The tables of the permit history, the archived years, the live tables, the page: four, whatever the number of documents.
-        Assert.True(commands.Count <= 4, $"Звернень {commands.Count} (стеля 4):\n{dump}");
-        Assert.True(
-            commands.Count(c => c.Contains("[CellValue]", StringComparison.Ordinal)) == 1,
-            $"Прохід по doc.CellValue має бути рівно один:\n{dump}");
+        // The tables of the permit history, the archived years, the live tables, the page: four, whatever the number of documents. The places take the
+        // header, the cells and the history one by one, then the projects, the columns and, after a move, the columns of the months.
+        var most = withLimits ? 9 : 4;
+        Assert.True(commands.Count <= most, $"{commands.Count} commands, not more than {most} are allowed:\n{dump}");
+        var ofCells = commands.FindAll(c => c.Contains("[CellValue]", StringComparison.Ordinal));
+        Assert.True(ofCells.Count == 1, $"doc.CellValue has to be read by one command:\n{dump}");
+        Assert.DoesNotContain("[doc].[Document]", ofCells[0], StringComparison.Ordinal);  // the table; a column may have the name [Document]
         Assert.DoesNotMatch(
             new System.Text.RegularExpressions.Regex(@"\bOR\b\s+(?:\w+\s+)?(?:\[[^\]]+\]\.\[[^\]]+\]\s+)?(?:IN|EXISTS)\s*\(\s*SELECT", System.Text.RegularExpressions.RegexOptions.IgnoreCase),
             dump);

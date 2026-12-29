@@ -178,7 +178,7 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
         Assert.Equal(ceiling == 10 ? 2 : 1, recorder.Commands.Count);
         foreach (var command in recorder.Commands)
         {
-            Assert.Equal(large ? MonthRoutedCellStore.OwnerCellsOfLargeTableSql : MonthRoutedCellStore.OwnerCellsSql, command.Text.TrimEnd());
+            Assert.Equal(Lines(large ? MonthRoutedCellStore.OwnerCellsOfLargeTableSql : MonthRoutedCellStore.OwnerCellsSql), Lines(command.Text));
             var (byPrimaryKey, indexes) = await LastReadAsync(command);
             Assert.Equal(large, byPrimaryKey);
             if (large)
@@ -288,7 +288,7 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
         var s = await ArrangeAsync(3, plainColumns);
         var command = await PrefetchCommandAsync(s, largeTableRows: 3);
 
-        Assert.Equal(MonthRoutedCellStore.OwnerCellsOfLargeTableSql, command.Text.TrimEnd());
+        Assert.Equal(Lines(MonthRoutedCellStore.OwnerCellsOfLargeTableSql), Lines(command.Text));
         Assert.Equal(byPrimaryKey, (await LastReadAsync(command)).ByPrimaryKey);
     }
 
@@ -307,7 +307,7 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
 
         var read = await RowsReadAsync(first: command, measured: command);
 
-        Assert.Equal(MonthRoutedCellStore.OwnerCellsOfLargeTableSql, command.Text.TrimEnd());
+        Assert.Equal(Lines(MonthRoutedCellStore.OwnerCellsOfLargeTableSql), Lines(command.Text));
         Assert.InRange(read.Cells, Rows * CellsPerRow, Rows * (CellsPerRow + 1));
         Assert.InRange(read.Rows, Rows, 3 * Rows);
     }
@@ -811,4 +811,7 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
+
+    /// <summary>F349: EF writes the statement with the line ends of the system, the constant has those of the checkout.</summary>
+    private static string Lines(string text) => text.ReplaceLineEndings("\n").Trim();
 }

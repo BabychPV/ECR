@@ -193,6 +193,26 @@ public sealed class CollectionStoreSourcesPageTests(SqlServerFixture sql)
     }
 
     [Fact]
+    [Trait("Finding", "F359")]
+    public async Task A_stream_that_was_read_is_told_from_one_whose_synchronisation_only_failed()
+    {
+        await using var db = sql.CreateContext();
+        var read = await ArrangeAsync(db, kind: SourceEntityKind.TemplateView);
+        var refused = await ArrangeAsync(db, kind: SourceEntityKind.TemplateView);
+        var succeeded = new CalcSubjectSyncState(await AddCalculationAsync(db, $"C{Guid.NewGuid():N}"[..12], read, null));
+        succeeded.Succeeded("range", null, false, 1, 0, 0, 0, 0, null, Now);
+        var failed = new CalcSubjectSyncState(await AddCalculationAsync(db, $"C{Guid.NewGuid():N}"[..12], refused, null));
+        failed.Failed("reason", Now);
+        db.CalcSubjectSyncStates.AddRange(succeeded, failed);
+        await db.SaveChangesAsync();
+
+        var rows = await new CollectionStore(db, new TestClock(Now)).ListSourceEntitiesAsync(CancellationToken.None);
+
+        Assert.Equal(Now, Single(rows, read).ReadElsewhereAt);
+        Assert.Null(Single(rows, refused).ReadElsewhereAt);
+    }
+
+    [Fact]
     public async Task Targets_name_the_calculation_with_its_methodology_and_the_registry()
     {
         await using var db = sql.CreateContext();

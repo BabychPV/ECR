@@ -93,7 +93,7 @@ export function DataSourceScheduleTab({
                       {schedule.cron}
                     </Text>
                     {!schedule.isEnabled && (
-                      <Badge variant="outline" color="gray">
+                      <Badge miw="max-content" tt="none" variant="outline" color="gray">
                         {t('sources.scheduleOff')}
                       </Badge>
                     )}

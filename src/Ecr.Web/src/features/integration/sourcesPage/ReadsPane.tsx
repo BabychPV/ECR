@@ -238,7 +238,7 @@ function sortValue(entity: SourceEntityStatus, key: SortKey, context: ReadListCo
     case 'schedule':
       return scheduleText(context.schedules.get(entity.id));
     case 'last':
-      return entity.lastRun?.finishedAt ?? '';
+      return (entity.lastRun === null ? entity.readElsewhereAt : entity.lastRun.finishedAt) ?? '';
     case 'gap':
       return entity.isActive ? (entity.oldestGap ?? '') : '';
   }

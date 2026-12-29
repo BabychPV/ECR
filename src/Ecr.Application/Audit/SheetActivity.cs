@@ -145,26 +145,17 @@ public sealed record SheetActivityScope(
     public IReadOnlyList<int>? OtherPeriodKeys { get; init; }
 
     /// <summary>
-    /// Whether the reader sees a sheet in the month of <see cref="PeriodKey"/>, and in the month of a change if it is given: the approval of an out-of-date sheet names other sheets.
-    /// Not set - no sheet is named, only counted.
+    /// What the reader is told of the reasons of the rows, each with the month of its row: the approval of an out-of-date sheet names other sheets
+    /// (<see cref="Workflow.OutOfDateRecord"/>). Not set - no sheet is named, only counted.
     /// </summary>
-    public Func<int, int?, bool> CanReadSheet { get; init; } = static (_, _) => false;
-
-    /// <summary>Whether the reader sees every table and column of a sheet in that month and in the month of a change: else who changed it and when is not told.</summary>
-    public Func<int, int?, bool> SeesWholeSheet { get; init; } = static (_, _) => false;
+    public Func<string?, int, string?> ReasonToTell { get; init; }
+        = static (reason, _) => Workflow.OutOfDateRecord.ForReader(reason, static (_, _) => false, static (_, _) => false);
 }
 
 /// <summary>✎ LAND-YEAR L6: місяць річного журналу аркуша з його межами.</summary>
 /// <param name="PeriodKey">Період місяця.</param>
 /// <param name="VisibleTableIds">Таблиці аркуша, видимі читачеві в цьому місяці (межі журналу рядків).</param>
-public sealed record SheetActivityPeriod(int PeriodKey, IReadOnlyList<int> VisibleTableIds)
-{
-    /// <summary>As <see cref="SheetActivityScope.CanReadSheet"/>, in this month.</summary>
-    public Func<int, int?, bool> CanReadSheet { get; init; } = static (_, _) => false;
-
-    /// <summary>As <see cref="SheetActivityScope.SeesWholeSheet"/>, in this month.</summary>
-    public Func<int, int?, bool> SeesWholeSheet { get; init; } = static (_, _) => false;
-}
+public sealed record SheetActivityPeriod(int PeriodKey, IReadOnlyList<int> VisibleTableIds);
 
 /// <summary>
 /// Спільний шар читання журналу дій на аркуші: злиття трьох джерел в один потік, найновіші перші.
@@ -280,34 +271,27 @@ public sealed class SheetActivityQuery(
         SheetActivityScope scope, (DateTime At, int Tag, long Id)? after, CancellationToken ct)
     {
         // ✎ LAND-YEAR L6: річний журнал — події кожного місяця, де аркуш читачеві відкритий (YearPeriods уже звужені).
-        var rows = new List<Row>(await ReadWorkflowOfAsync(scope, scope.PeriodKey, scope.CanReadSheet, scope.SeesWholeSheet, after, ct).ConfigureAwait(false));
-        foreach (var period in scope.YearPeriods ?? [])
+        var events = new List<(int PeriodKey, ApprovalEventRecord Event)>();
+        foreach (var periodKey in (scope.YearPeriods ?? []).Select(p => p.PeriodKey).Prepend(scope.PeriodKey))
         {
-            rows.AddRange(await ReadWorkflowOfAsync(scope, period.PeriodKey, period.CanReadSheet, period.SeesWholeSheet, after, ct).ConfigureAwait(false));
+            var found = await workflow.GetHistoryAsync(scope.DocumentId, new PeriodKey(periodKey), int.MaxValue, ct).ConfigureAwait(false);
+            events.AddRange(found
+                .Where(e => string.Equals(e.SheetCode, scope.SheetCode, StringComparison.Ordinal))
+                .Where(e => scope.ByUserId is null || e.ByUserId == scope.ByUserId)
+                .Where(e => after is not { } a
+                            || e.At < a.At
+                            || (e.At == a.At && (a.Tag == CellTag || (a.Tag == WorkflowTag && e.Id < a.Id))))
+                .Select(e => (periodKey, e)));
         }
 
-        return rows;
-    }
-
-    private async Task<IReadOnlyList<Row>> ReadWorkflowOfAsync(
-        SheetActivityScope scope, int periodKey, Func<int, int?, bool> canReadSheet, Func<int, int?, bool> seesWholeSheet, (DateTime At, int Tag, long Id)? after, CancellationToken ct)
-    {
-        var events = await workflow.GetHistoryAsync(
-            scope.DocumentId, new PeriodKey(periodKey), int.MaxValue, ct).ConfigureAwait(false);
-
         return [.. events
-            .Where(e => string.Equals(e.SheetCode, scope.SheetCode, StringComparison.Ordinal))
-            .Where(e => scope.ByUserId is null || e.ByUserId == scope.ByUserId)
-            .Where(e => after is not { } a
-                        || e.At < a.At
-                        || (e.At == a.At && (a.Tag == CellTag || (a.Tag == WorkflowTag && e.Id < a.Id))))
-            .Select(e => new Row(e.At, WorkflowTag, e.Id, new SheetActivityItem(
-                SheetActivityKinds.Workflow, e.At,
-                e.ByUserId is null ? SystemActor : e.ByDisplayName ?? "#" + e.ByUserId.Value.ToString(CultureInfo.InvariantCulture),
-                Origin: null, periodKey, RowKey: null, RowLabelL10n: null, ColumnDefId: null, ColumnCode: null,
+            .Select(x => new Row(x.Event.At, WorkflowTag, x.Event.Id, new SheetActivityItem(
+                SheetActivityKinds.Workflow, x.Event.At,
+                x.Event.ByUserId is null ? SystemActor : x.Event.ByDisplayName ?? "#" + x.Event.ByUserId.Value.ToString(CultureInfo.InvariantCulture),
+                Origin: null, x.PeriodKey, RowKey: null, RowLabelL10n: null, ColumnDefId: null, ColumnCode: null,
                 ColumnHeaderL10n: null, ColumnDataType: null, TableCode: null, TableNameL10n: null, OldValue: null,
-                NewValue: null, e.Action.ToString(), e.FromStatus.ToString(), e.ToStatus.ToString(),
-                Workflow.OutOfDateRecord.ForReader(e.Reason, canReadSheet, seesWholeSheet))))];
+                NewValue: null, x.Event.Action.ToString(), x.Event.FromStatus.ToString(), x.Event.ToStatus.ToString(),
+                scope.ReasonToTell(x.Event.Reason, x.PeriodKey))))];
     }
 
     /// <summary>

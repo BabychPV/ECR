@@ -137,6 +137,9 @@ public sealed class ColumnRenameConfiguration : IEntityTypeConfiguration<ColumnR
         builder.HasKey(x => new { x.FromColumnDefId, x.ToColumnDefId }).HasName("PK_ColumnRename");
         builder.HasIndex(x => x.ToColumnDefId).HasDatabaseName("IX_ColumnRename_To");
 
+        // The obsolete global pairs alone: they are asked for beside those of each project.
+        builder.HasIndex(x => new { x.FromColumnDefId, x.ToColumnDefId }).HasDatabaseName("IX_ColumnRename_LegacyGlobal").HasFilter("[IsLegacyGlobal] = 1");
+
         // ✎ B127: наявні до міграції рядки — глобальні (міграція ставить 1); нові — 0, діють через ColumnRenameProject.
         builder.Property(x => x.IsLegacyGlobal).HasDefaultValue(false);
     }
@@ -153,5 +156,8 @@ public sealed class ColumnRenameProjectConfiguration : IEntityTypeConfiguration<
         // PK (From, To, Project) — пошук «чи застосовано пару в проєкті» за ключем у родоводі (ColumnPathMapper).
         builder.ToTable("ColumnRenameProject", "cfg");
         builder.HasKey(x => new { x.FromColumnDefId, x.ToColumnDefId, x.ProjectId }).HasName("PK_ColumnRenameProject");
+
+        // From a project to its pairs: without it such a question reads those of all projects.
+        builder.HasIndex(x => new { x.ProjectId, x.FromColumnDefId, x.ToColumnDefId }).HasDatabaseName("IX_ColumnRenameProject_Project");
     }
 }

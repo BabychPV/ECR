@@ -29,4 +29,22 @@ public static class DerivedArgumentNames
 
     /// <summary>Усі похідні імена.</summary>
     public static IReadOnlyList<string> All { get; } = [Total, Duration, FlareUnitMode, IsPilot, Category];
+
+    /// <summary>Column of the pressure of the flare.</summary>
+    public const string PressureType = "Pr_Type";
+
+    /// <summary>Column that says whether the gas is for the pilot.</summary>
+    public const string PurgePilotType = "PurgePilot_Type";
+
+    /// <summary>Column with the name of the flare.</summary>
+    public const string FlareName = "FlareName";
+
+    /// <summary>Column with the unit of the flare.</summary>
+    public const string FlareUnit = "FlareUnit";
+
+    /// <summary>Column with the volume of the event.</summary>
+    public const string EventValue = "Value";
+
+    /// <summary>The columns the derived names are made of.</summary>
+    public static IReadOnlyList<string> Sources { get; } = [PressureType, PurgePilotType, FlareName, FlareUnit, EventValue];
 }

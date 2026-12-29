@@ -66,7 +66,7 @@ public sealed class WorkerPoolOptions
             problems.Add(Describe(
                 nameof(JobMemoryLimitMb),
                 job.ToString(CultureInfo.InvariantCulture),
-                string.Create(CultureInfo.InvariantCulture, $"стеля пулу не менша за стелю процесу ({memory} МБ)")));
+                string.Create(CultureInfo.InvariantCulture, $"the limit of the pool not below the limit of a process ({memory} MB)")));
         }
 
         var duration = defaults.MaxDuration;
@@ -74,7 +74,7 @@ public sealed class WorkerPoolOptions
             && (!TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out duration) || duration <= TimeSpan.Zero
                 || duration > MaxMaxDuration))
         {
-            problems.Add(Describe(nameof(MaxDuration), text, "додатний інтервал hh:mm:ss, не довше 30 діб"));
+            problems.Add(Describe(nameof(MaxDuration), text, "a positive interval hh:mm:ss, at most 30 days"));
             duration = defaults.MaxDuration;
         }
 
@@ -97,7 +97,7 @@ public sealed class WorkerPoolOptions
 
         if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) || number < min)
         {
-            problems.Add(Describe(name, text, string.Create(CultureInfo.InvariantCulture, $"ціле число не менше {min}")));
+            problems.Add(Describe(name, text, string.Create(CultureInfo.InvariantCulture, $"a whole number, at least {min}")));
             return fallback;
         }
 
@@ -110,5 +110,5 @@ public sealed class WorkerPoolOptions
     private static string Describe(string name, string value, string expected)
         => string.Create(
             CultureInfo.InvariantCulture,
-            $"{SectionName}:{name} = «{value}»: очікується {expected} (змінна оточення ECR_Jobs__Workers__{name}).");
+            $"{SectionName}:{name} = '{value}': expected {expected} (environment variable ECR_Jobs__Workers__{name}).");
 }

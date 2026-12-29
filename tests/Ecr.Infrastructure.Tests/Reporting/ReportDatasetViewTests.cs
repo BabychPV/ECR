@@ -281,7 +281,7 @@ public sealed class ReportDatasetViewTests : IAsyncLifetime
         await CreateAsync("StDraft", OldUntil(null));
 
         await using var check = _sql.CreateContext();
-        var states = await new ReportDatasetViewGenerator(check).ViewStatesAsync(default);
+        var states = await DatasetViewStates.ReadAsync(check);
 
         Assert.Equal(
             ["ds_StCurrent|1|1|Current", "ds_StForeign|1||Foreign", "ds_StMissing|1||Missing", "ds_StStale|2|1|Stale"],

@@ -1025,6 +1025,8 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             .Where(x => x.Run is not null)
             .ToDictionary(x => x.Id, x => x.Run!);
 
+        var readElsewhere = await ReadElsewhereAsync(ids.FindAll(id => !lastRun.ContainsKey(id)), ct).ConfigureAwait(false);
+
         var now = clock.UtcNow;
         var gapWindowFrom = now.AddDays(-GapLookbackDays);
 
@@ -1114,8 +1116,57 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 entity.KeyAttribute,
                 first == gapWindowFrom ? GapLookbackDays : null,
                 RemovalBlocked: first is null && blockedAt is not null,
-                ScheduleOff: off && (first ?? blockedAt) is not null);
+                ScheduleOff: off && (first ?? blockedAt) is not null,
+                ReadElsewhereAt: readElsewhere.TryGetValue(entity.Id, out var readAt) ? readAt : null);
         });
+    }
+
+    /// <summary>
+    /// F359: when entities without a collection run were read by a synchronisation that writes none; one query for the whole list. Of the
+    /// events of a mapping the newest one answers (a seek per mapping, not the maximum over years of events), and beside it the mark the
+    /// event synchronisation puts on the schedule after a successful read: a delta does not touch events that did not change.
+    /// </summary>
+    private async Task<Dictionary<int, DateTime>> ReadElsewhereAsync(List<int> ids, CancellationToken ct)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var reads = await db.SourceEntities
+            .AsNoTracking()
+            .Where(e => ids.Contains(e.Id))
+            .Select(e => new
+            {
+                e.Id,
+                Events = db.SourceEventMaps
+                    .Where(m => m.SourceEntityId == e.Id)
+                    .SelectMany(m => db.SourceEventLinks
+                        .Where(l => l.SourceEventMapId == m.Id)
+                        .OrderByDescending(l => l.StartUtc)
+                        .ThenByDescending(l => l.Id)
+                        .Take(1))
+                    .Max(l => (DateTime?)l.LastSyncAt),
+                Mark = db.CollectionSchedules.Where(s => s.SourceEntityId == e.Id).Max(s => s.Watermark),
+
+                // The keys belong to the connection and the registry, as in HasSyncedKeysAsync.
+                Registry = db.RegistryExternalKeys
+                    .Where(k => k.DataSourceId == e.DataSourceId
+                                && db.RegistryEntries.Any(r => r.Id == k.RegistryEntryId && r.RegistryDefId == e.RegistryDefId))
+                    .Max(k => k.LastSyncedAt),
+
+                // A failed synchronisation moves LastSyncAt too; without a range there was no successful one yet.
+                Stream = db.CalcSubjectSyncStates
+                    .Where(s => s.RangeSignature != null && db.CalcSubjects.Any(c => c.Id == s.CalcSubjectId && c.SourceEntityId == e.Id))
+                    .Max(s => s.LastSyncAt),
+            })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return reads
+            .Select(read => (read.Id, At: new[] { read.Events, read.Mark, read.Registry, read.Stream }.Max()))
+            .Where(read => read.At is not null)
+            .ToDictionary(read => read.Id, read => read.At!.Value);
     }
 
     /// <summary>

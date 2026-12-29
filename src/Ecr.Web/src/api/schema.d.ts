@@ -63312,6 +63312,12 @@ export interface components {
              */
             ownerEntityId?: null | number;
             /**
+             * Format: date-time
+             * @description F359: the entity has no collection run, but it was read by a synchronisation that writes none (events, registry, calculation stream):
+             *     the moment of that read; `null` - nobody read it, or it has a run.
+             */
+            readElsewhereAt?: null | string;
+            /**
              * Format: int32
              * @description Довідник, до якого прив'язана сутність; `null` — не прив'язана.
              */

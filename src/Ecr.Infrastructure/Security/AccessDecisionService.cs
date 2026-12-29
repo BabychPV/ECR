@@ -1536,16 +1536,17 @@ public sealed class AccessDecisionService(
         }
 
         // ⛔ No limit: the export and the search hide what this snapshot KNOWS to be denied, so a version left out would show it.
-        var others = await db.ProjectTemplateVersions
+        // The months go along: a sheet or a table asked by its code for a month is that of the version of the month.
+        var timeline = await db.ProjectTemplateVersions
             .AsNoTracking()
-            .Where(t => t.ProjectId == projectId && t.TemplateVersionId != currentVersionId)
+            .Where(t => t.ProjectId == projectId)
             // ✎ B74 P3 (D-576): лише шкала шаблону цієї версії — версії інших шаблонів проєкту до знімка документа не належать.
             .Where(t => t.TemplateId == db.TemplateVersions.Where(v => v.Id == currentVersionId).Select(v => v.TemplateId).FirstOrDefault())
-            .Select(t => t.TemplateVersionId)
-            .Distinct()
-            .OrderBy(v => v)
+            .OrderBy(t => t.FromPeriodKey)
+            .Select(t => new TimelineEntry(t.FromPeriodKey, t.TemplateVersionId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        var others = timeline.Select(t => t.TemplateVersionId).Where(v => v != currentVersionId).Distinct().Order().ToList();
         if (others.Count == 0)
         {
             return current;
@@ -1559,7 +1560,23 @@ public sealed class AccessDecisionService(
             parts.Add(await metadata.GetAsync(versionId, ct).ConfigureAwait(false));
         }
 
-        return ProjectReadSnapshots.Merge(current, parts);
+        // What a move renamed is found by the renames. A project without any, the usual one, is not asked for them, and with them only once: the mark says
+        // whether they are the same ones as before.
+        var mapper = new ColumnPathMapper(db);
+        if (await mapper.MarkOfRenamesAsync(projectId, ct).ConfigureAwait(false) is not { } key)
+        {
+            return ProjectReadSnapshots.Merge(projectId, current, parts, timeline);
+        }
+
+        if (ProjectReadSnapshots.Find(projectId, current, parts, timeline, key) is { } known)
+        {
+            return known;
+        }
+
+        return ProjectReadSnapshots.Merge(
+            projectId, current, parts, timeline,
+            new ProjectReadSnapshots.Renames(
+                key, await mapper.RenamesOfTablesAsync(projectId, ct).ConfigureAwait(false), await mapper.RenamesOfColumnsAsync(projectId, ct).ConfigureAwait(false)));
     }
 
     /// <inheritdoc />

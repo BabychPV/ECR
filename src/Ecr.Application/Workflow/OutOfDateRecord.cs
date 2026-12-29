@@ -2,6 +2,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Ecr.Application.Security;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Workflow;
@@ -81,6 +82,46 @@ public static class OutOfDateRecord
         seen = [.. seen.Except(parts), .. parts.OrderBy(e => e.Id).Select(e => e with { At = null, By = null, PeriodKey = HidesMonth(e) ? null : e.PeriodKey })];
         return Text(content with { Total = content.Total - hidden, Hidden = content.Hidden + hidden, Sheets = seen });
     }
+
+    /// <summary>
+    /// The same by the limits of the reader. A sheet is asked in the month of the row and in that of the change; one of a version that the project uses no more
+    /// is found by its code, and when there is none, only who has nothing closed in those months is told of it.
+    /// </summary>
+    /// <param name="reason">Reason of a history row.</param>
+    /// <param name="scope">Limits of the reader in the document, for no month.</param>
+    /// <param name="periodKey">Month of the row.</param>
+    public static string? ForReader(string? reason, DocumentReadScope scope, int periodKey)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        var codes = SheetsOf(reason).DistinctBy(s => s.SheetDefId).ToDictionary(s => s.SheetDefId, s => s.Code);
+        if (codes.Count == 0)
+        {
+            return reason;
+        }
+
+        var readable = scope.InPeriod(new PeriodKey(periodKey));
+        bool InAll(int id, Func<int, bool> sees, Func<IEnumerable<DocumentReadScope>> months)
+        {
+            IReadOnlyCollection<int> asked = readable.SheetCodeOf(id) is not null ? [id] : readable.SheetsUnder(codes[id]);
+            return asked.Count > 0 ? asked.All(sees) : !readable.HidesAnything() && months().All(m => !m.HidesAnything());
+        }
+
+        IEnumerable<DocumentReadScope> Of(int? month) => month is { } m ? [scope.InPeriod(new PeriodKey(m))] : [];
+        return ForReader(
+            reason,
+            (sheet, month) => InAll(sheet, id => readable.CanReadSheet(id, month), () => Of(month)),
+            (sheet, month) => InAll(
+                sheet, id => readable.SeesWholeSheet(id, month), () => month is null ? scope.LimitsOfYear(new PeriodKey(periodKey).Year) : Of(month)));
+    }
+
+    /// <summary>The sheets the reason names, with the months of their changes; <c>AnyMonth</c> - the time is told, but not the month.</summary>
+    /// <param name="reason">Reason of a history row.</param>
+    /// <returns>Nothing for any other text.</returns>
+    public static IReadOnlyList<(int SheetDefId, string Code, int? PeriodKey, bool AnyMonth)> SheetsOf(string? reason)
+        => reason is not null && reason.StartsWith(Word + "={", StringComparison.Ordinal) && Read(reason) is { } content
+            ? [.. content.Sheets.Where(e => e.Cause != Registry)
+                .Select(e => (e.Id, e.Code, e.PeriodKey, AnyMonth: e.PeriodKey is null && (e.At is not null || e.By is not null)))]
+            : [];
 
     /// <summary>The facts; <c>null</c> - a person wrote a comment that only begins like them.</summary>
     private static Content? Read(string reason)

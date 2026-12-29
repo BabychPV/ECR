@@ -188,6 +188,12 @@ public sealed class CreateRowHandler(
         IReadOnlyList<int> seedColumns = jobs is null
             ? []
             : [.. sheetNameColumns.Union(NewRowDefaultColumns(table))];
+        if (jobs is not null && mirror is null && snapshot.YearLayout && !table.Columns.Any(c => c.IsMonthColumn && seedColumns.Contains(c.Id))
+            && ColumnForOtherMonths(table) is { } any)
+        {
+            seedColumns = [.. seedColumns.Union([any])];
+        }
+
         var recalculation = jobs is null ? null : new ChangeRecalculation(jobs, outbox);
         long rowId = 0;
         IReadOnlySet<int>? closed = null;
@@ -243,6 +249,20 @@ public sealed class CreateRowHandler(
     /// </summary>
     private static IEnumerable<int> NewRowDefaultColumns(TableDef table)
         => Recalculation.ColumnDefaultValues.SeedColumns(table);
+
+    /// <summary>
+    /// A column to name the new row by when no month column of it has a value. In a year layout the row is kept once, under the first month, and a script of
+    /// another month may count the rows (<c>Count(T)</c>): only the job of the formulas tells those months, and a formula column is no input for it. A month
+    /// column, if the table has one: by it the job finds also the months that are not calculated again, to mark them. In other layouts every month has the row,
+    /// and its journal says so.
+    /// </summary>
+    private static int? ColumnForOtherMonths(TableDef table)
+        => table.Columns
+            .Where(c => !c.IsDeleted && !c.IsComputed)
+            .OrderByDescending(c => c.IsMonthColumn)
+            .ThenBy(c => c.Ordinal)
+            .Select(c => (int?)c.Id)
+            .FirstOrDefault();
 
     /// <summary>Параметри дзеркального створення рядка.</summary>
     /// <param name="Document">Документ місячного проєкту.</param>

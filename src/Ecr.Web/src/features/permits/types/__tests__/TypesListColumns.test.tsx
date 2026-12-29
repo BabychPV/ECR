@@ -147,4 +147,8 @@ describe('TypesListColumns: «Permits» з «Used in documents» другим р
     expect(cell.querySelector('[data-two-line-secondary]')).toBeNull();
     expect(typeColumns(vi.fn()).length).toBeLessThanOrEqual(7);
   });
+
+  it('the tooltip of the column says that what is closed to the reader is not counted', () => {
+    expect(typeColumns().find((column) => column.key === 'permits')?.title).toBe('usage.closedNotCounted');
+  });
 });

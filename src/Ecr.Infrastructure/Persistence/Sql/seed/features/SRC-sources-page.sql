@@ -3,6 +3,9 @@
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
+    -- F359: the log of runs is empty, yet the source was read by its own synchronisation.
+    (N'collectionRuns.emptyElsewhere', N'en', N'No runs in this log', 1),
+    (N'collectionRuns.emptyElsewhereHint', N'en', N'Events, registries and calculations are read by their own synchronisation, which does not write runs here. Last read: {time}.', 1),
     (N'sources.page.all', N'en', N'All connections', 1),
     (N'sources.page.allHint', N'en', N'Where collected values come from: the PI System and SQL databases.', 1),
     (N'sources.page.allEmpty', N'en', N'Nothing is read yet', 1),
@@ -111,6 +114,10 @@ GO
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
+    (N'collectionRuns.emptyElsewhere', N'ru', N'В этом журнале чтений нет'),
+    (N'collectionRuns.emptyElsewhere', N'kz', N'Бұл журналда оқулар жоқ'),
+    (N'collectionRuns.emptyElsewhereHint', N'ru', N'События, справочники и расчёты читает своя синхронизация, она не записывает чтения сюда. Последнее чтение: {time}.'),
+    (N'collectionRuns.emptyElsewhereHint', N'kz', N'Оқиғаларды, анықтамалықтарды және есептерді жеке синхрондау оқиды, ол оқуларды мұнда жазбайды. Соңғы оқу: {time}.'),
     (N'sources.page.all', N'ru', N'Все подключения'),
     (N'sources.page.allHint', N'ru', N'Откуда собираются значения: PI System и базы данных SQL.'),
     (N'sources.page.allEmpty', N'ru', N'Пока ничего не читается'),

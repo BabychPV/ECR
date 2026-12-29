@@ -378,6 +378,10 @@ public interface ICollectionStore
 /// <param name="ScheduleOff">
 /// F294: the entity has a schedule, and it is switched off: nothing is read by itself any more, so the time since the last read is a gap.
 /// </param>
+/// <param name="ReadElsewhereAt">
+/// F359: the entity has no collection run, but it was read by a synchronisation that writes none (events, registry, calculation stream):
+/// the moment of that read; <c>null</c> - nobody read it, or it has a run.
+/// </param>
 /// <remarks>
 /// ⚠ The four sync policy fields are mandatory: <c>PUT …/registry/policy</c> is
 /// a full replacement, and the form must start from the CURRENT policy, not from the default
@@ -405,7 +409,8 @@ public sealed record SourceEntityStatus(
     int? GapOverDays = null,
     SourceEntityTarget? Target = null,
     bool RemovalBlocked = false,
-    bool ScheduleOff = false);
+    bool ScheduleOff = false,
+    DateTime? ReadElsewhereAt = null);
 
 /// <summary>What a collection entity writes to.</summary>
 public enum SourceEntityTargetKind

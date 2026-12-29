@@ -318,7 +318,8 @@ public sealed class HiddenSheetOracleTests(SqlServerFixture sql)
         var number = problem.GetProperty("sheetDefId").GetString()!;
         Assert.Equal(s.HiddenSheetId.ToString(CultureInfo.InvariantCulture), number);
         Assert.Contains(s.HiddenName, problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
-        Assert.DoesNotContain(number, problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        // The random name may hold the same digits: only the number as a word of its own is looked for.
+        Assert.DoesNotMatch($@"\b{number}\b", problem.GetProperty("detail").GetString()!);
     }
 
     // ── допоміжне ────────────────────────────────────────────────────────────────────────

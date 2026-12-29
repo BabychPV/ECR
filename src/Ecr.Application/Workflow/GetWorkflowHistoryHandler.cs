@@ -103,10 +103,10 @@ public sealed class GetWorkflowHistoryHandler(
         // періоду запиту. Без подій межі не потрібні.
         if (events.Count > 0)
         {
-            var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(key);
-            events = [.. events
-                .Where(e => readable.CanReadSheetCode(e.SheetCode))
-                .Select(e => e with { Reason = OutOfDateRecord.ForReader(e.Reason, readable.CanReadSheet, readable.SeesWholeSheet) })];
+            var anyPeriod = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+            var readable = anyPeriod.InPeriod(key);
+            events = [.. events.Where(e => readable.CanReadSheetCode(e.SheetCode))];
+            events = [.. events.Select(e => e with { Reason = OutOfDateRecord.ForReader(e.Reason, anyPeriod, periodKey) })];
         }
 
         return events
@@ -150,7 +150,7 @@ public sealed class GetWorkflowHistoryHandler(
         var anyPeriod = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
         var scopes = new Dictionary<int, Security.DocumentReadScope>();
 
-        List<WorkflowEventDto> newest = [.. all
+        List<(int Period, ApprovalEventRecord Event)> shown = [.. all
             .Where(x =>
             {
                 if (!scopes.TryGetValue(x.Period, out var readable))
@@ -162,7 +162,8 @@ public sealed class GetWorkflowHistoryHandler(
             })
             .OrderByDescending(x => x.Event.At)
             .ThenByDescending(x => x.Event.Id)
-            .Take(MaxEvents + 1)
+            .Take(MaxEvents + 1)];
+        List<WorkflowEventDto> newest = [.. shown
             .Select(x => new WorkflowEventDto(
                 x.Event.SheetCode,
                 x.Event.FromStatus.ToString(),
@@ -170,7 +171,7 @@ public sealed class GetWorkflowHistoryHandler(
                 x.Event.Action.ToString(),
                 ActorName(x.Event),
                 x.Event.At,
-                OutOfDateRecord.ForReader(x.Event.Reason, scopes[x.Period].CanReadSheet, scopes[x.Period].SeesWholeSheet),
+                OutOfDateRecord.ForReader(x.Event.Reason, anyPeriod, x.Period),
                 x.Event.StepOrdinal,
                 x.Event.ApprovedBySubmitter,
                 x.Event.SheetCopyId,

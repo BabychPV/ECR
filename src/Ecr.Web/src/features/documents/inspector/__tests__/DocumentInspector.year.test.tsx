@@ -18,7 +18,7 @@ import { clearInspectedCell, publishInspectedCell, type InspectedCell } from '..
  * Кожна гілка — у парі з копією на місяць (як до L7).
  *
  * ⛔ Мутаційний доказ (READY): умова чипа місяця `yearLayout &&` → `false &&`; `periodLabel` → завжди місяць;
- * `year={yearLayout}` журналу → `false`; рядок «Period» Info `year === undefined` → завжди `[]`; `yearTableIssues` →
+ * `year={yearLayout}` журналу → `false`; рядок «Period» Info `year === undefined` → завжди `[]`; `issueTableCounts` →
  * `tables/status`.
  */
 
@@ -199,13 +199,14 @@ describe('Info документа «рік»', () => {
     expect(info.textContent).toContain('tableIssuesValue (errors=—, warnings=—)');
   });
 
-  it('копія на місяць: рядка «Period» немає, зауваження таблиці — зі стану таблиці періоду', async () => {
+  // F361: `tables/status` says 7 and 0 here; Issues beside it lists 2 and 1, and Info names the same.
+  it('копія на місяць: рядка «Period» немає, зауваження таблиці — ті самі числа, що в Issues', async () => {
     show('info', undefined);
     act(() => publishInspectedCell(Cell));
 
     await waitFor(() => {
       const found = document.querySelector('[data-inspector-info]');
-      expect(found?.textContent).toContain('tableIssuesValue (errors=7, warnings=0)');
+      expect(found?.textContent).toContain('tableIssuesValue (errors=2, warnings=1)');
     });
     expect(document.querySelector('[data-inspector-info]')?.textContent).not.toContain('inspector.info.period');
   });

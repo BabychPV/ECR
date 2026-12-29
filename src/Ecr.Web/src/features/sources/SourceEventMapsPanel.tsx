@@ -138,12 +138,14 @@ export function SourceEventMapsPanel({
                   <Table.Td>{formatNumber(map.fields.length)}</Table.Td>
                   <Table.Td>
                     <Group gap="xs" wrap="nowrap">
-                      <Badge variant="light" color={map.isActive ? 'statusSuccess' : 'gray'}>
+                      <Badge miw="max-content" tt="none" variant="light" color={map.isActive ? 'statusSuccess' : 'gray'}>
                         {map.isActive ? t('sourceEvents.mapActive') : t('sourceEvents.mapPausedState')}
                       </Badge>
                       {/* D-465: fields on month columns: a warning without auto-fix (an EF event is a separate row). */}
                       {(map.monthColumnFieldIds?.length ?? 0) > 0 && (
                         <Badge
+                          miw="max-content"
+                          tt="none"
                           variant="light"
                           color="statusWarning"
                           title={t('sourceEvents.monthColumnWarningHint')}

@@ -80,17 +80,37 @@ public sealed class GetPermitUsagesHandler(
             return new PermitUsageDto(permitId, 0, 0, false, []);
         }
 
-        var page = await permits.FindUsagesAsync(permitId, projects, periodKey, limit ?? DefaultLimit, ct).ConfigureAwait(false);
-        return await WithoutHiddenCellsAsync(profile, page, ct).ConfigureAwait(false);
-    }
+        var take = limit ?? DefaultLimit;
+        var page = await permits.FindUsagesAsync(
+            permitId, projects, periodKey, take, ct, withPlaces: DocumentSheetVisibility.HasRestrictions(profile)).ConfigureAwait(false);
+        if (page.AllPlaces is not { } all)
+        {
+            return await WithoutHiddenCellsAsync(profile, page, known: null, ct).ConfigureAwait(false);
+        }
 
-    /// <summary>The column of a place in a month: that of the version the month is on, as the page of the document has it.</summary>
-    private static IReadOnlyList<int?> ColumnsIn(
-        PermitUsagePage page, ILookup<(long DocumentId, int PeriodKey, int ColumnDefId), int> monthColumns, int index, int period)
-        => page.ItemColumns[index] is { } column
-           && (page.Usage.Items[index].DocumentId, period, column) is var place && monthColumns.Contains(place)
-            ? [.. monthColumns[place].Select(c => (int?)c)]
-            : [page.ItemColumns[index]];
+        // F300: the list is cut among the places this reader sees. Cut before that, it could be empty while the numbers above it are not.
+        var (seen, scopes) = await PermitDocumentCounts.SeenAsync(access, profile, all, ct).ConfigureAwait(false);
+        IReadOnlyList<PermitUsageItemDto> items = [];
+        if (seen.Count > 0)
+        {
+            var shown = await permits.FindUsagesAsync(
+                permitId, projects, periodKey, take, ct, only: PermitDocumentCounts.First(seen, take)).ConfigureAwait(false);
+            items = (await WithoutHiddenCellsAsync(profile, shown, scopes, ct).ConfigureAwait(false)).Items;
+        }
+
+        var history = seen.FindAll(p => p.IsHistory);
+        var links = PermitDocumentCounts.UsesOf(seen.Where(p => !p.IsHistory));
+        var historyLinks = PermitDocumentCounts.UsesOf(history);
+        return page.Usage with
+        {
+            DocumentCount = seen.Select(p => p.DocumentId).Distinct().Count(),
+            HistoryDocumentCount = history.Select(p => p.DocumentId).Distinct().Count(),
+            LinkCount = links,
+            HistoryLinkCount = historyLinks,
+            Truncated = links + historyLinks > items.Count,
+            Items = items,
+        };
+    }
 
     /// <summary>
     /// ⛔ S-4: місце комірки поза межами читання документа (Deny, D-214, період) не називається — те саме рішення, що й зріз.
@@ -105,15 +125,19 @@ public sealed class GetPermitUsagesHandler(
     /// видно цьому читачу (ті самі дані сторінки, без нових запитів).
     /// F327: the column is asked for by its id, as on the page of the document. By code only the version of today is known, and a month before
     /// a move that renamed the column has the old code: its places were left out.
+    /// F300: the numbers are those of the places that stay, as in the list of permits.
     /// </summary>
     private async Task<PermitUsageDto> WithoutHiddenCellsAsync(
-        Security.AccessProfile profile, PermitUsagePage page, CancellationToken ct)
+        Security.AccessProfile profile, PermitUsagePage page, IReadOnlyDictionary<long, Security.DocumentReadScope>? known, CancellationToken ct)
     {
         var usage = page.Usage;
-        var scopes = new Dictionary<long, Security.DocumentReadScope>();
+
+        // The limits of all documents of the page are asked for at once, unless the caller has them.
+        var scopes = known ?? await access.ReadScopesAsync(
+            profile, [.. usage.Items.Where(i => i.TableCode is not null).Select(i => i.DocumentId).Distinct()], ct).ConfigureAwait(false);
         var kept = new List<PermitUsageItemDto>(usage.Items.Count);
         var removedHistory = 0;
-        var monthColumns = page.MonthColumns.ToLookup(m => (m.DocumentId, m.PeriodKey, m.ColumnDefId), m => m.HeldColumnId);
+        var rule = new PermitPlaceVisibility(page.MonthColumns);
 
         for (var i = 0; i < usage.Items.Count; i++)
         {
@@ -126,15 +150,9 @@ public sealed class GetPermitUsagesHandler(
                 continue;
             }
 
-            if (!scopes.TryGetValue(item.DocumentId, out var scope))
-            {
-                scope = await access.ReadScopeAsync(profile, item.DocumentId, ct).ConfigureAwait(false);
-                scopes[item.DocumentId] = scope;
-            }
-
             var periods = page.ItemPeriods[i] ?? [];
-            var readable = item.TableCode is { } table
-                ? periods.Where(p => ColumnsIn(page, monthColumns, i, p).All(c => scope.CanReadColumnIn(c, table, item.FieldCode, new PeriodKey(p)))).ToList()
+            var readable = item.TableCode is { } table && scopes.TryGetValue(item.DocumentId, out var scope)
+                ? periods.Where(p => rule.Sees(scope, item.DocumentId, p, page.ItemColumns[i], table, item.FieldCode)).ToList()
                 : [];
             if (readable.Count > 0)
             {
@@ -148,11 +166,21 @@ public sealed class GetPermitUsagesHandler(
         }
 
         var removed = usage.Items.Count - kept.Count;
+        var (documents, withHistory) = (usage.DocumentCount, usage.HistoryDocumentCount);
+        if (removed > 0)
+        {
+            documents = kept.Select(i => i.DocumentId).Distinct().Count();
+            withHistory = kept.Where(i => string.Equals(i.Kind, PermitUsageKinds.History, StringComparison.Ordinal))
+                .Select(i => i.DocumentId).Distinct().Count();
+        }
+
         // ⚠ Items = kept завжди: навіть без схованих записи історії рядка отримали LinkPeriodKey (B136).
         return usage with
         {
-            LinkCount = Math.Max(0, usage.LinkCount - (removed - removedHistory)),
-            HistoryLinkCount = Math.Max(0, usage.HistoryLinkCount - removedHistory),
+            DocumentCount = documents,
+            HistoryDocumentCount = withHistory,
+            LinkCount = usage.LinkCount - (removed - removedHistory),
+            HistoryLinkCount = usage.HistoryLinkCount - removedHistory,
             Items = kept,
         };
     }

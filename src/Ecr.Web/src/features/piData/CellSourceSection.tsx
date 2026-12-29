@@ -351,6 +351,7 @@ function ComparisonBadge({ fold }: { readonly fold: CellFoldView }): JSX.Element
   return (
     <Badge
       size="xs"
+      miw="max-content"
       variant="light"
       color={fold.comparison === 'Match' ? 'statusSuccess' : 'statusWarning'}
       data-cell-source-comparison={fold.comparison}
