@@ -202,8 +202,8 @@ public sealed partial class DocumentVersionMigrationTests
     /// </summary>
     /// <param name="atOnce">Both at once.</param>
     /// <remarks>
-    /// Mutation: do not hold the tables - at once the second insert breaks the unique index, or finds the other project there and says the source is lost.
-    /// At once, the first insert waits for the second (<see cref="InsertMeeting"/>), so the outcome does not depend on who is faster.
+    /// Two moves are kept apart by the lock of their last step (<c>ecr:migrate-finish</c>), so this test does not notice a missing lock of the tables:
+    /// <see cref="A_source_connected_by_a_person_during_the_move_stays_and_the_loss_is_named"/> does. Mutation: copy without asking what is there already.
     /// </remarks>
     [Theory]
     [InlineData(false)]
@@ -218,11 +218,7 @@ public sealed partial class DocumentVersionMigrationTests
         await BindAsync(db, s, s.Doc.TableDefId, s.Doc.ColumnDefIds[1], "R1").ConfigureAwait(true);
         var second = await SecondProjectAsync(db, s, s.Doc.TemplateVersionId).ConfigureAwait(true);
 
-        var meeting = new InsertMeeting();
-        using var app = new EcrApiFactory(sql)
-        {
-            ExtraServices = atOnce ? services => services.ConfigureDbContext<EcrDbContext>(o => o.AddInterceptors(meeting)) : null,
-        };
+        using var app = new EcrApiFactory(sql);
         using var one = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         using var two = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         var renames = ColumnOnlyRenames(s);
@@ -241,10 +237,51 @@ public sealed partial class DocumentVersionMigrationTests
             ];
         }
 
-        // Held: only one of the two gets as far as the insert.
-        Assert.Equal(atOnce ? 1 : 0, meeting.Arrived);
         Assert.All(reports, AssertNoLostSource);
         Assert.True(Assert.Single(await BindingsAsync(db, s.TargetColumns["C2"]).ConfigureAwait(true)).IsActive);
+    }
+
+    /// <summary>
+    /// While the move runs a person connects its cell of the new version to another source, and saves only when the move has come to the bindings. The move
+    /// waits for the save, leaves that source alone and names the one that is lost, although the preview had nothing to tell.
+    /// </summary>
+    /// <remarks>Mutation: do not hold the tables - the move plans without the open save, and then its insert breaks the unique index or copies nothing and says nothing.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F342")]
+    public async Task A_source_connected_by_a_person_during_the_move_stays_and_the_loss_is_named()
+    {
+        var s = await ArrangeAsync(Target.ColumnRenamed, extraPermission: "Document.View", periodKey: 209909).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await BindAsync(db, s, s.Doc.TableDefId, s.Doc.ColumnDefIds[1], "R1").ConfigureAwait(true);
+        var there = s.TargetColumns["C2"];
+
+        var watch = new CarryWatch();
+        using var app = new EcrApiFactory(sql)
+        {
+            ExtraServices = services => services.ConfigureDbContext<EcrDbContext>(options => options.AddInterceptors(watch)),
+        };
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        var renames = ColumnOnlyRenames(s);
+        AssertNoLostSource(await ReportAsync(client, s, dryRun: true, renames).ConfigureAwait(true));
+        Assert.False(watch.Reached.IsCompleted);
+
+        // As a person saves it: the same lock, in one transaction with the binding.
+        await using var person = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await using var save = await person.Database.BeginTransactionAsync().ConfigureAwait(true);
+        await new CellFillers(person).HoldAsync([there], CancellationToken.None).ConfigureAwait(true);
+        var other = await BindAsync(person, s, s.TargetTableDefId, there, "R1").ConfigureAwait(true);
+
+        var move = ReportAsync(client, s, dryRun: false, renames);
+        await Task.WhenAny(watch.Reached, move).WaitAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(true);
+        await save.CommitAsync().ConfigureAwait(true);
+        var report = await move.ConfigureAwait(true);
+
+        Assert.True(watch.Reached.IsCompleted);
+        Assert.Equal("PiSourceTaken", Assert.Single(LostSources(report)).GetProperty("kind").GetString());
+        Assert.Contains(report.GetProperty("warnings").EnumerateArray(), w => w.GetProperty("code").GetString() == "piSourcesLost");
+        Assert.Equal(other, Assert.Single(await BindingsAsync(db, there).ConfigureAwait(true)).EntityFieldMapId);
     }
 
     /// <summary>The bindings are read and copied by set: four cells take as many commands as one.</summary>
@@ -287,28 +324,23 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    /// <summary>The first insert of bindings waits until a second one is there too, or for five seconds: held tables keep the second away.</summary>
-    private sealed class InsertMeeting : DbCommandInterceptor
+    /// <summary>Tells when a move is about to take the lock of the tables or, without it, to insert the bindings.</summary>
+    private sealed class CarryWatch : DbCommandInterceptor
     {
-        private readonly TaskCompletionSource _second = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int _arrived;
+        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public int Arrived => Volatile.Read(ref _arrived);
+        public Task Reached => _reached.Task;
 
-        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("INSERT INTO ext.CellSourceBinding", StringComparison.Ordinal))
+            if (command.CommandText.Contains("INSERT INTO ext.CellSourceBinding", StringComparison.Ordinal)
+                || command.Parameters.Cast<DbParameter>().Any(p => p.Value is string name && name.StartsWith("ecr.cell-fillers:", StringComparison.Ordinal)))
             {
-                if (Interlocked.Increment(ref _arrived) > 1)
-                {
-                    _second.TrySetResult();
-                }
-
-                await Task.WhenAny(_second.Task, Task.Delay(TimeSpan.FromSeconds(5), cancellationToken)).ConfigureAwait(false);
+                _reached.TrySetResult();
             }
 
-            return result;
+            return new ValueTask<InterceptionResult<int>>(result);
         }
     }
 
