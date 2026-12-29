@@ -522,5 +522,6 @@ public sealed class ValidateDocumentHandler(
                 documentId, periodKey.Value, ct)
             .ConfigureAwait(false));
         Issues.SheetMonthState.DropCoveredOverdueWarning(messages);
+        ResultsInRules.LeaveOldNumbers(messages, snapshot, engine);
     }
 }

@@ -595,9 +595,16 @@ public sealed class OldNumbersRead(
     private bool HasSeen((int SheetDefId, int Month) sheet, DateTime at) => NewSince(sheet, at) is not null;
 
     /// <summary>The months other than this one that no recalculation may write; two questions, and only when something is old.</summary>
-    private async Task<HashSet<int>> FrozenAsync(CancellationToken ct)
+    private Task<HashSet<int>> FrozenAsync(CancellationToken ct) => FrozenAsync([.. _months.Where(m => m != periodKey)], ct);
+
+    /// <summary>Whether a result named by a month column is kept in that month: a year layout, and not a copy, which keeps all of its numbers itself.</summary>
+    internal bool KeepsResultsByMonth => yearLayout && readerCopy is null;
+
+    /// <summary>Those of the months that no recalculation may write.</summary>
+    /// <param name="others">Months other than this one.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<HashSet<int>> FrozenAsync(IReadOnlyCollection<int> others, CancellationToken ct)
     {
-        var others = _months.Where(m => m != periodKey).ToList();
         if (periods is null || others.Count == 0)
         {
             return [];

@@ -30,6 +30,9 @@ public static class ValidationMessageTemplates
     /// </summary>
     public const string CheckMismatchRow = "validation.check.mismatchRow";
 
+    /// <summary>Added to a comparison with another sheet when a submission is refused: where the other number is.</summary>
+    public const string CheckOtherSheet = "validation.check.otherSheet";
+
     /// <summary>Обов'язкова колонка без значення.</summary>
     public const string ColumnRequired = "validation.column.required";
 
@@ -284,6 +287,10 @@ public static class ValidationMessageTemplates
             "Check: {left} = {leftValue} (source row {sourceRow}) does not match {right} = {rightValue}: deviation {deviation}, allowed {allowed} ({kind}).",
             "Сверка: {left} = {leftValue} (строка источника {sourceRow}) не сходится с {right} = {rightValue}: отклонение {deviation}, допустимо {allowed} ({kind}).",
             "Салыстыру: {left} = {leftValue} (дереккөз жолы {sourceRow}) мәні {right} = {rightValue} мәніне сәйкес келмейді: ауытқу {deviation}, рұқсат етілгені {allowed} ({kind})."),
+        [CheckOtherSheet] = (
+            "The other number is in table \"{table}\" of sheet \"{sheet}\".",
+            "Второе число — в таблице «{table}» листа «{sheet}».",
+            "Екінші сан «{sheet}» парағының «{table}» кестесінде."),
         [ColumnRequired] = (
             "Column \"{column}\" is required.",
             "Колонка «{column}» обязательна.",

@@ -14,7 +14,7 @@ namespace Ecr.Application.Validation;
 /// Знахідки зв'язків виду Check (D-230) для панелі валідації документа (<c>ValidateDocumentHandler</c>).
 /// </summary>
 /// <remarks>
-/// Той самий раннер кличе й <c>SubmitSheetHandler</c> (по екземплярах свого аркуша): Check із
+/// Той самий раннер кличе й <c>SubmitSheetHandler</c> (зв'язки, де бодай одна сторона — таблиця його аркуша): Check із
 /// <c>Block</c> (→ <c>Error</c>) блокує подання, <c>Warn</c> потребує підтвердження.
 /// Вартість: один запит <c>ListTableRelationsAsync</c> на версію шаблону; версія без активних Check —
 /// більше нічого не читається. Схеми — ПРИПУЩЕННЯ (<c>RelationSpec.cs</c>); зв'язок із хибною схемою
@@ -35,6 +35,7 @@ public static class RelationCheckRunner
     /// <param name="monthRouter">
     /// F334: a year document leaves a comparison of numbers of another month to that month; <c>null</c> (tests, a copy of a sheet) - all are checked.
     /// </param>
+    /// <param name="ofTables">Only comparisons of which one side is one of these tables (the submitted sheet); <c>null</c> - all.</param>
     /// <param name="results">F335: results of methodologies as the grid shows them, read only if a comparison names one; <c>null</c> - tests.</param>
     public static async Task<IReadOnlyList<ValidationMessage>> RunAsync(
         ITemplateVersionStore store,
@@ -47,7 +48,8 @@ public static class RelationCheckRunner
         CancellationToken ct,
         ColumnDefaultValues? defaults = null,
         IMonthColumnRouter? monthRouter = null,
-        ShownResults? results = null)
+        ShownResults? results = null,
+        IReadOnlyCollection<int>? ofTables = null)
     {
         var messages = new List<ValidationMessage>();
 
@@ -56,7 +58,8 @@ public static class RelationCheckRunner
             var checks = new List<(TableRelationDef Relation, RelationMatchSpec Match, CheckSpec Spec)>();
             foreach (var relation in await store.ListTableRelationsAsync(versionId, ct).ConfigureAwait(false))
             {
-                if (!relation.IsActive || relation.RelationKind != TableRelationKind.Check)
+                if (!relation.IsActive || relation.RelationKind != TableRelationKind.Check
+                    || (ofTables is not null && !ofTables.Contains(relation.SourceTableDefId) && !ofTables.Contains(relation.TargetTableDefId)))
                 {
                     continue;
                 }

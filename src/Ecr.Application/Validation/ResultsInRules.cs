@@ -61,6 +61,48 @@ internal static class ResultsInRules
             : await results!.ApplyAsync(documentId, periodKey.Value, wanted, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// "Validate" says that the results of a sheet are out of date or were never calculated. What a rule or a comparison says about such a number is
+    /// left out: it is about a number that is going to change. After the recalculation the check itself is out of date and is run again.
+    /// </summary>
+    /// <param name="messages">Findings of the month; changed in place.</param>
+    /// <param name="snapshot">Template version.</param>
+    /// <param name="engine">Parses the rules.</param>
+    public static void LeaveOldNumbers(List<ValidationMessage> messages, TemplateVersionSnapshot snapshot, ValidationEngine engine)
+    {
+        var told = messages.Where(m => Workflow.SubmitBlockChecks.IsAboutFreshness(m.MessageKey)).Select(m => m.TableDefId).ToHashSet();
+        if (told.Count == 0)
+        {
+            return;
+        }
+
+        var reads = new MethodologyResultReads(snapshot);
+        var results = new HashSet<(int TableDefId, string Column)>();
+        var rules = new HashSet<(int TableDefId, string Rule)>();
+        foreach (var table in snapshot.Sheets.Where(s => s.Tables.Any(t => told.Contains(t.Id))).SelectMany(s => s.Tables))
+        {
+            foreach (var column in table.Columns.Where(c => MethodologyResultReads.IsResult(table, c)))
+            {
+                results.Add((table.Id, column.Code));
+            }
+
+            foreach (var rule in table.ValidationRules.Where(r => engine.NamesResult(r, table, reads)))
+            {
+                rules.Add((table.Id, rule.Code));
+            }
+        }
+
+        messages.RemoveAll(m =>
+            m.RuleCode.StartsWith(CheckPrefix, StringComparison.Ordinal)
+                ? IsResult(m.TableDefId, m.ColumnCode) || IsResult(m.SourceTableDefId, m.SourceColumnCode)
+                : rules.Contains((m.TableDefId, m.RuleCode == ValidationEngine.BrokenRuleCode ? m.Params?.GetValueOrDefault("rule") ?? string.Empty : m.RuleCode)));
+
+        bool IsResult(int? tableDefId, string? column) => tableDefId is { } id && column is not null && results.Contains((id, column));
+    }
+
+    /// <summary>The findings of comparisons (<see cref="CheckEvaluator.ToMessages"/>).</summary>
+    private const string CheckPrefix = "REL-";
+
     /// <summary>A table with what was read of it.</summary>
     /// <param name="instance">Instance.</param>
     /// <param name="table">Table.</param>
