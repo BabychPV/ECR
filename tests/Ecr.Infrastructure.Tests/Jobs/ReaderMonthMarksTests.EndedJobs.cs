@@ -292,9 +292,9 @@ public sealed partial class ReaderMonthMarksTests
     }
 
     private async Task<ServiceProvider> HostAsync(
-        Scenario s, Ending ending, TaskCompletionSource running, Func<IJobQueue, IJobQueue>? watch = null)
+        Scenario s, Ending ending, TaskCompletionSource running, Func<IJobQueue, IJobQueue>? watch = null, IMetadataCache? metadata = null)
     {
-        var metadata = await MetadataAsync(s);
+        metadata ??= await MetadataAsync(s);
         var services = new ServiceCollection();
         services.AddScoped(_ => sql.CreateContext());
         services.AddSingleton<IClock, SystemClock>();

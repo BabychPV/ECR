@@ -164,16 +164,32 @@ internal sealed class MethodologyReaders
     private sealed record TableOfDocument(long DocumentId, int Year, int TableDefId, bool HasCopy, bool ByMonths);
 
     /// <summary>
-    /// Both facts about a table, for a row <c>i</c> with a document and a table, each once. ⛔ In the order the joins have to run: the copies of the
-    /// document first, then the two sheets by their keys. A sheet sought by its code alone reads every sheet of every template version.
+    /// The sheets of which a document has a copy. ⛔ Through the originals: no index finds the copies by their document, so asked for directly they cost the
+    /// whole table. In the order the joins have to run.
+    /// </summary>
+    private const string CopiedSql =
+        """
+        DECLARE @copied TABLE (DocumentId bigint, SheetDefId int, PRIMARY KEY (DocumentId, SheetDefId));
+        INSERT INTO @copied
+        SELECT DISTINCT cs.DocumentId, cs.SheetDefId
+          FROM (SELECT DISTINCT D FROM OPENJSON({0}) WITH (D bigint '$.d')) AS a
+         INNER LOOP JOIN doc.DocumentSheet AS original WITH (FORCESEEK (UQ_DocumentSheet (DocumentId)))
+            ON original.DocumentId = a.D AND original.CopyOfId IS NULL
+         INNER LOOP JOIN doc.DocumentSheet AS cs WITH (FORCESEEK (UQ_DocumentSheet_Copy (CopyOfId)))
+            ON cs.CopyOfId = original.Id AND cs.CopyOfId IS NOT NULL;
+        """;
+
+    /// <summary>
+    /// Both facts about a table, for a row <c>i</c> with a document and a table, each once. ⛔ The two sheets by their keys: one sought by its code alone
+    /// reads every sheet of every template version.
     /// </summary>
     private const string FactsSql =
         """
-        CAST(CASE WHEN EXISTS (SELECT 1 FROM doc.DocumentSheet AS cs
+        CAST(CASE WHEN EXISTS (SELECT 1 FROM @copied AS cs
                                  JOIN cfg.SheetDef AS named ON named.Id = cs.SheetDefId
                                  JOIN cfg.TableDef AS ct ON ct.Id = i.TableDefId
                                  JOIN cfg.SheetDef AS sheet ON sheet.Id = ct.SheetDefId AND sheet.Code = named.Code
-                                WHERE cs.DocumentId = i.DocumentId AND cs.CopyOfId IS NOT NULL)
+                                WHERE cs.DocumentId = i.DocumentId)
                   THEN 1 ELSE 0 END AS bit) AS HasCopy,
         CAST(CASE WHEN kp.PeriodKind = 0 THEN 1 ELSE 0 END AS bit) AS ByMonths
         """;
@@ -265,6 +281,7 @@ internal sealed class MethodologyReaders
         var pairs = JsonSerializer.Serialize(asked.Select(a => new { d = a.DocumentId, y = a.Year }));
         var sequences = JsonSerializer.Serialize(Enumerable.Range(1, 99));
         var sql = $$"""
+            {{CopiedSql}}
             SELECT i.DocumentId, i.[Year], i.TableDefId, {{FactsSql}}
               FROM (SELECT DISTINCT o.DocumentId, a.Y AS [Year], o.TableDefId
                       FROM OPENJSON({0}) WITH (D bigint '$.d', Y int '$.y') AS a
