@@ -24,6 +24,10 @@ public sealed class CellBindingCarryStore(EcrDbContext db) : ICellBindingCarrySt
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Neither the version of today nor that of one period alone: a binding acts in every month that stands on its version. So every version a project
+    /// stands on counts: the present one, for the months to come and for a project without steps, and each step of its timeline, for the months behind.
+    /// </remarks>
     public Task<bool> OthersOnVersionAsync(int projectId, int versionId, CancellationToken ct)
         => (from v in db.TemplateVersions.AsNoTracking()
             where v.Id == versionId

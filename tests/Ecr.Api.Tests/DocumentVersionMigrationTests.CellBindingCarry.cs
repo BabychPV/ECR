@@ -92,7 +92,10 @@ public sealed partial class DocumentVersionMigrationTests
     /// <param name="why">What stands in the way on the new version.</param>
     /// <param name="kind">The kind of the item.</param>
     /// <param name="seesSources">The person may see the sources.</param>
-    /// <remarks>Known red: no item at all.</remarks>
+    /// <remarks>
+    /// Known red: no item at all. "Earlier months of another project": its year stands on two versions, the first months on the target and the present ones on
+    /// the source. A binding there would fill those first months. Mutation: ask only for the version of today.
+    /// </remarks>
     [Theory]
     [InlineData("another source", "PiSourceTaken")]
     [InlineData("a mapping", "PiSourceTaken")]
@@ -102,6 +105,7 @@ public sealed partial class DocumentVersionMigrationTests
     [InlineData("no such column", "PiSourceRemoved")]
     [InlineData("no such column", "PiSourceRemoved", false)]
     [InlineData("another project", "PiSourceSharedVersion")]
+    [InlineData("earlier months of another project", "PiSourceSharedVersion")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F342")]
@@ -145,6 +149,21 @@ public sealed partial class DocumentVersionMigrationTests
                 break;
             case "another project":
                 await SecondProjectAsync(db, s, s.TargetVersionId).ConfigureAwait(true);
+                break;
+            case "earlier months of another project":
+                var year = (await SecondProjectAsync(db, s, s.Doc.TemplateVersionId).ConfigureAwait(true)).Doc.ProjectId;
+                var template = s.Doc.TemplateId;
+                db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(year, template, 200001, s.TargetVersionId));
+                db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(year, template, 209905, s.Doc.TemplateVersionId));
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                var stands = await db.Projects.Where(p => p.Id == year)
+                    .Select(p => new
+                    {
+                        First = EcrDbContext.TemplateVersionOf(p.Id, template, 209901),
+                        Present = EcrDbContext.TemplateVersionOf(p.Id, template, 209909),
+                    })
+                    .SingleAsync().ConfigureAwait(true);
+                Assert.Equal((s.TargetVersionId, s.Doc.TemplateVersionId), (stands.First, stands.Present));
                 break;
         }
 
