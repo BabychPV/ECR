@@ -163,21 +163,19 @@ internal sealed class MethodologyReaders
     /// <param name="ByMonths">The project goes by months.</param>
     private sealed record TableOfDocument(long DocumentId, int Year, int TableDefId, bool HasCopy, bool ByMonths);
 
-    private const string ByMonthsSql =
-        """
-        CAST(CASE WHEN EXISTS (SELECT 1 FROM doc.Document AS kd JOIN doc.Project AS kp ON kp.Id = kd.ProjectId AND kp.PeriodKind = 0
-                                WHERE kd.Id = i.DocumentId)
-                  THEN 1 ELSE 0 END AS bit) AS ByMonths
-        """;
-
-    private const string HasCopySql =
+    /// <summary>
+    /// Both facts about a table, for a row <c>i</c> with a document and a table, each once. ⛔ In the order the joins have to run: the copies of the
+    /// document first, then the two sheets by their keys. A sheet sought by its code alone reads every sheet of every template version.
+    /// </summary>
+    private const string FactsSql =
         """
         CAST(CASE WHEN EXISTS (SELECT 1 FROM doc.DocumentSheet AS cs
                                  JOIN cfg.SheetDef AS named ON named.Id = cs.SheetDefId
-                                 JOIN cfg.SheetDef AS sheet ON sheet.Code = named.Code
-                                 JOIN cfg.TableDef AS ct ON ct.SheetDefId = sheet.Id
-                                WHERE cs.DocumentId = i.DocumentId AND cs.CopyOfId IS NOT NULL AND ct.Id = i.TableDefId)
-                  THEN 1 ELSE 0 END AS bit) AS HasCopy
+                                 JOIN cfg.TableDef AS ct ON ct.Id = i.TableDefId
+                                 JOIN cfg.SheetDef AS sheet ON sheet.Id = ct.SheetDefId AND sheet.Code = named.Code
+                                WHERE cs.DocumentId = i.DocumentId AND cs.CopyOfId IS NOT NULL)
+                  THEN 1 ELSE 0 END AS bit) AS HasCopy,
+        CAST(CASE WHEN kp.PeriodKind = 0 THEN 1 ELSE 0 END AS bit) AS ByMonths
         """;
 
     private readonly record struct Field(int VersionId, string Code, bool OtherMonths);
@@ -246,25 +244,7 @@ internal sealed class MethodologyReaders
     /// <param name="year">Year.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<MethodologyReaders> LoadAsync(EcrDbContext db, long documentId, int year, CancellationToken ct)
-    {
-        // ⛔ None of the reads has a limit: a version or a field that is cut makes the months that read it look unaffected.
-        // Three narrow reads instead of one nested EXISTS (versions x bindings x table instances of ALL documents of the
-        // year). Nothing is cached: a binding or a version saved just before the edit counts.
-        // The seek on (PeriodKey, DocumentId) is forced: left to itself the server may read the whole year of every document
-        // and filter. 1..99 is every sequence a period key may have (PeriodKey.IsValid), as in the range used before.
-        var yearKeys = string.Join(',', Enumerable.Range(1, 99).Select(sequence =>
-            ((year * 100) + sequence).ToString(CultureInfo.InvariantCulture)));
-        var sql = $$"""
-            SELECT DISTINCT i.DocumentId, {{year}} AS [Year], i.TableDefId, {{HasCopySql}}, {{ByMonthsSql}}
-              FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
-             WHERE i.PeriodKey IN ({{yearKeys}}) AND i.DocumentId = {0}
-            """;
-        var tables = await db.Database.SqlQueryRaw<TableOfDocument>(sql, documentId).ToListAsync(ct).ConfigureAwait(false);
-        var bindings = await BindingsOfAsync(db, [.. tables.Select(t => t.TableDefId)], ct).ConfigureAwait(false);
-        var readers = await OfBindingsAsync(db, OfDocument(bindings, tables), ct).ConfigureAwait(false);
-        readers.ByMonths = tables.TrueForAll(t => t.ByMonths);
-        return readers;
-    }
+        => (await LoadManyAsync(db, [(documentId, year)], ct).ConfigureAwait(false))[(documentId, year)];
 
     /// <summary>
     /// The same as <see cref="LoadAsync"/> for several documents: one command for their tables and one for the bindings. What the methodologies
@@ -276,15 +256,23 @@ internal sealed class MethodologyReaders
     public static async Task<Dictionary<(long DocumentId, int Year), MethodologyReaders>> LoadManyAsync(
         EcrDbContext db, List<(long DocumentId, int Year)> asked, CancellationToken ct)
     {
-        // 1..99 and the forced seek as in LoadAsync.
+        // ⛔ None of the reads has a limit: a version or a field that is cut makes the months that read it look unaffected.
+        // Three narrow reads instead of one nested EXISTS (versions x bindings x table instances of ALL documents of the
+        // year). Nothing is cached: a binding or a version saved just before the edit counts.
+        // The seek on (PeriodKey, DocumentId) is forced: left to itself the server may read the whole year of every document
+        // and filter. 1..99 is every sequence a period key may have (PeriodKey.IsValid). The loop join also keeps the order of the
+        // other joins as written. First the tables, each once, and only then the facts: a table has an instance in every month.
         var pairs = JsonSerializer.Serialize(asked.Select(a => new { d = a.DocumentId, y = a.Year }));
         var sequences = JsonSerializer.Serialize(Enumerable.Range(1, 99));
         var sql = $$"""
-            SELECT DISTINCT i.DocumentId, a.Y AS [Year], i.TableDefId, {{HasCopySql}}, {{ByMonthsSql}}
-              FROM OPENJSON({0}) WITH (D bigint '$.d', Y int '$.y') AS a
-             CROSS JOIN OPENJSON({1}) AS n
-             INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
-                ON i.PeriodKey = a.Y * 100 + CAST(n.[value] AS int) AND i.DocumentId = a.D
+            SELECT i.DocumentId, i.[Year], i.TableDefId, {{FactsSql}}
+              FROM (SELECT DISTINCT o.DocumentId, a.Y AS [Year], o.TableDefId
+                      FROM OPENJSON({0}) WITH (D bigint '$.d', Y int '$.y') AS a
+                     CROSS JOIN OPENJSON({1}) AS n
+                     INNER LOOP JOIN doc.TableInstance AS o WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                        ON o.PeriodKey = a.Y * 100 + CAST(n.[value] AS int) AND o.DocumentId = a.D) AS i
+              JOIN doc.Document AS kd ON kd.Id = i.DocumentId
+              JOIN doc.Project AS kp ON kp.Id = kd.ProjectId
             """;
         var tables = (await db.Database.SqlQueryRaw<TableOfDocument>(sql, pairs, sequences).ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(t => (t.DocumentId, t.Year));
