@@ -108,6 +108,29 @@ public sealed partial class TemplateFormulaRegistryStalenessTests(SqlServerFixtu
     }
 
     /// <summary>
+    /// The edge between the two: a run that starts one tick before the moment of the registry, so in the millisecond of the edit, is older; one that starts
+    /// at that moment has read the edit.
+    /// </summary>
+    [Theory]
+    [InlineData(false, -1, true)]
+    [InlineData(false, 0, false)]
+    [InlineData(true, -1, true)]
+    [InlineData(true, 0, false)]
+    public async Task A_run_in_the_millisecond_of_the_edit_is_older_than_it(bool wholeProject, int ticks, bool stale)
+    {
+        var registry = await RegistryAsync();
+        var document = await MonthAsync(registry, MonthKind.Open);
+        await EditAsync(registry);
+        await using var db = _builder.CreateContext();
+        var changedAt = await db.RegistryDefs.Where(d => d.Id == registry.Id).Select(d => d.DataChangedAt).SingleAsync();
+
+        await RunAsync(document, wholeProject, changedAt!.Value.AddTicks(ticks));
+
+        Assert.Equal(stale, await StaleAsync(document));
+        Assert.Equal(stale ? [document.DocumentId] : [], await ImpactAsync(registry));
+    }
+
+    /// <summary>
     /// A run of one other sheet did not calculate the formula, so the month stays marked and stays in the list: a mark without an offer to
     /// recalculate would leave the user alone with it.
     /// </summary>
@@ -307,7 +330,9 @@ public sealed partial class TemplateFormulaRegistryStalenessTests(SqlServerFixtu
     private async Task RunAsync(TestDocument document, bool wholeProject, DateTime? startedAt = null)
     {
         await using var db = _builder.CreateContext();
-        var now = startedAt ?? DateTime.UtcNow;
+        // ⛔ Not the bare clock: the moment of a registry is rounded up to the end of its millisecond (JournalOrder.OfRegistry), and a run that starts in
+        // the same millisecond counts as older on purpose. An edit and the run after it can be that close, so the run starts clearly later.
+        var now = startedAt ?? DateTime.UtcNow.AddSeconds(1);
         await db.CalculationRuns
             .Where(r => r.DocumentId == document.DocumentId && r.Status == CalculationRun.CurrentStatus)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, CalculationRun.SupersededStatus));
