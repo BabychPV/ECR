@@ -161,9 +161,10 @@ public sealed partial class DocumentVersionMigrationTests
         await ReturnedAsync(typedOnReturn: false, Person, isOldServer: _ => false, async r =>
         {
             await r.LastMoveAsync(false).ConfigureAwait(false);
-            for (var time = 0; time < 2; time++)
+            for (var time = 0; time < 4; time++)
             {
-                // The first time warms the plans and the caches of the application.
+                // Each load has a scope of its own, for one remembers the records it read. A plan the server had to drop costs one of them some 1,400 pages; the
+                // records would cost all of them, so the smallest number counts.
                 await using var scope = r.App.Services.CreateAsyncScope();
                 using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None).ConfigureAwait(false);
                 var db = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
@@ -174,7 +175,7 @@ public sealed partial class DocumentVersionMigrationTests
                 var loaded = await PagesAsync(db).ConfigureAwait(false);
                 var (origin, last) = await PagesOf.SmallestAsync(db, () => new CellSourceStore(db, Substitute.For<IUnitCatalog>())
                     .LastWriteAsync(r.S.Doc.DocumentId, table, r.RowKey, r.Column, [ReturnMonth], CancellationToken.None)).ConfigureAwait(false);
-                cost = (loaded - start, origin);
+                cost = (time == 0 ? loaded - start : Math.Min(cost.Load, loaded - start), origin);
                 Assert.Equal(Person, last?.Origin);
             }
 
