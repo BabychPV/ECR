@@ -410,11 +410,11 @@ public sealed partial class ReaderMonthMarks(
     private Task MarkAsync(
         long documentId, int from, int to, MethodologyReaders readers, ChangedNames changed, IReadOnlySet<int> except, CancellationToken ct,
         HashSet<(int, int)>? marked = null, HashSet<(int PeriodKey, long RowId)>? rows = null)
-        => MarkMethodologiesAsync(documentId, from, to, readers, readers.Of(changed), except, ct, marked, rows);
+        => MarkMethodologiesAsync(documentId, from, to, readers, readers.Of(changed), except, marked, rows, ct);
 
     private async Task MarkMethodologiesAsync(
-        long documentId, int from, int to, MethodologyReaders readers, HashSet<int> methodologies, IReadOnlySet<int> except, CancellationToken ct,
-        HashSet<(int, int)>? marked, HashSet<(int PeriodKey, long RowId)>? rows)
+        long documentId, int from, int to, MethodologyReaders readers, HashSet<int> methodologies, IReadOnlySet<int> except,
+        HashSet<(int, int)>? marked, HashSet<(int PeriodKey, long RowId)>? rows, CancellationToken ct)
     {
         if (methodologies.Count == 0)
         {

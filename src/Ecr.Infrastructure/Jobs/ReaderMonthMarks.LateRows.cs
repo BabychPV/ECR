@@ -100,7 +100,7 @@ public sealed partial class ReaderMonthMarks
         {
             HashSet<(int PeriodKey, long RowId)> rows = read.Exists(c => c.Rows.Count == 0) ? [] : [.. read.SelectMany(c => c.Rows)];
             HashSet<int> others = [.. except, .. Enumerable.Range((year * 100) + 1, 12).Where(m => !months.Contains(m))];
-            await MarkMethodologiesAsync(documentId, months.Min(), months.Max(), readers, methodologies, others, ct, marked, rows).ConfigureAwait(false);
+            await MarkMethodologiesAsync(documentId, months.Min(), months.Max(), readers, methodologies, others, marked, rows, ct).ConfigureAwait(false);
         }
     }
 
