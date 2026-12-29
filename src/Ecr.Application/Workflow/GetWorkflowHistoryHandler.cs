@@ -53,7 +53,6 @@ public sealed class GetWorkflowHistoryHandler(
     IWorkflowStore workflow,
     Security.IAccessDecisionService access,
     Common.ICurrentUser currentUser,
-    OutOfDateReasons reasons,
     IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Право читання журналу — те саме, що й читання документа.</summary>
@@ -107,9 +106,7 @@ public sealed class GetWorkflowHistoryHandler(
             var anyPeriod = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
             var readable = anyPeriod.InPeriod(key);
             events = [.. events.Where(e => readable.CanReadSheetCode(e.SheetCode))];
-            var told = await reasons
-                .ForReaderAsync(profile, anyPeriod, documentId, [.. events.Select(e => (e.Reason, periodKey))], ct).ConfigureAwait(false);
-            events = [.. events.Select(e => e with { Reason = told(e.Reason, periodKey) })];
+            events = [.. events.Select(e => e with { Reason = OutOfDateRecord.ForReader(e.Reason, anyPeriod, periodKey) })];
         }
 
         return events
@@ -166,8 +163,6 @@ public sealed class GetWorkflowHistoryHandler(
             .OrderByDescending(x => x.Event.At)
             .ThenByDescending(x => x.Event.Id)
             .Take(MaxEvents + 1)];
-        var told = await reasons
-            .ForReaderAsync(profile, anyPeriod, documentId, [.. shown.Select(x => (x.Event.Reason, x.Period))], ct).ConfigureAwait(false);
         List<WorkflowEventDto> newest = [.. shown
             .Select(x => new WorkflowEventDto(
                 x.Event.SheetCode,
@@ -176,7 +171,7 @@ public sealed class GetWorkflowHistoryHandler(
                 x.Event.Action.ToString(),
                 ActorName(x.Event),
                 x.Event.At,
-                told(x.Event.Reason, x.Period),
+                OutOfDateRecord.ForReader(x.Event.Reason, anyPeriod, x.Period),
                 x.Event.StepOrdinal,
                 x.Event.ApprovedBySubmitter,
                 x.Event.SheetCopyId,

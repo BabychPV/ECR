@@ -363,8 +363,6 @@ public sealed class SheetActivityVersionLineageTests(SqlServerFixture sql) : IDi
             new GetDocumentHandler(new DocumentStore(db), access, user),
             new SheetActivityQuery(new AuditReader(db), new WorkflowStore(db), clock: null, rowChanges: new RowChangeAudit(db)),
             access, user,
-            new Ecr.Application.Workflow.OutOfDateReasons(
-                Substitute.For<IDocumentStore>(), Substitute.For<IProjectVersionTimeline>(), Substitute.For<IColumnPathMapper>()),
             monthRouter: null, metadata: metadata, columnPaths: new ColumnPathMapper(db));
 
         var page = await handler.HandleAsync(

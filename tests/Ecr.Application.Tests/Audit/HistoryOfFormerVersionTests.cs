@@ -367,15 +367,11 @@ public sealed class HistoryOfFormerVersionTests
         router.RoutesComputedVersion(2).Returns(true);
         router.YearPeriodKeysAsync(AccessBuilder.ProjectId, 2026, Arg.Any<CancellationToken>()).Returns((IReadOnlyList<int>)[Before, Own]);
         var documents = Substitute.For<IDocumentStore>();
-        documents.FindTemplateIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(3);
         documents.FindAsync(DocumentId, Arg.Any<PeriodKeyFilter>(), Arg.Any<CancellationToken>())
             .Returns(new DocumentSummary(DocumentId, AccessBuilder.ProjectId, "DOC", At, 1, new Dictionary<string, string>()));
-        var timeline = Substitute.For<IProjectVersionTimeline>();
-        timeline.VersionOfAsync(AccessBuilder.ProjectId, 3, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call => call.ArgAt<int>(2) == Before ? 1 : 2);
 
         var handler = new GetSheetActivityHandler(
-            new GetDocumentHandler(documents, access, user), new SheetActivityQuery(_audit, workflow, rowChanges: rowChanges), access, user,
-            new OutOfDateReasons(documents, timeline, _paths), router, columnPaths: _paths);
+            new GetDocumentHandler(documents, access, user), new SheetActivityQuery(_audit, workflow, rowChanges: rowChanges), access, user, router, columnPaths: _paths);
         var page = await handler.HandleAsync(
             DocumentId, sheetDefId, Own, byUserId: null, includeSystem: false, limit: 0, cursor: null, CancellationToken.None, year: true);
         return page.Items;

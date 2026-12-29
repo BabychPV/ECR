@@ -223,6 +223,11 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     /// </remarks>
     private const string RenamedColumnsSql = $"""
         {ProjectOfDocument}
+        {RenamedColumnsOfProjectSql}
+        """;
+
+    /// <summary><see cref="RenamedColumnsSql"/> of a project that is known already: <c>@projectId</c> is a parameter.</summary>
+    private const string RenamedColumnsOfProjectSql = $"""
         {PairsOfDocument}
         DECLARE @end TABLE (TableId int NOT NULL, ColumnCode nvarchar(128) NOT NULL, PRIMARY KEY (TableId, ColumnCode));
         INSERT INTO @end (TableId, ColumnCode)
@@ -309,6 +314,15 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     internal async Task<IReadOnlyList<RenamedRow>> RenamesOfTablesAsync(int projectId, CancellationToken ct)
         => await db.Database
             .SqlQueryRaw<RenamedRow>(RenamedTablesOfProjectSql, new SqlParameter("@projectId", SqlDbType.Int) { Value = projectId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <summary>The same for columns.</summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<IReadOnlyList<RenamedRow>> RenamesOfColumnsAsync(int projectId, CancellationToken ct)
+        => await db.Database
+            .SqlQueryRaw<RenamedRow>(RenamedColumnsOfProjectSql, new SqlParameter("@projectId", SqlDbType.Int) { Value = projectId })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

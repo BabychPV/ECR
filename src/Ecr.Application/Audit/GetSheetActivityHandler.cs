@@ -30,7 +30,6 @@ public sealed class GetSheetActivityHandler(
     SheetActivityQuery query,
     Security.IAccessDecisionService access,
     Common.ICurrentUser currentUser,
-    Workflow.OutOfDateReasons reasons,
     Ports.IMonthColumnRouter? monthRouter = null,
     Ports.IMetadataCache? metadata = null,
     // ✎ B73: родовід колонок через перенос версії (як V-4 у GetCellChangesHandler). Без нього — як доти.
@@ -113,8 +112,6 @@ public sealed class GetSheetActivityHandler(
             : null;
         if (months is not null)
         {
-            // A month may stand on another version of the template: the sheet has to be seen there as well.
-            months = await reasons.MonthsOfSheetAsync(profile, anyPeriod, documentId, sheetDefId, months, ct).ConfigureAwait(false);
             (owners, otherPeriods, yearPeriods) = YearScopes(anyPeriod, sheetDefId, periodKey, months, columns, owners);
         }
 
@@ -125,19 +122,10 @@ public sealed class GetSheetActivityHandler(
 
         // ✎ B102: так само `aud.RowChange` лишається на TableDefId старої версії — межі журналу рядків = видимі таблиці
         // РАЗОМ з їхнім родоводом (лише від уже видимих: схована таблиця не дає й свого родоводу).
-        tables = await WithTableLineageAsync(columnPaths, readable, tables, documentId, ct).ConfigureAwait(false);
-        if (yearPeriods is not null)
-        {
-            var widened = new List<SheetActivityPeriod>(yearPeriods.Count);
-            foreach (var p in yearPeriods)
-            {
-                var visibleThere = await WithTableLineageAsync(columnPaths, anyPeriod.InPeriod(new PeriodKey(p.PeriodKey)), p.VisibleTableIds, documentId, ct)
-                    .ConfigureAwait(false);
-                widened.Add(p with { VisibleTableIds = visibleThere });
-            }
-
-            yearPeriods = widened;
-        }
+        var widen = await TableLineageAsync(columnPaths, [.. tables.Union((yearPeriods ?? []).SelectMany(p => p.VisibleTableIds))], documentId, ct)
+            .ConfigureAwait(false);
+        tables = widen(tables, readable);
+        yearPeriods = yearPeriods?.Select(p => p with { VisibleTableIds = widen(p.VisibleTableIds, anyPeriod.InPeriod(new PeriodKey(p.PeriodKey))) }).ToList();
 
         var page = await query
             .ReadAsync(
@@ -145,7 +133,7 @@ public sealed class GetSheetActivityHandler(
                 {
                     YearPeriods = yearPeriods,
                     OtherPeriodKeys = otherPeriods,
-                    ReasonsAsync = (rows, stop) => reasons.ForReaderAsync(profile, anyPeriod, documentId, rows, stop),
+                    ReasonToTell = (reason, month) => Workflow.OutOfDateRecord.ForReader(reason, anyPeriod, month),
                 },
                 size, cursor, ct)
             .ConfigureAwait(false);
@@ -172,7 +160,7 @@ public sealed class GetSheetActivityHandler(
         foreach (var month in months.Where(m => m != viewPeriod))
         {
             var readable = anyPeriod.InPeriod(new PeriodKey(month));
-            if (readable.SheetCodeOf(sheetDefId) is not { } monthSheet || !readable.CanReadSheetCode(monthSheet))
+            if (!readable.CanReadSheet(sheetDefId))
             {
                 continue;
             }
@@ -243,27 +231,35 @@ public sealed class GetSheetActivityHandler(
 
         return (
             widened, pairs.Count == 0 ? null : pairs, whole.Count == 0 ? null : whole,
-            GetCellChangesHandler.MayMiss(columns, inDoubt, Same(columns).ToHashSet()));
+            GetCellChangesHandler.MayMiss(
+                columns, inDoubt, Same(columns).ToHashSet(),
+                id => (otherPeriods ?? []).Concat((owners ?? []).Select(o => o.PeriodKey)).Prepend(viewPeriod)
+                    .Any(month => scope.InPeriod(new PeriodKey(month)).MayShowColumn(id))));
     }
 
     /// <summary>
     /// ✎ B102: видимі таблиці аркуша разом з Id тих самих таблиць у інших версіях шаблону
-    /// (<see cref="Ports.IColumnPathMapper.TableLineageAsync"/>, ОДИН виклик на запит).
+    /// (<see cref="Ports.IColumnPathMapper.TableLineageAsync"/>, ОДИН виклик на запит, скільки б місяців не було).
     /// </summary>
+    /// <param name="columnPaths">Lineage; <c>null</c> - the tables stay as they are.</param>
+    /// <param name="tables">Tables of all months that are asked.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Tables of a month and its limits → the tables whose rows are shown in it.</returns>
     /// <remarks>
     /// ⛔ Лише розширення від ВЖЕ видимих (Deny таблиці відсікає до родоводу). Без маппера — як було.
     /// A table of another version that the project still uses is asked for its own limits (<see cref="DocumentReadScope.MayShowTable"/>).
     /// </remarks>
-    internal static async Task<IReadOnlyList<int>> WithTableLineageAsync(
-        Ports.IColumnPathMapper? columnPaths, DocumentReadScope scope, IReadOnlyList<int> tables, long documentId, CancellationToken ct)
+    private static async Task<Func<IReadOnlyList<int>, DocumentReadScope, IReadOnlyList<int>>> TableLineageAsync(
+        Ports.IColumnPathMapper? columnPaths, IReadOnlyList<int> tables, long documentId, CancellationToken ct)
     {
         if (columnPaths is null || tables.Count == 0)
         {
-            return tables;
+            return static (own, _) => own;
         }
 
         var lineage = await columnPaths.TableLineageAsync(tables, documentId, ct).ConfigureAwait(false);
-        return [.. tables.SelectMany(id => lineage.GetValueOrDefault(id) ?? [id]).Distinct().Where(scope.MayShowTable).Order()];
+        return (own, month) => [.. own.SelectMany(id => lineage.GetValueOrDefault(id) ?? [id]).Distinct().Where(month.MayShowTable).Order()];
     }
 
     internal static NotFoundException NotFound(long documentId)

@@ -1546,7 +1546,11 @@ public sealed class AccessDecisionService(
             .Select(t => new
             {
                 Entry = new TimelineEntry(t.FromPeriodKey, t.TemplateVersionId),
-                IsRenamed = db.ColumnRenameProjects.Any(r => r.ProjectId == projectId) || db.ColumnRenames.Any(r => r.IsLegacyGlobal),
+                Own = db.ColumnRenameProjects.Count(r => r.ProjectId == projectId),
+                OwnSum = db.ColumnRenameProjects.Where(r => r.ProjectId == projectId).Sum(r => (long?)r.FromColumnDefId * r.ToColumnDefId) ?? 0,
+                Global = db.ColumnRenames.Count(r => r.IsLegacyGlobal),
+                GlobalSum = db.ColumnRenames.Where(r => r.IsLegacyGlobal).Sum(r => (long?)r.FromColumnDefId * r.ToColumnDefId) ?? 0,
+                Versions = db.TemplateVersions.Count(v => db.TemplateVersions.Any(c => c.Id == currentVersionId && c.TemplateId == v.TemplateId)),
             })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -1565,11 +1569,24 @@ public sealed class AccessDecisionService(
             parts.Add(await metadata.GetAsync(versionId, ct).ConfigureAwait(false));
         }
 
-        // A table renamed by a move is found by the renames. A project without any, the usual one, is not asked for them.
-        var renames = versions.Exists(v => v.IsRenamed)
-            ? await new ColumnPathMapper(db).RenamesOfTablesAsync(projectId, ct).ConfigureAwait(false)
-            : [];
-        return ProjectReadSnapshots.Merge(current, parts, timeline, renames);
+        // What a move renamed is found by the renames. A project without any, the usual one, is not asked for them, and with them only once: the numbers say
+        // whether they are the same ones as before.
+        if (versions[0] is not { } first || first.Own + first.Global == 0)
+        {
+            return ProjectReadSnapshots.Merge(current, parts, timeline);
+        }
+
+        var key = FormattableString.Invariant($"{projectId}/{first.Own}/{first.OwnSum}/{first.Global}/{first.GlobalSum}/{first.Versions}");
+        if (ProjectReadSnapshots.Find(current, parts, timeline, key) is { } known)
+        {
+            return known;
+        }
+
+        var mapper = new ColumnPathMapper(db);
+        return ProjectReadSnapshots.Merge(
+            current, parts, timeline,
+            new ProjectReadSnapshots.Renames(
+                key, await mapper.RenamesOfTablesAsync(projectId, ct).ConfigureAwait(false), await mapper.RenamesOfColumnsAsync(projectId, ct).ConfigureAwait(false)));
     }
 
     /// <inheritdoc />

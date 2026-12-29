@@ -402,7 +402,7 @@ public sealed class GetCellChangesHandler(
             IReadOnlyList<int> lineage = [.. same.Where(readable.MayShowColumn)];
             var own = lineage.ToHashSet();
             var months = readable.MonthColumns([cell], new Dictionary<int, IReadOnlyList<int>> { [cell] = lineage });
-            return (filter with { VisibleColumnIds = lineage, ColumnLineage = lineage, MonthColumns = months }, own, null, MayMiss([cell], open, same.ToHashSet()));
+            return (filter with { VisibleColumnIds = lineage, ColumnLineage = lineage, MonthColumns = months }, own, null, MayMiss([cell], open, same.ToHashSet(), readable.MayShowColumn));
         }
 
         var visible = readable.VisibleColumnIds();
@@ -430,11 +430,17 @@ public sealed class GetCellChangesHandler(
             }
         }
 
-        return (result, shown, lineages, MayMiss(asked, inDoubt, listed));
+        return (result, shown, lineages, MayMiss(asked, inDoubt, listed, readable.MayShowColumn));
     }
 
-    internal static bool MayMiss(IEnumerable<int> asked, IReadOnlyDictionary<int, IReadOnlyList<int>> inDoubt, HashSet<int> listed)
-        => asked.Any(c => inDoubt.GetValueOrDefault(c) is { } open && open.Any(id => !listed.Contains(id)));
+    /// <summary>Whether something of a former version may be missing in the answer; what the reader may not be shown is not told of.</summary>
+    /// <param name="asked">Columns of the answer.</param>
+    /// <param name="inDoubt">Column → those of which it is not certain that they are the same one.</param>
+    /// <param name="listed">What the answer has.</param>
+    /// <param name="mayShow">Whether a change under the column may be shown to the reader.</param>
+    internal static bool MayMiss(
+        IEnumerable<int> asked, IReadOnlyDictionary<int, IReadOnlyList<int>> inDoubt, HashSet<int> listed, Func<int, bool> mayShow)
+        => asked.Any(c => inDoubt.GetValueOrDefault(c) is { } open && open.Any(id => !listed.Contains(id) && mayShow(id)));
 
     /// <summary>
     /// Q-17: історія ОДНІЄЇ комірки таблиці «місяці в колонках», переглянутої в періоді, що не володіє колонкою, —

@@ -111,11 +111,6 @@ public sealed class OldMonthsOfTwoVersionsTests
         ExpectMonth(named, [HiddenValidationIssues.FromSubmitRefusal(refusal)]);
     }
 
-    /// <summary>The handlers take the search if the application has it, so its registration is a part of the rule.</summary>
-    [Fact]
-    public void The_application_has_the_search()
-        => Assert.Contains(new ServiceCollection().AddEcrApplication(), s => s.ServiceType == typeof(MonthsByVersion));
-
     private AccessProfile Person(string closed)
     {
         var person = new AccessBuilder { UserId = UserId }.Permission("Document.View").Permission("Calculation.Recalculate")
@@ -197,7 +192,6 @@ public sealed class OldMonthsOfTwoVersionsTests
             .AddSingleton(new ValidationEngine(new RealFormulaEngine())).AddSingleton(workflow)
             .AddSingleton(Substitute.For<IRegistryStore>()).AddSingleton(Substitute.For<IClock>()).AddSingleton(Substitute.For<IAuditWriter>())
             .AddSingleton(Substitute.For<ISheetEditGate>()).AddSingleton(Substitute.For<ISubmitRecalculation>())
-            .AddScoped<MonthsByVersion>()
             .BuildServiceProvider();
     }
 

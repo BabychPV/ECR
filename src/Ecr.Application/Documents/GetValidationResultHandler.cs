@@ -68,10 +68,7 @@ public sealed class GetValidationResultHandler(
     IWorkflowStore? workflow = null,
 
     // Which columns of two versions are one renamed column (`SharedOnceAsync`); `null` - test factories: only by the codes.
-    IColumnPathMapper? columnPaths = null,
-
-    // Which other months a finding may name; `null` - test factories.
-    Workflow.MonthsByVersion? monthsByVersion = null)
+    IColumnPathMapper? columnPaths = null)
 {
     /// <summary>
     /// ✎ P-1204-ISSUES-ONE-SOURCE (AC-2; поглинає validation-after-recalc): збережена перевірка — КЕШ. «Результати методологій
@@ -111,7 +108,7 @@ public sealed class GetValidationResultHandler(
                 var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
                 live = await Issues.SheetMonthState.LiveStaleMessagesAsync(
                         new Issues.StaleCheckDependencies(
-                            methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow, names, monthsByVersion),
+                            methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow, names, documents),
                         snapshot, versionId, instances.Select(i => i.TableDefId).ToHashSet(), documentId, periodKey.Value, ct,
                         year?.Bindings, year?.Freshness ?? new Dictionary<int, CalculationFreshness> { [periodKey.Value] = freshness }, year: year?.Sheets)
                     .ConfigureAwait(false);

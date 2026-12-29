@@ -187,7 +187,6 @@ public sealed class GetWorkflowHistoryHandlerTests
         access.DocumentProjectIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns((int?)AccessBuilder.ProjectId);
 
         return new GetWorkflowHistoryHandler(
-            workflow, access, user,
-            new OutOfDateReasons(Substitute.For<IDocumentStore>(), Substitute.For<IProjectVersionTimeline>(), Substitute.For<IColumnPathMapper>()), router);
+            workflow, access, user, router);
     }
 }

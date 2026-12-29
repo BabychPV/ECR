@@ -103,29 +103,41 @@ public sealed class ProjectReadSnapshotsTests
         Assert.Same(first, ProjectReadSnapshots.Merge(current, [v1], [.. spring]));
     }
 
-    /// <summary>The same versions with a table that a move renamed: it is told, and not taken from the snapshot of a project without the rename.</summary>
+    /// <summary>The same versions with a table and a column that a move renamed: they are told, and not taken from the snapshot of a project without the rename.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Requirement", "ФВ-6.6")]
-    public void A_renamed_table_is_told_in_a_snapshot_of_its_own()
+    public void What_a_move_renamed_is_told_in_a_snapshot_of_its_own()
     {
-        var current = Version(3, "S3", "NEW", "A");
+        var current = Version(3, "S3", "NEW", "B");
         var v1 = Version(1, "S1", "OLD", "A");
         var (older, newer) = (v1.Sheets[0].Tables[0].Id, current.Sheets[0].Tables[0].Id);
-        ColumnPathMapper.RenamedRow[] renames =
+        var (olderColumn, newerColumn) = (v1.Sheets[0].Tables[0].Columns[0].Id, current.Sheets[0].Tables[0].Columns[0].Id);
+        ColumnPathMapper.RenamedRow[] tables =
         [
             new(older, 1, 7, "S/OLD", "OLD", 0, false),
             new(newer, 3, 7, "S/NEW", "NEW", 0, false),
             new(older, 0, 0, "", "", newer, false),
         ];
+        ColumnPathMapper.RenamedRow[] columns =
+        [
+            new(olderColumn, 1, 7, "S/OLD/A", "A", 0, false),
+            new(newerColumn, 3, 7, "S/NEW/B", "B", 0, false),
+            new(olderColumn, 0, 0, "", "", newerColumn, false),
+        ];
 
         var plain = ProjectReadSnapshots.Merge(current, [v1]);
-        var renamed = ProjectReadSnapshots.Merge(current, [v1], renames: renames);
+        Assert.Null(ProjectReadSnapshots.Find(current, [v1], [], "7/1"));
+        var renamed = ProjectReadSnapshots.Merge(current, [v1], renames: new ProjectReadSnapshots.Renames("7/1", tables, columns));
 
         Assert.Empty(plain.RenamedTables);
+        Assert.Empty(plain.RenamedColumns);
+        Assert.Equal(new[] { olderColumn, newerColumn }.Order(), renamed.RenamedColumns[olderColumn].Order());
+        Assert.Equal(new[] { olderColumn, newerColumn }.Order(), renamed.RenamedColumns[newerColumn].Order());
         Assert.Equal(new[] { older, newer }.Order(), renamed.RenamedTables[older].Order());
         Assert.Equal(new[] { older, newer }.Order(), renamed.RenamedTables[newer].Order());
-        Assert.Same(renamed, ProjectReadSnapshots.Merge(current, [v1], renames: renames.AsEnumerable().Reverse().ToList()));
+        Assert.Same(renamed, ProjectReadSnapshots.Find(current, [v1], [], "7/1"));
+        Assert.Null(ProjectReadSnapshots.Find(current, [v1], [], "7/2"));
     }
 
     /// <summary>Версія з одним аркушем і таблицею; Id сутностей не перетинаються між версіями.</summary>

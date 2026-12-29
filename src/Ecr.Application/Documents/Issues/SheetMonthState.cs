@@ -412,7 +412,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
                 : [.. tableIds.SelectMany(t => ofMonth.MethodologiesOf(periodKey, null, t)).Distinct().Order()];
             var stale = await Workflow.SubmitBlockChecks.FindStaleMethodologyResultsAsync(
                 deps.Methodologies, deps.Versions, deps.ScriptRuntime, deps.Access, deps.Profile, snapshot, templateVersionId,
-                tableIds, bound, documentId, periodKey, ct, oldNumbers, year, names, deps.MonthsByVersion).ConfigureAwait(false);
+                tableIds, bound, documentId, periodKey, ct, oldNumbers, year, names, deps.Documents).ConfigureAwait(false);
             if (stale is null)
             {
                 continue;
@@ -650,7 +650,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
 /// <param name="MonthRouter">Whether the version has a year layout; <c>null</c> - it has not (test factories).</param>
 /// <param name="Workflow">When the sheets were submitted; <c>null</c> - test factories.</param>
 /// <param name="Names">Names of the periods, one for all months of the request; <c>null</c> - made here from <paramref name="Periods"/>.</param>
-/// <param name="MonthsByVersion">Which other months a finding may name; <c>null</c> - test factories.</param>
+/// <param name="Documents">Where the sheets of the document are read, for the months a finding may name; <c>null</c> - test factories.</param>
 public sealed record StaleCheckDependencies(
     IMethodologyStore Methodologies,
     ITemplateVersionStore Versions,
@@ -661,4 +661,4 @@ public sealed record StaleCheckDependencies(
     IMonthColumnRouter? MonthRouter = null,
     IWorkflowStore? Workflow = null,
     Workflow.PeriodNames? Names = null,
-    Workflow.MonthsByVersion? MonthsByVersion = null);
+    IDocumentStore? Documents = null);
