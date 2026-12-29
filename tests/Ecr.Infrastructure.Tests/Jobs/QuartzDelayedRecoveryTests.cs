@@ -1,6 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/QuartzDelayedRecoveryTests.cs
 using System.Collections.Concurrent;
 using System.Collections.Specialized;
+using System.Data.Common;
 using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
@@ -10,8 +11,10 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Quartz;
 using Quartz.Impl;
 using Quartz.Impl.Matchers;
@@ -29,7 +32,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// МУТАЦІЇ (локально): (1) <c>QuartzDelayedJobRecovery.RecoverAsync</c> одразу <c>return 0</c> — червоний «перезапуск»;
 /// (2) у <c>QuartzJobScheduler.EnqueueCoreAsync</c> прибрати <c>delayed.SaveAsync</c> — червоний «перезапуск»; (3) у
 /// <c>CoalesceAsync</c> прибрати <c>PersistMergeAsync</c> після злиття — червоний «перезапуск» (тіло першої постановки);
-/// (4) у <c>ClaimOrphansAsync</c> прибрати перше <c>DELETE</c> (виконані) — червоний «виконана не повторюється».
+/// (4) у <c>OrphansAsync</c> прибрати перше <c>DELETE</c> (виконані) — червоний «виконана не повторюється».
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -199,7 +202,80 @@ public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLif
         Assert.Equal(1, job.Runs);
     }
 
+    /// <summary>
+    /// F347: the database goes away while the jobs are being put back. The row in hand is put back as soon as the database answers, and the rows after
+    /// it were never taken: at no moment is more than one of them outside the table.
+    /// </summary>
+    /// <param name="outage">How many attempts to put a row back fail.</param>
+    /// <remarks>Mutations: take all rows at once - the rows left in the table are fewer; no second attempt in <c>PutBackAsync</c> - red.</remarks>
+    [Theory]
+    [Trait("Finding", "F347")]
+    [InlineData(4)]
+    [InlineData(int.MaxValue)]
+    public async Task Rows_survive_a_database_that_goes_away_while_they_are_put_back(int outage)
+    {
+        var ids = new List<string>();
+        await using (var db = Context())
+        {
+            var store = new QuartzDelayedJobStore(db);
+            for (var i = 0; i < 3; i++)
+            {
+                ids.Add($"{nameof(IRecalculationJob)}~doc{Random.Shared.NextInt64(1_000_000_000, 9_000_000_000)}-p202610-auto~{Guid.NewGuid():N}");
+                await store.SaveAsync(ids[i], typeof(IRecalculationJob).FullName!, "{}", DateTime.UtcNow, null, DateTime.UtcNow, CancellationToken.None);
+            }
+        }
+
+        var quartz = Substitute.For<IBackgroundJobScheduler>();
+        quartz.EnqueueCoalescedDelayedAsync<IRecalculationJob>(default!, default, default, default, default)
+            .ReturnsForAnyArgs(Task.FromException<string>(new TimeoutException("the database does not answer")));
+        var gone = new GoneWhilePuttingBack(outage);
+        var pauses = 0;
+        var fewest = ids.Count;
+        await using (var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(gone).Options))
+        {
+            var recover = QuartzDelayedJobRecovery.RecoverAsync(
+                new QuartzDelayedJobStore(db), quartz, new SystemClock(), null, CancellationToken.None, async _ =>
+                {
+                    pauses++;
+                    fewest = Math.Min(fewest, await StoredAsync());
+                });
+            if (outage == int.MaxValue)
+            {
+                await Assert.ThrowsAsync<TimeoutException>(() => recover);
+            }
+            else
+            {
+                Assert.Equal(0, await recover);
+            }
+        }
+
+        Assert.Equal(4, pauses);
+        Assert.Equal(2, fewest);
+        Assert.Equal(outage == int.MaxValue ? 2 : 3, await StoredAsync());
+
+        async Task<int> StoredAsync()
+        {
+            await using var db = Context();
+            return await db.PendingDelayedJobs.CountAsync(p => ids.Contains(p.JobId));
+        }
+    }
+
     // ───────────────────────────── допоміжне ─────────────────────────────
+
+    /// <summary>The first statements that put a row back fail, as when the database does not answer.</summary>
+    private sealed class GoneWhilePuttingBack(int times) : DbCommandInterceptor
+    {
+        private int left = times;
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(command);
+            return command.CommandText.Contains("INSERT INTO itg.PendingDelayedJob", StringComparison.Ordinal) && left-- > 0
+                ? throw new TimeoutException("the database does not answer")
+                : base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
 
     /// <summary>
     /// Every job of the running scheduler has run: no trigger waits and nothing executes. A job placed a second time would run
