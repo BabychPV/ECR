@@ -1,8 +1,10 @@
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using NSubstitute;
 using Xunit;
@@ -58,13 +60,15 @@ public sealed class SheetsOfOtherMonthsTests
     [Fact]
     public async Task A_sheet_is_found_in_the_version_of_the_month()
     {
-        var find = await LoadAsync((_renamed.Id, Before), (_renamed.Id, Same), (_added.Id, Before), (_added.Id, Same), (_renamed.Id, Own), (_renamed.Id, null));
+        var find = await LoadAsync((_renamed.Id, Before), (_renamed.Id, Same), (_added.Id, Before), (_added.Id, Same), (_renamed.Id, Own), (_renamed.Id, null),
+            (_added.Id, null));
 
         Assert.Equal([_former.Id, _renamed.Id], find(_renamed.Id, Before));
         Assert.Equal([_renamed.Id], find(_renamed.Id, Same));
         Assert.Equal([_renamed.Id], find(_renamed.Id, Own));
         Assert.Equal([_former.Id, _renamed.Id], find(_renamed.Id, null));
         Assert.Null(find(_added.Id, Before));
+        Assert.Null(find(_added.Id, null));
         Assert.Equal([_added.Id], find(_added.Id, Same));
         Assert.Single(_documents.ReceivedCalls());
         Assert.Single(_paths.ReceivedCalls());
@@ -83,10 +87,49 @@ public sealed class SheetsOfOtherMonthsTests
         Assert.Empty(_paths.ReceivedCalls());
     }
 
+    /// <summary>The facts of an approval name each change by what its sheet is in the version of the month.</summary>
+    [Fact]
+    public async Task The_facts_of_an_approval_name_the_changes_of_other_months()
+    {
+        var at = new DateTime(2026, 6, 10, 8, 0, 0, DateTimeKind.Utc);
+        ChangedInput Change(SheetDef sheet, int? month, int minutes)
+            => new(sheet.Id, month, at.AddMinutes(minutes), 5, "Editor", CellChangeOrigins.FormulasNotWorkedOut);
+        var profile = Profile();
+        var methodologies = Substitute.For<IMethodologyStore>();
+        methodologies.GetCalculationFreshnessAsync(DocumentId, Own, Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<CancellationToken>())
+            .Returns(new CalculationFreshness(at, at.AddMinutes(9)) { RunStartedAt = at, LastInputAt = at.AddMinutes(9) });
+        methodologies.GetMethodologyIdsBoundToTablesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns([7]);
+        var changed = Substitute.For<IChangedInputStore>();
+        changed.LastBySheetAsync(default, default, default, default, default!, default!, default).ReturnsForAnyArgs(
+        [
+            Change(_added, Same, 4), Change(_renamed, Before, 3), Change(_added, Before, 2), Change(_renamed, Same, 1),
+        ]);
+        var metadata = Substitute.For<IMetadataCache>();
+        metadata.GetAsync(2, Arg.Any<CancellationToken>()).Returns(_today);
+        _documents.GetTemplateVersionIdForPeriodAsync(DocumentId, Own, Arg.Any<CancellationToken>()).Returns(2);
+        var access = Substitute.For<IAccessDecisionService>();
+        access.ReadScopeAsync(profile, DocumentId, Arg.Any<CancellationToken>()).Returns(DocumentReadScope.For(profile, AccessBuilder.ProjectId, _all));
+        var approval = new OutOfDateApproval(
+            methodologies, Substitute.For<ITemplateVersionStore>(), metadata, _documents, access, changed, _timeline, _paths);
+
+        var found = await approval.FindAsync(profile, DocumentId, _renamed.Id, new PeriodKey(Own), CancellationToken.None);
+
+        Assert.NotNull(found.Facts);
+        Assert.Equal(
+            [
+                (_added.Id, Same, at.AddMinutes(4), "Editor"), (_renamed.Id, Before, at.AddMinutes(3), "Editor"),
+                (_renamed.Id, Same, at.AddMinutes(1), "Editor"), (_added.Id, null, null, null),
+            ],
+            found.Facts.Changes.Select(c => ((int, int?, DateTime?, string?))(c.SheetDefId, c.PeriodKey, c.ChangedAt, c.ChangedBy)));
+    }
+
+    private AccessProfile Profile()
+        => new AccessBuilder { UserId = 9 }
+            .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Deny(ResourceKind.Sheet, _removed.Id).Build();
+
     private Task<Func<int, int?, IReadOnlyList<int>?>> LoadAsync(params (int, int?)[] changes)
     {
-        var profile = new AccessBuilder { UserId = 9 }
-            .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Deny(ResourceKind.Sheet, _removed.Id).Build();
+        var profile = Profile();
         return SheetsOfOtherMonths.LoadAsync(
             profile, DocumentReadScope.For(profile, AccessBuilder.ProjectId, _all), _today, DocumentId, Own, changes, _documents, _timeline, _paths,
             CancellationToken.None);
