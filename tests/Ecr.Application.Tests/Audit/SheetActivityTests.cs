@@ -471,7 +471,9 @@ public sealed class SheetActivityTests
                 DocumentId, AccessBuilder.ProjectId, "DOC-500", Base, 1, new Dictionary<string, string>(StringComparer.Ordinal)));
 
         return new GetSheetActivityHandler(
-            new GetDocumentHandler(documents, access, user), new SheetActivityQuery(audit, workflow, rowChanges: rows), access, user);
+            new GetDocumentHandler(documents, access, user), new SheetActivityQuery(audit, workflow, rowChanges: rows), access, user,
+            new Ecr.Application.Workflow.OutOfDateReasons(
+                Substitute.For<IDocumentStore>(), Substitute.For<IProjectVersionTimeline>(), Substitute.For<IColumnPathMapper>()));
     }
 
     private static TemplateVersionSnapshot BuildSnapshot()
