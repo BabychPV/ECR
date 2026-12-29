@@ -145,15 +145,20 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
 
     /// <summary>
     /// A new row with nothing in it, in a table without defaults: in a year layout another month may count the rows, and only the job of the formulas tells it.
-    /// Mutation: no cell of the row is named when it has no default - no job, red.
+    /// A formula column that is filled for a new row (the name of the sheet) does not tell them: it is no input. Mutations: no cell of the row is named when it
+    /// has no default - no job, red; the month column named only when nothing else is - the case with the name of the sheet is red.
     /// </summary>
-    [Fact]
+    /// <param name="expression">Formula of the computed column.</param>
+    /// <param name="named">The formula column is named for the new row as well.</param>
+    [Theory]
+    [InlineData("'fixed'", false)]
+    [InlineData("SHEETNAME()", true)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "table-month-reads")]
-    public async Task An_empty_new_row_of_a_year_layout_is_told_to_the_other_months()
+    public async Task An_empty_new_row_of_a_year_layout_is_told_to_the_other_months(string expression, bool named)
     {
-        var world = await ArrangeAsync(expression: "'fixed'", rowMode: TableRowMode.Dynamic, yearLayout: true);
+        var world = await ArrangeAsync(expression: expression, rowMode: TableRowMode.Dynamic, yearLayout: true);
 
         var created = await world.CreateRowAsync(world.Doc.TableInstanceId);
 
@@ -161,10 +166,11 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
         var call = Assert.Single(world.Jobs.ReceivedCalls(), c => c.GetMethodInfo().Name == "EnqueueCoalescedAsync");
         Assert.Equal(typeof(IFormulaRecalculationJob), call.GetMethodInfo().GetGenericArguments()[0]);
         using var payload = JsonDocument.Parse(JsonSerializer.Serialize(call.GetArguments()[1]));
-        var cell = Assert.Single(payload.RootElement.GetProperty("Cells").EnumerateArray());
-        Assert.Equal(MonthColumnId, cell.GetProperty("ColumnDefId").GetInt32());
-        Assert.Equal(
-            await RowIdAsync(world.Doc, world.Doc.TableInstanceId, created.RowKey.Value), cell.GetProperty("RowId").GetInt64());
+        var cells = payload.RootElement.GetProperty("Cells").EnumerateArray().ToList();
+        int[] expected = named ? [world.Doc.ColumnDefIds[0], MonthColumnId] : [MonthColumnId];
+        Assert.Equal(expected.Order(), cells.Select(c => c.GetProperty("ColumnDefId").GetInt32()).Order());
+        var row = await RowIdAsync(world.Doc, world.Doc.TableInstanceId, created.RowKey.Value);
+        Assert.All(cells, c => Assert.Equal(row, c.GetProperty("RowId").GetInt64()));
     }
 
     [Fact]

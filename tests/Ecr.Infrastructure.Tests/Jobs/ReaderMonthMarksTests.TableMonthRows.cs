@@ -366,16 +366,21 @@ public sealed partial class ReaderMonthMarksTests
 
     /// <summary>
     /// 5,000 rows were imported after a month was approved, and every later edit asks again. One command, and it reads the entries of the import once, side by
-    /// side, not each by its key. Mutation: the entries looked up one by one - about 15,000 pages, red.
+    /// side, not each by its key; the same for rows that a client added one after another. Mutations: the entries looked up one by one - about 15,000 pages, red;
+    /// one read for each moment - the case of rows added one by one is red.
     /// </summary>
     /// <param name="asked">What is asked: whether an old row is new (every entry has to be seen), the one added last, or rows nobody knows.</param>
+    /// <param name="oneByOne">The rows were not imported together: each has a moment of its own.</param>
     /// <param name="expected">There is a new row.</param>
     [Theory]
     [Trait("Finding", "table-month-reads")]
-    [InlineData("old", false)]
-    [InlineData("last", true)]
-    [InlineData("unknown", true)]
-    public async Task An_import_of_many_rows_is_asked_for_in_one_command_and_a_few_pages(string asked, bool expected)
+    [InlineData("old", false, false)]
+    [InlineData("last", false, true)]
+    [InlineData("unknown", false, true)]
+    [InlineData("old", true, false)]
+    [InlineData("last", true, true)]
+    [InlineData("unknown", true, true)]
+    public async Task An_import_of_many_rows_is_asked_for_in_one_command_and_a_few_pages(string asked, bool oneByOne, bool expected)
     {
         const int Rows = 5_000;
         var s = await ArrangeAsync(reads: Reads.OtherColumn);
@@ -388,7 +393,7 @@ public sealed partial class ReaderMonthMarksTests
                 $"""
                  INSERT INTO aud.RowChange
                         (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
-                 SELECT IIF(k.Other = 1, DATEADD(millisecond, 10 * n.N, {EditAt}), {EditAt}), {s.Doc.DocumentId}, {Jan}, IIF(k.Other = 1, 0, {s.Doc.TableInstanceId}),
+                 SELECT IIF(k.Other = 1 OR {oneByOne} = 1, DATEADD(millisecond, 10 * n.N, {EditAt}), {EditAt}), {s.Doc.DocumentId}, {Jan}, IIF(k.Other = 1, 0, {s.Doc.TableInstanceId}),
                         IIF(k.Other = 1, (SELECT MIN(Id) FROM cfg.TableDef WHERE Id <> {s.Doc.TableDefId}), {s.Doc.TableDefId}), n.N, CONCAT(N'IMPORTED', n.N),
                         {(byte)RowChangeAction.Added}, 1, {CellChangeOrigins.Import}
                    FROM (SELECT TOP ({Rows}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
@@ -418,7 +423,7 @@ public sealed partial class ReaderMonthMarksTests
         await AskAsync();
         Assert.Equal(1, counter.Count);
         var (pages, answer) = await PagesOf.SmallestAsync(db, AskAsync);
-        output.WriteLine($"{asked}: {pages} pages");
+        output.WriteLine($"{asked}, one by one {oneByOne}: {pages} pages");
 
         Assert.Equal(expected, readers.OfTablesIn(changed, 2, answer).Count > 0);
         Assert.InRange(pages, 1, 1_000);
