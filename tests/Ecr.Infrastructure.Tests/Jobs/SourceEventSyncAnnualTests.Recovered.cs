@@ -32,7 +32,7 @@ public sealed partial class SourceEventSyncAnnualTests
         source.Result = new SourceEventResult(events[..12], false, null);
         var confirmed = JsonSerializer.Serialize(
             new SourceEventSyncRequest(stand.EntityId, null, Now, true, [new SourceEventRemovalConfirmation(stand.MapId, 12)]),
-            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            JsonSerializerOptions.Web);
         await RunAsync(stand, source, payload: confirmed);
         var left = await RowKeysAsync(stand);
         Assert.Equal(12, left.Count);
