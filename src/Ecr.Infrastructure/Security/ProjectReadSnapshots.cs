@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Infrastructure.Security;
 
@@ -20,9 +21,13 @@ internal static class ProjectReadSnapshots
     /// <summary>Поточна версія проєкту разом з іншими його версіями: аркуші всіх, колонки й рядки — поточна перемагає.</summary>
     /// <param name="current">Знімок поточної версії проєкту.</param>
     /// <param name="others">Знімки решти версій проєкту в сталому порядку (за Id версії).</param>
-    public static TemplateVersionSnapshot Merge(TemplateVersionSnapshot current, IReadOnlyList<TemplateVersionSnapshot> others)
+    /// <param name="versionsByMonth">From which month each version stands in the project; projects with other months have a snapshot of their own.</param>
+    public static TemplateVersionSnapshot Merge(
+        TemplateVersionSnapshot current, IReadOnlyList<TemplateVersionSnapshot> others, IReadOnlyList<TimelineEntry>? versionsByMonth = null)
     {
-        var key = string.Join(',', others.Select(o => o.TemplateVersionId));
+        versionsByMonth ??= [];
+        var key = string.Join(',', others.Select(o => o.TemplateVersionId))
+                  + "|" + string.Join(',', versionsByMonth.Select(v => FormattableString.Invariant($"{v.FromPeriodKey}:{v.TemplateVersionId}")));
         var byOthers = Cache.GetValue(current, _ => new ConcurrentDictionary<string, Merged>(StringComparer.Ordinal));
         if (byOthers.TryGetValue(key, out var known)
             && known.Others.Length == others.Count
@@ -48,7 +53,7 @@ internal static class ProjectReadSnapshots
             }
         }
 
-        var merged = current with { Sheets = sheets, ColumnsById = columns, RowsByKey = rows };
+        var merged = current with { Sheets = sheets, ColumnsById = columns, RowsByKey = rows, VersionsByMonth = versionsByMonth };
         byOthers[key] = new Merged([.. others], merged);
         return merged;
     }

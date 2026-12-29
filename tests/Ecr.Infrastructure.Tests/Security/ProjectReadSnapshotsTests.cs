@@ -1,4 +1,5 @@
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Xunit;
@@ -80,6 +81,25 @@ public sealed class ProjectReadSnapshotsTests
         // Вихідні знімки не змінено: обʼєднання — нові словники.
         Assert.Single(current.Sheets);
         Assert.DoesNotContain(v1.ColumnsById.Keys.Except(current.ColumnsById.Keys).First(), current.ColumnsById.Keys);
+    }
+
+    /// <summary>Two projects may have the same versions from different months.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "ФВ-6.6")]
+    public void Projects_with_other_months_have_a_snapshot_of_their_own()
+    {
+        var current = Version(3, "S3", "T", "A");
+        var v1 = Version(1, "S1", "T", "A");
+        TimelineEntry[] spring = [new(202601, 1), new(202604, 3)];
+        TimelineEntry[] summer = [new(202601, 1), new(202607, 3)];
+
+        var first = ProjectReadSnapshots.Merge(current, [v1], spring);
+        var second = ProjectReadSnapshots.Merge(current, [v1], summer);
+
+        Assert.Equal(spring, first.VersionsByMonth);
+        Assert.Equal(summer, second.VersionsByMonth);
+        Assert.Same(first, ProjectReadSnapshots.Merge(current, [v1], [.. spring]));
     }
 
     /// <summary>Версія з одним аркушем і таблицею; Id сутностей не перетинаються між версіями.</summary>

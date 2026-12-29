@@ -49,6 +49,8 @@ public sealed class DocumentReadScope
     private readonly Dictionary<int, List<int>> _columnsOfTable;
     private readonly Dictionary<(int TableDefId, string Code), int> _columnByCode;
     private readonly Dictionary<string, List<int>> _tablesByCode;
+    private readonly Dictionary<(string Sheet, int VersionId), int> _sheetOfVersion;
+    private readonly Dictionary<(string Sheet, string Table, int VersionId), int> _tableOfVersion;
 
     // Пам'ять рішень — власна в кожних меж: залежить від профілю, періоду й надань.
     private readonly Dictionary<int, bool> _tables = [];
@@ -77,6 +79,8 @@ public sealed class DocumentReadScope
         _columnsOfTable = structure.ColumnsOfTable;
         _columnByCode = structure.ColumnByCode;
         _tablesByCode = structure.TablesByCode;
+        _sheetOfVersion = structure.SheetOfVersion;
+        _tableOfVersion = structure.TableOfVersion;
         _monthOfColumn = structure.MonthOfColumn;
     }
 
@@ -118,6 +122,12 @@ public sealed class DocumentReadScope
         /// </summary>
         public Dictionary<string, List<int>> TablesByCode { get; } = new(StringComparer.Ordinal);
 
+        /// <summary>Sheets and tables by their codes with the version: only for a snapshot that joins several versions of a project.</summary>
+        public Dictionary<(string Sheet, int VersionId), int> SheetOfVersion { get; } = [];
+
+        /// <inheritdoc cref="SheetOfVersion"/>
+        public Dictionary<(string Sheet, string Table, int VersionId), int> TableOfVersion { get; } = [];
+
         public static Structure For(TemplateVersionSnapshot snapshot)
         {
             var signature = SignatureOf(snapshot);
@@ -131,6 +141,15 @@ public sealed class DocumentReadScope
             foreach (var sheet in snapshot.Sheets)
             {
                 built.SheetCodes[sheet.Id] = sheet.Code;
+                if (snapshot.VersionsByMonth.Count > 0)
+                {
+                    built.SheetOfVersion.TryAdd((sheet.Code, sheet.TemplateVersionId), sheet.Id);
+                    foreach (var table in sheet.Tables)
+                    {
+                        built.TableOfVersion.TryAdd((sheet.Code, table.Code, sheet.TemplateVersionId), table.Id);
+                    }
+                }
+
                 built.TablesOfSheet[sheet.Id] = [.. sheet.Tables.Select(t => t.Id)];
 
                 foreach (var table in sheet.Tables)
@@ -313,7 +332,9 @@ public sealed class DocumentReadScope
         }
         else
         {
-            string Covering(PeriodKey period) => string.Concat(layers.Select(l => l.CoversPeriod(period) ? '1' : '0'));
+            // Months on different versions of the template differ for a question by a code.
+            string Covering(PeriodKey period)
+                => FormattableString.Invariant($"{VersionOf(period)}:{string.Concat(layers.Select(l => l.CoversPeriod(period) ? '1' : '0'))}");
 
             // The month these limits are of: what is known about it already is not worked out again.
             var own = _period is { } mine && !_closedMore ? Covering(mine) : null;
@@ -453,7 +474,7 @@ public sealed class DocumentReadScope
 
         foreach (var id in ids)
         {
-            if (!CanReadTable(id))
+            if (!CanReadTable(OfMonth(id, _period)))
             {
                 return false;
             }
@@ -493,14 +514,30 @@ public sealed class DocumentReadScope
     /// <param name="tableCode">Код таблиці.</param>
     /// <param name="sheetCode">Код аркуша.</param>
     public bool CanReadTableCode(string tableCode, string sheetCode)
-        => TableIdIn(tableCode, sheetCode) is { } id && CanReadTable(id);
+        => TableIdIn(tableCode, sheetCode) is { } id && CanReadTable(OfMonth(id, _period));
 
     /// <summary>✎ Порція 6: те саме в періоді (роль чи надання, звужені періодами).</summary>
     /// <param name="tableCode">Код таблиці.</param>
     /// <param name="sheetCode">Код аркуша.</param>
     /// <param name="period">Період.</param>
     public bool CanReadTableCodeIn(string tableCode, string sheetCode, PeriodKey period)
-        => TableIdIn(tableCode, sheetCode) is { } id && CanReadTableIn(id, period);
+        => TableIdIn(tableCode, sheetCode) is { } id && CanReadTableIn(OfMonth(id, period), period);
+
+    /// <summary>The version of the template that the project stands on in the month; <c>null</c> - no month, or the project has one version.</summary>
+    private int? VersionOf(PeriodKey? period)
+        => period is { } month && _snapshot.VersionsByMonth.Count > 0
+            ? ProjectVersionTimeline.VersionOf(_snapshot.VersionsByMonth, month.Value, _snapshot.TemplateVersionId)
+            : null;
+
+    /// <summary>
+    /// The table under the same codes in the version of the month; the table itself where that version has none. The versions of a project repeat the codes, and
+    /// each has limits of its own.
+    /// </summary>
+    private int OfMonth(int tableDefId, PeriodKey? period)
+        => VersionOf(period) is { } version
+           && _tableOfVersion.TryGetValue((_sheetCodes[_sheetOfTable[tableDefId]], _tableCodes[tableDefId], version), out var there)
+            ? there
+            : tableDefId;
 
     private int? TableIdIn(string tableCode, string sheetCode)
     {
@@ -535,7 +572,7 @@ public sealed class DocumentReadScope
 
         foreach (var id in ids)
         {
-            if (!CanReadTableIn(id, period))
+            if (!CanReadTableIn(OfMonth(id, period), period))
             {
                 return false;
             }
@@ -713,6 +750,11 @@ public sealed class DocumentReadScope
     /// <remarks>Код, якого знімок не знає, — невидимий (закрито за замовчуванням).</remarks>
     public bool CanReadSheetCode(string sheetCode)
     {
+        if (VersionOf(_period) is { } version && _sheetOfVersion.TryGetValue((sheetCode, version), out var ofMonth))
+        {
+            return CanReadSheet(ofMonth);
+        }
+
         foreach (var (id, code) in _sheetCodes)
         {
             if (string.Equals(code, sheetCode, StringComparison.Ordinal))
@@ -751,7 +793,9 @@ public sealed class DocumentReadScope
         var inPeriod = InPeriod(period);
         foreach (var id in ids)
         {
-            if (!inPeriod.CanReadAt(id, columnCode))
+            // A column that the version of the month does not have goes by the version that has it.
+            var there = OfMonth(id, period);
+            if (!inPeriod.CanReadAt(_columnByCode.ContainsKey((there, columnCode)) ? there : id, columnCode))
             {
                 return false;
             }
