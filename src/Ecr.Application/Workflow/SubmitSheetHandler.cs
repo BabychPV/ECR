@@ -697,7 +697,7 @@ public sealed class SubmitSheetHandler(
             // An old number of the other sheet is not a difference: what helps is its recalculation.
             var comparedSheetRefusal = await SubmitBlockChecks.ComparedSheetBehindAsync(
                 methodologies, versions, scriptRuntime, access, profile, snapshot, templateVersionId,
-                relationMessages, tables.Keys, documentId, key, ct, new PeriodNames(periods, documentId)).ConfigureAwait(false);
+                relationMessages, tables.Keys, documentId, key, new PeriodNames(periods, documentId), ct).ConfigureAwait(false);
             if (comparedSheetRefusal is not null)
             {
                 throw comparedSheetRefusal;
