@@ -161,12 +161,13 @@ public sealed class GetDocumentTablesHandler(
         var result = new List<DocumentTableDto>(instances.Count);
 
         // F337: a table of source events has other rows in every month of the year; the page is told which months, each only when its reader
-        // may see the table in it.
+        // may see the table in it: the table on the page and, after a move to another version, the one that month stands on.
         var events = eventTables is null
             ? MonthlyEventTables.None
             : await eventTables.ReadAsync(documentId, snapshot, key.Year, ct).ConfigureAwait(false);
         var eventMonths = events.Months
-            .Where(m => limits.InPeriod(new PeriodKey(m.PeriodKey)).CanReadTable(m.TableDefId))
+            .Where(m => limits.InPeriod(new PeriodKey(m.PeriodKey)) is var month
+                        && month.CanReadTable(m.TableDefId) && month.CanReadTable(m.InstanceTableDefId))
             .ToLookup(m => m.TableDefId, m => new TableMonthInstanceDto(m.PeriodKey, m.TableInstanceId));
 
         foreach (var sheet in snapshot.Sheets.Where(s => !s.IsDeleted).OrderBy(s => s.Ordinal))

@@ -42,8 +42,9 @@ public sealed class MonthlyEventTablesReader(EcrDbContext db) : IMonthlyEventTab
             return MonthlyEventTables.None;
         }
 
-        var pairs = await MappingTargetResolver.Correspondences(db)
-            .Where(c => mapped.Contains(c.MapTableDefId) || mapped.Contains(c.TableDefId))
+        // Each side by itself, in one command: "this side or that one" makes the server build the pairs of all tables of the template first.
+        var pairs = await MappingTargetResolver.Correspondences(db).Where(c => mapped.Contains(c.MapTableDefId))
+            .Concat(MappingTargetResolver.Correspondences(db).Where(c => mapped.Contains(c.TableDefId)))
             .Select(c => new { c.MapTableDefId, c.TableDefId })
             .Distinct()
             .ToListAsync(ct)
