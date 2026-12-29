@@ -61,6 +61,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>The same step reads some pages more or fewer each time: the server takes another plan or refreshes its statistics.</summary>
+    /// <remarks>
+    /// What it does not see, on purpose: 10 to 20 pages more for a document inside one statement. With 20 documents that is less than the server's own chance; the limit
+    /// is about 125 pages a document in a run and 165 in the switch. The usual fault, one more command for a document, is caught by the strict count of the commands.
+    /// </remarks>
     private const long PagesOfChance = 2_000;
 
     [Fact]
