@@ -81,6 +81,14 @@ internal sealed class ChangedNames
     /// </summary>
     private readonly Dictionary<string, Dictionary<byte, TableMonth>> _monthsOfTables = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The columns with a default, in the tables of the changed month columns: a new row has it, and nothing is written about it. By month as well; the common
+    /// ones, which have none, are under <see cref="NoMonth"/>.
+    /// </summary>
+    private readonly Dictionary<string, Dictionary<byte, TableMonth>> _defaultsOfTables = new(StringComparer.OrdinalIgnoreCase);
+
+    private const byte NoMonth = 0;
+
     /// <param name="Codes">Codes of the changed columns of one month.</param>
     /// <param name="Names">Names a script gives them with the month.</param>
     private sealed record TableMonth(HashSet<string> Codes, HashSet<string> Names);
@@ -90,14 +98,31 @@ internal sealed class ChangedNames
 
     /// <summary>Whether a script that is calculated in a month may take one of the changed month columns from the table.</summary>
     /// <param name="tableCode">Code of the table.</param>
-    /// <param name="read">The columns it takes from the table; <c>null</c> - not known, so any.</param>
+    /// <param name="read">The columns it takes from the table; <c>null</c> - a new row changes its number whatever is typed into it.</param>
+    /// <param name="named">The columns its text names; <c>null</c> - not known, so any.</param>
     /// <param name="monthsOf">For which months it takes a column, by its name; <c>null</c> - not known, so any.</param>
     /// <param name="month">Month of the calculation.</param>
-    public bool IsReadFromIn(string tableCode, IReadOnlySet<string>? read, Func<string, MonthIndexes?> monthsOf, int month)
-        => _monthsOfTables.TryGetValue(tableCode, out var changed)
-           && (read is null
-               || changed.Any(c => c.Value.Codes.Any(read.Contains)
-                                   || c.Value.Names.Any(n => read.Contains(n) && monthsOf(n)?.MayRead(c.Key, month) != false)));
+    /// <param name="newRow">The table has a row the month was not calculated with.</param>
+    public bool IsReadFromIn(
+        string tableCode, IReadOnlySet<string>? read, IReadOnlySet<string>? named, Func<string, MonthIndexes?> monthsOf, int month, bool newRow)
+    {
+        if (!_monthsOfTables.TryGetValue(tableCode, out var changed))
+        {
+            return false;
+        }
+
+        if ((read ?? (newRow ? null : named)) is not { } names)
+        {
+            return true;
+        }
+
+        return changed.Any(Takes)
+               || (newRow && _defaultsOfTables.TryGetValue(tableCode, out var defaults) && defaults.Any(Takes));
+
+        bool Takes(KeyValuePair<byte, TableMonth> columns)
+            => columns.Value.Codes.Any(names.Contains)
+               || columns.Value.Names.Any(n => names.Contains(n) && monthsOf(n)?.MayRead(columns.Key, month) != false);
+    }
 
     /// <summary>
     /// A script whose reads are not recorded counts as reading the month columns of other months too. For results of a run: they change rarely,
@@ -108,7 +133,10 @@ internal sealed class ChangedNames
     /// <summary>Nothing changed that a script could read.</summary>
     public bool IsEmpty => Codes.Count == 0 && MonthBases.Count == 0 && MonthCodes.Count == 0;
 
-    /// <summary>Adds the names of other changed columns.</summary>
+    /// <summary>
+    /// Adds the names of other changed columns. Not the month columns of tables: which months take them is asked column by column
+    /// (<see cref="MethodologyReaders.OfTablesIn"/>).
+    /// </summary>
     /// <param name="other">Their names.</param>
     public void Add(ChangedNames other)
     {
@@ -117,14 +145,6 @@ internal sealed class ChangedNames
         foreach (var (table, columns) in other._tables)
         {
             AddTable(table, columns);
-        }
-
-        foreach (var (table, months) in other._monthsOfTables)
-        {
-            foreach (var (month, columns) in months)
-            {
-                AddMonthOfTable(table, month, columns.Codes, columns.Names);
-            }
         }
 
         foreach (var (code, column) in other.MonthCodes)
@@ -145,11 +165,12 @@ internal sealed class ChangedNames
         AddTableOf(snapshot, column);
     }
 
-    private void AddMonthOfTable(string table, byte month, IEnumerable<string> codes, IEnumerable<string> names)
+    private static void AddMonthOfTable(
+        Dictionary<string, Dictionary<byte, TableMonth>> tables, string table, byte month, string code, IEnumerable<string> names)
     {
-        if (!_monthsOfTables.TryGetValue(table, out var months))
+        if (!tables.TryGetValue(table, out var months))
         {
-            _monthsOfTables[table] = months = [];
+            tables[table] = months = [];
         }
 
         if (!months.TryGetValue(month, out var known))
@@ -157,7 +178,7 @@ internal sealed class ChangedNames
             months[month] = known = new TableMonth(new(StringComparer.OrdinalIgnoreCase), new(StringComparer.OrdinalIgnoreCase));
         }
 
-        known.Codes.UnionWith(codes);
+        known.Codes.Add(code);
         known.Names.UnionWith(names);
     }
 
@@ -190,7 +211,13 @@ internal sealed class ChangedNames
         else if (MonthColumnReads.MonthOf(column) is { } number
                  && snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == column.TableDefId) is { } table)
         {
-            AddMonthOfTable(table.Code, number, [column.Code], MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column));
+            var names = MonthColumnNames.Of(snapshot, column.TableDefId);
+            AddMonthOfTable(_monthsOfTables, table.Code, number, column.Code, names.NamesOf(column));
+            foreach (var other in snapshot.ColumnsById.Values.Where(c => c.TableDefId == column.TableDefId && !c.IsDeleted && !string.IsNullOrEmpty(c.DefaultValue)))
+            {
+                var ofMonth = MonthColumnReads.MonthOf(other);
+                AddMonthOfTable(_defaultsOfTables, table.Code, ofMonth ?? NoMonth, other.Code, ofMonth is null ? [] : names.NamesOf(other));
+            }
         }
     }
 }
@@ -505,7 +532,8 @@ internal sealed class MethodologyReaders
     /// <summary>The methodologies that, calculated in the month, take one of the changed month columns from a table they read by name.</summary>
     /// <param name="changed">Changed columns.</param>
     /// <param name="month">Number of the month.</param>
-    public HashSet<int> OfTablesIn(ChangedNames changed, int month)
+    /// <param name="added">Rows added since the months were calculated.</param>
+    public HashSet<int> OfTablesIn(ChangedNames changed, int month, AddedRows added)
         => !changed.HasMonthsOfTables
             ? []
             :
@@ -513,8 +541,8 @@ internal sealed class MethodologyReaders
                 .. _versions
                     .Where(v => v.Engine == MethodologyEngine.Script
                                 && AnyOf(v, id => _tables[id].Any(table => changed.IsReadFromIn(
-                                    table, MethodologyTableColumns.Of(_tableColumns, id, table),
-                                    name => MethodologyTableColumns.MonthsOf(_tableColumns, id, table, name), month))))
+                                    table, MethodologyTableColumns.Of(_tableColumns, id, table), MethodologyTableColumns.NamedOf(_tableColumns, id, table),
+                                    name => MethodologyTableColumns.MonthsOf(_tableColumns, id, table, name), month, added.In(table, month)))))
                     .Select(v => v.MethodologyId),
             ];
 

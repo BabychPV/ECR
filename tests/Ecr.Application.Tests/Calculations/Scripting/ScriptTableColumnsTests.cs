@@ -88,6 +88,25 @@ public sealed class ScriptTableColumnsTests
                 : "any");
     }
 
+    /// <summary>
+    /// What the text names is known also where a new row may change the number whatever is typed into it; a derived name brings the columns it is made of.
+    /// Mutation: the names kept only for a table that is not read whole - red.
+    /// </summary>
+    [Theory]
+    [InlineData("Count(G)", "")]
+    [InlineData("Sum(G.V[1]) + Count(G)", "V")]
+    [InlineData("Sum(G.V / G.W)", "V,W")]
+    [InlineData("Sum(G.V where G.K / G.W > 1)", "K,V,W")]
+    [InlineData("Sum(G.Total)", "FlareName,FlareUnit,Pr_Type,PurgePilot_Type,Total,Value")]
+    [InlineData("Sum(G.V)", "V")]
+    public void The_names_in_the_text_are_known_for_a_table_that_is_read_whole(string expression, string columns)
+    {
+        var taken = ScriptTableColumns.TakenBy($"{Head}output O1 : t = {expression};", NumericMode.Strict, isLibrary: false);
+
+        Assert.NotNull(taken);
+        Assert.Equal(columns, string.Join(',', taken.Named["T2"].Order(StringComparer.Ordinal)));
+    }
+
     private static string ColumnsOf(string expression)
     {
         var tables = ScriptTableColumns.Of($"{Head}output O1 : t = {expression};", NumericMode.Strict, isLibrary: false);

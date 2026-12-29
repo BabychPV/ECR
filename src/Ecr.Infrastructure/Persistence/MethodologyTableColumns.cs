@@ -111,6 +111,13 @@ internal static class MethodologyTableColumns
     public static IReadOnlySet<string>? Of(IReadOnlyDictionary<int, ScriptTableTakes?> columns, int versionId, string tableCode)
         => columns.GetValueOrDefault(versionId)?.Columns.GetValueOrDefault(tableCode);
 
+    /// <summary>The columns the text of the version names, also when any other may matter; <c>null</c> - not known either.</summary>
+    /// <param name="columns">Answer of <see cref="OfVersionsAsync"/>.</param>
+    /// <param name="versionId">Version.</param>
+    /// <param name="tableCode">Code of the table.</param>
+    public static IReadOnlySet<string>? NamedOf(IReadOnlyDictionary<int, ScriptTableTakes?> columns, int versionId, string tableCode)
+        => columns.GetValueOrDefault(versionId)?.Named.GetValueOrDefault(tableCode);
+
     /// <summary>For which months the version takes a month column of the table; <c>null</c> - not known: any.</summary>
     /// <param name="columns">Answer of <see cref="OfVersionsAsync"/>.</param>
     /// <param name="versionId">Version.</param>
