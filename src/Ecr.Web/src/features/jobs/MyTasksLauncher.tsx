@@ -9,7 +9,7 @@ import { pendingEditAssignmentCount } from '@/features/editAssignments/model';
 import { useApprovalQueue } from './useApprovalQueue';
 import { useReturnedSheets } from './useReturnedSheets';
 import { useProjectTasks } from './useProjectTasks';
-import { permitTaskItems, usePermitTasks } from './usePermitTasks';
+import { permitTaskItems, usePermitTaskCount } from './usePermitTasks';
 import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
@@ -109,7 +109,7 @@ export function MyTasksLauncher(): JSX.Element {
   // ✎ project-window (stage 6): project tasks - the same "waiting for you" addend.
   const projectTasks = useProjectTasks(opened);
   // F295: permits to renew - asked only for who may renew them.
-  const { query: permitTasks } = usePermitTasks(opened);
+  const permitTasks = usePermitTaskCount(opened);
   const waiting =
     pendingEdits +
     loadedItemCount(approvals.data) +

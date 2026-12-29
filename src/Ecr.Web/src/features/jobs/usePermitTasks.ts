@@ -1,4 +1,4 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 import { can, useSession } from '@/shared/session/useSession';
@@ -14,7 +14,10 @@ export const PermitTasksLimit = 50;
 /** Polling while the drawer is open. */
 const OpenedPollMs = 60_000;
 
-/** Freshness while the drawer is closed (the button counter): permits end by days, not by minutes. */
+/**
+ * Freshness while the drawer is closed (the button counter): permits end by days, not by minutes. ⛔ Not shorter than the five minutes the server remembers:
+ * asked sooner, it could answer with what was true before the exact answer on the button.
+ */
 const ClosedStaleMs = 300_000;
 
 /** The right that opens the page of a permit, where the row leads. */
@@ -36,26 +39,77 @@ function mayRenewPermits(me: CurrentUserDto | undefined): boolean {
   );
 }
 
+/** Both are under `['permits', 'list']`: an action on a permit asks again. */
+const ExactKey = ['permits', 'list', 'tasks'] as const;
+const CountKey = ['permits', 'list', 'tasks', 'count'] as const;
+
+/** F354: the short answer from the memory of the server. Only the closed button asks for it: the search is expensive, and the button is on every page. */
+const FromMemory = '&counter=true';
+
+const ask = (more = ''): Promise<PermitTasks> => apiFetch<PermitTasks>(`/api/v1/me/permit-tasks?limit=${String(PermitTasksLimit)}${more}`);
+
 /**
  * F295: the permits this person has to replace (`GET /api/v1/me/permit-tasks`): used by documents, nothing follows them, ended or ending
  * within 30 days (`ListMyPermitTasksHandler.DaysAhead`; the Permits page marks them earlier, `EndingSoonDays`).
  *
- * Only for who may renew a permit; for anybody else there is no request at all. The key is shared by the drawer block and the button counter,
- * and is under `['permits', 'list']`: an action on a permit asks again.
+ * Only for who may renew a permit; for anybody else there is no request at all. This is the exact answer for the open drawer; the button has
+ * `usePermitTaskCount`. What the button knows already is shown until it comes.
  */
 export function usePermitTasks(opened: boolean): { readonly mine: boolean; readonly query: UseQueryResult<PermitTasks> } {
+  const client = useQueryClient();
   const session = useSession();
   const mine = mayRenewPermits(session.data);
   const query = useQuery({
-    queryKey: ['permits', 'list', 'tasks'],
-    queryFn: () => apiFetch<PermitTasks>(`/api/v1/me/permit-tasks?limit=${String(PermitTasksLimit)}`),
-    enabled: mine,
+    queryKey: ExactKey,
+    queryFn: async () => {
+      const exact = await ask();
+      await tellButton(client, exact);
+
+      return exact;
+    },
+    enabled: mine && opened,
+    initialData: () => client.getQueryData<PermitTasks>(CountKey),
+    initialDataUpdatedAt: () => client.getQueryState(CountKey)?.dataUpdatedAt,
     refetchOnWindowFocus: true,
-    refetchInterval: opened ? OpenedPollMs : false,
-    staleTime: opened ? 0 : ClosedStaleMs,
+    refetchInterval: OpenedPollMs,
+    staleTime: 0,
   });
 
   return { mine, query };
+}
+
+/** The button shows the exact answer from now on. ⛔ First its own request is dropped: an older count that comes later would replace this one. */
+async function tellButton(client: QueryClient, exact: PermitTasks): Promise<void> {
+  await client.cancelQueries({ queryKey: CountKey });
+  client.setQueryData(CountKey, exact);
+}
+
+/**
+ * F354: the same permits for the count on the button. It asks only while the drawer is closed; the open one tells it what it has read.
+ *
+ * ⛔ After an action on a permit (the key is invalidated) it asks for the exact answer once: the memory of the server may be older than the action.
+ */
+export function usePermitTaskCount(opened: boolean): UseQueryResult<PermitTasks> {
+  const client = useQueryClient();
+  const session = useSession();
+  const changed = (): boolean => client.getQueryState(CountKey)?.isInvalidated === true;
+
+  return useQuery({
+    queryKey: CountKey,
+    queryFn: async () => {
+      if (!changed()) {
+        const remembered = await ask(FromMemory);
+        if (!changed()) return remembered;
+      }
+      const exact = await ask();
+      client.setQueryData(ExactKey, exact);
+
+      return exact;
+    },
+    enabled: mayRenewPermits(session.data) && !opened,
+    refetchOnWindowFocus: true,
+    staleTime: ClosedStaleMs,
+  });
 }
 
 /** The rows in the order of the server. The button is in the header of every page: an answer of another shape counts as empty. */
