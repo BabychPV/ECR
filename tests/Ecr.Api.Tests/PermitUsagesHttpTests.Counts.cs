@@ -77,6 +77,72 @@ public sealed partial class PermitUsagesHttpTests
         }
     }
 
+    /// <summary>
+    /// A cut list holds the first places this reader sees, whatever stands before them: the permit is in the cells of the month before and of this month,
+    /// and in the history of a row since then.
+    /// </summary>
+    [Theory]
+    [InlineData("sheet", 0)]
+    [InlineData("table", 0)]
+    [InlineData("column", 0)]
+    [InlineData("period", 2)]
+    [InlineData("elsewhere", 4)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F300")]
+    public async Task A_cut_list_shows_the_first_places_the_reader_sees(string limits, int expected)
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await UseInMonthBeforeAsync(s).ConfigureAwait(true);
+        await UseInHistoryAsync(s).ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await db.DocumentHeaderValues.Where(v => v.DocumentId == s.Document.DocumentId).ExecuteDeleteAsync().ConfigureAwait(true);
+        }
+
+        var reader = await RestrictedReaderAsync(s, limits).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var writer = await SignedInAsync(app, s.Writer).ConfigureAwait(true);
+        using var limited = await SignedInAsync(app, reader).ConfigureAwait(true);
+
+        // Two cells of the month before, one of this month; the later permit of the row.
+        Assert.Equal(4, await PagesAsync(writer, app, s.Active).ConfigureAwait(true));
+        Assert.Equal(expected, await PagesAsync(limited, app, s.Active).ConfigureAwait(true));
+    }
+
+    /// <summary>The same after a move: the months before it have the columns of version 1, the later permit of the row that of version 2.</summary>
+    [Theory]
+    [InlineData("nothing", false)]
+    [InlineData("column", false)]
+    [InlineData("table", false)]
+    [InlineData("nothing", true)]
+    [InlineData("column", true)]
+    [InlineData("table", true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F300")]
+    public async Task A_cut_list_after_a_move_shows_what_the_reader_sees(string renamed, bool closedNow)
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await UseInMonthBeforeAsync(s).ConfigureAwait(true);
+        var reader = await RestrictedReaderAsync(s, "column").ConfigureAwait(true);
+        var columnNow = await MoveFromNextMonthAsync(s, renamed).ConfigureAwait(true);
+        if (closedNow)
+        {
+            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+                $"UPDATE sec.ResourceGrant SET ResourceId = {columnNow} WHERE ResourceId = {s.PermitColumnId} AND ResourceKind = {(byte)ResourceKind.Column} AND IsDeny = 1").ConfigureAwait(true));
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var writer = await SignedInAsync(app, s.Writer).ConfigureAwait(true);
+        using var limited = await SignedInAsync(app, reader).ConfigureAwait(true);
+
+        // One permit in the header and two cells, the other in a cell of the month before and in the history of a row.
+        Assert.Equal((3, 2), (await PagesAsync(writer, app, s.Active).ConfigureAwait(true), await PagesAsync(writer, app, s.Unused).ConfigureAwait(true)));
+        Assert.Equal(
+            closedNow ? (3, 2) : (1, 0),
+            (await PagesAsync(limited, app, s.Active).ConfigureAwait(true), await PagesAsync(limited, app, s.Unused).ConfigureAwait(true)));
+    }
+
     /// <summary>The same for a type, in the list of the types and beside one type: its permits stand only in the cells of the month before.</summary>
     [Theory]
     [InlineData("sheet", 0)]
@@ -215,6 +281,25 @@ public sealed partial class PermitUsagesHttpTests
         }
 
         return [.. numbers];
+    }
+
+    /// <summary>
+    /// How many places the whole list has. Every shorter list is its beginning, has its numbers, and is cut when a place is left out.
+    /// </summary>
+    private static async Task<int> PagesAsync(HttpClient client, EcrApiFactory app, long permit)
+    {
+        var whole = await GetAsync(client, app, $"/api/v1/permits/{permit}/usages?limit=200").ConfigureAwait(false);
+        Assert.False(whole.GetProperty("truncated").GetBoolean());
+        var all = whole.GetProperty("items").EnumerateArray().Select(i => i.GetRawText()).ToList();
+        for (var limit = 1; limit <= all.Count + 1; limit++)
+        {
+            var page = await GetAsync(client, app, $"/api/v1/permits/{permit}/usages?limit={limit}").ConfigureAwait(false);
+            Assert.Equal(all.Take(limit), page.GetProperty("items").EnumerateArray().Select(i => i.GetRawText()));
+            Assert.Equal((limit, Above(whole)), (limit, Above(page)));
+            Assert.Equal((limit, limit < all.Count), (limit, page.GetProperty("truncated").GetBoolean()));
+        }
+
+        return all.Count;
     }
 
     private static (int Documents, int WithHistory, int Links, int HistoryLinks) Above(JsonElement usages)
