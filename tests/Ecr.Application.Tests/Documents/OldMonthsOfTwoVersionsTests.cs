@@ -1,12 +1,16 @@
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Recalculation;
 using Ecr.Application.Security;
 using Ecr.Application.Validation;
 using Ecr.Application.Workflow;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Expressions.Evaluation;
 using Ecr.TestKit;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -61,20 +65,67 @@ public sealed class OldMonthsOfTwoVersionsTests
     [InlineData("OLD_NAME", false)]
     public async Task The_month_is_named_by_the_sheet_it_had(string closed, bool named)
     {
-        var reader = new AccessBuilder { UserId = UserId }.Permission("Document.View").Permission("Calculation.Recalculate")
+        await using var services = Services(Person(closed));
+
+        ExpectMonth(named, await ActivatorUtilities.CreateInstance<GetValidationResultHandler>(services)
+            .HandleAsync(DocumentId, new PeriodKey(February), CancellationToken.None));
+    }
+
+    /// <summary>
+    /// "Check" says the same. Without the search over the versions no month is named in a project that uses two of them: the case with the removed sheet is red
+    /// when the handler does not pass it on.
+    /// </summary>
+    [Theory]
+    [InlineData("REMOVED", true)]
+    [InlineData("OLD_NAME", false)]
+    public async Task The_check_names_it_by_the_same_rule(string closed, bool named)
+    {
+        await using var services = Services(Person(closed));
+
+        ExpectMonth(named, await ActivatorUtilities.CreateInstance<ValidateDocumentHandler>(services)
+            .HandleAsync(DocumentId, new PeriodKey(February), CancellationToken.None));
+    }
+
+    /// <summary>And so does the refusal of the submission, with the same case red without the search.</summary>
+    [Theory]
+    [InlineData("REMOVED", true)]
+    [InlineData("OLD_NAME", false)]
+    public async Task The_submission_names_it_by_the_same_rule(string closed, bool named)
+    {
+        await using var services = Services(Person(closed));
+        var handler = ActivatorUtilities.CreateInstance<SubmitSheetHandler>(services);
+
+        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => handler.HandleAsync(DocumentId, _renamed.Id, February, CancellationToken.None));
+
+        ExpectMonth(named, [HiddenValidationIssues.FromSubmitRefusal(refusal)]);
+    }
+
+    /// <summary>The handlers take the search if the application has it, so its registration is a part of the rule.</summary>
+    [Fact]
+    public void The_application_has_the_search()
+        => Assert.Contains(new ServiceCollection().AddEcrApplication(), s => s.ServiceType == typeof(MonthsByVersion));
+
+    private AccessProfile Person(string closed)
+    {
+        var person = new AccessBuilder { UserId = UserId }.Permission("Document.View").Permission("Calculation.Recalculate")
             .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Submit);
-        if (closed != "none")
+        return (closed switch
         {
-            reader.Deny(ResourceKind.Sheet, closed == "REMOVED" ? _removed.Id : _former.Id);
-        }
+            "none" => person,
+            "REMOVED" => person.Deny(ResourceKind.Sheet, _removed.Id),
+            _ => person.Deny(ResourceKind.Sheet, _former.Id),
+        }).Build();
+    }
 
-        var found = Assert.Single(await ReadAsync(reader.Build()), m => SubmitBlockChecks.IsAboutOtherMonths(m.MessageKey));
-
+    private static void ExpectMonth(bool named, IReadOnlyList<ValidationMessage>? messages)
+    {
+        var found = Assert.Single(messages!, m => SubmitBlockChecks.IsAboutOtherMonths(m.MessageKey));
         Assert.Equal(named, found.MessageKey != SubmitBlockChecks.StaleMonthsHiddenMessageKey);
         Assert.Equal(named ? "2026-01" : null, found.Params?.GetValueOrDefault("months"));
     }
 
-    private async Task<IReadOnlyList<ValidationMessage>> ReadAsync(AccessProfile reader)
+    private ServiceProvider Services(AccessProfile reader)
     {
         var results = Substitute.For<IValidationResultStore>();
         results.GetLatestAsync(DocumentId, February, Arg.Any<CancellationToken>())
@@ -82,12 +133,14 @@ public sealed class OldMonthsOfTwoVersionsTests
         var documents = Substitute.For<IDocumentStore>();
         documents.FindTemplateIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(TemplateId);
         documents.GetIncludedSheetIdsAsync(DocumentId, Arg.Any<CancellationToken>()).Returns([_renamed.Id]);
+        documents.HasSheetAsync(DocumentId, _renamed.Id, Arg.Any<CancellationToken>()).Returns(true);
         documents.GetTemplateVersionIdForPeriodAsync(DocumentId, February, Arg.Any<CancellationToken>()).Returns(2);
         var metadata = Substitute.For<IMetadataCache>();
         metadata.GetAsync(2, Arg.Any<CancellationToken>()).Returns(_today);
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>()).Returns(reader);
         access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
+        access.CanSubmitAsync(Arg.Any<AccessProfile>(), DocumentId, _renamed.Id, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
         access.DocumentProjectIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns((int?)AccessBuilder.ProjectId);
         access.ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
             .Returns(call => DocumentReadScope.For(call.Arg<AccessProfile>(), AccessBuilder.ProjectId, _all));
@@ -99,6 +152,9 @@ public sealed class OldMonthsOfTwoVersionsTests
         router.GetDocumentAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
             .Returns(new MonthRoutingDocument(DocumentId, AccessBuilder.ProjectId, 2));
         var rows = Substitute.For<IRowStore>();
+        rows.GetOrphanedRowIdsAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns([]);
+        rows.GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<long, IReadOnlyDictionary<string, long>>());
         rows.GetTableInstancesAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
             .Returns([new TableInstanceRef(1, DocumentId, _renamed.Tables.First().Id, 2, February)]);
         var periods = Substitute.For<IPeriodStore>();
@@ -111,15 +167,28 @@ public sealed class OldMonthsOfTwoVersionsTests
         timeline.VersionOfAsync(AccessBuilder.ProjectId, TemplateId, Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => call.ArgAt<int>(2) == January ? 1 : 2);
 
-        var collection = new ServiceCollection();
-        collection.AddEcrApplication();
-        collection
+        var cells = Substitute.For<ICellStore>();
+        cells.ReadSlicesAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<long, IReadOnlyList<CellRecord>>());
+        var headers = Substitute.For<IDocumentHeaderStore>();
+        headers.GetExpressionValuesAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(new Dictionary<string, ExpressionValue>());
+        var work = Substitute.For<IUnitOfWork>();
+        work.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<Func<CancellationToken, Task>>()(CancellationToken.None));
+
+        var workflow = Substitute.For<IWorkflowStore>();
+        workflow.GetSubmissionMomentsAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>(), Arg.Any<long?>())
+            .Returns(new Dictionary<(int SheetDefId, int PeriodKey), SubmissionMoments>());
+
+        return new ServiceCollection()
             .AddSingleton(results).AddSingleton(documents).AddSingleton(metadata).AddSingleton(access).AddSingleton(user).AddSingleton(router).AddSingleton(rows)
             .AddSingleton(periods).AddSingleton(versions).AddSingleton(timeline).AddSingleton(_paths).AddSingleton(Methodologies())
-            .AddSingleton(Substitute.For<IUiStringCatalog>());
-        await using var services = collection.BuildServiceProvider();
-        return (await ActivatorUtilities.CreateInstance<GetValidationResultHandler>(services)
-            .HandleAsync(DocumentId, new PeriodKey(February), CancellationToken.None))!;
+            .AddSingleton(Substitute.For<IUiStringCatalog>()).AddSingleton(cells).AddSingleton(headers).AddSingleton(work)
+            .AddSingleton(new ValidationEngine(new RealFormulaEngine())).AddSingleton(workflow)
+            .AddSingleton(Substitute.For<IRegistryStore>()).AddSingleton(Substitute.For<IClock>()).AddSingleton(Substitute.For<IAuditWriter>())
+            .AddSingleton(Substitute.For<ISheetEditGate>()).AddSingleton(Substitute.For<ISubmitRecalculation>())
+            .AddScoped<MonthsByVersion>()
+            .BuildServiceProvider();
     }
 
     /// <summary>The input of January changed after its calculation; February is up to date.</summary>
