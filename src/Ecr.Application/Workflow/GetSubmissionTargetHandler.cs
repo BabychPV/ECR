@@ -222,7 +222,7 @@ public sealed class GetSubmissionTargetHandler(
         public DocumentReadScope? ReadScope { get; set; }
 
         /// <summary>Tables of source events that have their own rows in every month, once for the batch.</summary>
-        public IReadOnlySet<int>? EventTables { get; set; }
+        public MonthlyEventTables? EventTables { get; set; }
 
         /// <summary>Склад документа (<c>GetIncludedSheetIdsAsync</c>); <c>null</c> — питати аркуш окремо.</summary>
         public HashSet<int>? IncludedSheets { get; init; }
@@ -326,6 +326,44 @@ public sealed class GetSubmissionTargetHandler(
         return snapshot.Sheets.FirstOrDefault(s => string.Equals(s.Code, sheet.Code, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// Whether the reader sees a table of the sheet in a month of the year. The state of the sheet in a month is told by the limits of that
+    /// month, not by those of the month on screen; a month on another version of the template goes by the table of that version as well.
+    /// Without limits nothing is read.
+    /// </summary>
+    private async Task<Func<int, int, bool>> TablesByMonthAsync(
+        SheetDef sheet, TemplateVersionSnapshot onScreen, SubmissionCalendar calendar, int year, SharedReads shared,
+        Func<int, bool> canReadOnScreen, CancellationToken ct)
+    {
+        if (shared.ReadScope is not { } scope)
+        {
+            return (table, _) => canReadOnScreen(table);
+        }
+
+        var ownTables = new Dictionary<(int TableDefId, int PeriodKey), int>();
+        foreach (var month in calendar.Periods.Select(p => p.PeriodKey).Where(p => p / 100 == year))
+        {
+            var sheetOfMonth = await SheetOfMonthAsync(sheet, onScreen, calendar, month, ct).ConfigureAwait(false);
+            if (sheetOfMonth is null || ReferenceEquals(sheetOfMonth, sheet))
+            {
+                continue;
+            }
+
+            foreach (var table in sheet.Tables)
+            {
+                if (sheetOfMonth.Tables.FirstOrDefault(t => !t.IsDeleted && string.Equals(t.Code, table.Code, StringComparison.OrdinalIgnoreCase)) is { } own)
+                {
+                    ownTables[(table.Id, month)] = own.Id;
+                }
+            }
+        }
+
+        return (table, month) => canReadOnScreen(table)
+                                 && scope.InPeriod(new PeriodKey(month)) is var limits
+                                 && limits.CanReadTable(table)
+                                 && (!ownTables.TryGetValue((table, month), out var own) || limits.CanReadTable(own));
+    }
+
     private async Task<SubmissionTargetDto> ForSheetAsync(
         AccessProfile profile, int userId, long documentId, int sheetDefId, PeriodKey key, long? sheetCopyId,
         SharedReads shared, CancellationToken ct)
@@ -400,15 +438,21 @@ public sealed class GetSubmissionTargetHandler(
 
             var canReadTable = shared.CanReadTable;
 
-            months = SubmissionPeriodSelector.MonthColumns(calendar, sheet, key.Year, canReadTable);
+            var canReadIn = await TablesByMonthAsync(sheet, snapshot, calendar, key.Year, shared, canReadTable, ct).ConfigureAwait(false);
+            months = SubmissionPeriodSelector.MonthColumns(calendar, sheet, key.Year, canReadIn);
             codes = SubmissionPeriodSelector.MonthColumnCodes(sheet, canReadTable);
 
             // F337: a sheet without month columns still has months when source events are written into it, each into its own month: the strip
             // of months, and the actions of a month, are the same as for month columns. A sheet with month columns already has them.
             if (months.Count == 0 && sheetCopyId is null && eventTables is not null && calendar.PeriodKind == PeriodKind.Monthly)
             {
-                shared.EventTables ??= (await eventTables.ReadAsync(documentId, snapshot, key.Year, ct).ConfigureAwait(false)).TableDefIds;
-                months = SubmissionPeriodSelector.EventTableMonths(calendar, sheet, key.Year, shared.EventTables, canReadTable);
+                var events = shared.EventTables ??= await eventTables.ReadAsync(documentId, snapshot, key.Year, ct).ConfigureAwait(false);
+                months = SubmissionPeriodSelector.EventTableMonths(
+                    calendar, sheet, key.Year, events.TableDefIds,
+                    (table, month) => canReadIn(table, month)
+                                      && (shared.ReadScope is not { } scope
+                                          || events.Months.Where(m => m.TableDefId == table && m.PeriodKey == month)
+                                              .All(m => scope.InPeriod(new PeriodKey(month)).CanReadTable(m.InstanceTableDefId))));
             }
 
             // ✎ D-6: що САМЕ ЦЯ людина може зробити з кожним місяцем (затвердити/відхилити, відкликати, повернути) —
