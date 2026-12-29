@@ -40,6 +40,16 @@ public interface IPermitTaskStore
     public Task<PermitTaskPlaces> LookAsync(
         IReadOnlyCollection<int> registryDefIds, IReadOnlyCollection<int> projectIds, DateOnly today, DateOnly lastEnd, bool eachDocument,
         IReadOnlyCollection<long>? only, CancellationToken ct);
+
+    /// <summary>
+    /// F354: the places of <see cref="ListAsync"/> in all projects that are still worked on, for everybody at once. What a reader may see of them is decided
+    /// for each reader: ⛔ the answer itself goes to nobody and into no log.
+    /// </summary>
+    /// <param name="registryDefIds">Header registries of all permit types.</param>
+    /// <param name="today">As in <see cref="ListAsync"/>.</param>
+    /// <param name="lastEnd">As in <see cref="ListAsync"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<PermitTaskIndex> SearchAllAsync(IReadOnlyCollection<int> registryDefIds, DateOnly today, DateOnly lastEnd, CancellationToken ct);
 }
 
 /// <summary>What a look found.</summary>
@@ -49,24 +59,42 @@ public interface IPermitTaskStore
 public sealed record PermitTaskPlaces(IReadOnlyList<PermitTaskPlace> Places, IReadOnlyList<long> Unfinished, IReadOnlyList<long> Order);
 
 /// <summary>
-/// F352: places kept for a few minutes for the number on the button of "My tasks", which every page asks for. Places only: what a person may see of them is
-/// asked anew each time.
+/// F352, F354: places kept for a few minutes for the number on the button of "My tasks", which every page asks for. Places only: what a person may see of
+/// them is asked anew each time.
 /// </summary>
+/// <remarks>
+/// A few sets of projects are looked at one by one, that is cheap. When more of them ask, one search over all projects answers everybody. A change of a
+/// permit (<c>state</c>) lets what is kept serve one more minute: who made it asks for the exact list.
+/// </remarks>
 public interface IPermitTaskPlacesCache
 {
-    /// <summary>Gives the kept places, or looks for them: once, however many people ask, and one search at a time.</summary>
-    /// <param name="question">Day, registries with their data revisions, projects.</param>
-    /// <param name="step">Which look: the first one, or that at all places of certain permits.</param>
+    /// <summary>
+    /// The kept look at the projects and permit types of one reader, or a new one. <c>null</c> - ask for the shared places
+    /// (<see cref="GetSharedAsync"/>): they are kept already, or enough different sets have asked to make them worth it.
+    /// </summary>
+    /// <param name="question">Day, registries and projects of the reader.</param>
+    /// <param name="state">Data revisions of all permit registries.</param>
+    /// <param name="look">The look.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<PermitTaskLook?> GetOwnAsync(string question, string state, Func<CancellationToken, Task<PermitTaskLook>> look, CancellationToken ct);
+
+    /// <summary>The kept places of all projects, or a search for them: once, however many people ask.</summary>
+    /// <param name="day">The day the ends are compared with.</param>
+    /// <param name="state">As in <see cref="GetOwnAsync"/>.</param>
     /// <param name="search">The search.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<PermitTaskPlaces> GetOrAddAsync(string question, string step, Func<CancellationToken, Task<PermitTaskPlaces>> search, CancellationToken ct);
+    public Task<PermitTaskIndex> GetSharedAsync(DateOnly day, string state, Func<CancellationToken, Task<PermitTaskIndex>> search, CancellationToken ct);
 
-    /// <summary>Somebody has just looked anew: their first look takes the place of everything kept for the question.</summary>
-    /// <param name="question">As in <see cref="GetOrAddAsync"/>.</param>
-    /// <param name="step">The step the look is kept under.</param>
+    /// <summary>Somebody has just read the exact list: the number of that question must not be an older one.</summary>
+    /// <param name="question">As in <see cref="GetOwnAsync"/>.</param>
+    /// <param name="state">As in <see cref="GetOwnAsync"/>, read before the list.</param>
     /// <param name="found">What they found.</param>
     /// <param name="startedAt">When their search began.</param>
-    public void Replace(string question, string step, PermitTaskPlaces found, DateTimeOffset startedAt);
+    public void Replace(string question, string state, PermitTaskLook found, DateTimeOffset startedAt);
+
+    /// <summary>A document that stood for others is gone: these places are not kept any longer.</summary>
+    /// <param name="found">The places.</param>
+    public void Forget(PermitTaskIndex found);
 }
 
 /// <summary>A place that needs a permit replaced.</summary>

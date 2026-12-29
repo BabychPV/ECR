@@ -1,0 +1,134 @@
+using Ecr.Application.Ports;
+using Ecr.Application.Registries;
+using Ecr.Application.Security;
+using Ecr.Domain.ValueObjects;
+
+namespace Ecr.Application.Permits.MyTasks;
+
+/// <summary>
+/// What one reader sees of places that were found for them or for everybody: the one place where the rights to a permit task are asked. Whoever sees no
+/// place of a permit is not told that there is one.
+/// </summary>
+/// <param name="profile">The reader.</param>
+/// <param name="access">Decides about their limits in documents.</param>
+/// <param name="registries">Header registries of the permits they maintain.</param>
+/// <param name="projects">Projects whose documents they see.</param>
+internal sealed class PermitTaskView(AccessProfile profile, IAccessDecisionService access, IReadOnlySet<int> registries, IReadOnlySet<int> projects)
+{
+    private readonly Dictionary<long, PermitTaskPermit> _seen = [];
+    private readonly Dictionary<(int Registry, int Project), bool> _open = [];
+    private readonly Dictionary<long, DocumentReadScope> _scopes = [];
+
+    private IReadOnlyList<long> _order = [];
+
+    /// <summary>The permits they see a place of; the earliest end first.</summary>
+    public IEnumerable<PermitTaskPermit> InOrder => _order.Where(_seen.ContainsKey).Select(p => _seen[p]);
+
+    /// <summary>
+    /// Adds the permits of <paramref name="found"/> that this reader sees a place of, until there are more than <paramref name="take"/> of them.
+    /// </summary>
+    /// <param name="found">The places.</param>
+    /// <param name="order">All permits, the earliest end first.</param>
+    /// <param name="take">Rows of the answer.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>false</c> - a document that stands for others is gone, so permits may be missing.</returns>
+    /// <remarks>
+    /// A permit is named by any of its places that the reader sees; the header is seen by everybody who sees the document. The column is asked by its id: a
+    /// code that a later version renamed is not known any more, and the place would be hidden from everybody.
+    /// One document of a permit is asked first, the others only when that one does not answer: a permit may have hundreds.
+    /// </remarks>
+    public async Task<bool> AddAsync(PermitTaskIndex found, IReadOnlyList<long> order, int take, CancellationToken ct)
+    {
+        _order = order;
+        var permits = found.Permits.Where(p => registries.Contains(p.RegistryDefId)).ToDictionary(p => p.Id);
+        foreach (var permit in permits.Values.Where(p => p.Places.Any(k => found.Kinds[k] is { } kind && IsHeader(kind) && IsOpen(p, kind))))
+        {
+            _seen.TryAdd(permit.Id, permit);
+        }
+
+        var answers = new bool?[found.Kinds.Count];
+        var whole = true;
+        foreach (var most in new[] { 1, int.MaxValue })
+        {
+            var asked = Missing(permits.Keys, order, take)
+                .SelectMany(p => permits[p].Places
+                    .Where(k => answers[k] != false && !IsHeader(found.Kinds[k]) && IsOpen(permits[p], found.Kinds[k]))
+                    .Take(most)
+                    .Select(k => (Permit: permits[p], Kind: k)))
+                .ToList();
+            if (asked.Count == 0)
+            {
+                break;
+            }
+
+            long[] documents = [.. asked.Select(a => found.Kinds[a.Kind].DocumentId).Distinct().Where(d => !_scopes.ContainsKey(d))];
+            foreach (var (document, scope) in await access.ReadScopesAsync(profile, documents, ct).ConfigureAwait(false))
+            {
+                _scopes[document] = scope;
+            }
+
+            foreach (var (permit, number) in asked)
+            {
+                var kind = found.Kinds[number];
+                if (!_scopes.TryGetValue(kind.DocumentId, out var scope))
+                {
+                    whole = false;
+                    continue;
+                }
+
+                answers[number] ??= scope.InPeriod(new PeriodKey(kind.PeriodKey!.Value)).CanReadColumn(kind.ColumnDefId!.Value);
+                if (answers[number] == true)
+                {
+                    _seen.TryAdd(permit.Id, permit);
+                }
+            }
+        }
+
+        return whole;
+    }
+
+    /// <summary>Permits of <paramref name="of"/> without a seen place that would still be in the answer, in the order of the answer.</summary>
+    /// <param name="of">The permits in question.</param>
+    /// <param name="order">All permits, the earliest end first.</param>
+    /// <param name="take">Rows of the answer.</param>
+    public List<long> Missing(IEnumerable<long> of, IReadOnlyList<long> order, int take)
+    {
+        var asked = of.ToHashSet();
+        var missing = new List<long>();
+        var rowsBefore = 0;
+        foreach (var permit in order)
+        {
+            if (_seen.ContainsKey(permit))
+            {
+                if (++rowsBefore > take)
+                {
+                    break;
+                }
+            }
+            else if (asked.Contains(permit))
+            {
+                missing.Add(permit);
+            }
+        }
+
+        return missing;
+    }
+
+    private static bool IsHeader(PermitTaskPlaceKind kind) => kind.ColumnDefId is null || kind.PeriodKey is null;
+
+    private bool IsOpen(PermitTaskPermit permit, PermitTaskPlaceKind kind)
+    {
+        if (!projects.Contains(kind.ProjectId))
+        {
+            return false;
+        }
+
+        if (!_open.TryGetValue((permit.RegistryDefId, kind.ProjectId), out var open))
+        {
+            open = !RegistryAccess.IsDeniedIn(profile, permit.RegistryDefId, kind.ProjectId);
+            _open[(permit.RegistryDefId, kind.ProjectId)] = open;
+        }
+
+        return open;
+    }
+}

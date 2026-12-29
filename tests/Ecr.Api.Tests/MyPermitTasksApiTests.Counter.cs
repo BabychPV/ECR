@@ -2,6 +2,10 @@
 using System.Data.Common;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -129,16 +133,108 @@ public sealed partial class MyPermitTasksApiTests
         Assert.Equal(["P-1"], await NumbersAsync(editor, "?counter=true").ConfigureAwait(true));
     }
 
-    /// <summary>A change in a document may take five minutes to reach the number, unless somebody looks at the list; a saved permit none.</summary>
-    [Fact]
+    /// <summary>
+    /// F354: one search for everybody, and each reader gets from it exactly their own list: by the same rights as the list itself, also who takes part in one
+    /// document, whose project shows only own documents, or who sees nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Finding", "F352")]
-    public async Task The_number_is_new_after_a_look_at_the_list_and_when_a_permit_was_saved()
+    [Trait("Finding", "F354")]
+    public async Task One_search_for_everybody_gives_each_reader_exactly_their_own_list(bool ownDocumentsOnly)
+    {
+        var kit = await Kit.CreateAsync(sql).ConfigureAwait(true);
+        await kit.UseInRowAsync(await kit.PermitAsync("NOW", 4).ConfigureAwait(true)).ConfigureAwait(true);
+        await kit.UseInRowBeforeAsync(await kit.PermitAsync("BEFORE", 5).ConfigureAwait(true)).ConfigureAwait(true);
+        await kit.UseInOtherColumnBeforeAsync(await kit.PermitAsync("OTHER-COLUMN", 6).ConfigureAwait(true)).ConfigureAwait(true);
+        await kit.UseInHeaderAsync(await kit.PermitAsync("HEADER", 7).ConfigureAwait(true)).ConfigureAwait(true);
+        string[] all = ["NOW", "BEFORE", "OTHER-COLUMN", "HEADER"];
+        string[] permissions = ["Registry.View", "Registry.EditData", "Document.View"];
+        var readers = new Dictionary<string, (string Name, string[] Sees)>
+        {
+            ["everything"] = (kit.Editor, all),
+            ["no sheet"] = (await kit.LimitedUserAsync("sheet").ConfigureAwait(true), ["HEADER"]),
+            ["no table"] = (await kit.LimitedUserAsync("table").ConfigureAwait(true), ["HEADER"]),
+            ["no column"] = (await kit.LimitedUserAsync("column").ConfigureAwait(true), ["OTHER-COLUMN", "HEADER"]),
+            ["one month"] = (await kit.LimitedUserAsync("month").ConfigureAwait(true), ["NOW", "HEADER"]),
+            ["no permits of the type"] = (await kit.LimitedUserAsync("registry").ConfigureAwait(true), []),
+            ["no project"] = (await kit.UserAsync(permissions, project: false).ConfigureAwait(true), []),
+            ["all documents"] = (await kit.UserAsync([.. permissions, "Document.ViewAll"], project: true).ConfigureAwait(true), all),
+            ["takes part"] = (await kit.ParticipantAsync(await kit.LimitedUserAsync("month").ConfigureAwait(true)).ConfigureAwait(true), all),
+        };
+        if (ownDocumentsOnly)
+        {
+            await kit.ShowOwnDocumentsOnlyAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        await Kit.ManyAskAsync(app).ConfigureAwait(true);
+        var searches = 0;
+        bool Count(DbCommand command)
+        {
+            if (command.CommandText.Contains("@due", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref searches);
+            }
+
+            return false;
+        }
+
+        var shared = new Dictionary<string, string[]>();
+        var exact = new Dictionary<string, string[]>();
+        foreach (var (kind, (name, _)) in readers)
+        {
+            using var client = await Kit.SignInAsync(app, name).ConfigureAwait(true);
+            using (new SqlClientCommandCounter(new CommandTally(), Count))
+            {
+                shared[kind] = await NumbersAsync(client, "?counter=true").ConfigureAwait(true);
+            }
+        }
+
+        // After all of them: an exact list is kept for its set of projects, and the next reader of that set would be answered by it.
+        foreach (var (kind, (name, _)) in readers)
+        {
+            using var client = await Kit.SignInAsync(app, name).ConfigureAwait(true);
+            exact[kind] = await NumbersAsync(client, string.Empty).ConfigureAwait(true);
+        }
+
+        Assert.Equal(1, searches);
+        Assert.All(readers.Keys, kind => Assert.True(
+            exact[kind].SequenceEqual(shared[kind]), $"{kind}: the list is [{string.Join(", ", exact[kind])}], from the shared places [{string.Join(", ", shared[kind])}]"));
+        if (ownDocumentsOnly)
+        {
+            Assert.Equal(all, shared["all documents"]);
+            Assert.Empty(shared["everything"]);
+            Assert.Empty(shared["no project"]);
+        }
+        else
+        {
+            Assert.All(readers, r => Assert.True(
+                r.Value.Sees.SequenceEqual(shared[r.Key]), $"{r.Key}: expected [{string.Join(", ", r.Value.Sees)}], got [{string.Join(", ", shared[r.Key])}]"));
+        }
+    }
+
+    /// <summary>
+    /// A change in a document may take five minutes to reach the number, unless somebody looks at the list. After a permit was saved the old number serves one
+    /// more minute (the clock of that is in <c>PermitTaskPlacesCacheTests</c>): who saved it asks for the list.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F354")]
+    public async Task The_number_is_new_after_a_look_at_the_list_and_a_little_later_after_a_permit_was_saved(bool manyAsk)
     {
         var kit = await Kit.CreateAsync(sql).ConfigureAwait(true);
         await kit.UsedAsync("P-1", 3).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var editor = await Kit.SignInAsync(app, kit.Editor).ConfigureAwait(true);
+        if (manyAsk)
+        {
+            await Kit.ManyAskAsync(app).ConfigureAwait(true);
+        }
+
         Assert.Equal(["P-1"], await NumbersAsync(editor, "?counter=true").ConfigureAwait(true));
 
         await kit.UsedAsync("P-2", 4).ConfigureAwait(true);
@@ -148,8 +244,9 @@ public sealed partial class MyPermitTasksApiTests
         Assert.Equal(["P-1", "P-2"], await NumbersAsync(editor, "?counter=true").ConfigureAwait(true));
 
         await kit.UsedAsync("P-3", 5).ConfigureAwait(true);
-        Assert.Equal(["P-1", "P-2"], await NumbersAsync(editor, "?counter=true").ConfigureAwait(true));
         await kit.SavedAsync().ConfigureAwait(true);
+        Assert.Equal(["P-1", "P-2"], await NumbersAsync(editor, "?counter=true").ConfigureAwait(true));
+        Assert.Equal(["P-1", "P-2", "P-3"], await NumbersAsync(editor, string.Empty).ConfigureAwait(true));
         Assert.Equal(["P-1", "P-2", "P-3"], await NumbersAsync(editor, "?counter=true").ConfigureAwait(true));
     }
 
@@ -174,6 +271,28 @@ public sealed partial class MyPermitTasksApiTests
                  VALUES ({period}, @row, {column}, {Document.TableDefId}, {permit});
                  """).ConfigureAwait(false);
         }
+
+        /// <summary>The reader gets the sheet of the document to read, in every month, from somebody who manages the project.</summary>
+        public async Task<string> ParticipantAsync(string reader)
+        {
+            var manager = await UserAsync(["Document.View", "Document.ViewAll"], project: false).ConfigureAwait(false);
+            await using var db = _sql.CreateContext();
+            var ids = await db.Users.Where(u => u.UserName == manager || u.UserName == reader).ToDictionaryAsync(u => u.UserName, u => u.Id).ConfigureAwait(false);
+            var managerId = ids[manager];
+            var role = await db.RoleAssignments.Where(a => a.UserId == managerId).Select(a => a.RoleId).SingleAsync().ConfigureAwait(false);
+            db.ResourceGrants.Add(new ResourceGrant(role, ResourceKind.Project, Document.ProjectId, GrantLevel.Manage));
+            var sheet = await db.SheetDefs.SingleAsync(s => s.Id == Document.SheetDefId).ConfigureAwait(false);
+            var assignment = new EditAssignment(
+                Document.DocumentId, EditAssignmentSlice.Create(sheet.Code.Value, null, null, null), isExclusive: false, managerId, Guid.NewGuid(), managerId,
+                DateTime.UtcNow, level: GrantLevel.Read);
+            assignment.AddRecipient(ids[reader], managerId, DateTime.UtcNow);
+            db.EditAssignments.Add(assignment);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            return reader;
+        }
+
+        public Task ShowOwnDocumentsOnlyAsync()
+            => RunAsync($"UPDATE doc.Project SET DocumentAccessMode = {(byte)DocumentAccessMode.OwnerScoped} WHERE Id = {Document.ProjectId}");
 
         /// <summary>What every handler that saves a permit does to its registry.</summary>
         public async Task SavedAsync()

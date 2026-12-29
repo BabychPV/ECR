@@ -2,6 +2,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Documents;
@@ -9,10 +10,12 @@ using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -493,12 +496,34 @@ public sealed partial class MyPermitTasksApiTests(SqlServerFixture sql)
         {
             using var app = new EcrApiFactory(_sql);
             using var client = await SignInAsync(app, user).ConfigureAwait(false);
+            var shared = query.Contains("counter", StringComparison.Ordinal) ? null : await FromSharedAsync(app, client, query).ConfigureAwait(false);
             using var response = await client.GetAsync(new Uri(Route + query, UriKind.Relative)).ConfigureAwait(false);
             var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {text}\n{app.ErrorsText}");
+            Assert.Equal(text, shared ?? text);
             var body = JsonDocument.Parse(text).RootElement.Clone();
             return ([.. body.GetProperty("items").EnumerateArray()
                 .Select(i => (i.GetProperty("number").GetString()!, i.GetProperty("endsInDays").GetInt32()))], body);
+        }
+
+        /// <summary>F354: the number from the places that everybody shares. ⛔ Every test of the list also proves that this answer is the same.</summary>
+        private static async Task<string> FromSharedAsync(EcrApiFactory app, HttpClient client, string query)
+        {
+            await ManyAskAsync(app).ConfigureAwait(false);
+            using var response = await client.GetAsync(new Uri($"{Route}?counter=true{query.Replace('?', '&')}", UriKind.Relative)).ConfigureAwait(false);
+            Assert.True(response.StatusCode == HttpStatusCode.OK, app.ErrorsText);
+            return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        }
+
+        /// <summary>People with other projects have asked just now: from here on one search is for everybody.</summary>
+        public static async Task ManyAskAsync(EcrApiFactory app)
+        {
+            var kept = app.Services.GetRequiredService<IPermitTaskPlacesCache>();
+            for (var i = 0; i < PermitTaskPlacesCache.SetsForShared; i++)
+            {
+                await kept.GetOwnAsync(
+                    $"others {i}", string.Empty, _ => Task.FromResult(new PermitTaskLook(new PermitTaskIndex([], []), [], [])), CancellationToken.None).ConfigureAwait(false);
+            }
         }
 
         public async Task<HttpStatusCode> StatusAsync(string user)

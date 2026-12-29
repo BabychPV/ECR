@@ -224,6 +224,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs"] =
             "B56: живий рядок історії дозволів — екземпляр тієї ж копії (SheetCopyId сегмента/частини, null = оригінал)",
 
+        ["src/Ecr.Infrastructure/Persistence/PermitTaskStore.All.cs"] =
+            "F354: as PermitTaskStore.cs, for everybody at once: a later month and the history are compared within one copy",
         ["src/Ecr.Infrastructure/Persistence/PermitTaskStore.cs"] =
             "F295: a row of a copy uses its permit by itself: a later month and the history are compared within one copy; only an original keeps the permit of the year in the first month",
 
