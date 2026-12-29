@@ -136,7 +136,7 @@ public sealed class PartsOfEachMonthTests
         var closed = Closing(ResourceKind.Sheet, _newer.Sheet.Id);
         Assert.True(closed.DependsOnPeriod);
         bool Sees(int month) => closed.MonthSpans().Single(s => month >= s.From && month <= s.To).Scope.CanReadColumn(_older.Column.Id);
-        Assert.Equal([true, true, false, false], new[] { 202512, 202605, 202606, 202701 }.Select(Sees));
+        Assert.Equal([true, true, false, false], new List<int> { 202512, 202605, 202606, 202701 }.Select(Sees));
     }
 
     /// <summary>A role over months of both versions closes a column of the later one: the former months keep it, the later ones do not have it by either id.</summary>
@@ -148,7 +148,7 @@ public sealed class PartsOfEachMonthTests
             NarrowedReader.ClosedIn(basis, 202603, $"{ResourceKind.Column}:{_newer.Column.Id}", to: 202608), AccessBuilder.ProjectId, _all);
 
         bool Sees(int month) => scope.MonthSpans().Single(s => month >= s.From && month <= s.To).Scope.CanReadColumn(_older.Column.Id);
-        Assert.Equal([true, true, false, false, true], new[] { 202602, 202604, 202606, 202608, 202609 }.Select(Sees));
+        Assert.Equal([true, true, false, false, true], new List<int> { 202602, 202604, 202606, 202608, 202609 }.Select(Sees));
     }
 
     /// <summary>A sheet is seen as a whole when nothing is closed in what it is in the version of the month: a column that is new there counts.</summary>

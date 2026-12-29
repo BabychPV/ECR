@@ -388,7 +388,7 @@ public sealed class SheetActivityVersionLineageTests(SqlServerFixture sql) : IDi
         return [.. (await handler.HandleAsync(filter, new CursorRequest(), CancellationToken.None)).Items.Select(i => i.NewValue)];
     }
 
-    private static (IAccessDecisionService Access, ICurrentUser User) Access(EcrDbContext db, MetadataCache metadata, AccessBuilder reader)
+    private (IAccessDecisionService Access, ICurrentUser User) Access(EcrDbContext db, MetadataCache metadata, AccessBuilder reader)
     {
         var real = new AccessDecisionService(
             db, metadata, new AccessProfileCache(_memory), new TestClock(DateTime.UtcNow), Substitute.For<ICurrentUser>(),
