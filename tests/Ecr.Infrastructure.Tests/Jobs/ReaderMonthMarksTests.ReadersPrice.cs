@@ -18,7 +18,7 @@ public sealed partial class ReaderMonthMarksTests
     /// </summary>
     /// <param name="documents">
     /// Documents of others; a hundred of them have 200 tables, as real ones do (F351). From that the server expects many tables of the asked document as well, and
-    /// then reading every document looked cheaper than looking one up. Their keys come before that of the asked one: a scan in order of the key ends there.
+    /// then reading every document, and every project, looked cheaper than looking one up. Their keys come before that of the asked one: a scan in order of the key ends there.
     /// </param>
     /// <param name="withSheets">Each has a sheet, as documents have. Without: many documents beside few sheets.</param>
     [Theory]
@@ -53,6 +53,12 @@ public sealed partial class ReaderMonthMarksTests
              """);
         await db.Database.ExecuteSqlAsync(
             $"""
+             SET IDENTITY_INSERT doc.Project ON;
+             INSERT INTO doc.Project (Id, Code, NameL10n, PeriodStart, PeriodEnd, TemplateVersionId, PeriodKind, PeriodPolicyId, TimeZoneId, Status)
+             SELECT -n.N, CONCAT(N'FP', p.Id, N'-', n.N), p.NameL10n, p.PeriodStart, p.PeriodEnd, p.TemplateVersionId, p.PeriodKind, p.PeriodPolicyId, p.TimeZoneId, p.Status
+               FROM doc.Project AS p JOIN doc.Document AS d ON d.ProjectId = p.Id AND d.Id = {s.Doc.DocumentId}
+              CROSS JOIN (SELECT TOP (500) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_columns) AS n;
+             SET IDENTITY_INSERT doc.Project OFF;
              SET IDENTITY_INSERT doc.Document ON;
              INSERT INTO doc.Document (Id, ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
              SELECT -n.N, d.ProjectId, CONCAT(N'FOREIGN', d.Id, N'-', n.N), d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, d.TemplateId
@@ -77,7 +83,7 @@ public sealed partial class ReaderMonthMarksTests
                   WHERE d.Id < 0;
              """);
         await db.Database.ExecuteSqlRawAsync(
-            "UPDATE STATISTICS cfg.SheetDef; UPDATE STATISTICS doc.DocumentSheet; UPDATE STATISTICS doc.Document; UPDATE STATISTICS doc.TableInstance;");
+            "UPDATE STATISTICS cfg.SheetDef; UPDATE STATISTICS doc.DocumentSheet; UPDATE STATISTICS doc.Document; UPDATE STATISTICS doc.TableInstance; UPDATE STATISTICS doc.Project;");
 
         recorder.IsOn = true;
         var readers = await MethodologyReaders.LoadAsync(db, s.Doc.DocumentId, Jan / 100, CancellationToken.None);
