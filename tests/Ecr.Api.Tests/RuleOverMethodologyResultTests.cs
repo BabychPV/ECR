@@ -80,7 +80,7 @@ public sealed class RuleOverMethodologyResultTests(SqlServerFixture sql)
         Assert.True(submitted.Status == HttpStatusCode.UnprocessableEntity, $"{(int)submitted.Status} {submitted.Body}");
         foreach (var body in new[] { check.Body, submitted.Body })
         {
-            Assert.Contains(key, body, StringComparison.Ordinal);
+            Assert.True(body.Contains(key, StringComparison.Ordinal), $"Another reason: {body}");
             Assert.DoesNotContain("RULE_F335", body, StringComparison.Ordinal);
         }
     }
@@ -178,6 +178,9 @@ public sealed partial class MethodologyScriptEndToEndTests
         await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 5m).ConfigureAwait(true);
         await NothingQueuedAsync(app, u, s).ConfigureAwait(true);
         using var restarted = AppWithoutAutomaticRecalculation();
+
+        // A recalculation that waits is the first reason of a refusal, and only then the old or missing number.
+        await DocumentRecalculationWait.UntilSettledAsync(restarted, s.Document.DocumentId, s.PeriodKey).ConfigureAwait(true);
         using var author = await SignInAsync(restarted, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
         return await WorkflowAsync(
             author, s, "submit", new { sheetDefId = b.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
@@ -192,6 +195,9 @@ public sealed partial class MethodologyScriptEndToEndTests
         await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 30m).ConfigureAwait(true);
         await NothingQueuedAsync(app, u, s).ConfigureAwait(true);
         using var restarted = AppWithoutAutomaticRecalculation();
+
+        // A recalculation that waits is the first reason of a refusal, and only then the old or missing number.
+        await DocumentRecalculationWait.UntilSettledAsync(restarted, s.Document.DocumentId, s.PeriodKey).ConfigureAwait(true);
         using var author = await SignInAsync(restarted, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
         return (
             await WorkflowAsync(author, s, "validate", new { periodKey = s.PeriodKey }).ConfigureAwait(true),
