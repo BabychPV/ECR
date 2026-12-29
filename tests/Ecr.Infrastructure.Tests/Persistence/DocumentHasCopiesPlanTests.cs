@@ -1,3 +1,6 @@
+using System.Data;
+using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -34,23 +37,38 @@ public sealed class DocumentHasCopiesPlanTests(SqlServerFixture sql, ITestOutput
         Assert.True(await AskAsync(db, with, 2 * Sheets));
     }
 
+    /// <summary>The statement of the mark itself, as the product sends it. Whether the document has copies is seen by what it does then: it looks for their rows.</summary>
     private async Task<bool> AskAsync(DbContext db, long document, int most)
     {
+        var since = new DateTime(2026, 2, 2, 8, 0, 0, DateTimeKind.Utc);
         var recorder = new PlanRecorder();
-        var text = "IF " + ApprovedReadsMark.HasCopiesSql + " SELECT 1 AS Yes ELSE SELECT 0 AS Yes;";
-        SqlParameter Document() => new("@document", System.Data.SqlDbType.BigInt) { Value = document };
-        recorder.Commands.Add((text, [Document()]));
-        var connection = (SqlConnection)db.Database.GetDbConnection();
-        var steps = (await PlanStep.ReplayAsync(connection, transaction: null, recorder)).Where(s => s.Table == "DocumentSheet").ToList();
-        var shown = string.Join('\n', steps);
+        recorder.Commands.Add((ApprovedReadsMark.DiffersSql,
+        [
+            new("@document", document),
+            new("@targets", JsonSerializer.Serialize(new[]
+            {
+                new
+                {
+                    N = 0, PeriodKey = 202601, Since = since, CalculationsSince = since, Month = CalculationMark.MonthOf(202601),
+                    RunFrom = CalculationMark.StartOf(since, -1), RunTo = CalculationMark.StartOf(since, 1),
+                },
+            })),
+            new("@since", SqlDbType.DateTime2) { Value = since },
+            new("@calculationsSince", SqlDbType.DateTime2) { Value = since },
+            new("@rows", ApprovedReadsMark.WindowRows),
+            new("@later", true),
+            new("@typed", SqlDbType.Int) { Value = 0 },
+            new("@common", "[]"),
+            new("@columns", "[]"),
+            new("@rowMonths", "[]"),
+        ]));
+        var steps = await PlanStep.ReplayAsync((SqlConnection)db.Database.GetDbConnection(), transaction: null, recorder);
+        var sheets = steps.Where(s => s.Table == "DocumentSheet").ToList();
+        var shown = string.Join('\n', sheets);
         output.WriteLine(shown);
-        var rows = steps.Sum(s => s.Rows);
+        var rows = sheets.Sum(s => s.Rows);
         Assert.True(rows >= 1 && rows <= most, $"{rows} rows read, expected 1 to {most}.\n{shown}");
-
-        await using var command = connection.CreateCommand();
-        command.CommandText = text;
-        command.Parameters.Add(Document());
-        return (int)(await command.ExecuteScalarAsync())! == 1;
+        return steps.Exists(s => s.Statement.StartsWith("INSERT INTO @z", StringComparison.Ordinal));
     }
 
     /// <summary>4,000 documents of others with six sheets each; the first hundred have no copy, the next 666 have one of each sheet.</summary>
