@@ -377,14 +377,22 @@ public sealed class MonthColumnRoleLeakApiTests(SqlServerFixture sql)
     public async Task Правило_з_M11_листопада_спрацьовує_по_власнику_а_відповідь_ролі_лише_на_жовтень_без_значення()
     {
         var s = await ArrangeAsync(from: Oct, to: Oct).ConfigureAwait(true);
+        await PutAsync(s, Oct, "M10", 1000m).ConfigureAwait(true);
         await PutAsync(s, 202611, "M11", NovSecret).ConfigureAwait(true);
+
+        // F334: October answers for a rule that reads a number of October too; a rule over November alone is left to November.
         const string ruleCode = "Q17M11LIM";
+        const string novemberCode = "Q17ONLYNOV";
         await using (var db = s.Builder.CreateContext())
         {
-            db.ValidationRules.Add(new ValidationRule(
-                s.Doc.TableDefId, EcrCode.Create(ruleCode), ValidationSeverity.Error, scope: 1,
-                $"[{s.ColumnCodes["M11"]}] < 1000",
-                new LocalizedText(new Dictionary<string, string> { ["en"] = "November limit exceeded" })));
+            foreach (var (code, limit) in new[] { (ruleCode, $"[{s.ColumnCodes["M10"]}]"), (novemberCode, "1000") })
+            {
+                db.ValidationRules.Add(new ValidationRule(
+                    s.Doc.TableDefId, EcrCode.Create(code), ValidationSeverity.Error, scope: 1,
+                    $"[{s.ColumnCodes["M11"]}] <= {limit}",
+                    new LocalizedText(new Dictionary<string, string> { ["en"] = $"{code} exceeded" })));
+            }
+
             await db.SaveChangesAsync().ConfigureAwait(true);
         }
 
@@ -393,6 +401,8 @@ public sealed class MonthColumnRoleLeakApiTests(SqlServerFixture sql)
         using var _d = admin;
         var fullBody = await ValidateAsync(admin, s).ConfigureAwait(true);
         Assert.Contains(ruleCode, fullBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(novemberCode, fullBody, StringComparison.Ordinal);
+        Assert.Contains(novemberCode, await ValidateAsync(admin, s, 202611).ConfigureAwait(true), StringComparison.Ordinal);
 
         var (app, scoped) = await BootAsync(s, s.UserName, flag: true).ConfigureAwait(true);
         using var _a = app;
@@ -400,13 +410,21 @@ public sealed class MonthColumnRoleLeakApiTests(SqlServerFixture sql)
         var narrowBody = await ValidateAsync(scoped, s).ConfigureAwait(true);
         Assert.DoesNotContain(Digits(NovSecret), narrowBody, StringComparison.Ordinal);
         Assert.DoesNotContain(Digits(NovSecret), fullBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(novemberCode, narrowBody, StringComparison.Ordinal);
+
+        // November itself, asked by the role of October, whether refused or answered.
+        using var november = await scoped.PostAsJsonAsync(
+            new Uri($"/api/v1/documents/{s.Doc.DocumentId}/validate", UriKind.Relative), new { periodKey = 202611 }).ConfigureAwait(true);
+        var novemberBody = await november.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.DoesNotContain(novemberCode, novemberBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(Digits(NovSecret), novemberBody, StringComparison.Ordinal);
     }
 
-    private static async Task<string> ValidateAsync(HttpClient client, Scenario s)
+    private static async Task<string> ValidateAsync(HttpClient client, Scenario s, int periodKey = Oct)
     {
         using var response = await client.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Doc.DocumentId}/validate", UriKind.Relative),
-            new { periodKey = Oct }).ConfigureAwait(false);
+            new { periodKey }).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         Assert.True(response.IsSuccessStatusCode, $"validate: {response.StatusCode}\n{body}");
         return body;
