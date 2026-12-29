@@ -788,6 +788,14 @@ public sealed partial class MethodologyScriptEndToEndTests
     private EcrApiFactory AppWithoutAutomaticRecalculation()
         => new(sql) { Settings = new Dictionary<string, string> { [EditAutoRecalculation.EnabledKey] = "false" } };
 
+    /// <summary>The same for a test that counts commands: what the host remembers for a few seconds does not run out between two measured calls.</summary>
+    private EcrApiFactory CountedAppWithoutAutomaticRecalculation()
+        => new(sql, revisionWindow: PinnedCaches.Window)
+        {
+            CachesStay = true,
+            Settings = new Dictionary<string, string> { [EditAutoRecalculation.EnabledKey] = "false" },
+        };
+
     /// <summary>Two sheets; the methodology writes to the first and reads both: value times the sum of the second.</summary>
     private async Task<(Stand First, Stand Second, Users Users)> UnseenStandAsync(
         EcrApiFactory app, bool calculate, bool noNumbers = false)
