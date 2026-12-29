@@ -191,7 +191,7 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                            MIN(per.PeriodKey) OVER (PARTITION BY per.ProjectId, per.PeriodKey / 100) AS FirstOfYear,
                            MAX(CASE WHEN per.State <> @closed THEN per.PeriodEnd END) OVER (PARTITION BY per.ProjectId, per.PeriodKey / 100) AS YearOpenUntil,
                            CASE WHEN per.PeriodKey = MIN(per.PeriodKey) OVER (PARTITION BY per.ProjectId) THEN 1 ELSE 0 END AS IsFirst
-{projects}
+        {projects}
                       JOIN doc.Period AS per ON per.ProjectId = pr.Id) AS x
              WHERE x.OpenUntil IS NOT NULL;
 
@@ -247,7 +247,7 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
             -- found: every document was read for one cell (F352).
             DECLARE @cell TABLE (PermitId int NOT NULL, DocumentId bigint NOT NULL, ProjectId int NOT NULL, PeriodKey int NOT NULL, SheetCopyId bigint NULL,
                                  RowKey nvarchar(100) NOT NULL, ColumnDefId int NOT NULL, Mode tinyint NOT NULL);
-{cells}
+        {cells}
             IF @most < 2147483647
                 INSERT @place (PermitId, PeriodKey)
                 SELECT PermitId, 0 FROM @header GROUP BY PermitId HAVING COUNT(*) >= @most
@@ -299,7 +299,7 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                  WHERE o.Id <> o.SourceId;
             END;
 
-{checks}
+        {checks}
 
             -- The permit is the last one in the history of a row that is still there.
             INSERT @place (PermitId, DocumentId, PeriodKey, ColumnDefId)
@@ -332,7 +332,7 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
              WHERE {NeededMonth} AND {ShownSheet} AND other.Found IS NULL AND later.Found IS NULL;
         END;
 
-{answer}
+        {answer}
         """;
 
     /// <inheritdoc />
