@@ -157,6 +157,7 @@ text|periods.monthOf|NotADocumentMonth
 text|validation.access.monthOutsideValidity|OwnCheck
 text|validation.access.periodOutsideWindow|OwnCheck
 text|validation.access.periodTooFar|OwnCheck
+text|validation.check.otherSheet|NotADocumentMonth
 text|validation.permit.calculatedNotCovering|OwnCheck
 text|validation.permit.calculatedNotCoveringOne|OwnCheck
 text|validation.permit.headerCalculatedNotCovering|OwnCheck
