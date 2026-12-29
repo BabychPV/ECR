@@ -222,14 +222,14 @@ public abstract partial class MonthMirrorTestsBase
     /// <summary>The jobs of the move have ended, so a number and a mark they write are there, and the page opens again.</summary>
     private protected static async Task AfterTheMoveAsync(HttpClient client, YearlyPage page)
     {
-        await UntilAsync(() => NothingRunsAsync(page.S)).ConfigureAwait(false);
+        await QuietAsync(page.S).ConfigureAwait(false);
         await UntilAsync(async () =>
         {
             using var answer = await client.GetAsync(new Uri(
                 $"/api/v1/documents/{page.S.Doc.DocumentId}/tables/{page.TableInstanceId}?periodKey={Jan}", UriKind.Relative)).ConfigureAwait(false);
             return answer.StatusCode != HttpStatusCode.Conflict;
         }).ConfigureAwait(false);
-        await UntilAsync(() => NothingRunsAsync(page.S)).ConfigureAwait(false);
+        await QuietAsync(page.S).ConfigureAwait(false);
     }
 
     private protected static async Task<decimal?> ShownInJanuaryAsync(HttpClient client, YearlyPage page)

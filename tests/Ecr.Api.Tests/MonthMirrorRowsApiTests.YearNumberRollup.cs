@@ -139,7 +139,7 @@ public sealed partial class MonthMirrorYearNumberTests
         }
 
         await UntilAsync(async () => (await NumbersAsync().ConfigureAwait(false)).Contains($"{Jan}: 5")).ConfigureAwait(false);
-        await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(false);
+        await QuietAsync(s).ConfigureAwait(false);
         var numbers = await NumbersAsync().ConfigureAwait(false);
         Assert.True(
             numbers is [var only] && only == $"{Jan}: 5",

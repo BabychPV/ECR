@@ -105,7 +105,7 @@ public abstract partial class MonthMirrorTestsBase
                 client, $"/api/v1/documents/{page.S.Doc.DocumentId}/tables/{page.TableInstanceId}?periodKey={Jan}").ConfigureAwait(false))
             .RootElement.GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("rowKey").GetString() == rowKey);
 
-    /// <summary>The jobs and the errors of the document, for the message of a failure.</summary>
+    /// <summary>The jobs of the document and of its project and the errors of the document, for the message of a failure.</summary>
     private protected static async Task<string> StateAsync(Scenario s)
     {
         await using var db = s.Builder.CreateContext();
@@ -114,6 +114,7 @@ public abstract partial class MonthMirrorTestsBase
             SELECT CONCAT(JobId, ' ', State, ' ', TargetKey, ' ', Message, ' ', Error, ' ', LEFT(Payload, 600)) AS Value
               FROM itg.JobProgress
              WHERE DocumentId = {id} OR JobId LIKE CONCAT('%doc', {id}, '-%') OR TargetKey LIKE CONCAT('%doc', {id}, '-%')
+                OR JobId LIKE CONCAT('%~project', {s.Doc.ProjectId}, '-%') OR TargetKey LIKE CONCAT('%~project', {s.Doc.ProjectId}, '-%')
             """).ToListAsync().ConfigureAwait(false);
         var errors = await db.FormulaErrors.AsNoTracking().Where(e => e.DocumentId == id)
             .Select(e => $"{e.RowKey} {e.Kind} {e.ErrorCode}").ToListAsync().ConfigureAwait(false);

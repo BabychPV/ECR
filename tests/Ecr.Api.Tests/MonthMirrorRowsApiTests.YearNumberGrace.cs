@@ -26,7 +26,7 @@ public sealed partial class MonthMirrorYearNumberTests
                 var row = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(true);
                 var answer = await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, row, ("M1", "6"))).ConfigureAwait(true);
                 await ExpectNumberAsync(s, app, client, page, "YF", s.RowKey, 12m, answer).ConfigureAwait(true);
-                await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                await QuietAsync(s).ConfigureAwait(true);
 
                 Assert.Equal([true], (await LateMarksAsync(s, "M1").ConfigureAwait(true)).Distinct());
                 Assert.Equal([!juneOpen], (await YearNumberLateMarksAsync(s).ConfigureAwait(true)).Distinct());

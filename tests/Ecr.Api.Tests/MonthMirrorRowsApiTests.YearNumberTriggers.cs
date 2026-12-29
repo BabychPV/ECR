@@ -96,12 +96,12 @@ public sealed partial class MonthMirrorYearNumberTests(SqlServerFixture sql, ITe
                 if (keeps)
                 {
                     await UntilAsync(async () => (await MarksAsync().ConfigureAwait(false)).Count > 0).ConfigureAwait(true);
-                    await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                    await QuietAsync(s).ConfigureAwait(true);
                 }
 
                 await ExpectNumberAsync(
                     s, app, client, page, ofRow ? s.ColumnCodes["PLAIN"] : "YF", ofRow ? TotalRow : s.RowKey, keeps ? 8m : 10m, trigger).ConfigureAwait(true);
-                await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                await QuietAsync(s).ConfigureAwait(true);
                 Assert.Equal(
                     keeps ? [(ofRow ? TotalRow : s.RowKey, FormulaError.YearApprovedCode)] : new List<(string?, string?)>(),
                     await MarksAsync().ConfigureAwait(true));
@@ -148,7 +148,9 @@ public abstract partial class MonthMirrorTestsBase
 
     /// <summary>No job of the document waits or runs, and no job is still to be ordered for it or its project.</summary>
     /// <remarks>
-    /// The jobs are those of <see cref="DocumentJobs.OpenAsync"/>, in one statement with the orders: between two statements an order becomes a job.
+    /// The jobs are those of <see cref="DocumentJobs.OpenAsync"/> and of the project, in one statement with the orders: between two statements an
+    /// order becomes a job. The job of a project (after a move to another version) names no document and ends only when the jobs of its documents
+    /// are queued: without it there is a moment when it seems that nothing runs, and the number is still the old one.
     /// </remarks>
     private protected static async Task<bool> NothingRunsAsync(Scenario s)
     {
@@ -157,7 +159,8 @@ public abstract partial class MonthMirrorTestsBase
         await using var db = s.Builder.CreateContext();
         return (await db.Database.SqlQuery<int>($"""
             SELECT (SELECT COUNT(*) FROM itg.JobProgress
-                     WHERE (DocumentId = {id} OR JobId LIKE CONCAT('%doc', {id}, '-%') OR TargetKey LIKE CONCAT('%doc', {id}, '-%'))
+                     WHERE (DocumentId = {id} OR JobId LIKE CONCAT('%doc', {id}, '-%') OR TargetKey LIKE CONCAT('%doc', {id}, '-%')
+                            OR JobId LIKE CONCAT('%~project', {s.Doc.ProjectId}, '-%') OR TargetKey LIKE CONCAT('%~project', {s.Doc.ProjectId}, '-%'))
                        AND State IN ('Queued', 'Running'))
                  + (SELECT COUNT(*) FROM itg.RecalcOutbox
                      WHERE DispatchedAt IS NULL AND (PayloadJson LIKE CONCAT('%"DocumentId":', {id}, {end})
@@ -168,8 +171,7 @@ public abstract partial class MonthMirrorTestsBase
     /// <summary>Waits until <see cref="NothingRunsAsync"/>. ⛔ Fails if that never comes: "the number is still the old one" would prove nothing.</summary>
     private protected static async Task QuietAsync(Scenario s)
     {
-        await UntilAsync(() => NothingRunsAsync(s), tries: 300).ConfigureAwait(false);
-        Assert.True(await NothingRunsAsync(s).ConfigureAwait(false), await StateAsync(s).ConfigureAwait(false));
+        await UntilAsync(() => NothingRunsAsync(s), state: () => StateAsync(s)).ConfigureAwait(false);
     }
 
     /// <summary>October's input is 5 and the number of the year still that of 4. January holds 12, with a month formula as its result for 4.</summary>
