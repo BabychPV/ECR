@@ -525,6 +525,21 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
            where projects == null || projects.Contains(d.ProjectId)
            select new Use { Owner = v.ValueRegistryEntryId!.Value, Document = d.Id };
 
+    /// <summary>The cells with the permits, in documents of all projects.</summary>
+    /// <remarks>
+    /// Without <c>doc.Document</c>: the server may start from that small table and look for the cells of each document, as <c>RegistryStore</c> has seen (8.7 s
+    /// for one entry). From the cells of the permits every other table is one search by its key. The caller leaves out the documents not to be seen.
+    /// </remarks>
+    private IQueryable<Use> CellPlaces(List<long> permits)
+        => from c in db.CellValues.AsNoTracking()
+           where c.ValueRegistryEntryId != null && permits.Contains(c.ValueRegistryEntryId.Value)
+           join r in db.TableRows.AsNoTracking()
+               on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
+           where !r.IsDeleted
+           join ti in db.TableInstances.AsNoTracking()
+               on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { ti.PeriodKeyValue, ti.Id }
+           select new Use { Owner = c.ValueRegistryEntryId!.Value, Document = ti.DocumentId, Period = c.PeriodKeyValue, Column = c.ColumnDefId };
+
     private IQueryable<Use> CellUses(List<long> permits, List<int>? projects)
         => from c in db.CellValues.AsNoTracking()
            where c.ValueRegistryEntryId != null && permits.Contains(c.ValueRegistryEntryId.Value)
@@ -546,6 +561,19 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
            join d in db.Documents.AsNoTracking() on v.DocumentId equals d.Id
            where projects == null || projects.Contains(d.ProjectId)
            select new Use { TypeOwner = e.RegistryDefId, Document = d.Id };
+
+    /// <summary>As <see cref="CellPlaces"/>, by the types of the permits.</summary>
+    private IQueryable<Use> CellPlacesOfTypes(List<int> types)
+        => from c in db.CellValues.AsNoTracking()
+           where c.ValueRegistryEntryId != null
+           join e in db.RegistryEntries.AsNoTracking() on c.ValueRegistryEntryId equals e.Id
+           where !e.IsDeleted && types.Contains(e.RegistryDefId)
+           join r in db.TableRows.AsNoTracking()
+               on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
+           where !r.IsDeleted
+           join ti in db.TableInstances.AsNoTracking()
+               on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { ti.PeriodKeyValue, ti.Id }
+           select new Use { TypeOwner = e.RegistryDefId, Document = ti.DocumentId, Period = c.PeriodKeyValue, Column = c.ColumnDefId };
 
     /// <summary>As <see cref="CellUses"/>, by the types of the permits.</summary>
     private IQueryable<Use> CellUsesOfTypes(List<int> types, List<int>? projects)
@@ -575,7 +603,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         var projects = projectIds?.ToList();
         var headers = await HeaderUses(permits, projects)
             .Select(u => new { u.Owner, u.Document }).Distinct().ToListAsync(ct).ConfigureAwait(false);
-        var cells = await CellUses(permits, projects)
+        var cells = await CellPlaces(permits)
             .Select(u => new { u.Owner, u.Document, u.Period, u.Column }).Distinct().ToListAsync(ct).ConfigureAwait(false);
         return await WithHistoryAsync(
             [
@@ -598,7 +626,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         var projects = projectIds?.ToList();
         var headers = await HeaderUsesOfTypes(types, projects)
             .Select(u => new { u.TypeOwner, u.Document }).Distinct().ToListAsync(ct).ConfigureAwait(false);
-        var cells = await CellUsesOfTypes(types, projects)
+        var cells = await CellPlacesOfTypes(types)
             .Select(u => new { u.TypeOwner, u.Document, u.Period, u.Column }).Distinct().ToListAsync(ct).ConfigureAwait(false);
         var typeOf = await TypesOfPermitsAsync(types, ct).ConfigureAwait(false);
         return await WithHistoryAsync(
@@ -610,7 +638,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
     }
 
     /// <summary>The places of the values together with those of the history and the archive, and what is needed to ask who sees them.</summary>
-    /// <param name="values">Places of the values.</param>
+    /// <param name="values">Places of the values; those of the cells in all projects.</param>
     /// <param name="permits">Permits.</param>
     /// <param name="owner">What a permit counts for.</param>
     /// <param name="projects">Projects, or all.</param>
@@ -619,26 +647,19 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         List<PermitPlace> values, IReadOnlyCollection<long> permits, Func<long, long> owner, List<int>? projects, CancellationToken ct)
     {
         var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, permits, ct).ConfigureAwait(false);
-        var history = await HistoryPlacesAsync(permits, projects, tables, ct).ConfigureAwait(false);
-        return await WithColumnsAsync(
-            [.. values.Union(history.Select(u => new PermitPlace(owner(u.EntryId), u.DocumentId, u.PeriodKey, u.ColumnDefId)))],
-            history.Select(u => (u.DocumentId, u.PeriodKey, u.ColumnDefId)), tables, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>The places of the history and of the archive in the visible documents.</summary>
-    private async Task<List<ArchivedEntryUsage.EntryPlace>> HistoryPlacesAsync(
-        IReadOnlyCollection<long> permits, List<int>? projects, string tables, CancellationToken ct)
-    {
         var history = (await PermitHistoryUsage.PlacesAsync(db, permits, tables, ct).ConfigureAwait(false))
             .Union(await ArchivedEntryUsage.PlacesOfEntriesAsync(db, permits, tables, ct).ConfigureAwait(false))
             .ToList();
-        if (projects is not null && history.Count > 0)
+        var places = values.Union(history.Select(u => new PermitPlace(owner(u.EntryId), u.DocumentId, u.PeriodKey, u.ColumnDefId))).ToList();
+        if (projects is not null && places.Count > 0)
         {
-            var visible = await InProjectsAsync([.. history.Select(u => u.DocumentId).Distinct()], projects, ct).ConfigureAwait(false);
+            // Once, for the cells, the history and the archive together.
+            var visible = await InProjectsAsync([.. places.Select(p => p.DocumentId).Distinct()], projects, ct).ConfigureAwait(false);
+            places.RemoveAll(p => !visible.Contains(p.DocumentId));
             history.RemoveAll(u => !visible.Contains(u.DocumentId));
         }
 
-        return history;
+        return await WithColumnsAsync(places, history.Select(u => (u.DocumentId, u.PeriodKey, u.ColumnDefId)), tables, ct).ConfigureAwait(false);
     }
 
     /// <summary>The live parts of a month of one permit, by month and column, and its later permits of rows in every month, live or archived.</summary>
