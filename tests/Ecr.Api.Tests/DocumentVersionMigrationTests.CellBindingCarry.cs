@@ -201,7 +201,10 @@ public sealed partial class DocumentVersionMigrationTests
     /// Two projects of one version make the same rename, one after the other or at once: one binding, no error, and nobody is told of a loss.
     /// </summary>
     /// <param name="atOnce">Both at once.</param>
-    /// <remarks>Mutation: do not hold the tables - at once the second insert breaks the unique index, or finds the other project there and says the source is lost.</remarks>
+    /// <remarks>
+    /// Mutation: do not hold the tables - at once the second insert breaks the unique index, or finds the other project there and says the source is lost.
+    /// At once, the first insert waits for the second (<see cref="InsertMeeting"/>), so the outcome does not depend on who is faster.
+    /// </remarks>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -215,7 +218,11 @@ public sealed partial class DocumentVersionMigrationTests
         await BindAsync(db, s, s.Doc.TableDefId, s.Doc.ColumnDefIds[1], "R1").ConfigureAwait(true);
         var second = await SecondProjectAsync(db, s, s.Doc.TemplateVersionId).ConfigureAwait(true);
 
-        using var app = new EcrApiFactory(sql);
+        var meeting = new InsertMeeting();
+        using var app = new EcrApiFactory(sql)
+        {
+            ExtraServices = atOnce ? services => services.ConfigureDbContext<EcrDbContext>(o => o.AddInterceptors(meeting)) : null,
+        };
         using var one = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         using var two = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         var renames = ColumnOnlyRenames(s);
@@ -234,6 +241,8 @@ public sealed partial class DocumentVersionMigrationTests
             ];
         }
 
+        // Held: only one of the two gets as far as the insert.
+        Assert.Equal(atOnce ? 1 : 0, meeting.Arrived);
         Assert.All(reports, AssertNoLostSource);
         Assert.True(Assert.Single(await BindingsAsync(db, s.TargetColumns["C2"]).ConfigureAwait(true)).IsActive);
     }
@@ -275,6 +284,31 @@ public sealed partial class DocumentVersionMigrationTests
                 cells.Length,
                 await db.CellSourceBindings.CountAsync(b => b.TableDefId == s.TargetTableDefId && b.IsActive).ConfigureAwait(false));
             return (preview, watch.Commands.Count);
+        }
+    }
+
+    /// <summary>The first insert of bindings waits until a second one is there too, or for five seconds: held tables keep the second away.</summary>
+    private sealed class InsertMeeting : DbCommandInterceptor
+    {
+        private readonly TaskCompletionSource _second = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _arrived;
+
+        public int Arrived => Volatile.Read(ref _arrived);
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("INSERT INTO ext.CellSourceBinding", StringComparison.Ordinal))
+            {
+                if (Interlocked.Increment(ref _arrived) > 1)
+                {
+                    _second.TrySetResult();
+                }
+
+                await Task.WhenAny(_second.Task, Task.Delay(TimeSpan.FromSeconds(5), cancellationToken)).ConfigureAwait(false);
+            }
+
+            return result;
         }
     }
 
