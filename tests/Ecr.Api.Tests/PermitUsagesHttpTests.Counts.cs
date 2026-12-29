@@ -41,8 +41,8 @@ public sealed partial class PermitUsagesHttpTests
     }
 
     /// <summary>
-    /// The numbers above "Where used": every document of the list, and those with a record of the history, for all months and for one, whether the list
-    /// is whole or cut. The first permit stands in the cells of both months and in the history of a row since the month before; the second in a cell of
+    /// The numbers above "Where used": every document and every place of the list, and those of the history, for all months and for one, whether the list
+    /// is whole or cut. The first permit stands in the cells of both months, of two rows in the month before, and in the history of a row since then; the second in a cell of
     /// this month and in the history of the header since this month; the third in the header and in a cell of the month before.
     /// </summary>
     [Theory]
@@ -189,7 +189,10 @@ public sealed partial class PermitUsagesHttpTests
         return shown;
     }
 
-    /// <summary>The numbers above "Where used" for each month; they are those of the list, also when only one place of it is asked for.</summary>
+    /// <summary>
+    /// The numbers above "Where used" for each month; they are those of the list, also when only one place of it is asked for. A list is cut only when it
+    /// has more places for this reader than it shows.
+    /// </summary>
     private static async Task<(int Documents, int WithHistory)[]> AboveAsync(HttpClient client, EcrApiFactory app, Scenario s, long permit)
     {
         var numbers = new List<(int, int)>();
@@ -199,26 +202,36 @@ public sealed partial class PermitUsagesHttpTests
             var cut = await GetAsync(client, app, $"/api/v1/permits/{permit}/usages?limit=1{month}").ConfigureAwait(false);
             var items = whole.GetProperty("items").EnumerateArray().ToList();
             Assert.False(whole.GetProperty("truncated").GetBoolean());
+            var history = items.FindAll(i => i.GetProperty("kind").GetString() == "history");
             var shown = (
-                items.Select(i => i.GetProperty("documentId").GetInt64()).Distinct().Count(),
-                items.Where(i => i.GetProperty("kind").GetString() == "history").Select(i => i.GetProperty("documentId").GetInt64()).Distinct().Count());
+                Documents: items.Select(i => i.GetProperty("documentId").GetInt64()).Distinct().Count(),
+                WithHistory: history.Select(i => i.GetProperty("documentId").GetInt64()).Distinct().Count(),
+                Links: items.Count - history.Count,
+                HistoryLinks: history.Count);
             Assert.Equal((month, shown), (month, Above(whole)));
             Assert.Equal((month, shown), (month, Above(cut)));
-            numbers.Add(shown);
+            Assert.Equal(items.Count > cut.GetProperty("items").GetArrayLength(), cut.GetProperty("truncated").GetBoolean());
+            numbers.Add((shown.Documents, shown.WithHistory));
         }
 
         return [.. numbers];
     }
 
-    private static (int Documents, int WithHistory) Above(JsonElement usages)
-        => (usages.GetProperty("documentCount").GetInt32(), usages.GetProperty("historyDocumentCount").GetInt32());
+    private static (int Documents, int WithHistory, int Links, int HistoryLinks) Above(JsonElement usages)
+        => (usages.GetProperty("documentCount").GetInt32(), usages.GetProperty("historyDocumentCount").GetInt32(),
+            usages.GetProperty("linkCount").GetInt32(), usages.GetProperty("historyLinkCount").GetInt32());
 
-    /// <summary>The first permit in the history of a row since the month before, the second in that of the header since this month, the third in the header.</summary>
+    /// <summary>The first permit in one more cell of the month before and in the history of a row since then, the second in that of the header since this month, the third in the header.</summary>
     private async Task UseInHistoryAsync(Scenario s)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var since = new DateOnly(s.PreviousPeriod / 100, s.PreviousPeriod % 100, 5);
         var thisMonth = new DateOnly(s.Period / 100, s.Period % 100, 1);
+        var row = await db.TableRows.AsNoTracking()
+            .Where(r => r.PeriodKeyValue == s.PreviousPeriod
+                        && db.TableInstances.Any(i => i.PeriodKeyValue == r.PeriodKeyValue && i.Id == r.TableInstanceId && i.DocumentId == s.Document.DocumentId))
+            .OrderBy(r => r.Ordinal).Skip(2).Select(r => r.Id).FirstAsync().ConfigureAwait(false);
+        db.CellValues.Add(PermitCell(s, s.PreviousPeriod, row, s.Active));
         db.PermitSegments.AddRange(
             PermitSegment.ForRow(
                 s.Document.DocumentId, s.Document.TableDefId, null, s.FirstRowKey, s.PermitColumnId, since, s.Active, s.WriterId, DateTime.UtcNow),
