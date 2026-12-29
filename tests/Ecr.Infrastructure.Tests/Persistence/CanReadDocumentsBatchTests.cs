@@ -195,6 +195,51 @@ public sealed class CanReadDocumentsBatchTests(SqlServerFixture sql) : IDisposab
         }
     }
 
+    /// <summary>
+    /// A request asks for the limits of its document for every table it writes: they are worked out once, and anew as soon as anything they are made from
+    /// is another one - the person, the document, its owner, the assignment - within the same request too.
+    /// </summary>
+    [Fact]
+    public async Task The_limits_of_a_document_are_worked_out_once_until_something_changes()
+    {
+        var (reader, documents) = await ArrangeAsync([Way.Assignment, Way.ProjectGrant]);
+        try
+        {
+            await using var db = sql.CreateContext();
+            var service = Service(db);
+            var (assigned, other) = (documents[0].DocumentId, documents[1].DocumentId);
+            var profile = await service.BuildProfileAsync(reader, CancellationToken.None);
+            var nobody = await service.BuildProfileAsync(await UserAsync(db), CancellationToken.None);
+            Task<DocumentReadScope> AskAsync(AccessProfile who, long document) => service.ReadScopeAsync(who, document, CancellationToken.None);
+
+            var first = await AskAsync(profile, assigned);
+            for (var table = 0; table < 90; table++)
+            {
+                Assert.Same(first, await AskAsync(profile, assigned));
+            }
+
+            Assert.True(first.HasParticipation);
+            Assert.False((await AskAsync(nobody, assigned)).HasParticipation);
+            Assert.NotEqual(first.ProjectId, (await AskAsync(profile, other)).ProjectId);
+
+            var before = await AskAsync(profile, assigned);
+            await db.Documents.Where(d => d.Id == assigned).ExecuteUpdateAsync(d => d.SetProperty(x => x.CreatedByUserId, reader));
+            var owned = await AskAsync(profile, assigned);
+            Assert.NotSame(before, owned);
+
+            await db.EditAssignments.Where(a => a.DocumentId == assigned).ExecuteUpdateAsync(a => a.SetProperty(x => x.ExpiresAt, DateTime.UtcNow.AddHours(-1)));
+            Assert.False((await AskAsync(profile, assigned)).HasParticipation);
+
+            // Another request keeps nothing of this one.
+            await using var later = sql.CreateContext();
+            Assert.NotSame(owned, await Service(later).ReadScopeAsync(profile, assigned, CancellationToken.None));
+        }
+        finally
+        {
+            await CleanAsync(documents);
+        }
+    }
+
     [Fact]
     public async Task A_person_without_roles_reads_none_and_an_empty_list_asks_nothing()
     {

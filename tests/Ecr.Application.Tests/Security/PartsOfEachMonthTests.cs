@@ -196,7 +196,48 @@ public sealed class PartsOfEachMonthTests
     [InlineData(true)]
     public void Who_has_nothing_closed_costs_the_same_for_a_large_template(bool elsewhere)
     {
+        var all = Large();
+        const int ofAnotherTemplate = 7;
+        var reader = new AccessBuilder().Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read);
+        if (elsewhere)
+        {
+            reader.Grant(ResourceKind.Table, ofAnotherTemplate, GrantLevel.Read).Deny(ResourceKind.Column, ofAnotherTemplate);
+        }
+
+        var (scope, counted) = CountedLimits(reader.Build(), all);
+
+        Assert.False(scope.DependsOnPeriod);
+        Assert.InRange(counted.Asked, 0, 20);
+    }
+
+    /// <summary>
+    /// Every month of the year asks whether something is closed. The parts of the three versions are gone over once for that, not once a month.
+    /// </summary>
+    [Fact]
+    public void The_months_of_a_year_go_over_the_parts_once()
+    {
+        var all = Large();
+        var only = all.Sheets.Single(s => s.Code == "ONLY_FIRST").Tables[0].Columns[0].Id;
+        var last = all.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Columns).Last().Id;
+        var reader = new AccessBuilder().Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Deny(ResourceKind.Column, last);
+        var (scope, counted) = CountedLimits(reader.Build(), all);
+
+        Assert.True(scope.DependsOnPeriod);
+        var once = counted.Asked;
+        Assert.InRange(once, 3_000, 20_000);
+
+        // The nine months of the later two versions do not have the column, and each of them asks.
+        var months = Enumerable.Range(1, 12).Where(m => scope.InPeriod(PeriodKey.Create(2026, m)).CanReadColumn(only)).ToList();
+
+        Assert.Equal([1, 2, 3], months);
+        Assert.InRange(counted.Asked - once, 0, 200);
+    }
+
+    /// <summary>Three versions of 40 sheets and 1,000 columns each, and a sheet that the first one has alone.</summary>
+    private static TemplateVersionSnapshot Large()
+    {
         var versions = Enumerable.Range(1, 3).Select(v => new TemplateBuilder { TemplateVersionId = v, NextId = v * 100_000 }).ToList();
+        Parts(versions[0], "ONLY_FIRST", "O", "OV");
         foreach (var version in versions)
         {
             for (var t = 0; t < 40; t++)
@@ -210,19 +251,15 @@ public sealed class PartsOfEachMonthTests
         }
 
         var built = versions.ConvertAll(b => b.Build());
-        var all = built[2] with
+        return built[2] with
         {
             Sheets = [.. built.SelectMany(b => b.Sheets)],
             VersionsByMonth = [new TimelineEntry(202601, 1), new TimelineEntry(202604, 2), new TimelineEntry(202607, 3)],
         };
-        const int ofAnotherTemplate = 7;
-        var reader = new AccessBuilder().Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read);
-        if (elsewhere)
-        {
-            reader.Grant(ResourceKind.Table, ofAnotherTemplate, GrantLevel.Read).Deny(ResourceKind.Column, ofAnotherTemplate);
-        }
+    }
 
-        var profile = reader.Build();
+    private static (DocumentReadScope Scope, Counted Denies) CountedLimits(AccessProfile profile, TemplateVersionSnapshot all)
+    {
         var counted = new Counted(profile.Denies);
         var scope = DocumentReadScope.For(
             new AccessProfile
@@ -231,9 +268,7 @@ public sealed class PartsOfEachMonthTests
                 Grants = profile.Grants, Denies = counted, RoleIds = profile.RoleIds, OwnerScopedProjectIds = profile.OwnerScopedProjectIds,
             },
             AccessBuilder.ProjectId, all);
-
-        Assert.False(scope.DependsOnPeriod);
-        Assert.InRange(counted.Asked, 0, 20);
+        return (scope, counted);
     }
 
     /// <summary>A reader without the project has everything closed, also when no part is named in the rights.</summary>

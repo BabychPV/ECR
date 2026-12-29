@@ -360,7 +360,11 @@ public sealed class DocumentReadScope
         // документами переліку з однаковими наданнями, і період на кожен документ не множить обходів структури.
         if (!_inPeriod.TryGetValue(period.Value, out var scope))
         {
-            _inPeriod[period.Value] = scope = new(_profile, _projectId, _snapshot, period, _grants, _ownerUserId);
+            _inPeriod[period.Value] = scope = new(_profile, _projectId, _snapshot, period, _grants, _ownerUserId)
+            {
+                // What the rights close by themselves is the same in every period unless a role or an assignment names periods.
+                _sameInEveryPeriod = IsLimitedToMonths || _closedMore ? null : _sameInEveryPeriod ?? this,
+            };
         }
 
         return scope;
@@ -698,11 +702,14 @@ public sealed class DocumentReadScope
     /// The rights answer first: where they name no part of this structure, all its parts are as the project is, so one sheet answers for them. Only a reader with
     /// a denial or a grant on a part, or with limits by month, is asked part by part, and once for these limits.
     /// </remarks>
-    private bool ClosesSomething => _closesSomething ??= !_profile.AdministersAll && (NamesNoPart
+    private bool ClosesSomething => _closesSomething ??= _sameInEveryPeriod?.ClosesSomething ?? (!_profile.AdministersAll && (NamesNoPart
         ? _sheetCodes.Count > 0 && !Readable(_sheetCodes.Keys.First(), tableDefId: 0, columnDefId: 0)
-        : _sheetCodes.Keys.Any(id => !SheetItself(id)) || _sheetOfTable.Keys.Any(id => !TableItself(id)) || _tableOfColumn.Keys.Any(id => !ColumnItself(id)));
+        : _sheetCodes.Keys.Any(id => !SheetItself(id)) || _sheetOfTable.Keys.Any(id => !TableItself(id)) || _tableOfColumn.Keys.Any(id => !ColumnItself(id))));
 
     private bool? _closesSomething;
+
+    /// <summary>The limits this period was taken from, when they answer <see cref="ClosesSomething"/> for it too: the structure is gone over once, not once a period.</summary>
+    private DocumentReadScope? _sameInEveryPeriod;
 
     /// <summary>No denial and no grant of the reader is about a sheet, a table or a column of this structure, and nothing depends on the month.</summary>
     private bool NamesNoPart
