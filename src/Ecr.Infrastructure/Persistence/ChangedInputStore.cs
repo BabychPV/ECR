@@ -196,9 +196,9 @@ public sealed class ChangedInputStore(EcrDbContext db) : IChangedInputStore
             .Select(id => (Id: id, Names: NamesOf(id)))
             .Where(c => c.Names is not null)
             .ToDictionary(c => c.Id, c => c.Names!);
-        var added = await AddedRows.ReadAsync(db, readers, names.Values, documentId, periodKey / 100, rows: null, ct).ConfigureAwait(false);
+        var rowsSince = await AddedOrDeletedRows.ReadAsync(db, readers, names.Values, documentId, periodKey / 100, rows: null, ct).ConfigureAwait(false);
         var read = names
-            .Where(c => readers.Of(c.Value).Overlaps(methodologyIds) || readers.OfTablesIn(c.Value, periodKey % 100, added).Overlaps(methodologyIds))
+            .Where(c => readers.Of(c.Value).Overlaps(methodologyIds) || readers.OfTablesIn(c.Value, periodKey % 100, rowsSince).Overlaps(methodologyIds))
             .Select(c => c.Key)
             .ToHashSet();
         var found = edits

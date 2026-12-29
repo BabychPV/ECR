@@ -96,13 +96,17 @@ internal sealed class ChangedNames
     /// <summary>A month column changed that a script may read by the name of its table.</summary>
     public bool HasMonthsOfTables => _monthsOfTables.Count > 0;
 
+    /// <summary>A month column of the table changed.</summary>
+    /// <param name="tableCode">Code of the table.</param>
+    public bool HasMonthsOf(string tableCode) => _monthsOfTables.ContainsKey(tableCode);
+
     /// <summary>Whether a script that is calculated in a month may take one of the changed month columns from the table.</summary>
     /// <param name="tableCode">Code of the table.</param>
-    /// <param name="read">The columns it takes from the table; <c>null</c> - a new row changes its number whatever is typed into it.</param>
+    /// <param name="read">The columns it takes from the table; <c>null</c> - an added or deleted row changes its number whatever is in it.</param>
     /// <param name="named">The columns its text names; <c>null</c> - not known, so any.</param>
     /// <param name="monthsOf">For which months it takes a column, by its name; <c>null</c> - not known, so any.</param>
     /// <param name="month">Month of the calculation.</param>
-    /// <param name="newRow">The table has a row the month was not calculated with.</param>
+    /// <param name="newRow">The table got or lost a row after the month was calculated.</param>
     public bool IsReadFromIn(
         string tableCode, IReadOnlySet<string>? read, IReadOnlySet<string>? named, Func<string, MonthIndexes?> monthsOf, int month, bool newRow)
     {
@@ -532,8 +536,8 @@ internal sealed class MethodologyReaders
     /// <summary>The methodologies that, calculated in the month, take one of the changed month columns from a table they read by name.</summary>
     /// <param name="changed">Changed columns.</param>
     /// <param name="month">Number of the month.</param>
-    /// <param name="added">Rows added since the months were calculated.</param>
-    public HashSet<int> OfTablesIn(ChangedNames changed, int month, AddedRows added)
+    /// <param name="since">Rows added or deleted since the months were calculated.</param>
+    public HashSet<int> OfTablesIn(ChangedNames changed, int month, AddedOrDeletedRows since)
         => !changed.HasMonthsOfTables
             ? []
             :
@@ -542,7 +546,7 @@ internal sealed class MethodologyReaders
                     .Where(v => v.Engine == MethodologyEngine.Script
                                 && AnyOf(v, id => _tables[id].Any(table => changed.IsReadFromIn(
                                     table, MethodologyTableColumns.Of(_tableColumns, id, table), MethodologyTableColumns.NamedOf(_tableColumns, id, table),
-                                    name => MethodologyTableColumns.MonthsOf(_tableColumns, id, table, name), month, added.In(table, month)))))
+                                    name => MethodologyTableColumns.MonthsOf(_tableColumns, id, table, name), month, since.In(table, month)))))
                     .Select(v => v.MethodologyId),
             ];
 

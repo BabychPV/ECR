@@ -423,8 +423,8 @@ public sealed partial class ReaderMonthMarksTests
         Assert.Equal(expected, readers.OfTablesIn(changed, 2, answer).Count > 0);
         Assert.InRange(pages, 1, 1_000);
 
-        Task<AddedRows> AskAsync()
-            => AddedRows.ReadAsync(db, readers, [changed], s.Doc.DocumentId, Jan / 100, rows, CancellationToken.None);
+        Task<AddedOrDeletedRows> AskAsync()
+            => AddedOrDeletedRows.ReadAsync(db, readers, [changed], s.Doc.DocumentId, Jan / 100, rows, CancellationToken.None);
     }
 
     private static (string Marked, string Calculated) SameMonths(int[] months) => (string.Join(',', months), string.Join(',', months));

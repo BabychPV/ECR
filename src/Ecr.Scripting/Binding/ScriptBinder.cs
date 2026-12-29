@@ -33,6 +33,9 @@ internal sealed class ScriptBinder
     private readonly Dictionary<string, CompiledScript> imports = new(StringComparer.Ordinal);
     private readonly List<string> importList = [];
     private readonly HashSet<string> importSet = new(StringComparer.Ordinal);
+
+    /// <summary>Imported libraries that were not found.</summary>
+    private readonly HashSet<string> missingImports = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TableRef> tables = new(StringComparer.Ordinal);
     private readonly List<string> paramNames = [];
     private readonly HashSet<string> topLevelNames = new(StringComparer.Ordinal);
@@ -461,6 +464,7 @@ internal sealed class ScriptBinder
             {
                 Report(ScriptDiagnosticCodes.UnknownImport, import.Span,
                     $"Library '{import.Name}' was not found.", ("name", import.Name));
+                missingImports.Add(import.Name);
                 continue;
             }
 
@@ -1773,6 +1777,17 @@ internal sealed class ScriptBinder
         if (imports.TryGetValue(name, out var lib))
         {
             node = LowerImportMember(name, lib, accessors, span);
+            return true;
+        }
+
+        if (missingImports.Contains(name))
+        {
+            // Said once, where it is imported: the value is not a mistake of its own.
+            foreach (var key in accessors.SelectMany(a => a.Keys ?? []))
+            {
+                Lower(key);
+            }
+
             return true;
         }
 
