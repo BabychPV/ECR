@@ -263,6 +263,7 @@ public sealed class HistoryOfFormerVersionTests
 
         _asked.Clear();
         Assert.False(await MayMissAsync(ofDocument));
+        Assert.NotEmpty(_asked);
         Assert.All(_asked, f => Assert.Equal(told, f.VisibleColumnIds!.Contains(inDoubt)));
     }
 

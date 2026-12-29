@@ -13,6 +13,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
     /// No data is changed. <c>ONLINE</c> only where the edition has it (<c>EngineEdition</c> 3, 5, 8); an index that is already there stays. The way back removes
     /// the two indexes, gives that of the chats its former columns, and loses nothing: no question names them, so either version of the
     /// program works with them and without.
+    /// <c>SheetCode</c> stays out of the index of the chats: only a table whose code stands in two sheets is asked by it. Without <c>ONLINE</c> (Standard, Express)
+    /// the table of the chats is blocked for the seconds its index takes.
     /// ⚠ One of them is filtered: whoever writes to <c>cfg.ColumnRename</c> needs <c>QUOTED_IDENTIFIER ON</c> (<c>sqlcmd -I</c>), as the program has it.
     /// </remarks>
     public partial class CR01ColumnRenameProjectIndex : Migration

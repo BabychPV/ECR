@@ -50,6 +50,7 @@ public sealed class TableDiscussionMessageConfiguration : IEntityTypeConfigurati
         // Ключ пагінації й опитування: чат однієї таблиці за спаданням id; PeriodKey/AuthorUserId/DeletedAt/CreatedAt у листі —
         // фільтр періоду, «непрочитано» (чужі живі) і час останнього живого читаються без звернення до рядка.
         // EditedAt: the revision of some months of a chat counts the edits (TableDiscussionStore.Counted) at every poll.
+        // SheetCode is not here: only a table whose code stands in two sheets is asked by it, which is rare, and that question reads the rows.
         builder.HasIndex(x => new { x.DocumentId, x.TableDefCode, x.SheetCopyKey, x.Id })
                .IsDescending(false, false, false, true)
                .HasDatabaseName("IX_TableDiscussionMessage_Chat")
