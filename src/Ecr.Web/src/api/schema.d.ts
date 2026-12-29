@@ -17006,6 +17006,8 @@ export interface paths {
                 query?: {
                     /** @description Rows at most, 1..200 (50 by default). */
                     limit?: number;
+                    /** @description For the number on a button: the places may be up to five minutes old, the rights of the caller never. Without it the answer is exact. */
+                    counter?: boolean;
                 };
                 header?: never;
                 path?: never;
