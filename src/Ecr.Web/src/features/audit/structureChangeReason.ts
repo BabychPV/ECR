@@ -78,6 +78,8 @@ function render(key: string, params: Record<string, string>): string | null {
     // D-603: binding of a monthly column cell to PI
     case 'integrationAudit.cellBindingCreated':
       return t('integrationAudit.cellBindingCreated', params);
+    case 'integrationAudit.cellBindingCarried':
+      return t('integrationAudit.cellBindingCarried', params);
     case 'integrationAudit.cellBindingChanged':
       return t('integrationAudit.cellBindingChanged', params);
     case 'integrationAudit.cellBindingRemoved':

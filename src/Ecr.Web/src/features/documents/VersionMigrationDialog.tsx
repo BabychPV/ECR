@@ -118,6 +118,15 @@ export function itemKindText(kind: string): string {
     // F183: the number of values is the number of cells with a number of a person.
     case 'TypedNotRecognised':
       return t('documents.migrateKindTypedNotRecognised');
+    // F342: the path names the cell and its PI source; for a removed column the number of values is the number of its cells.
+    case 'PiSourceRemoved':
+      return t('documents.migrateKindPiSourceRemoved');
+    case 'PiSourceTaken':
+      return t('documents.migrateKindPiSourceTaken');
+    case 'PiSourceNotFitting':
+      return t('documents.migrateKindPiSourceNotFitting');
+    case 'PiSourceSharedVersion':
+      return t('documents.migrateKindPiSourceSharedVersion');
     // An empty cell shows the default value of its column or row, in an approved month too.
     case 'DefaultValue':
       return t('documents.migrateKindDefaultValue');
@@ -629,7 +638,9 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
   const name = (periodKey: number): string => periodName(periodKey, report);
   // The warning about typed numbers sends the person to this list, so their columns are in it also when others come first.
   const typed = report.items.slice(ShownItems).filter((item) => item.kind === TypedNotRecognised).slice(0, ShownItems);
-  const shown = [...report.items.slice(0, ShownItems), ...typed];
+  // F342: so does the one about lost PI sources.
+  const piLost = report.items.slice(ShownItems).filter((item) => item.kind.startsWith('PiSource')).slice(0, ShownItems);
+  const shown = [...report.items.slice(0, ShownItems), ...piLost, ...typed];
   const hidden = report.items.length - shown.length;
   const affected = (report.lockedSheetItems ?? []).filter((item) => item.affected).slice(0, ShownItems);
   const overridden = (report.lockedOverrideItems ?? []).slice(0, ShownItems);
@@ -676,6 +687,12 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
         // F183: after the move a load of a source may replace numbers a person typed - the list names the columns by their kind.
         <Alert color="statusWarning" data-migrate-warn-typed="">
           {t('documents.migrateWarnTypedNotRecognised')}
+        </Alert>
+      )}
+
+      {(report.warnings ?? []).some((w) => w.code === 'piSourcesLost') && (
+        <Alert color="statusWarning" data-migrate-warn-pi-sources="">
+          {t('documents.migrateWarnPiSourcesLost')}
         </Alert>
       )}
 
