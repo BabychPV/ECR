@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Ecr.Application.Audit;
 using Ecr.Application.Common;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Application.Workflow;
@@ -26,6 +28,7 @@ public sealed class WorkflowHistoryReasonTests
     private const int Own = 202606;
     private static readonly DateTime At = new(2026, 6, 10, 8, 0, 0, DateTimeKind.Utc);
 
+    private readonly SheetDef _report;
     private readonly SheetDef _renamed;
     private readonly SheetDef _former;
     private readonly SheetDef _removed;
@@ -35,7 +38,8 @@ public sealed class WorkflowHistoryReasonTests
     public WorkflowHistoryReasonTests()
     {
         var newer = new TemplateBuilder { TemplateVersionId = 2 };
-        newer.Table(newer.Sheet("REPORT"), "R");
+        _report = newer.Sheet("REPORT");
+        newer.Table(_report, "R");
         _renamed = newer.Sheet("NEW_NAME");
         var table = newer.Table(_renamed, "T");
         var older = new TemplateBuilder { TemplateVersionId = 1, NextId = 100 };
@@ -50,15 +54,20 @@ public sealed class WorkflowHistoryReasonTests
             .Returns(new Dictionary<int, IReadOnlyList<int>> { [table.Id] = [table.Id, formerTable.Id], [formerTable.Id] = [table.Id, formerTable.Id] });
     }
 
-    /// <summary>A change in a month of the former version is told by what the sheet was there, in the history of a month and in that of a year.</summary>
+    /// <summary>
+    /// A change in a month of the former version is told by what the sheet was there: in the history of a month and in that of a year, of the document and of a
+    /// sheet.
+    /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_change_of_another_month_is_told_by_the_sheet_of_that_month(bool year)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task A_change_of_another_month_is_told_by_the_sheet_of_that_month(bool year, bool ofSheet)
     {
-        var open = await EntriesAsync(Reader(), year);
-        var other = await EntriesAsync(Reader().Deny(ResourceKind.Sheet, _removed.Id), year);
-        var closed = await EntriesAsync(Reader().Deny(ResourceKind.Sheet, _former.Id), year);
+        var open = await EntriesAsync(Reader(), year, ofSheet: ofSheet);
+        var other = await EntriesAsync(Reader().Deny(ResourceKind.Sheet, _removed.Id), year, ofSheet: ofSheet);
+        var closed = await EntriesAsync(Reader().Deny(ResourceKind.Sheet, _former.Id), year, ofSheet: ofSheet);
 
         Assert.Equal<(int?, bool)>([(Before, true), (Same, true)], open);
         Assert.Equal(open, other);
@@ -84,7 +93,7 @@ public sealed class WorkflowHistoryReasonTests
 
     /// <summary>The entries of the reason: the month, and whether time and person are told; those without a month first.</summary>
     private async Task<IReadOnlyList<(int? Month, bool Told)>> EntriesAsync(
-        AccessBuilder reader, bool year, IReadOnlyList<(int SheetDefId, string Code, int Month)>? changes = null)
+        AccessBuilder reader, bool year, IReadOnlyList<(int SheetDefId, string Code, int Month)>? changes = null, bool ofSheet = false)
     {
         changes ??= [(_renamed.Id, "NEW_NAME", Before), (_renamed.Id, "NEW_NAME", Same)];
         var name = new LocalizedText(new Dictionary<string, string> { ["en"] = "Sheet" });
@@ -113,18 +122,24 @@ public sealed class WorkflowHistoryReasonTests
         router.YearPeriodKeysAsync(AccessBuilder.ProjectId, 2026, Arg.Any<CancellationToken>()).Returns((IReadOnlyList<int>)[Before, Same, Own]);
         var documents = Substitute.For<IDocumentStore>();
         documents.FindTemplateIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(3);
+        documents.FindAsync(DocumentId, Arg.Any<PeriodKeyFilter>(), Arg.Any<CancellationToken>())
+            .Returns(new DocumentSummary(DocumentId, AccessBuilder.ProjectId, "DOC", At, 1, new Dictionary<string, string>()));
         var timeline = Substitute.For<IProjectVersionTimeline>();
         timeline.VersionOfAsync(AccessBuilder.ProjectId, 3, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call => call.ArgAt<int>(2) == Before ? 1 : 2);
 
         var collection = new ServiceCollection();
         collection.AddEcrApplication();
         collection
-            .AddSingleton(workflow).AddSingleton(access).AddSingleton(user).AddSingleton(router).AddSingleton(documents).AddSingleton(timeline).AddSingleton(_paths);
+            .AddSingleton(workflow).AddSingleton(access).AddSingleton(user).AddSingleton(router).AddSingleton(documents).AddSingleton(timeline).AddSingleton(_paths)
+            .AddSingleton(new GetDocumentHandler(documents, access, user)).AddSingleton(new SheetActivityQuery(Substitute.For<IAuditReader>(), workflow));
         await using var services = collection.BuildServiceProvider();
-        var history = await ActivatorUtilities.CreateInstance<GetWorkflowHistoryHandler>(services)
-            .HandleAsync(DocumentId, Own, CancellationToken.None, year: year);
+        string?[] reasons = ofSheet
+            ? [.. (await ActivatorUtilities.CreateInstance<GetSheetActivityHandler>(services).HandleAsync(
+                DocumentId, _report.Id, Own, byUserId: null, includeSystem: false, limit: 0, cursor: null, CancellationToken.None, year)).Items.Select(i => i.Reason)]
+            : [.. (await ActivatorUtilities.CreateInstance<GetWorkflowHistoryHandler>(services)
+                .HandleAsync(DocumentId, Own, CancellationToken.None, year: year)).Select(e => e.Reason)];
 
-        var told = Assert.Single(history).Reason!;
+        var told = Assert.Single(reasons)!;
         Assert.StartsWith("outOfDate={", told, StringComparison.Ordinal);
         using var record = JsonDocument.Parse(told["outOfDate=".Length..]);
         return
