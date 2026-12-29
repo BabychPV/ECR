@@ -1,5 +1,6 @@
 // tests/Ecr.Api.Tests/MonthMirrorRowsApiTests.YearNumberBorder.cs
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -81,13 +82,25 @@ public sealed partial class MonthMirrorYearNumberTests
 
 public abstract partial class MonthMirrorTestsBase
 {
-    /// <summary>Waits for what another job brings; the check after it says what is missing.</summary>
-    private protected static async Task UntilAsync(Func<Task<bool>> there, int tries = 100)
+    /// <summary>Waits until it is so. ⛔ Fails if that never comes: a test that goes on would show the state in between as the result.</summary>
+    /// <param name="there">What is waited for.</param>
+    /// <param name="tries">How often it is asked, five times a second.</param>
+    /// <param name="state">What else the message of the failure says.</param>
+    /// <param name="what">The text of <paramref name="there"/>, by the compiler.</param>
+    private protected static async Task UntilAsync(
+        Func<Task<bool>> there, int tries = 300, Func<Task<string>>? state = null, [CallerArgumentExpression(nameof(there))] string? what = null)
     {
-        for (var i = 0; i < tries && !await there().ConfigureAwait(false); i++)
+        for (var i = 0; i < tries; i++)
         {
+            if (await there().ConfigureAwait(false))
+            {
+                return;
+            }
+
             await Task.Delay(200).ConfigureAwait(false);
         }
+
+        Assert.Fail($"Waited {tries} times in vain for: {what}\n{(state is null ? string.Empty : await state().ConfigureAwait(false))}");
     }
 
     private protected static async Task EditOctoberAsync(EcrApiFactory app, HttpClient client, YearlyPage page, string value, decimal ofYear)

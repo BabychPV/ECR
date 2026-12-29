@@ -250,7 +250,7 @@ public sealed partial class MonthMirrorLateRowsTests
     /// <summary>The jobs of the document have begun and none is left: only then a missing mark says anything.</summary>
     private static async Task<bool> WaitedForJobsAsync(Scenario s)
     {
-        await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(false);
+        await QuietAsync(s).ConfigureAwait(false);
         await using var db = s.Builder.CreateContext();
         var id = s.Doc.DocumentId;
         var done = (await db.Database.SqlQuery<int>($"""

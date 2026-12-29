@@ -106,7 +106,7 @@ public sealed partial class MonthMirrorMovedFormulaTests
 
             // A person calculates the whole project: this is where the value of every month comes from.
             await AskForCalculationAsync(s, app, client, "project").ConfigureAwait(false);
-            await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(false);
+            await QuietAsync(s).ConfigureAwait(false);
             var before = await OffsetNumbersAsync(s, ofYear).ConfigureAwait(false);
             Assert.True(
                 Enumerable.Range(2, 11).All(m => before[m] == 5m),
@@ -133,7 +133,7 @@ public sealed partial class MonthMirrorMovedFormulaTests
             var (outOfDate, page) = await OffsetPageAsync(client, s).ConfigureAwait(false);
             var state = await StateAsync(s).ConfigureAwait(false);
             await AskForCalculationAsync(s, app, client, "project").ConfigureAwait(false);
-            await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(false);
+            await QuietAsync(s).ConfigureAwait(false);
             var pressed = await OffsetNumbersAsync(s, ofYear).ConfigureAwait(false);
 
             var text = $"""

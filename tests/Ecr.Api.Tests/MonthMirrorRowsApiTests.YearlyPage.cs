@@ -214,8 +214,7 @@ public sealed partial class MonthMirrorRowsApiTests
                 await ExpectAsync(app, HttpStatusCode.OK, page.PatchNewRowAsync(client, "LATER", ("M10", "5"))).ConfigureAwait(true);
 
                 // The calculation of the edit is over: what comes later is brought by the return alone.
-                await UntilAsync(() => NothingRunsAsync(s), tries: 300).ConfigureAwait(true);
-                Assert.True(await NothingRunsAsync(s).ConfigureAwait(true), await StateAsync(s).ConfigureAwait(true));
+                await QuietAsync(s).ConfigureAwait(true);
                 Assert.DoesNotContain(
                     await CalculatedAsync(s, s.ColumnCodes["M11"]).ConfigureAwait(true), c => c.Row == "LATER" && c.Period == 202611);
 

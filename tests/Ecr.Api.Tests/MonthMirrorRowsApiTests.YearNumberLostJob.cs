@@ -45,7 +45,7 @@ public sealed partial class MonthMirrorYearNumberTests
                 }
 
                 await LoseAnEditOfOctoberAsync(app, s, to: 7m).ConfigureAwait(true);
-                await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                await QuietAsync(s).ConfigureAwait(true);
                 Assert.Equal(10m, await SharedAsync(client, page).ConfigureAwait(true));
 
                 var (status, text) = await TriedToSubmitOctoberAsync(client, s).ConfigureAwait(true);

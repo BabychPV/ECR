@@ -335,7 +335,7 @@ public abstract partial class MonthMirrorTestsBase
             await Task.Delay(200).ConfigureAwait(false);
         }
 
-        await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(false);
+        await QuietAsync(s).ConfigureAwait(false);
     }
 
     /// <summary>As <see cref="MarkedAsync"/>, for a document that may have another sheet.</summary>
@@ -383,7 +383,7 @@ public abstract partial class MonthMirrorTestsBase
                 break;
         }
 
-        // Neither of these two jobs carries the document, so NothingRunsAsync does not see it.
+        // Neither of these two jobs carries the document, and one that has failed would only look finished: it is waited for by its id.
         var state = "not found";
         for (var i = 0; i < 300 && (state is "not found" or "Queued" or "Running"); i++)
         {

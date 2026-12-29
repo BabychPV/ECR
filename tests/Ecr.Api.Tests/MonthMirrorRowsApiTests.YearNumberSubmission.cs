@@ -46,7 +46,7 @@ public sealed partial class MonthMirrorYearNumberTests
                     var row = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(true);
                     await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, row, ("M10", "5"))).ConfigureAwait(true);
                     await ending.Reached.WaitAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(true);
-                    await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                    await QuietAsync(s).ConfigureAwait(true);
                     ending.Arm(JobEnd.Succeeds);
                 }
 
