@@ -65,7 +65,7 @@ public static class SubmissionPeriodSelector
     /// <param name="calendar">Календар подання аркуша.</param>
     /// <param name="sheet">Аркуш шаблону документа.</param>
     /// <param name="year">Рік періоду, який відкрито на екрані.</param>
-    /// <param name="canReadTable">Чи бачить читач таблицю (S6); схованої таблиці у відповіді немає.</param>
+    /// <param name="canReadTable">Whether the reader sees a table in a month (table, period key); a month closed to them is not in the answer.</param>
     /// <remarks>
     /// ⚠ Відповідність «місяць k → період k» — факт моделі Land 7.0, не здогад: проєкт місячний
     /// (<c>Build-LandTemplate.ps1</c>: <c>periodKind = 'Monthly'</c>), колонки таблиць <c>MonthsInColumns</c>
@@ -75,7 +75,7 @@ public static class SubmissionPeriodSelector
     /// не березень), тож статусів там немає взагалі — порожній перелік, а не вигадана відповідність.
     /// </remarks>
     public static IReadOnlyList<MonthColumnStatusDto> MonthColumns(
-        SubmissionCalendar calendar, SheetDef sheet, int year, Func<int, bool> canReadTable)
+        SubmissionCalendar calendar, SheetDef sheet, int year, Func<int, int, bool> canReadTable)
     {
         ArgumentNullException.ThrowIfNull(calendar);
         ArgumentNullException.ThrowIfNull(sheet);
@@ -91,11 +91,6 @@ public static class SubmissionPeriodSelector
 
         foreach (var table in sheet.Tables.Where(t => !t.IsDeleted && t.LayoutKind == TableLayoutKind.MonthsInColumns))
         {
-            if (!canReadTable(table.Id))
-            {
-                continue;
-            }
-
             foreach (var column in table.Columns.Where(c => !c.IsDeleted && c.IsMonthColumn))
             {
                 if (column.MonthNumber is not { } month)
@@ -104,7 +99,7 @@ public static class SubmissionPeriodSelector
                 }
 
                 var key = (year * 100) + month;
-                if (!byKey.TryGetValue(key, out var period))
+                if (!byKey.TryGetValue(key, out var period) || !canReadTable(table.Id, key))
                 {
                     continue;
                 }
@@ -118,31 +113,34 @@ public static class SubmissionPeriodSelector
 
     /// <summary>
     /// The months of a sheet that has no month columns but has a table of source events, which holds its own rows in every month. An entry has
-    /// no column: it is the state of the sheet in that month and nothing else.
+    /// no column: it is the state of the sheet in that month and nothing else. It names the first of these tables the reader sees in that month.
     /// </summary>
     /// <param name="calendar">Calendar of the project with the states of the sheet.</param>
     /// <param name="sheet">Sheet.</param>
     /// <param name="year">Year on screen.</param>
     /// <param name="eventTables">Tables of source events.</param>
-    /// <param name="canReadTable">Whether the reader sees a table.</param>
+    /// <param name="canReadTable">Whether the reader sees a table in a month (table, period key); a month closed to them is not in the answer.</param>
     public static IReadOnlyList<MonthColumnStatusDto> EventTableMonths(
-        SubmissionCalendar calendar, SheetDef sheet, int year, IReadOnlySet<int> eventTables, Func<int, bool> canReadTable)
+        SubmissionCalendar calendar, SheetDef sheet, int year, IReadOnlySet<int> eventTables, Func<int, int, bool> canReadTable)
     {
         ArgumentNullException.ThrowIfNull(calendar);
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(eventTables);
         ArgumentNullException.ThrowIfNull(canReadTable);
 
-        var table = sheet.Tables.Where(t => !t.IsDeleted && eventTables.Contains(t.Id) && canReadTable(t.Id)).OrderBy(t => t.Ordinal).FirstOrDefault();
-        return table is null
-            ? []
-            :
-            [
-                .. calendar.Periods
-                    .Where(p => p.PeriodKey / 100 == year && p.PeriodKey % 100 is >= 1 and <= 12)
-                    .OrderBy(p => p.PeriodKey)
-                    .Select(p => new MonthColumnStatusDto(table.Id, string.Empty, (byte)(p.PeriodKey % 100), p.PeriodKey, p.SheetStatus)),
-            ];
+        var tables = sheet.Tables.Where(t => !t.IsDeleted && eventTables.Contains(t.Id)).OrderBy(t => t.Ordinal).ToList();
+        var result = new List<MonthColumnStatusDto>();
+        foreach (var period in calendar.Periods
+                     .Where(p => p.PeriodKey / 100 == year && p.PeriodKey % 100 is >= 1 and <= 12)
+                     .OrderBy(p => p.PeriodKey))
+        {
+            if (tables.Find(t => canReadTable(t.Id, period.PeriodKey)) is { } table)
+            {
+                result.Add(new MonthColumnStatusDto(table.Id, string.Empty, (byte)(period.PeriodKey % 100), period.PeriodKey, period.SheetStatus));
+            }
+        }
+
+        return result;
     }
 
     /// <summary>
