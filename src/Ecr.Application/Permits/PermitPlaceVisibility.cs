@@ -43,7 +43,7 @@ internal static class PermitDocumentCounts
         IPermitStore store, IAccessDecisionService access, AccessProfile profile, IReadOnlyCollection<long> permitIds,
         IReadOnlyCollection<int> projectIds, CancellationToken ct)
         => DocumentSheetVisibility.HasRestrictions(profile)
-            ? await SeenAsync(access, profile, await store.FindPlacesAsync(permitIds, projectIds, ct).ConfigureAwait(false), ct).ConfigureAwait(false)
+            ? await CountSeenAsync(access, profile, await store.FindPlacesAsync(permitIds, projectIds, ct).ConfigureAwait(false), ct).ConfigureAwait(false)
             : await store.CountUsedInDocumentsAsync(permitIds, projectIds, ct).ConfigureAwait(false);
 
     /// <summary>For types, by the header registry.</summary>
@@ -58,7 +58,7 @@ internal static class PermitDocumentCounts
         IPermitStore store, IAccessDecisionService access, AccessProfile profile, IReadOnlyCollection<int> headerRegistryDefIds,
         IReadOnlyCollection<int> projectIds, CancellationToken ct)
         => DocumentSheetVisibility.HasRestrictions(profile)
-            ? (await SeenAsync(access, profile, await store.FindTypePlacesAsync(headerRegistryDefIds, projectIds, ct).ConfigureAwait(false), ct)
+            ? (await CountSeenAsync(access, profile, await store.FindTypePlacesAsync(headerRegistryDefIds, projectIds, ct).ConfigureAwait(false), ct)
                 .ConfigureAwait(false)).ToDictionary(n => (int)n.Key, n => n.Value)
             : await store.CountTypeUsedInDocumentsAsync(headerRegistryDefIds, projectIds, ct).ConfigureAwait(false);
 
@@ -125,7 +125,7 @@ internal static class PermitDocumentCounts
         return [.. (await SeenDocumentsAsync(access, profile, found, ct).ConfigureAwait(false)).Select(p => p.DocumentId)];
     }
 
-    private static async Task<Dictionary<long, int>> SeenAsync(
+    private static async Task<Dictionary<long, int>> CountSeenAsync(
         IAccessDecisionService access, AccessProfile profile, PermitPlaces found, CancellationToken ct)
         => (await SeenDocumentsAsync(access, profile, found, ct).ConfigureAwait(false)).GroupBy(p => p.OwnerId).ToDictionary(g => g.Key, g => g.Count());
 
