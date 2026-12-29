@@ -188,9 +188,10 @@ public sealed class CreateRowHandler(
         IReadOnlyList<int> seedColumns = jobs is null
             ? []
             : [.. sheetNameColumns.Union(NewRowDefaultColumns(table))];
-        if (seedColumns.Count == 0 && jobs is not null && mirror is null && snapshot.YearLayout && ColumnForOtherMonths(table) is { } any)
+        if (jobs is not null && mirror is null && snapshot.YearLayout && !table.Columns.Any(c => c.IsMonthColumn && seedColumns.Contains(c.Id))
+            && ColumnForOtherMonths(table) is { } any)
         {
-            seedColumns = [any];
+            seedColumns = [.. seedColumns.Union([any])];
         }
 
         var recalculation = jobs is null ? null : new ChangeRecalculation(jobs, outbox);
@@ -250,9 +251,10 @@ public sealed class CreateRowHandler(
         => Recalculation.ColumnDefaultValues.SeedColumns(table);
 
     /// <summary>
-    /// A column to name the new row by when there is nothing in it. In a year layout the row is kept once, under the first month, and a script of another
-    /// month may count the rows (<c>Count(T)</c>): only the job of the formulas tells those months. A month column, if the table has one: by it the job finds
-    /// also the months that are not calculated again, to mark them. In other layouts every month has the row, and its journal says so.
+    /// A column to name the new row by when no month column of it has a value. In a year layout the row is kept once, under the first month, and a script of
+    /// another month may count the rows (<c>Count(T)</c>): only the job of the formulas tells those months, and a formula column is no input for it. A month
+    /// column, if the table has one: by it the job finds also the months that are not calculated again, to mark them. In other layouts every month has the row,
+    /// and its journal says so.
     /// </summary>
     private static int? ColumnForOtherMonths(TableDef table)
         => table.Columns

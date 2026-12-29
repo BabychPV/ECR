@@ -17,6 +17,11 @@ internal sealed class AddedOrDeletedRows
 
     private static readonly AddedOrDeletedRows Any = new((_, _) => true);
 
+    /// <summary>
+    /// Moments no further apart are read together. A read of its own costs about three pages, some 200 entries: more than all documents write in that time.
+    /// </summary>
+    private const int GapMilliseconds = 10_000;
+
     private readonly Func<string, int, bool> _in;
 
     private AddedOrDeletedRows(Func<string, int, bool> isIn) => _in = isIn;
@@ -45,8 +50,9 @@ internal sealed class AddedOrDeletedRows
     /// </para>
     /// <para>
     /// Price: one approved month keeps the moment old, so the rows of an import are asked for at every edit. The index of the journal tells table and moment,
-    /// but not the row. So the entries of the tables that are asked for are first gathered by moment, from the index alone, and then read from the journal
-    /// itself, where those of one moment lie side by side. If the rows are not known, the newest moment comes first and the first entry is enough.
+    /// but not the row. So the moments of the tables that are asked for are first taken from the index alone, those close together (<see cref="GapMilliseconds"/>)
+    /// become one range, and each range is read from the journal once: there the entries lie in the order of time. Rows of an import have one moment, rows that
+    /// a client adds one after another have many. If the rows are not known, the newest range comes first and the first entry is enough.
     /// </para>
     /// </remarks>
     public static async Task<AddedOrDeletedRows> ReadAsync(
@@ -84,58 +90,70 @@ internal sealed class AddedOrDeletedRows
                 IF EXISTS (SELECT 1 FROM @written WHERE RowKey IS NULL)
                     SET @known = 0;
 
-                DECLARE @tables TABLE (TableDefId int NOT NULL, Code nvarchar(128) NOT NULL, PRIMARY KEY (TableDefId, Code));
-                INSERT @tables (TableDefId, Code)
-                SELECT DISTINCT f.TableDefId, a.Code
+                -- One entry of each table first, by itself: the code its table has today is looked up for these few, not for every entry.
+                DECLARE @seen TABLE (TableDefId int NOT NULL PRIMARY KEY, ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL);
+                INSERT @seen (TableDefId, ChangedAt, Id)
+                SELECT f.TableDefId, f.ChangedAt, f.Id
                   FROM (SELECT rc.TableDefId, rc.ChangedAt, rc.Id, ROW_NUMBER() OVER (PARTITION BY rc.TableDefId ORDER BY (SELECT NULL)) AS n
                           FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS k(m)
                           JOIN aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
                             ON rc.DocumentId = @document AND rc.PeriodKey = @year + k.m AND rc.ChangedAt > @from
                          WHERE rc.Origin <> {CellChangeOrigins.ReadByOtherMonth}) AS f
+                 WHERE f.n = 1;
+
+                DECLARE @tables TABLE (TableDefId int NOT NULL, Code nvarchar(128) NOT NULL, PRIMARY KEY (TableDefId, Code));
+                INSERT @tables (TableDefId, Code)
+                SELECT DISTINCT f.TableDefId, a.Code
+                  FROM @seen AS f
                   JOIN cfg.TableDef AS t ON t.Id = f.TableDefId
                  OUTER APPLY (SELECT TOP (1) o.Code
                                 FROM aud.RowChange AS rc
                                 JOIN doc.TableInstance AS i ON i.PeriodKey = rc.PeriodKey AND i.Id = rc.TableInstanceId
                                 JOIN cfg.TableDef AS o ON o.Id = i.TableDefId
                                WHERE rc.ChangedAt = f.ChangedAt AND rc.Id = f.Id) AS today
-                  JOIN OPENJSON({JsonSerializer.Serialize(tables)}) WITH (Code nvarchar(128) '$') AS a ON UPPER(t.Code) = a.Code OR UPPER(today.Code) = a.Code
-                 WHERE f.n = 1;
+                  JOIN OPENJSON({JsonSerializer.Serialize(tables)}) WITH (Code nvarchar(128) '$') AS a ON UPPER(t.Code) = a.Code OR UPPER(today.Code) = a.Code;
 
-                DECLARE @moments TABLE (
-                    TableDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL, PeriodKey int NOT NULL, FirstId bigint NOT NULL, LastId bigint NOT NULL,
-                    PRIMARY KEY (TableDefId, ChangedAt DESC, PeriodKey));
-                INSERT @moments (TableDefId, ChangedAt, PeriodKey, FirstId, LastId)
-                SELECT rc.TableDefId, rc.ChangedAt, rc.PeriodKey, MIN(rc.Id), MAX(rc.Id)
-                  FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS k(m)
-                  JOIN aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
-                    ON rc.DocumentId = @document AND rc.PeriodKey = @year + k.m AND rc.ChangedAt > @from
-                 WHERE rc.TableDefId IN (SELECT TableDefId FROM @tables) AND rc.Origin <> {CellChangeOrigins.ReadByOtherMonth}
-                 GROUP BY rc.TableDefId, rc.ChangedAt, rc.PeriodKey;
+                DECLARE @ranges TABLE (
+                    TableDefId int NOT NULL, LastAt datetime2(3) NOT NULL, FirstAt datetime2(3) NOT NULL, PRIMARY KEY (TableDefId, LastAt DESC));
+                INSERT @ranges (TableDefId, LastAt, FirstAt)
+                SELECT m.TableDefId, MAX(m.ChangedAt), MIN(m.ChangedAt)
+                  FROM (SELECT g.TableDefId, g.ChangedAt,
+                               SUM(IIF(DATEDIFF_BIG(millisecond, g.Before, g.ChangedAt) <= {GapMilliseconds}, 0, 1))
+                                   OVER (PARTITION BY g.TableDefId ORDER BY g.ChangedAt ROWS UNBOUNDED PRECEDING) AS RangeNo
+                          FROM (SELECT e.TableDefId, e.ChangedAt, LAG(e.ChangedAt) OVER (PARTITION BY e.TableDefId ORDER BY e.ChangedAt) AS Before
+                                  FROM (SELECT DISTINCT rc.TableDefId, rc.ChangedAt
+                                          FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS k(m)
+                                          JOIN aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
+                                            ON rc.DocumentId = @document AND rc.PeriodKey = @year + k.m AND rc.ChangedAt > @from
+                                         WHERE rc.TableDefId IN (SELECT TableDefId FROM @tables) AND rc.Origin <> {CellChangeOrigins.ReadByOtherMonth}) AS e
+                               ) AS g) AS m
+                 GROUP BY m.TableDefId, m.RangeNo;
 
                 -- A mark names no row (TableRowId = 0); an entry with one says that it was added, deleted or restored.
                 DECLARE @newest TABLE (TableDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL);
                 IF @known = 1
                     INSERT @newest (TableDefId, ChangedAt)
-                    SELECT m.TableDefId, MAX(m.ChangedAt)
-                      FROM @moments AS m
-                     INNER LOOP JOIN aud.RowChange AS rc WITH (FORCESEEK (PK_RowChange (ChangedAt, Id)))
-                        ON rc.ChangedAt = m.ChangedAt AND rc.Id BETWEEN m.FirstId AND m.LastId
-                       AND rc.DocumentId = @document AND rc.PeriodKey = m.PeriodKey AND rc.TableDefId = m.TableDefId AND rc.TableRowId <> 0
+                    SELECT rc.TableDefId, MAX(rc.ChangedAt)
+                      FROM @ranges AS m
+                     INNER LOOP JOIN aud.RowChange AS rc WITH (FORCESEEK (PK_RowChange (ChangedAt)))
+                        ON rc.ChangedAt BETWEEN m.FirstAt AND m.LastAt
+                       AND rc.DocumentId = @document AND rc.PeriodKey BETWEEN @year + 1 AND @year + 12 AND rc.TableDefId = m.TableDefId AND rc.TableRowId <> 0
                      INNER HASH JOIN (SELECT DISTINCT RowKey FROM @written) AS w ON w.RowKey = rc.RowKey
-                     GROUP BY m.TableDefId;
+                     GROUP BY rc.TableDefId;
                 ELSE
                     INSERT @newest (TableDefId, ChangedAt)
                     SELECT t.TableDefId, hit.ChangedAt
                       FROM (SELECT DISTINCT TableDefId FROM @tables) AS t
-                     CROSS APPLY (SELECT TOP (1) m.ChangedAt
-                                    FROM @moments AS m
-                                   CROSS APPLY (SELECT TOP (1) 1 AS Found
-                                                  FROM aud.RowChange AS rc WITH (FORCESEEK (PK_RowChange (ChangedAt, Id)))
-                                                 WHERE rc.ChangedAt = m.ChangedAt AND rc.Id BETWEEN m.FirstId AND m.LastId
-                                                   AND rc.DocumentId = @document AND rc.PeriodKey = m.PeriodKey AND rc.TableDefId = m.TableDefId
-                                                   AND rc.TableRowId <> 0) AS entry
+                     CROSS APPLY (SELECT TOP (1) entry.ChangedAt
+                                    FROM @ranges AS m
+                                   CROSS APPLY (SELECT TOP (1) rc.ChangedAt
+                                                  FROM aud.RowChange AS rc WITH (FORCESEEK (PK_RowChange (ChangedAt)))
+                                                 WHERE rc.ChangedAt BETWEEN m.FirstAt AND m.LastAt
+                                                   AND rc.DocumentId = @document AND rc.PeriodKey BETWEEN @year + 1 AND @year + 12
+                                                   AND rc.TableDefId = m.TableDefId AND rc.TableRowId <> 0
+                                                 ORDER BY rc.ChangedAt DESC) AS entry
                                    WHERE m.TableDefId = t.TableDefId
-                                   ORDER BY m.ChangedAt DESC) AS hit;
+                                   ORDER BY m.LastAt DESC) AS hit;
 
                 SELECT r.PeriodKey % 100 AS MonthNumber, CAST(NULL AS nvarchar(128)) AS TableCode
                   FROM @runs AS r

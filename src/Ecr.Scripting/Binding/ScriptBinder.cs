@@ -1428,7 +1428,7 @@ internal sealed class ScriptBinder
                     $"Library '{call.Library}' is not imported.", ("name", call.Library));
             }
 
-            return Null();
+            return OfMissingLibrary(args, call.Span);
         }
 
         if (!lib.Functions.TryGetValue(call.Name, out var function))
@@ -1449,6 +1449,11 @@ internal sealed class ScriptBinder
 
         return At(new FunctionNode("$call:" + call.Library + "." + call.Name, args), call.Span);
     }
+
+    /// <summary>
+    /// A value of a library that was not found. What goes into it - keys, arguments - stays in the tree: who asks what the script reads must see it.
+    /// </summary>
+    private FunctionNode OfMissingLibrary(List<AstNode> taken, ScriptSpan span) => At(new FunctionNode("$missing", taken), span);
 
     // ───── агрегати ─────
 
@@ -1783,11 +1788,7 @@ internal sealed class ScriptBinder
         if (missingImports.Contains(name))
         {
             // Said once, where it is imported: the value is not a mistake of its own.
-            foreach (var key in accessors.SelectMany(a => a.Keys ?? []))
-            {
-                Lower(key);
-            }
-
+            node = OfMissingLibrary([.. accessors.SelectMany(a => a.Keys ?? []).Select(Lower)], span);
             return true;
         }
 
