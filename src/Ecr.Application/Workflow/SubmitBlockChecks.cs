@@ -139,7 +139,7 @@ public static class SubmitBlockChecks
     /// <remarks>
     /// <c>boundMethodologyIds</c> — методології, прив'язані до таблиць аркуша (порожньо — перевірки немає); <c>sheetTableIds</c> —
     /// живі таблиці аркуша. <c>year</c> - the caller asks several months in one request; <c>null</c> - only this one.
-    /// <c>names</c> - names of the periods; <c>null</c> - they are written as months.
+    /// <c>names</c> - names of the periods; <c>null</c> - they are written as months. <c>monthsByVersion</c> - which other months may be named.
     /// </remarks>
     public static async Task<BusinessRuleException?> FindStaleMethodologyResultsAsync(
         IMethodologyStore methodologies,
@@ -156,7 +156,8 @@ public static class SubmitBlockChecks
         CancellationToken ct,
         OldNumbersRead? oldNumbers = null,
         Documents.Issues.SheetsOfYear? year = null,
-        PeriodNames? names = null, IDocumentStore? documents = null)
+        PeriodNames? names = null,
+        MonthsByVersion? monthsByVersion = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(boundMethodologyIds);
@@ -168,7 +169,7 @@ public static class SubmitBlockChecks
         {
             return months.All(m => m == periodKey)
                 ? await StaleSourcesAsync(access, profile, source: null, documentId, new(periodKey), ct, year, names).ConfigureAwait(false)
-                : await StaleMonthsAsync(access, profile, documents, months, documentId, ct, year, names).ConfigureAwait(false);
+                : await StaleMonthsAsync(access, profile, monthsByVersion, months, documentId, ct, year, names).ConfigureAwait(false);
         }
 
         // F335: the rules and comparisons of the sheet read results of another month or sheet. The whole document is asked once: when nothing in it is out
@@ -250,7 +251,7 @@ public static class SubmitBlockChecks
                 ? await StaleSourcesAsync(
                     access, profile, behind is [{ ReadsOld: false } one] ? one.Sheet : null, documentId, new(periodKey), ct, year, names).ConfigureAwait(false)
                 : await StaleMonthsAsync(
-                    access, profile, documents, [.. behind.Select(b => b.PeriodKey).Distinct().Order()], documentId, ct, year, names).ConfigureAwait(false);
+                    access, profile, monthsByVersion, [.. behind.Select(b => b.PeriodKey).Distinct().Order()], documentId, ct, year, names).ConfigureAwait(false);
         }
     }
 
@@ -475,19 +476,18 @@ public static class SubmitBlockChecks
     }
 
     private static async Task<BusinessRuleException> StaleMonthsAsync(
-        IAccessDecisionService access, AccessProfile profile, IDocumentStore? documents, IReadOnlyList<int> months, long documentId, CancellationToken ct,
+        IAccessDecisionService access, AccessProfile profile, MonthsByVersion? monthsByVersion, IReadOnlyList<int> months, long documentId, CancellationToken ct,
         Documents.Issues.SheetsOfYear? year = null, PeriodNames? names = null)
     {
         const string message = "The sheet cannot be submitted: it reads numbers of other months that are out of date.";
         // Which month is behind is not told to a person whose role does not reach it.
-        if (await Documents.NamedMonths.TextAsync(documentId, months, Documents.NamedMonths.For(access, profile, documents, inEveryVersion: true), ct, names)
-                .ConfigureAwait(false)
-            is not { } named)
+        if (!await MonthsByVersion.SeesAllAsync(monthsByVersion, access, profile, documentId, months, ct).ConfigureAwait(false))
         {
             return new BusinessRuleException(
                 ErrorCodes.SubmitBlocked, message, new Dictionary<string, object?> { ["messageKey"] = StaleMonthsHiddenMessageKey });
         }
 
+        var named = await PeriodNames.TextAsync(names, months, ct).ConfigureAwait(false);
         var mayCalculateAll = true;
         foreach (var month in months)
         {

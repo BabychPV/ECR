@@ -124,7 +124,10 @@ public sealed class SubmitSheetHandler(
     ICellSourceCatalog? cellSources = null,
 
     // F335: the numbers of methodologies, only for rules and comparisons that read them; `null` - tests.
-    Calculations.ShownResults? shownResults = null)
+    Calculations.ShownResults? shownResults = null,
+
+    // Which other months a refusal may name; `null` - tests.
+    MonthsByVersion? monthsByVersion = null)
 {
     /// <summary>
     /// ✎ Огляд H4: стеля повідомлень у тілі відмови подання (як перелік при відкритті, <c>GetRequiredInputsHandler.MaxCells</c>):
@@ -478,7 +481,7 @@ public sealed class SubmitSheetHandler(
                     yearLayout: await Documents.YearDocumentPeriods.HoldsYearAsync(monthRouter, templateVersionId, documentId, periodKey, ct).ConfigureAwait(false),
                     workflow: workflow,
                     readerCopy: sheetCopyId is { } copyId ? (sheetDefId, copyId) : null),
-                names: new PeriodNames(periods, documentId), documents: documents).ConfigureAwait(false);
+                names: new PeriodNames(periods, documentId), monthsByVersion: monthsByVersion).ConfigureAwait(false);
             if (staleRefusal is not null)
             {
                 throw staleRefusal;

@@ -30,6 +30,7 @@ public sealed class GetSheetActivityHandler(
     SheetActivityQuery query,
     Security.IAccessDecisionService access,
     Common.ICurrentUser currentUser,
+    Workflow.OutOfDateReasons reasons,
     Ports.IMonthColumnRouter? monthRouter = null,
     Ports.IMetadataCache? metadata = null,
     // ✎ B73: родовід колонок через перенос версії (як V-4 у GetCellChangesHandler). Без нього — як доти.
@@ -139,7 +140,7 @@ public sealed class GetSheetActivityHandler(
                 {
                     YearPeriods = yearPeriods,
                     OtherPeriodKeys = otherPeriods,
-                    CanReadSheet = readable.CanReadSheet, SeesWholeSheet = readable.SeesWholeSheet,
+                    ReasonsAsync = (rows, stop) => reasons.ForReaderAsync(profile, anyPeriod, documentId, rows, stop),
                 },
                 size, cursor, ct)
             .ConfigureAwait(false);
@@ -184,7 +185,7 @@ public sealed class GetSheetActivityHandler(
                 }
             }
 
-            periods.Add(new SheetActivityPeriod(month, readable.VisibleTableIdsOfSheet(sheetDefId) ?? []) { CanReadSheet = readable.CanReadSheet, SeesWholeSheet = readable.SeesWholeSheet });
+            periods.Add(new SheetActivityPeriod(month, readable.VisibleTableIdsOfSheet(sheetDefId) ?? []));
         }
 
         return (pairs.Count == 0 ? null : pairs, whole.Count == 0 ? null : whole, periods);

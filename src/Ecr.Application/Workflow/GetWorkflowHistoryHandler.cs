@@ -53,6 +53,7 @@ public sealed class GetWorkflowHistoryHandler(
     IWorkflowStore workflow,
     Security.IAccessDecisionService access,
     Common.ICurrentUser currentUser,
+    OutOfDateReasons reasons,
     IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Право читання журналу — те саме, що й читання документа.</summary>
@@ -103,10 +104,12 @@ public sealed class GetWorkflowHistoryHandler(
         // періоду запиту. Без подій межі не потрібні.
         if (events.Count > 0)
         {
-            var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(key);
-            events = [.. events
-                .Where(e => readable.CanReadSheetCode(e.SheetCode))
-                .Select(e => e with { Reason = OutOfDateRecord.ForReader(e.Reason, readable.CanReadSheet, readable.SeesWholeSheet) })];
+            var anyPeriod = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+            var readable = anyPeriod.InPeriod(key);
+            events = [.. events.Where(e => readable.CanReadSheetCode(e.SheetCode))];
+            var told = await reasons
+                .ForReaderAsync(profile, anyPeriod, documentId, [.. events.Select(e => (e.Reason, periodKey))], ct).ConfigureAwait(false);
+            events = [.. events.Select(e => e with { Reason = told(e.Reason, periodKey) })];
         }
 
         return events
@@ -150,7 +153,7 @@ public sealed class GetWorkflowHistoryHandler(
         var anyPeriod = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
         var scopes = new Dictionary<int, Security.DocumentReadScope>();
 
-        List<WorkflowEventDto> newest = [.. all
+        List<(int Period, ApprovalEventRecord Event)> shown = [.. all
             .Where(x =>
             {
                 if (!scopes.TryGetValue(x.Period, out var readable))
@@ -162,7 +165,10 @@ public sealed class GetWorkflowHistoryHandler(
             })
             .OrderByDescending(x => x.Event.At)
             .ThenByDescending(x => x.Event.Id)
-            .Take(MaxEvents + 1)
+            .Take(MaxEvents + 1)];
+        var told = await reasons
+            .ForReaderAsync(profile, anyPeriod, documentId, [.. shown.Select(x => (x.Event.Reason, x.Period))], ct).ConfigureAwait(false);
+        List<WorkflowEventDto> newest = [.. shown
             .Select(x => new WorkflowEventDto(
                 x.Event.SheetCode,
                 x.Event.FromStatus.ToString(),
@@ -170,7 +176,7 @@ public sealed class GetWorkflowHistoryHandler(
                 x.Event.Action.ToString(),
                 ActorName(x.Event),
                 x.Event.At,
-                OutOfDateRecord.ForReader(x.Event.Reason, scopes[x.Period].CanReadSheet, scopes[x.Period].SeesWholeSheet),
+                told(x.Event.Reason, x.Period),
                 x.Event.StepOrdinal,
                 x.Event.ApprovedBySubmitter,
                 x.Event.SheetCopyId,

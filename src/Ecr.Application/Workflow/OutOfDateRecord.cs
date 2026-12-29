@@ -82,6 +82,15 @@ public static class OutOfDateRecord
         return Text(content with { Total = content.Total - hidden, Hidden = content.Hidden + hidden, Sheets = seen });
     }
 
+    /// <summary>The sheets the reason names, with the months of their changes; <c>AnyMonth</c> - the time is told, but not the month.</summary>
+    /// <param name="reason">Reason of a history row.</param>
+    /// <returns>Nothing for any other text.</returns>
+    public static IReadOnlyList<(int SheetDefId, string Code, int? PeriodKey, bool AnyMonth)> SheetsOf(string? reason)
+        => reason is not null && reason.StartsWith(Word + "={", StringComparison.Ordinal) && Read(reason) is { } content
+            ? [.. content.Sheets.Where(e => e.Cause != Registry)
+                .Select(e => (e.Id, e.Code, e.PeriodKey, AnyMonth: e.PeriodKey is null && (e.At is not null || e.By is not null)))]
+            : [];
+
     /// <summary>The facts; <c>null</c> - a person wrote a comment that only begins like them.</summary>
     private static Content? Read(string reason)
     {
