@@ -82,9 +82,6 @@ public sealed partial class DenyLeakGuardTests
             + "SourceTableDefId with HiddenValidationIssues.ForViewer after it",
         ["src/Ecr.Application/Validation/ResultsInRules.cs"] =
             "F335: only takes findings about out-of-date results off the list of ValidateDocumentHandler, which filters the rest with HiddenValidationIssues.ForViewer",
-        ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs"] =
-            "F335: reads only the tables and columns of failed comparisons to ask whether their sheet is out of date; the refusal names a sheet only if the person "
-            + "may read it (StaleSourcesAsync)",
         ["src/Ecr.Application/Validation/PermitCoverageIssues.cs"] =
             "виробник (rule h4): дозвіл рядка/шапки не покриває місяців з даними; адреса — таблиця/рядок/колонка дозволу, назовні лише через ValidateDocumentHandler (HiddenValidationIssues.ForViewer)",
         ["src/Ecr.Application/Validation/FormulaErrorIssues.cs"] =

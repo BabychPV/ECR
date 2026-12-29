@@ -694,15 +694,6 @@ public sealed class SubmitSheetHandler(
                     shownResults, tables.Keys)
                 .ConfigureAwait(false);
 
-            // An old number of the other sheet is not a difference: what helps is its recalculation.
-            var comparedSheetRefusal = await SubmitBlockChecks.ComparedSheetBehindAsync(
-                methodologies, versions, scriptRuntime, access, profile, snapshot, templateVersionId,
-                relationMessages, tables.Keys, documentId, key, new PeriodNames(periods, documentId), ct).ConfigureAwait(false);
-            if (comparedSheetRefusal is not null)
-            {
-                throw comparedSheetRefusal;
-            }
-
             relationMessages = Validation.OtherSheetNote.Add(relationMessages, snapshot, tables.Keys, currentUser.Language);
             blocking.AddRange(relationMessages.Where(m => m.Severity == ValidationSeverity.Error));
             warnings.AddRange(relationMessages.Where(m => m.Severity == ValidationSeverity.Warning));

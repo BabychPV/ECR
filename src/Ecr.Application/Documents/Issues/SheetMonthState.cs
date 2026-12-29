@@ -475,8 +475,42 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
                 }
             }
 
+            return await MayReadOldResultsOfOtherMonthsAsync(deps.Versions, snapshot, versionId, tables, key.Value, oldNumbers, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// F335: whether a rule or a comparison of the month reads the result of another month that may be out of date. One command, and only when there is
+    /// such a rule. For a month that has nothing out of date itself: that answers for its other sheets too.
+    /// </summary>
+    /// <param name="versions">Relations of the version.</param>
+    /// <param name="snapshot">Template version.</param>
+    /// <param name="templateVersionId">Its id.</param>
+    /// <param name="onlyTables">Tables that are asked; <c>null</c> - all.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="oldNumbers">State of the months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<bool> MayReadOldResultsOfOtherMonthsAsync(
+        ITemplateVersionStore versions, TemplateVersionSnapshot snapshot, int templateVersionId, IReadOnlySet<int>? onlyTables, int periodKey,
+        Workflow.OldNumbersRead oldNumbers, CancellationToken ct)
+    {
+        if (!oldNumbers.KeepsResultsByMonth)
+        {
             return false;
         }
+
+        var elsewhere = new HashSet<int>();
+        foreach (var sheet in snapshot.Sheets)
+        {
+            int[] ofSheet = [.. sheet.Tables.Where(t => !t.IsDeleted && onlyTables?.Contains(t.Id) != false).Select(t => t.Id)];
+            elsewhere.UnionWith((await ResultsReadElsewhere
+                    .FindAsync(versions, snapshot, templateVersionId, ofSheet, periodKey, byMonth: true, ct).ConfigureAwait(false))
+                .Select(p => p.PeriodKey));
+        }
+
+        elsewhere.Remove(periodKey);
+        return elsewhere.Count > 0
+            && (await oldNumbers.WholeAsync(elsewhere, ct).ConfigureAwait(false)).Values.Any(m => m.MayHaveSheetBehind);
     }
 
     /// <summary>
