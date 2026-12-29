@@ -52,17 +52,35 @@ public sealed partial class AnswersFollowRoleMonthsTests
             await MonthsAsync(reader.Deny(ResourceKind.Table, closed ? before.Table.Id : before.Other.Id).Build(), before, after, events));
     }
 
+    /// <summary>
+    /// The table of source events got another code with the version of June: the table May was written into is found by its events, not by the code.
+    /// </summary>
+    /// <remarks>Mutation: the months of events go by the tables of the versions only.</remarks>
+    [Theory]
+    [InlineData(false, "202605, 202606")]
+    [InlineData(true, "202606")]
+    [Trait("Requirement", "F337")]
+    public async Task A_month_of_events_goes_by_the_table_they_were_written_into(bool closed, string expected)
+    {
+        var (before, after) = (SheetOf(OldVersion, 1, events: true, "EVENTS_BEFORE"), SheetOf(NewVersion, 500, events: true));
+
+        Assert.Equal(
+            expected,
+            await MonthsAsync(ReaderOf().Deny(ResourceKind.Table, closed ? before.Table.Id : before.Other.Id).Build(), before, after, events: true));
+    }
+
     private static AccessBuilder ReaderOf()
         => new AccessBuilder { UserId = Reader }
             .Permission(GetSubmissionTargetHandler.Permission)
             .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read);
 
-    private static (SheetDef Sheet, TableDef Table, TableDef Other, TemplateVersionSnapshot Snapshot) SheetOf(int version, int nextId, bool events)
+    private static (SheetDef Sheet, TableDef Table, TableDef Other, TemplateVersionSnapshot Snapshot) SheetOf(
+        int version, int nextId, bool events, string eventsCode = "EVENTS")
     {
         var template = new TemplateBuilder { TemplateVersionId = version, NextId = nextId };
         var sheet = template.Sheet("S");
         var table = events
-            ? template.Table(sheet, "EVENTS", TableRowMode.Dynamic, TableLayoutKind.Static)
+            ? template.Table(sheet, eventsCode, TableRowMode.Dynamic, TableLayoutKind.Static)
             : template.Table(sheet, "YEAR", TableRowMode.Fixed, TableLayoutKind.MonthsInColumns);
         for (var month = 1; month <= 6; month++)
         {
