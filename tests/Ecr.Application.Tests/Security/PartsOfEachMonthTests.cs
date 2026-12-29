@@ -24,6 +24,8 @@ public sealed class PartsOfEachMonthTests
     private readonly (SheetDef Sheet, TableDef Table, ColumnDef Column) _renamed;
     private readonly (SheetDef Sheet, TableDef Table, ColumnDef Column) _former;
     private readonly (SheetDef Sheet, TableDef Table, ColumnDef Column) _added;
+    private readonly (SheetDef Sheet, TableDef Table, ColumnDef Column) _recoded;
+    private readonly (SheetDef Sheet, TableDef Table, ColumnDef Column) _coded;
     private readonly ColumnDef _addedColumn;
     private readonly SheetDef _empty;
     private readonly TemplateVersionSnapshot _all;
@@ -33,12 +35,15 @@ public sealed class PartsOfEachMonthTests
         var newer = new TemplateBuilder { TemplateVersionId = 2 };
         _newer = Parts(newer, "SHEET", "T", "V");
         _addedColumn = newer.Column(_newer.Table, "X");
-        _renamed = Parts(newer, "RENAMED", "R", "RV");
+        _renamed = Parts(newer, "KEPT", "R", "RV");
+        newer.Column(newer.Table(_renamed.Sheet, "BESIDE"), "BV");
         _added = Parts(newer, "ADDED", "A", "AV");
+        _recoded = Parts(newer, "NEW_CODE", "C", "CV");
         _empty = newer.Sheet("EMPTY");
         var older = new TemplateBuilder { TemplateVersionId = 1, NextId = 100 };
         _older = Parts(older, "SHEET", "T", "V");
-        _former = Parts(older, "FORMER", "F", "FV");
+        _former = Parts(older, "KEPT", "F", "FV");
+        _coded = Parts(older, "OLD_CODE", "C", "CV");
         older.Sheet("EMPTY");
         var today = newer.Build();
         _all = today with
@@ -50,7 +55,7 @@ public sealed class PartsOfEachMonthTests
         };
     }
 
-    /// <summary>The parts of a sheet known by the same codes, and those of one that a move renamed as a whole.</summary>
+    /// <summary>The parts of a sheet known by the same codes, and those of one whose table and column a move renamed.</summary>
     [Theory]
     [InlineData(false, ResourceKind.Sheet)]
     [InlineData(false, ResourceKind.Table)]
@@ -108,19 +113,168 @@ public sealed class PartsOfEachMonthTests
         }
     }
 
-    /// <summary>A sheet that a move renamed with its tables is one sheet under both codes.</summary>
+    /// <summary>A sheet whose table a move renamed is known by its code in each version.</summary>
     [Theory]
     [InlineData("none", true, true)]
     [InlineData("former", false, true)]
     [InlineData("renamed", true, false)]
-    public void A_renamed_sheet_is_that_of_the_version_of_the_month(string closed, bool before, bool own)
+    public void A_sheet_with_a_renamed_table_is_that_of_the_version_of_the_month(string closed, bool before, bool own)
     {
         var scope = Closing(ResourceKind.Sheet, closed switch { "former" => _former.Sheet.Id, "renamed" => _renamed.Sheet.Id, _ => 0 });
 
-        foreach (var code in new[] { "RENAMED", "FORMER" })
+        Assert.Equal((before, own), (scope.InPeriod(Before).CanReadSheetCode("KEPT"), scope.InPeriod(Own).CanReadSheetCode("KEPT")));
+    }
+
+    /// <summary>
+    /// A move finds sheets by their code. One with a new code is a new sheet, and nothing says what it was before: in a month of the other version it is read only
+    /// by who has nothing closed.
+    /// </summary>
+    [Fact]
+    public void A_sheet_with_a_new_code_is_another_sheet()
+    {
+        var open = Closing(ResourceKind.Sheet, id: 0);
+        foreach (var (code, id) in new[] { ("NEW_CODE", _recoded.Sheet.Id), ("OLD_CODE", _coded.Sheet.Id) })
         {
-            Assert.Equal((before, own), (scope.InPeriod(Before).CanReadSheetCode(code), scope.InPeriod(Own).CanReadSheetCode(code)));
+            Assert.Equal((true, true), (open.InPeriod(Before).CanReadSheetCode(code), open.InPeriod(Own).CanReadSheetCode(code)));
+            Assert.Equal((true, true), Answers(open, ResourceKind.Sheet, id));
         }
+
+        var closed = Closing(ResourceKind.Sheet, _coded.Sheet.Id);
+        Assert.Equal((false, true), (closed.InPeriod(Before).CanReadSheetCode("NEW_CODE"), closed.InPeriod(Own).CanReadSheetCode("NEW_CODE")));
+        Assert.Equal((false, true), Answers(closed, ResourceKind.Sheet, _recoded.Sheet.Id));
+        Assert.Equal((false, false), Answers(closed, ResourceKind.Sheet, _coded.Sheet.Id));
+    }
+
+    /// <summary>A sheet by its former id has only the tables it had: when all of them are closed in the version of the month, a new one beside them does not open it.</summary>
+    [Fact]
+    public void A_new_table_does_not_open_the_former_sheet()
+    {
+        var own = Closing(ResourceKind.Table, _renamed.Table.Id).InPeriod(Own);
+
+        Assert.True(own.CanReadSheet(_renamed.Sheet.Id));
+        Assert.False(own.CanReadSheet(_former.Sheet.Id));
+    }
+
+    /// <summary>
+    /// The project moved twice. What is closed on the version in the middle is closed in its months only, for every id of the part; the id of the middle is closed
+    /// in all months.
+    /// </summary>
+    [Theory]
+    [InlineData(false, ResourceKind.Sheet)]
+    [InlineData(false, ResourceKind.Table)]
+    [InlineData(false, ResourceKind.Column)]
+    [InlineData(true, ResourceKind.Table)]
+    [InlineData(true, ResourceKind.Column)]
+    public void What_the_version_in_the_middle_closes_is_closed_in_its_months(bool renamed, ResourceKind kind)
+    {
+        var versions = Enumerable.Range(1, 3).Select(v => new TemplateBuilder { TemplateVersionId = v, NextId = v * 100 }).ToList();
+        var parts = versions.ConvertAll(b => Parts(b, "S", renamed ? $"T{b.TemplateVersionId}" : "T", renamed ? $"V{b.TemplateVersionId}" : "V"));
+        var built = versions.ConvertAll(b => b.Build());
+        Dictionary<int, IReadOnlyList<int>> One(IReadOnlyList<int> ids) => renamed ? ids.ToDictionary(id => id, _ => ids) : [];
+        var all = built[2] with
+        {
+            Sheets = [.. built.SelectMany(b => b.Sheets)],
+            VersionsByMonth = [new TimelineEntry(202601, 1), new TimelineEntry(202604, 2), new TimelineEntry(202607, 3)],
+            RenamedTables = One([.. parts.Select(p => p.Table.Id)]),
+            RenamedColumns = One([.. parts.Select(p => p.Column.Id)]),
+        };
+        var reader = new AccessBuilder().Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Deny(kind, IdOf(parts[1], kind)).Build();
+        var scope = DocumentReadScope.For(reader, AccessBuilder.ProjectId, all);
+
+        bool[] Months(int id) => [.. new List<int> { 202602, 202605, 202608 }.Select(m => Reads(scope.InPeriod(new PeriodKey(m)), kind, id))];
+        Assert.Equal([true, false, true], Months(IdOf(parts[0], kind)));
+        Assert.Equal([false, false, false], Months(IdOf(parts[1], kind)));
+        Assert.Equal([true, false, true], Months(IdOf(parts[2], kind)));
+    }
+
+    /// <summary>
+    /// Who has nothing closed in the project is told from the rights alone: neither a large template nor many versions make the question longer. A denial or a grant
+    /// on a part of another template changes nothing in that.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Who_has_nothing_closed_costs_the_same_for_a_large_template(bool elsewhere)
+    {
+        var versions = Enumerable.Range(1, 3).Select(v => new TemplateBuilder { TemplateVersionId = v, NextId = v * 100_000 }).ToList();
+        foreach (var version in versions)
+        {
+            for (var t = 0; t < 40; t++)
+            {
+                var table = version.Table(version.Sheet($"S{t}"), "T");
+                for (var c = 0; c < 25; c++)
+                {
+                    version.Column(table, $"C{c}");
+                }
+            }
+        }
+
+        var built = versions.ConvertAll(b => b.Build());
+        var all = built[2] with
+        {
+            Sheets = [.. built.SelectMany(b => b.Sheets)],
+            VersionsByMonth = [new TimelineEntry(202601, 1), new TimelineEntry(202604, 2), new TimelineEntry(202607, 3)],
+        };
+        const int ofAnotherTemplate = 7;
+        var reader = new AccessBuilder().Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read);
+        if (elsewhere)
+        {
+            reader.Grant(ResourceKind.Table, ofAnotherTemplate, GrantLevel.Read).Deny(ResourceKind.Column, ofAnotherTemplate);
+        }
+
+        var profile = reader.Build();
+        var counted = new Counted(profile.Denies);
+        var scope = DocumentReadScope.For(
+            new AccessProfile
+            {
+                CacheKey = profile.CacheKey, UserId = profile.UserId, SecurityStamp = profile.SecurityStamp, Permissions = profile.Permissions,
+                Grants = profile.Grants, Denies = counted, RoleIds = profile.RoleIds, OwnerScopedProjectIds = profile.OwnerScopedProjectIds,
+            },
+            AccessBuilder.ProjectId, all);
+
+        Assert.False(scope.DependsOnPeriod);
+        Assert.InRange(counted.Asked, 0, 20);
+    }
+
+    /// <summary>A reader without the project has everything closed, also when no part is named in the rights.</summary>
+    [Fact]
+    public void Who_has_no_right_in_the_project_reads_nothing()
+    {
+        var scope = DocumentReadScope.For(new AccessBuilder().Build(), AccessBuilder.ProjectId, _all);
+
+        Assert.True(scope.DependsOnPeriod);
+        Assert.Equal((false, false), Answers(scope, ResourceKind.Sheet, _added.Sheet.Id));
+        Assert.False(scope.InPeriod(Before).CanReadSheetCode("ADDED"));
+    }
+
+    /// <summary>A set that counts how often it is asked.</summary>
+    private sealed class Counted(IReadOnlySet<string> inner) : IReadOnlySet<string>
+    {
+        public int Asked { get; private set; }
+
+        public int Count => inner.Count;
+
+        public bool Contains(string item)
+        {
+            Asked++;
+            return inner.Contains(item);
+        }
+
+        public bool IsProperSubsetOf(IEnumerable<string> other) => inner.IsProperSubsetOf(other);
+
+        public bool IsProperSupersetOf(IEnumerable<string> other) => inner.IsProperSupersetOf(other);
+
+        public bool IsSubsetOf(IEnumerable<string> other) => inner.IsSubsetOf(other);
+
+        public bool IsSupersetOf(IEnumerable<string> other) => inner.IsSupersetOf(other);
+
+        public bool Overlaps(IEnumerable<string> other) => inner.Overlaps(other);
+
+        public bool SetEquals(IEnumerable<string> other) => inner.SetEquals(other);
+
+        public IEnumerator<string> GetEnumerator() => inner.GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => inner.GetEnumerator();
     }
 
     /// <summary>
@@ -176,14 +330,16 @@ public sealed class PartsOfEachMonthTests
 
     private static (bool Before, bool Own) Answers(DocumentReadScope scope, ResourceKind kind, int id)
     {
-        bool In(PeriodKey month) => kind switch
-        {
-            ResourceKind.Sheet => scope.InPeriod(month).CanReadSheet(id),
-            ResourceKind.Table => scope.InPeriod(month).CanReadTable(id),
-            _ => scope.InPeriod(month).CanReadColumn(id),
-        };
+        bool In(PeriodKey month) => Reads(scope.InPeriod(month), kind, id);
         return (In(Before), In(Own));
     }
+
+    private static bool Reads(DocumentReadScope scope, ResourceKind kind, int id) => kind switch
+    {
+        ResourceKind.Sheet => scope.CanReadSheet(id),
+        ResourceKind.Table => scope.CanReadTable(id),
+        _ => scope.CanReadColumn(id),
+    };
 
     /// <param name="kind">What is closed.</param>
     /// <param name="id">Its id; <c>0</c> - nothing.</param>
