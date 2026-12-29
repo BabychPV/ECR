@@ -42,7 +42,8 @@ public sealed partial class ReaderMonthMarksTests
 
         var shown = string.Join('\n', steps);
         output.WriteLine(shown);
-        foreach (var (table, most) in new[] { ("SheetDef", 2), ("TableDef", 1), ("DocumentSheet", 2), ("Document", 1), ("Project", 1) })
+        // DocumentSheet: the original, and its copy by the index and by its key.
+        foreach (var (table, most) in new[] { ("SheetDef", 2), ("TableDef", 1), ("DocumentSheet", 3), ("Document", 1), ("Project", 1) })
         {
             var rows = steps.Where(p => p.Table == table).Sum(p => p.Rows);
             Assert.True(rows >= 1 && rows <= most, $"{table}: {rows} rows read, expected 1 to {most}.\n{shown}");

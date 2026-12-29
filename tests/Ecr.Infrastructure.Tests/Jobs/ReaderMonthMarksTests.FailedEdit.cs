@@ -50,7 +50,8 @@ public sealed partial class ReaderMonthMarksTests
 
     /// <summary>
     /// The scripts take the unwritten formula from a table they read by its name (<c>EDITED</c>): the edit has marked nothing, so the failed job does.
-    /// A script that takes another column of that table (<c>OTHER</c>) has nothing old.
+    /// A script that takes another column of that table (<c>OTHER</c>) has nothing old. With the template as the product reads it: the substitute of the other
+    /// tests has no tables, and so no name to read one by.
     /// </summary>
     [Theory]
     [Trait("Finding", "F338")]
@@ -63,16 +64,18 @@ public sealed partial class ReaderMonthMarksTests
         await ReadTableByNameAsync(s, expression);
         await AddFormulaAsync(s, s.MonthColumn, s.Common, kind: 0, offset: null);
 
-        await FailForGoodAsync(s);
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        await using var db = s.Builder.CreateContext();
+        await FailForGoodAsync(s, new MetadataCache(memory, db));
 
         Assert.Equal(marked ? LaterMonths : None, await MarkedAsync(s));
         Assert.Equal(marked, await StaleAsync(s, Mar));
     }
 
     /// <summary>The month column of January is edited, and the last attempt of the job of its formulas fails.</summary>
-    private async Task FailForGoodAsync(Scenario s)
+    private async Task FailForGoodAsync(Scenario s, IMetadataCache? metadata = null)
     {
-        await using var host = await HostAsync(s, Ending.Failed, new TaskCompletionSource());
+        await using var host = await HostAsync(s, Ending.Failed, new TaskCompletionSource(), metadata: metadata);
         await Assert.ThrowsAsync<JobExecutionException>(
             () => new QuartzJobAdapter(host, NullLogger<QuartzJobAdapter>.Instance).Execute(LastAttempt(s, CancellationToken.None)));
     }
