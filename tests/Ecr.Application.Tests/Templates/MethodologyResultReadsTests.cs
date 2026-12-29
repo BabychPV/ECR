@@ -66,6 +66,66 @@ public sealed class MethodologyResultReadsTests
     public void Entered_cells_are_read_as_before(string expression, string? ownRow, bool calculatedRow)
         => Assert.Empty(Run(expression, ownRow, calculatedRow));
 
+    /// <summary>
+    /// A formula of the column gives no number to a row that has a formula of its own in that column, and so reads nothing there. One in another column
+    /// doesn't help: the total would still be made of months that are not stored.
+    /// </summary>
+    [Theory]
+    [InlineData("OUT", false)]
+    [InlineData("NOTE", true)]
+    public void A_calculated_row_with_its_own_formula_is_not_read_by_the_formula_of_the_column(string columnOfRow, bool refused)
+    {
+        var (version, main) = Version(calculatedRow: true);
+        var ofColumn = new FormulaDef(main.Id, FormulaScope.Column, "[Jan] + 1", ExpressionDialect.Template);
+        ofColumn.AssignColumn(main.Columns.Single(c => c.Code == "OUT").Id);
+        main.AddFormula(ofColumn);
+        var ofRow = new FormulaDef(main.Id, FormulaScope.Cell, "1", ExpressionDialect.Template);
+        ofRow.AssignCell(main.Rows.Single(r => r.RowKeyValue == "F_Total").Id, main.Columns.Single(c => c.Code == columnOfRow).Id);
+        typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(ofRow, 900);
+        main.AddFormula(ofRow);
+
+        Assert.Equal(refused, PublishChecks.Run(version, Engine).Any(d => d.MessageKey == MethodologyResultReads.RowKey));
+    }
+
+    /// <summary>
+    /// Results that are out of date are said once, by the sheet: what a rule or a comparison says about such a number is left out, the rest stays.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Findings_about_old_results_are_left_out(bool old)
+    {
+        var (version, main) = Version(calculatedRow: false);
+        foreach (var (code, expression) in new[] { ("ONRES", "[RES] > 0"), ("ONJAN", "[Jan] > 0") })
+        {
+            main.AddValidationRule(new ValidationRule(
+                main.Id, EcrCode.Create(code), ValidationSeverity.Error, scope: 1, expression,
+                new LocalizedText(new Dictionary<string, string> { ["en"] = code })));
+        }
+
+        var other = version.Sheets.Single().Tables.Single(t => t.Code == "Other");
+        Ecr.Application.Validation.ValidationMessage Of(string rule, string? column = null, int? source = null, string? sourceColumn = null, string? broken = null)
+            => new(
+                ValidationSeverity.Error, rule, rule, main.Id, "R1", column, BlocksSave: false, source, sourceColumn,
+                Params: broken is null ? null : new Dictionary<string, string> { ["rule"] = broken });
+        var ofResults = new[]
+        {
+            Of("ONRES"), Of(Ecr.Application.Validation.ValidationEngine.BrokenRuleCode, broken: "ONRES"), Of("REL-1", "RES", other.Id, "Jan"),
+            Of("REL-2", "Jan", other.Id, "TOTAL"),
+        };
+        var others = new[]
+        {
+            Of("ONJAN"), Of(Ecr.Application.Validation.ValidationEngine.BrokenRuleCode, broken: "ONJAN"), Of("REL-3", "Jan", main.Id, "NOTE"),
+        };
+        var freshness = Of("ECR-SUB-4221") with { MessageKey = Ecr.Application.Workflow.SubmitBlockChecks.StaleMethodologyMessageKey };
+        List<Ecr.Application.Validation.ValidationMessage> messages = [.. ofResults, .. others, .. old ? [freshness] : Array.Empty<Ecr.Application.Validation.ValidationMessage>()];
+
+        Ecr.Application.Validation.ResultsInRules.LeaveOldNumbers(
+            messages, PublishChecks.Snapshot(version), new Ecr.Application.Validation.ValidationEngine(Engine));
+
+        Assert.Equal<Ecr.Application.Validation.ValidationMessage>(old ? others.Append(freshness) : ofResults.Concat(others), messages);
+    }
+
     [Fact]
     public void A_rule_may_read_results()
     {
@@ -161,6 +221,48 @@ public sealed class MethodologyResultReadsTests
         Assert.DoesNotContain(Blockers("1 + 1"), b => b.Detail.Contains("RESX", StringComparison.Ordinal));
         var blocker = Assert.Single(Blockers("[RESX] + 1"), b => b.Detail.Contains("RESX", StringComparison.Ordinal));
         Assert.Equal((MethodologyResultReads.ColumnKey, "RESX"), (blocker.MessageKey, blocker.Params!["column"]));
+    }
+
+    /// <summary>In a package too, a calculated row with its own formula is not read by the formula of the column.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_import_knows_the_formulas_of_the_rows(bool ownFormula)
+    {
+        var package = TemplateImportPlannerTests.Package();
+        var sheet = package.TemplateVersion.Sheets[0];
+        var table = sheet.Tables[0];
+        var month = table.Columns[0] with { Code = "JANX", Ordinal = 1, DataType = CellDataType.Decimal, IsMonthColumn = true, MonthNumber = 1 };
+        var target = month with { Code = "OUTX", Ordinal = 2, DataType = CellDataType.Formula, IsMonthColumn = false, MonthNumber = null };
+        var added = table with
+        {
+            Code = "ADDED",
+            Ordinal = 90,
+            LayoutKind = TableLayoutKind.MonthsInColumns,
+            RowMode = TableRowMode.Fixed,
+            HeaderGroups = [],
+            Columns = [month, target],
+            Rows = [new TemplatePackageRowDto("TOTALX", 1, table.NameL10n, RowKind.Item, null, false, null, null, CalculationRole: RowCalculationRole.Calculated)],
+            Formulas =
+            [
+                Formula(FormulaScope.Column, null, "[JANX] + 1"),
+                .. ownFormula ? [Formula(FormulaScope.Cell, "TOTALX", "1")] : Array.Empty<TemplatePackageFormulaDto>(),
+            ],
+            ValidationRules = [],
+            MonthInputAliases = [],
+            RowExclusion = null,
+        };
+        var asked = package with
+        {
+            TemplateVersion = package.TemplateVersion with { Sheets = [sheet with { Tables = [.. sheet.Tables, added] }, .. package.TemplateVersion.Sheets.Skip(1)] },
+        };
+
+        var blockers = TemplateImportPlanner.Plan(asked, TemplateImportPlannerTests.SameState(asked), accept: null, Engine).Blockers;
+
+        Assert.Equal(!ownFormula, blockers.Any(b => b.MessageKey == MethodologyResultReads.RowKey));
+
+        static TemplatePackageFormulaDto Formula(FormulaScope scope, string? row, string expression)
+            => new(scope, "OUTX", row, ExpressionDialect.Template, expression, false, false, false);
     }
 
     private static IReadOnlyList<Ecr.Expressions.Parsing.ExpressionDiagnostic> Run(string expression, string? ownRow = null, bool calculatedRow = false)

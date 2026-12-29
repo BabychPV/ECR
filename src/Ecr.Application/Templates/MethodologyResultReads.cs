@@ -20,7 +20,11 @@ namespace Ecr.Application.Templates;
 /// One object serves all formulas of a version: it keeps the index of the tables.
 /// </remarks>
 /// <param name="structure">Structure of the version.</param>
-public sealed class MethodologyResultReads(TemplateVersionSnapshot structure)
+/// <param name="ownFormulas">
+/// Formulas of rows and cells that the structure does not hold (an import): table, row and column, no column - the whole row.
+/// </param>
+public sealed class MethodologyResultReads(
+    TemplateVersionSnapshot structure, IReadOnlySet<(int TableDefId, string RowKey, int? ColumnDefId)>? ownFormulas = null)
 {
     /// <summary>Text key: the column is a methodology's result.</summary>
     public const string ColumnKey = "expr.ref.methodologyResultColumn";
@@ -41,7 +45,16 @@ public sealed class MethodologyResultReads(TemplateVersionSnapshot structure)
     /// <summary>One finding for each reference that reads a result.</summary>
     /// <param name="root">Parsed expression.</param>
     /// <param name="site">Place of the formula; without a table nothing is checked.</param>
-    public IReadOnlyList<ExpressionDiagnostic> Find(AstNode root, ExpressionSite site)
+    public IReadOnlyList<ExpressionDiagnostic> Find(AstNode root, ExpressionSite site) => Find(root, site, ofRule: false);
+
+    /// <summary>What a rule of validation reads of results: it is checked in every row, whatever formula the row has.</summary>
+    /// <param name="root">Parsed expression.</param>
+    /// <param name="tableDefId">Table of the rule.</param>
+    /// <param name="columnDefId">Column of the rule.</param>
+    internal IReadOnlyList<ExpressionDiagnostic> FindForRule(AstNode root, int tableDefId, int? columnDefId)
+        => Find(root, new ExpressionSite(tableDefId, null, columnDefId), ofRule: true);
+
+    private IReadOnlyList<ExpressionDiagnostic> Find(AstNode root, ExpressionSite site, bool ofRule)
     {
         ArgumentNullException.ThrowIfNull(root);
         if (site.TableDefId is not { } ownTable)
@@ -60,7 +73,7 @@ public sealed class MethodologyResultReads(TemplateVersionSnapshot structure)
                 // What does not resolve has a finding of its own already.
                 if (_resolver.Resolve(cell, tableDefId, rowKey, null, site.ColumnDefId) is { } target)
                 {
-                    Read(cell, target, rowKey, found);
+                    Read(cell, target, rowKey, ofRule ? null : site, found);
                     if (cell.Row is RowSelector.Predicate predicate)
                     {
                         // The names in a condition are columns of the table that is read.
@@ -151,7 +164,7 @@ public sealed class MethodologyResultReads(TemplateVersionSnapshot structure)
         ];
     }
 
-    private void Read(CellReferenceNode cell, ResolvedReference target, string? rowKey, List<ExpressionDiagnostic> found)
+    private void Read(CellReferenceNode cell, ResolvedReference target, string? rowKey, ExpressionSite? formula, List<ExpressionDiagnostic> found)
     {
         if (!structure.ColumnsById.TryGetValue(target.ColumnDefId, out var column) || !_tables.TryGetValue(target.TableDefId, out var table))
         {
@@ -182,7 +195,11 @@ public sealed class MethodologyResultReads(TemplateVersionSnapshot structure)
             RowSelector.Range range => _ranges.Expand(table, range.FromRowKey, range.ToRowKey).FirstOrDefault(calculated.Contains),
             RowSelector.Current when rowKey is not null => calculated.Contains(rowKey) ? rowKey : null,
 
-            // A formula of the column works in every row, and a condition may choose any.
+            // A formula of the column gives the number of every row that has no formula of its own.
+            RowSelector.Current when formula is { } own && table.Id == own.TableDefId
+                => calculated.Order(StringComparer.Ordinal).FirstOrDefault(key => !HasOwnFormula(table, key, own.ColumnDefId)),
+
+            // A condition is not worked out here and may choose any row; a rule is checked in every row.
             _ => calculated.Order(StringComparer.Ordinal).First(),
         };
         if (row is null)
@@ -199,6 +216,12 @@ public sealed class MethodologyResultReads(TemplateVersionSnapshot structure)
             RowKey,
             new Dictionary<string, string> { ["row"] = row, ["column"] = column.Code, ["table"] = table.Code }));
     }
+
+    private bool HasOwnFormula(TableDef table, string rowKey, int? columnDefId)
+        => ownFormulas?.Contains((table.Id, rowKey, columnDefId)) == true
+           || ownFormulas?.Contains((table.Id, rowKey, null)) == true
+           || table.Formulas.Any(f => f is { IsDeleted: false, RowDefId: not null }
+                                      && Recalculation.FormulaOutputs.Produces(f, table, rowKey, columnDefId));
 
     private IReadOnlySet<string> CalculatedRowsOf(TableDef table)
     {
