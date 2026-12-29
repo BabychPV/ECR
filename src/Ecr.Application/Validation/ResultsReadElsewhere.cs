@@ -25,16 +25,24 @@ internal static class ResultsReadElsewhere
     /// <summary>The comparisons that read a result. A change of a relation drops the snapshot from its cache, as it says itself whether there is any.</summary>
     private static readonly ConditionalWeakTable<TemplateVersionSnapshot, List<Compared>> Comparisons = [];
 
+    /// <summary>A sheet and a month whose results are read.</summary>
+    /// <param name="SheetDefId">Sheet.</param>
+    /// <param name="PeriodKey">Month (<c>YYYYMM</c>).</param>
+    /// <param name="OnlyWarns">Whatever reads them is of the kind "warning": the person may submit against it.</param>
+    internal sealed record Place(int SheetDefId, int PeriodKey, bool OnlyWarns);
+
     /// <summary>What one rule reads.</summary>
     /// <param name="CheckedIn">Months that check it; <c>null</c> - every month.</param>
     /// <param name="Results">Months whose results it names.</param>
-    private sealed record Reads(IReadOnlySet<int>? CheckedIn, IReadOnlySet<int> Results);
+    /// <param name="OnlyWarns">Its kind.</param>
+    private sealed record Reads(IReadOnlySet<int>? CheckedIn, IReadOnlySet<int> Results, bool OnlyWarns);
 
     /// <summary>What one comparison reads.</summary>
     /// <param name="Tables">Its two tables.</param>
     /// <param name="Months">Months of the two numbers; <c>null</c> - the column has none.</param>
     /// <param name="Results">Sheets and months of the results among its numbers and keys.</param>
-    private sealed record Compared(int[] Tables, int?[] Months, List<(int SheetDefId, int? Month)> Results)
+    /// <param name="OnlyWarns">Its kind.</param>
+    private sealed record Compared(int[] Tables, int?[] Months, List<(int SheetDefId, int? Month)> Results, bool OnlyWarns)
     {
         /// <summary>As the comparison itself decides: a number of the month, or none has a month.</summary>
         public bool IsCheckedIn(int month) => Months.Contains(month) || Array.TrueForAll(Months, m => m is null);
@@ -48,7 +56,7 @@ internal static class ResultsReadElsewhere
     /// <param name="periodKey">Checked month.</param>
     /// <param name="byMonth">A result named by a month column is kept in that month (a year document); otherwise in the checked one.</param>
     /// <param name="ct">Cancellation token.</param>
-    public static async Task<IReadOnlyList<(int SheetDefId, int PeriodKey)>> FindAsync(
+    public static async Task<IReadOnlyList<Place>> FindAsync(
         ITemplateVersionStore versions, TemplateVersionSnapshot snapshot, int templateVersionId, IReadOnlyCollection<int> sheetTableIds,
         int periodKey, bool byMonth, CancellationToken ct)
     {
@@ -58,26 +66,29 @@ internal static class ResultsReadElsewhere
         }
 
         var month = periodKey % 100;
-        var found = new HashSet<(int SheetDefId, int PeriodKey)>();
+        var found = new HashSet<Place>();
         if (byMonth)
         {
             var ofVersion = OfVersions.GetValue(snapshot, OfRules);
             found.UnionWith(sheetTableIds.SelectMany(id => ofVersion.GetValueOrDefault(id) ?? [])
                 .Where(r => r.CheckedIn is null || r.CheckedIn.Contains(month))
-                .SelectMany(r => r.Results)
-                .Select(m => (sheet.Id, KeptIn(m))));
+                .SelectMany(r => r.Results, (r, m) => new Place(sheet.Id, KeptIn(m), r.OnlyWarns)));
         }
 
         if (snapshot.HasActiveRollupOrCheck)
         {
             found.UnionWith((await ComparisonsAsync(versions, snapshot, templateVersionId, ct).ConfigureAwait(false))
                 .Where(c => c.Tables.Any(sheetTableIds.Contains) && (!byMonth || c.IsCheckedIn(month)))
-                .SelectMany(c => c.Results)
-                .Select(r => (r.SheetDefId, KeptIn(r.Month))));
+                .SelectMany(c => c.Results, (c, r) => new Place(r.SheetDefId, KeptIn(r.Month), c.OnlyWarns)));
         }
 
-        found.Remove((sheet.Id, periodKey));
-        return [.. found.OrderBy(p => p.PeriodKey).ThenBy(p => p.SheetDefId)];
+        return
+        [
+            .. found.Where(p => p.SheetDefId != sheet.Id || p.PeriodKey != periodKey)
+                .GroupBy(p => (p.SheetDefId, p.PeriodKey))
+                .Select(g => new Place(g.Key.SheetDefId, g.Key.PeriodKey, g.All(p => p.OnlyWarns)))
+                .OrderBy(p => p.PeriodKey).ThenBy(p => p.SheetDefId),
+        ];
 
         int KeptIn(int? ofColumn) => byMonth && ofColumn is { } number ? (periodKey / 100 * 100) + number : periodKey;
     }
@@ -112,7 +123,7 @@ internal static class ResultsReadElsewhere
                     ];
                     if (results.Count > 0)
                     {
-                        found.Add(new Compared([source.Id, target.Id], [MonthOf(source, check.Left), MonthOf(target, check.Right)], results));
+                        found.Add(new Compared([source.Id, target.Id], [MonthOf(source, check.Left), MonthOf(target, check.Right)], results, check.Severity == CheckSeverity.Warn));
                     }
                 }
             }
@@ -134,7 +145,7 @@ internal static class ResultsReadElsewhere
         foreach (var table in Tables(snapshot).Where(t => t.Columns.Any(c => MonthOf(c) is not null && MethodologyResultReads.IsResult(t, c))))
         {
             var ofTable = found[table.Id] = [];
-            foreach (var rule in table.ValidationRules.Where(r => r.IsActive))
+            foreach (var rule in table.ValidationRules.Where(r => r.IsActive && r.Severity != ValidationSeverity.Info))
             {
                 if (parser.Parse(rule.Expression, ExpressionDialect.Template) is not { IsSuccess: true, Expression: { } parsed })
                 {
@@ -149,7 +160,7 @@ internal static class ResultsReadElsewhere
                     .ToHashSet();
                 if (months.Count > 0)
                 {
-                    ofTable.Add(new Reads(CheckedIn(rule, parsed.Root, table, snapshot), months));
+                    ofTable.Add(new Reads(CheckedIn(rule, parsed.Root, table, snapshot), months, rule.Severity == ValidationSeverity.Warning));
                 }
             }
         }

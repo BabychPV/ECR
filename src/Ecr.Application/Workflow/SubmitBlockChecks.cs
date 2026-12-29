@@ -235,6 +235,11 @@ public static class SubmitBlockChecks
             var behind = await ResultsBehindElsewhere
                 .FindAsync(methodologies, versions, scriptRuntime, snapshot, templateVersionId, elsewhere, oldNumbers, documentId, periodKey, ct)
                 .ConfigureAwait(false);
+            if (behind.Any(b => b.OnlyWarns))
+            {
+                behind = await WithoutHelplessWarningsAsync(access, profile, behind, documentId, periodKey, year, ct).ConfigureAwait(false);
+            }
+
             if (behind.Count == 0)
             {
                 return null;
@@ -247,6 +252,39 @@ public static class SubmitBlockChecks
                 : await StaleMonthsAsync(
                     access, profile, documents, [.. behind.Select(b => b.PeriodKey).Distinct().Order()], documentId, ct, year, names).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// A person may submit against a warning, so an old number behind one holds nobody who can't see that sheet or start its recalculation: what the
+    /// check says of it is shown and confirmed as before, or hidden with the sheet. A check of the kind "error" waits for the new number.
+    /// </summary>
+    private static async Task<IReadOnlyList<ResultsBehindElsewhere.Behind>> WithoutHelplessWarningsAsync(
+        IAccessDecisionService access,
+        AccessProfile profile,
+        IReadOnlyList<ResultsBehindElsewhere.Behind> behind,
+        long documentId,
+        int periodKey,
+        Documents.Issues.SheetsOfYear? year,
+        CancellationToken ct)
+    {
+        var readable = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        var oneSheetIsEnough = behind is [{ ReadsOld: false } one] && one.PeriodKey == periodKey;
+        var kept = new List<ResultsBehindElsewhere.Behind>();
+        foreach (var old in behind)
+        {
+            var month = new PeriodKey(old.PeriodKey);
+            if (!old.OnlyWarns
+                || (readable.InPeriod(month).CanReadSheet(old.Sheet.Id)
+                    && (oneSheetIsEnough
+                        ? await Documents.RecalculateDocumentHandler.MayRecalculateSheetAsync(access, profile, documentId, ct, year).ConfigureAwait(false)
+                        : await Documents.RecalculateDocumentHandler
+                            .MayRecalculateWholeAsync(access, profile, documentId, month, ct, year).ConfigureAwait(false))))
+            {
+                kept.Add(old);
+            }
+        }
+
+        return kept;
     }
 
     /// <summary>Whether the numbers of a sheet hold its inputs.</summary>

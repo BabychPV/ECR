@@ -20,7 +20,8 @@ internal static class ResultsBehindElsewhere
     /// <param name="Sheet">Sheet.</param>
     /// <param name="PeriodKey">Month.</param>
     /// <param name="ReadsOld">It reads old results of a further sheet, so its own recalculation is not enough.</param>
-    internal sealed record Behind(SheetDef Sheet, int PeriodKey, bool ReadsOld);
+    /// <param name="OnlyWarns">Only checks of the kind "warning" read it.</param>
+    internal sealed record Behind(SheetDef Sheet, int PeriodKey, bool ReadsOld, bool OnlyWarns);
 
     /// <summary>What a sheet is made of.</summary>
     /// <param name="Inputs">Tables its results depend on; <c>null</c> - the whole document.</param>
@@ -40,7 +41,7 @@ internal static class ResultsBehindElsewhere
     /// <param name="ct">Cancellation token.</param>
     public static async Task<IReadOnlyList<Behind>> FindAsync(
         IMethodologyStore methodologies, ITemplateVersionStore versions, IScriptRuntimeStore? scriptRuntime, TemplateVersionSnapshot snapshot,
-        int templateVersionId, IReadOnlyList<(int SheetDefId, int PeriodKey)> places, OldNumbersRead oldNumbers, long documentId, int periodKey,
+        int templateVersionId, IReadOnlyList<Validation.ResultsReadElsewhere.Place> places, OldNumbersRead oldNumbers, long documentId, int periodKey,
         CancellationToken ct)
     {
         if (places.Count == 0)
@@ -74,7 +75,7 @@ internal static class ResultsBehindElsewhere
             .ToLookup(x => x.PeriodKey, x => x.Sheet);
         var found = await FreshnessAsync(methodologies, documentId, states, sheetsOfMonth, made, ct).ConfigureAwait(false);
         var behind = new List<Behind>();
-        foreach (var (sheetDefId, month) in asked)
+        foreach (var (sheetDefId, month, onlyWarns) in asked)
         {
             if (found.GetValueOrDefault((sheetDefId, month)) is not { NeverCalculated: false } own)
             {
@@ -84,7 +85,7 @@ internal static class ResultsBehindElsewhere
             var readsOld = made[sheetDefId].Sources.Any(s => found.GetValueOrDefault((s, month)) is { } source && (source.IsStale || source.NeverCalculated));
             if (own.IsStale || readsOld)
             {
-                behind.Add(new Behind(snapshot.Sheets.First(s => s.Id == sheetDefId), month, readsOld));
+                behind.Add(new Behind(snapshot.Sheets.First(s => s.Id == sheetDefId), month, readsOld, onlyWarns));
             }
         }
 

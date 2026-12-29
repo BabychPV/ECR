@@ -39,6 +39,7 @@ public sealed class ResultsReadElsewhereTests
     private readonly HashSet<(int Month, string Table)> _changed = [];
     private Func<int, CalculationFreshness, CalculationFreshness> _state = (_, state) => state;
     private bool _januaryHasPeriod = true;
+    private AccessProfile _person = Person(sees: true, recalculates: true);
 
     /// <summary>What the sheet "Air" compares with the sheet "Water" or with its own second table.</summary>
     private sealed record Comparison(string Left, string Right, string Severity = "Block", string Table = "Far");
@@ -118,6 +119,27 @@ public sealed class ResultsReadElsewhereTests
 
         Assert.Equal(refused, refusal is not null);
         Assert.Equal(refused && changed == January, SubmitBlockChecks.IsAboutOtherMonths(refusal));
+    }
+
+    /// <summary>
+    /// A person may submit against a warning. One who can't see the other sheet, or can't start its recalculation, would be held by it for good; an
+    /// error waits all the same.
+    /// </summary>
+    [Theory]
+    [InlineData("Warn", true, true, true)]
+    [InlineData("Warn", false, true, false)]
+    [InlineData("Warn", true, false, false)]
+    [InlineData("Warn", false, false, false)]
+    [InlineData("Block", false, false, true)]
+    public async Task A_warning_holds_only_who_can_do_something(string severity, bool sees, bool recalculates, bool refused)
+    {
+        _person = Person(sees, recalculates);
+        _changed.Add((January, "Far"));
+        Assert.Equal(refused, await AskAsync(rule: null, February, new Comparison("M02", "M01", severity)) is not null);
+
+        _changed.Clear();
+        _changed.Add((February, "Far"));
+        Assert.Equal(refused, await AskAsync(rule: null, February, new Comparison("M02", "M02", severity)) is not null);
     }
 
     /// <summary>Not in a year document: a month column is a column like any other, and its result is kept in the checked month.</summary>
@@ -219,7 +241,7 @@ public sealed class ResultsReadElsewhereTests
     {
         var (snapshot, sheet) = Arrange(rule, comparison, year);
         var refusal = await SubmitBlockChecks.FindStaleMethodologyResultsAsync(
-            _methodologies, _versions, scriptRuntime: null, Access(snapshot), Person(), snapshot, 1, [.. sheet.Tables.Select(t => t.Id)],
+            _methodologies, _versions, scriptRuntime: null, Access(snapshot), _person, snapshot, 1, [.. sheet.Tables.Select(t => t.Id)],
             ownMethodology ? [5] : [], Document, month, CancellationToken.None,
             new OldNumbersRead(
                 _methodologies, _versions, snapshot, 1, Document, month, Periods(), yearLayout: year, readerCopy: copy ? (sheet.Id, 9L) : null));
@@ -234,14 +256,14 @@ public sealed class ResultsReadElsewhereTests
         metadata.GetAsync(1, Arg.Any<CancellationToken>()).Returns(snapshot);
         var router = Substitute.For<IMonthColumnRouter>();
         router.RoutesComputedVersion(1).Returns(true);
-        router.GetDocumentAsync(Document, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(new MonthRoutingDocument(Document, 3, 1));
+        router.GetDocumentAsync(Document, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(new MonthRoutingDocument(Document, AccessBuilder.ProjectId, 1));
         var rows = Substitute.For<IRowStore>();
         rows.GetTableInstancesAsync(Document, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
             .Returns([.. snapshot.Sheets.SelectMany(s => s.Tables).Select(t => new TableInstanceRef(t.Id, Document, t.Id, 1, month))]);
         var tables = sheet.Tables.Select(t => t.Id).ToHashSet();
 
         var found = await SheetMonthState.LiveStaleMessagesOfMonthAsync(
-            new StaleCheckDependencies(_methodologies, _versions, null, Access(snapshot), Person(), Periods(), router), metadata, rows, tables, Document,
+            new StaleCheckDependencies(_methodologies, _versions, null, Access(snapshot), _person, Periods(), router), metadata, rows, tables, Document,
             new PeriodKey(month), CancellationToken.None);
 
         return found.FirstOrDefault(m => tables.Contains(m.TableDefId))?.MessageKey;
@@ -324,13 +346,18 @@ public sealed class ResultsReadElsewhereTests
     {
         var access = Substitute.For<IAccessDecisionService>();
         access.ReadScopeAsync(Arg.Any<AccessProfile>(), Document, Arg.Any<CancellationToken>())
-            .Returns(call => DocumentReadScope.For(call.Arg<AccessProfile>(), 3, snapshot));
+            .Returns(call => DocumentReadScope.For(call.Arg<AccessProfile>(), AccessBuilder.ProjectId, snapshot));
         return access;
     }
 
-    private static AccessProfile Person() => new()
+    private static AccessProfile Person(bool sees, bool recalculates)
     {
-        OwnerScopedProjectIds = new HashSet<int>(), CacheKey = "p", UserId = 1, SecurityStamp = "s", Permissions = new HashSet<string>(),
-        Grants = new Dictionary<string, GrantLevel>(), Denies = new HashSet<string>(), RoleIds = new HashSet<int>(),
-    };
+        var person = new AccessBuilder().Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Submit);
+        if (!sees)
+        {
+            person.Deny(ResourceKind.Sheet, FarSheet);
+        }
+
+        return recalculates ? person.Permission("Document.View").Permission("Calculation.Recalculate").Build() : person.Build();
+    }
 }
