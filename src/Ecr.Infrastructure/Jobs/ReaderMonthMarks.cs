@@ -50,7 +50,8 @@ public sealed partial class ReaderMonthMarks(
     /// <param name="IsCommon">It belongs to no month and is kept in the first one.</param>
     /// <param name="OfYearVersion">So says the layout of the version; otherwise the setting, and only in a project that goes by months.</param>
     /// <param name="Frozen">The version is no draft.</param>
-    private sealed record WrittenColumn(int Id, string Code, string TableCode, bool IsCommon, bool OfYearVersion, bool Frozen);
+    /// <param name="Defaults">Columns of the table with a default: codes, <see cref="ChangedNames.AnyColumn"/> for a month column; <c>null</c> - none.</param>
+    private sealed record WrittenColumn(int Id, string Code, string TableCode, bool IsCommon, bool OfYearVersion, bool Frozen, string? Defaults);
 
     private sealed record ColumnOfVersion(int Id, int TemplateVersionId);
 
@@ -107,7 +108,11 @@ public sealed partial class ReaderMonthMarks(
                 var ofColumn = cells.ToList();
                 var names = new ChangedNames();
                 names.Codes.Add(ofColumn[0].Column.Code);
-                names.Tables.Add(ofColumn[0].Column.TableCode);
+
+                // A new row has the defaults of the other columns too, and only what was typed into it is written.
+                names.AddTable(
+                    ofColumn[0].Column.TableCode,
+                    [ofColumn[0].Column.Code, .. ofColumn[0].Column.Defaults?.Split('|', StringSplitOptions.RemoveEmptyEntries) ?? []]);
                 return new ColumnChange(names, [.. ofColumn.Select(c => (page.Key.PeriodKey, c.TableRowId))]);
             });
             await MarkYearAsync(
@@ -142,7 +147,11 @@ public sealed partial class ReaderMonthMarks(
                                      OR ({everyVersion} = 1 AND {(byte)TableLayoutKind.MonthsInColumns} = t.LayoutKind
                                          AND c.DataType NOT IN ({(byte)CellDataType.Formula}, {(byte)CellDataType.Calculated}))), 1, 0) AS bit) AS IsCommon,
                        CAST(IIF(v.Layout = {(byte)TemplateLayout.YearWithMonthColumns}, 1, 0) AS bit) AS OfYearVersion,
-                       CAST(IIF(v.Status = {(byte)TemplateVersionStatus.Draft}, 0, 1) AS bit) AS Frozen
+                       CAST(IIF(v.Status = {(byte)TemplateVersionStatus.Draft}, 0, 1) AS bit) AS Frozen,
+                       (SELECT N'|' + IIF(d.IsMonthColumn = 1, {ChangedNames.AnyColumn}, d.Code)
+                          FROM cfg.ColumnDef AS d
+                         WHERE d.TableDefId = c.TableDefId AND d.IsDeleted = 0 AND d.DefaultValue <> N''
+                           FOR XML PATH('')) AS Defaults
                   FROM OPENJSON({JsonSerializer.Serialize(ask)}) AS j
                   JOIN cfg.ColumnDef AS c ON c.Id = CAST(j.[value] AS int)
                   JOIN cfg.TableDef AS t ON t.Id = c.TableDefId

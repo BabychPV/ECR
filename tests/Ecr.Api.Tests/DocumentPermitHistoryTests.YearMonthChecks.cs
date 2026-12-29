@@ -36,6 +36,11 @@ public sealed partial class DocumentPermitHistoryTests
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         try
         {
+            // The scenario gives the person the level Write; a submission needs Submit.
+            Assert.Equal(1, await db.ResourceGrants
+                .Where(g => g.ResourceKind == ResourceKind.Project
+                            && db.RoleAssignments.Any(a => a.RoleId == g.RoleId && db.Users.Any(u => u.Id == a.UserId && u.UserName == s.UserName)))
+                .ExecuteUpdateAsync(u => u.SetProperty(g => g.Level, GrantLevel.Submit)).ConfigureAwait(true));
             if (where == "rowOfSeptember")
             {
                 await KeepOnceAYearAsync(s, rowMonth: 9).ConfigureAwait(true);
@@ -90,7 +95,8 @@ public sealed partial class DocumentPermitHistoryTests
         return text.Length == 0
             ? []
             : [.. JsonDocument.Parse(text).RootElement.GetProperty("messages").EnumerateArray()
-                .Where(m => m.GetProperty("severity").GetString() == "Error")
+                // The refusal of a submission lists only what stops it and has no severity.
+                .Where(m => !m.TryGetProperty("severity", out var severity) || severity.GetString() == "Error")
                 .Select(m => m.GetProperty("ruleCode").GetString())];
     }
 

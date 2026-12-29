@@ -1,6 +1,7 @@
 // tests/Ecr.Api.Tests/UnitLimitsApiTests.MonthChecks.cs
 using System.Net;
 using System.Text.Json;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
@@ -38,6 +39,53 @@ public sealed partial class UnitLimitsApiTests
 
             await SameInBothAsync(session, year, May, "ECR-CELL-0422", inMay).ConfigureAwait(true);
             await SameInBothAsync(session, year, January, "ECR-CELL-0422", inJanuary).ConfigureAwait(true);
+        }
+        finally
+        {
+            await YearLayoutCleanup.ResetAsync(db, [year.Doc.TemplateVersionId]).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// The same for the inputs a methodology of the table can't do without. MUTATION: the submission or the check without <c>Answers</c> -
+    /// January is refused, or names the cells of May.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "F334")]
+    public async Task An_empty_input_of_a_methodology_refuses_its_own_month_only()
+    {
+        var year = await ArrangeYearAsync(january: 42m, may: 43m).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        try
+        {
+            await db.CellValues.Where(c => c.TableDefId == year.Doc.TableDefId && c.PeriodKeyValue == May).ExecuteDeleteAsync().ConfigureAwait(true);
+            var methodology = new Methodology(EcrCode.Create($"MC_{Guid.NewGuid():N}"[..20]), Name("Month checks"));
+            db.Methodologies.Add(methodology);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now);
+            version.Publish(2, "month checks", new DateOnly(2026, 1, 1), testsPassed: true, Now);
+            db.MethodologyVersions.Add(version);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            db.MethodologyRules.Add(new MethodologyRule(version.Id, EcrCode.Create("ALL"), "{}", 100));
+            foreach (var month in new[] { 1, 5 })
+            {
+                db.MethodologyRequiredInputs.Add(
+                    new MethodologyRequiredInput(version.Id, year.Doc.MonthColumnDefIds[month - 1], RequiredInputSeverity.Block, hint: null));
+
+                // The months are calculated: a month without numbers is refused before its inputs are looked at.
+                var run = new CalculationRun(
+                    year.Doc.ProjectId, 202600 + month, triggeredByUserId: null, DateTime.UtcNow.AddMinutes(1), year.Doc.DocumentId);
+                run.Complete("Succeeded", DateTime.UtcNow.AddMinutes(2), "{}", errorMessage: null);
+                run.MakeCurrent();
+                db.CalculationRuns.Add(run);
+            }
+
+            db.CalculationBindings.Add(new CalculationBinding(year.Doc.TableDefId, year.Doc.ColumnDefIds[0], methodology.Id, "tons", "{}"));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            await using var session = await OpenAsync(year.Doc.DocumentId, year.User).ConfigureAwait(true);
+
+            await SameInBothAsync(session, year, May, "ECR-CALC-0437", "5|5").ConfigureAwait(true);
+            await SameInBothAsync(session, year, January, "ECR-CALC-0437", "").ConfigureAwait(true);
         }
         finally
         {

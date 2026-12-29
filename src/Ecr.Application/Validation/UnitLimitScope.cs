@@ -89,6 +89,25 @@ public sealed class UnitLimitScope
         return !_ofOtherMonths.Contains(column.Id) && (MonthOfRow(snapshot, column, rowKey) is not { } month || month == _month);
     }
 
+    /// <summary>Whether the checked month answers for the cell a finding about the table names; a finding without a cell is of every month.</summary>
+    /// <param name="snapshot">Template version of the table.</param>
+    /// <param name="table">Table.</param>
+    public Func<ValidationMessage, bool> Answers(TemplateVersionSnapshot snapshot, TableDef table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+
+        if (IsEverything)
+        {
+            return static _ => true;
+        }
+
+        var columns = table.Columns.Where(c => !c.IsDeleted)
+            .GroupBy(c => c.Code, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        return m => m.ColumnCode is null || m.RowKey is null || !columns.TryGetValue(m.ColumnCode, out var column)
+                    || Includes(snapshot, column, m.RowKey);
+    }
+
     /// <summary>
     /// F334: whether a condition over several cells is left to another month: it reads a cell of another month and none of the checked one.
     /// One that reads cells without a month only, or a cell of the checked month too, is checked here.

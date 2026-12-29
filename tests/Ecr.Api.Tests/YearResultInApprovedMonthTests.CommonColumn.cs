@@ -120,7 +120,10 @@ public sealed partial class YearResultInApprovedMonthTests
     }
 
     /// <summary>A second sheet whose result of May reads the result of the first one, not the column itself.</summary>
-    private static async Task<int> AddReaderSheetAsync(World w)
+    /// <param name="w">The document.</param>
+    /// <param name="formula">A common column of the first sheet that it reads instead.</param>
+    /// <param name="tableDefId">The table of that column, if not the first one.</param>
+    private static async Task<int> AddReaderSheetAsync(World w, string? formula = null, int? tableDefId = null)
     {
         int sheetId;
         await using (var db = w.Builder.CreateContext())
@@ -141,9 +144,14 @@ public sealed partial class YearResultInApprovedMonthTests
         column.SetMonth(true, 5);
         context.ColumnDefs.Add(column);
         await context.SaveChangesAsync();
-        var read = await context.TableDefs.Where(t => t.Id == w.Doc.TableDefId).Select(t => t.Code).SingleAsync();
+        var read = await context.TableDefs.Where(t => t.Id == (tableDefId ?? w.Doc.TableDefId)).Select(t => t.Code).SingleAsync();
         var own = await context.TableDefs.Where(t => t.Id == table.TableDefId).Select(t => t.Code).SingleAsync();
-        var reader = await PublishAsync(context, $"rows from {own};\ntable Src = {read};\noutput Q: kg = Sum(Src.P[5]) + 1;", "Q", column);
+        var reader = await PublishAsync(context, $"rows from {own};\ntable Src = {read};\noutput Q: kg = Sum(Src.{formula ?? "P[5]"}) + 1;", "Q", column);
+        if (formula is not null)
+        {
+            return sheetId;
+        }
+
         var source = await context.CalculationBindings.Where(b => b.TableDefId == w.Doc.TableDefId && b.OutputCode == "P")
             .Select(b => b.MethodologyId).SingleAsync();
         context.MethodologyDependencies.Add(new MethodologyDependency(reader, source));
@@ -158,6 +166,13 @@ public sealed partial class YearResultInApprovedMonthTests
     }
 
     private static async Task PatchCommonAsync(EcrApiFactory app, HttpClient client, World w, string column, decimal value)
+    {
+        await SendCommonAsync(app, client, w, column, value);
+        await DrainAsync(app, w);
+    }
+
+    /// <summary>The edit alone: its formulas may not be written yet.</summary>
+    private static async Task SendCommonAsync(EcrApiFactory app, HttpClient client, World w, string column, decimal value)
     {
         var row = await RowAsync(client, w, w.Inputs[1], w.RowKey);
         using var response = await client.PatchAsJsonAsync(Uri(w, "cells"), new
@@ -179,7 +194,6 @@ public sealed partial class YearResultInApprovedMonthTests
             },
         });
         await AssertOkAsync(app, "PATCH", response);
-        await DrainAsync(app, w);
     }
 
     private static async Task RecalculateSheetAsync(EcrApiFactory app, HttpClient client, World w, int? sheetDefId)

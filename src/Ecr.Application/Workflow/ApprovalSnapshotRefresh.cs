@@ -49,7 +49,10 @@ public sealed class ApprovalSnapshotRefresh(
 
     // ✎ C-1 (D-475, PO 12.11 «якщо є помилки то затвердити теж не можна»): стан помилок формул аркуша для блоку
     // затвердження. `null` — тестові фабрики без сховища (блоку немає).
-    IFormulaErrorStore? formulaErrors = null)
+    IFormulaErrorStore? formulaErrors = null,
+
+    // F334: months of the columns of a year document; `null` (tests) - every cell is asked for.
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>✎ C-1: екземпляри й знімок, прочитані <see cref="RefreshAsync"/> (нуль повторних звернень).</summary>
     private IReadOnlyList<TableInstanceRef>? _sheetInstances;
@@ -57,7 +60,7 @@ public sealed class ApprovalSnapshotRefresh(
     private Domain.Entities.Configuration.TemplateVersionSnapshot? _snapshot;
 
     /// <summary>The version the sheet was submitted in, when the document has moved to another one since; and the sheet.</summary>
-    private (Domain.Entities.Configuration.TemplateVersionSnapshot Version, int SheetDefId)? _submittedBeforeMove;
+    private (Domain.Entities.Configuration.TemplateVersionSnapshot Version, long DocumentId, int SheetDefId, long? SheetCopyId)? _submittedBeforeMove;
 
     /// <summary>✎ C-1: комірки з помилкою з перерахунку, якщо <see cref="RefreshAsync"/> перерахував аркуш.</summary>
     private IReadOnlyList<Recalculation.FormulaErrorCell>? _recalculatedErrors;
@@ -114,6 +117,7 @@ public sealed class ApprovalSnapshotRefresh(
     /// <remarks>
     /// A sheet submitted in the version it has, or a version without such a column, reads nothing. Otherwise two commands for the whole
     /// sheet. A column renamed by the move counts as new, which changes nothing: the submission has seen it filled.
+    /// F334: in a year document a month is asked for its own cells only, as at its submission; a copy of a sheet for all of them.
     /// </remarks>
     public async Task<IReadOnlyList<Validation.ValidationMessage>> RequiredAddedAfterSubmissionAsync(
         PeriodKey periodKey, string language, CancellationToken ct)
@@ -147,9 +151,13 @@ public sealed class ApprovalSnapshotRefresh(
             var stored = cells.GetValueOrDefault(instance.TableInstanceId) ?? [];
             var written = stored.Select(c => (c.Address.TableRowId, c.Address.ColumnDefId)).ToHashSet();
             var idOf = columns.ToDictionary(c => c.Code, c => c.Id, StringComparer.Ordinal);
+            var snapshot = _snapshot;
+            var scope = await Validation.UnitLimitScope
+                .ForAsync(submitted.SheetCopyId is null ? monthRouter : null, submitted.DocumentId, periodKey, table, ct).ConfigureAwait(false);
 
             // A cell nobody wrote has the default of the column or the row, as at a submission.
-            messages.AddRange(Validation.TableValidation.MissingRequiredColumnMessages(table, columns, stored, rows, language)
+            messages.AddRange(Validation.TableValidation.MissingRequiredColumnMessages(
+                    table, columns, stored, rows, language, (column, rowKey) => scope.Includes(snapshot, column, rowKey))
                 .Where(m => written.Contains((rows[m.RowKey!], idOf[m.ColumnCode!]))
                             || !Recalculation.ColumnDefaultValues.HasEffectiveDefault(table, m.RowKey!, idOf[m.ColumnCode!])));
         }
@@ -376,7 +384,7 @@ public sealed class ApprovalSnapshotRefresh(
         }
 
         var source = await metadata.GetAsync(foreign.TemplateVersionId, ct).ConfigureAwait(false);
-        _submittedBeforeMove = (source, sheetDefId);
+        _submittedBeforeMove = (source, documentId, sheetDefId, sheetCopyId);
         return JsonSerializer.Serialize(
             SubmissionSnapshotTranslation.Cells(SubmissionPayload.Read(foreignPayload), source, snapshot));
     }

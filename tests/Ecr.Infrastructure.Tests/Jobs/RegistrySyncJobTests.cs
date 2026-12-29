@@ -316,6 +316,14 @@ public sealed class RegistrySyncJobTests(SqlServerFixture sql)
 
         try
         {
+            // F338.5: the entity has a code of its own, the view is in its path. Mutation: the code in the query - AskedFor is red.
+            await using (var db = Context())
+            {
+                await db.SourceEntities.Where(e => e.Id == stand.EntityId).ExecuteUpdateAsync(x => x
+                    .SetProperty(e => e.Kind, SourceEntityKind.TemplateView)
+                    .SetProperty(e => e.EntityPath, "Permit_V"));
+            }
+
             var before = await FingerprintAsync(stand);
             var source = new FakeSource(stand.Values, transport: ExternalTransport.PiSqlClient)
             {
@@ -335,6 +343,7 @@ public sealed class RegistrySyncJobTests(SqlServerFixture sql)
                 var error = await Assert.ThrowsAsync<BusinessRuleException>(
                     () => Job(db, source, stand, new JobActorScope()).ExecuteAsync(stand.EntityId, CancellationToken.None));
                 Assert.Equal(IExternalDataSource.ViewMissingKey, error.Details!["messageKey"]);
+                Assert.Equal("Permit_V", source.AskedFor);
             }
 
             Assert.Equal(before, await FingerprintAsync(stand));
@@ -719,10 +728,16 @@ public sealed class RegistrySyncJobTests(SqlServerFixture sql)
         public Task<IReadOnlyList<SourceEntityDescriptor>> DiscoverAsync(int dataSourceId, CancellationToken ct)
             => Task.FromResult(Catalog);
 
+        /// <summary>The name the rows were asked for by.</summary>
+        public string? AskedFor { get; private set; }
+
         public Task<SourceRowsResult?> ReadEntityRowsAsync(SourceRowsQuery query, CancellationToken ct)
-            => RowsFailure is { } failure
+        {
+            AskedFor = query.Name;
+            return RowsFailure is { } failure
                 ? Task.FromException<SourceRowsResult?>(failure)
                 : Task.FromResult<SourceRowsResult?>(null);
+        }
 
         public Task<SourceElementsResult> DiscoverElementsAsync(int dataSourceId, string root, CancellationToken ct)
             => ElementsFailure is { } failure

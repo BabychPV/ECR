@@ -757,10 +757,11 @@ public sealed class SubmitSheetHandler(
                     : extraRows.GetValueOrDefault(id) ?? new Dictionary<string, long>(StringComparer.Ordinal);
                 var cells = cellsByInstance.TryGetValue(id, out var read) ? read : extraCells.GetValueOrDefault(id) ?? [];
                 rowIdsByTable.TryAdd(table.Id, rowIds);
+                var answers = (await Validation.UnitLimitScope.ForAsync(ofYear, documentId, key, table, ct).ConfigureAwait(false)).Answers(snapshot, table);
                 var listed = Documents.RequiredInputs.RequiredInputsScanner.Scan(
                     plans[(table.Id, instance.SheetCopyId)], table, snapshot.ColumnsById, cells, rowIds, currentUser.Language,
                     Math.Max(0, MaxRequiredInputMessages - requiredInputsListed),
-                    m => m.Severity == ValidationSeverity.Error, out var total);
+                    m => m.Severity == ValidationSeverity.Error && answers(m), out var total);
                 blocking.AddRange(listed);
                 requiredInputsListed += listed.Count;
                 requiredInputsTotal += total;

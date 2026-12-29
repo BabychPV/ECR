@@ -100,6 +100,13 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
         return [.. rows.Select(r => new ReadTableReader(r.TableCode, r.MethodologyId))];
     }
 
+    /// <summary>The columns the methodologies take from the tables they read by name (<see cref="MethodologyTableColumns"/>).</summary>
+    /// <param name="methodologyIds">Methodologies.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal Task<Dictionary<(int MethodologyId, string TableCode), IReadOnlySet<string>?>> GetTableColumnsAsync(
+        IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+        => MethodologyTableColumns.OfMethodologiesAsync(db, methodologyIds, ct);
+
     /// <inheritdoc />
     public Task<IReadOnlyList<MethodologyEdge>> GetDependencyEdgesAsync(CancellationToken ct)
         => CalculationJobCache.SharedReadAsync(
