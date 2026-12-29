@@ -40,8 +40,12 @@ public sealed partial class MonthMirrorSharedNumberWaysTests(SqlServerFixture sq
     private const string FromMonthVariable = "ECR_Documents__VersionMigration__FromMonthEnabled";
 
     /// <summary>Commands of the check before a move of one document with approved months, before the rule.</summary>
-    /// <remarks>36, and two of the warning about typed numbers (F183): the codes and the source bindings of both versions, whatever the number of documents.</remarks>
-    private const int MoveCheckCommands = 38;
+    /// <remarks>
+    /// 36, and two of the warning about typed numbers (F183): the codes and the source bindings of both versions, whatever the number of documents. And one of
+    /// F342: which cells of both versions have a PI source and which one, so that a cell that loses it is named before the move. It is asked once,
+    /// however many months are approved.
+    /// </remarks>
+    private const int MoveCheckCommands = 39;
 
     /// <summary>
     /// Commands more as soon as one month is approved, whatever the number of months, sheets and documents (F268: the check names the approved months that
