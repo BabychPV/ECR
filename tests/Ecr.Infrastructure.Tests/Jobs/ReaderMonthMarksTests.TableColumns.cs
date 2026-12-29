@@ -36,7 +36,7 @@ public sealed partial class ReaderMonthMarksTests
 
     /// <summary>
     /// The value may be typed into a new row, and such a row has the default of the column the script takes. Mutation: <c>CommonColumnsAsync</c>
-    /// without <c>Defaults</c> - red.
+    /// without <c>DefaultValue</c> - red.
     /// </summary>
     [Fact]
     [Trait("Finding", "F338")]
@@ -52,6 +52,54 @@ public sealed partial class ReaderMonthMarksTests
         await EditAsync(s, s.Common);
 
         Assert.Equal(LaterMonths, await MarkedAsync(s));
+    }
+
+    /// <summary>
+    /// The script takes a formula of the edited column. The formula is written by a job later, and a month submitted before that must be held by the
+    /// edit already. Mutation: <c>CommonColumnsAsync</c> without the formulas - "column", "month" and "row" are red; without
+    /// <c>ColumnDefId IS NULL</c> - "row"; with <c>*</c> for every column - "another"; with the deleted ones - "deleted".
+    /// </summary>
+    /// <param name="formula">What the formula of the table writes: the column the script takes, another one, a month column, a row.</param>
+    /// <param name="marked">The later months are marked by the edit itself.</param>
+    [Theory]
+    [Trait("Finding", "F338")]
+    [InlineData("column", true)]
+    [InlineData("month", true)]
+    [InlineData("row", true)]
+    [InlineData("another", false)]
+    [InlineData("deleted", false)]
+    public async Task A_formula_the_script_takes_counts_before_it_is_written(string formula, bool marked)
+    {
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await ReadTableByNameAsync(s, "Sum(T.OTHER)");
+        await using (var db = s.Builder.CreateContext())
+        {
+            var made = new FormulaDef(s.Doc.TableDefId, formula == "row" ? FormulaScope.Row : FormulaScope.Column, "1", ExpressionDialect.Template);
+            if (formula == "row")
+            {
+                made.AssignRow(await db.RowDefs.Where(r => r.TableDefId == s.Doc.TableDefId).Select(r => r.Id).FirstAsync());
+            }
+            else
+            {
+                made.AssignColumn(formula switch
+                {
+                    "month" => s.MonthColumn,
+                    "another" => s.Doc.ColumnDefIds[2],
+                    _ => s.Doc.ColumnDefIds[0],
+                });
+            }
+
+            db.FormulaDefs.Add(made);
+            await db.SaveChangesAsync();
+            if (formula == "deleted")
+            {
+                await db.FormulaDefs.Where(f => f.Id == made.Id).ExecuteUpdateAsync(x => x.SetProperty(f => f.IsDeleted, true));
+            }
+        }
+
+        await EditAsync(s, s.Common);
+
+        Assert.Equal(marked ? LaterMonths : None, await MarkedAsync(s));
     }
 
     /// <summary>The only methodology of the table reads it by name.</summary>
